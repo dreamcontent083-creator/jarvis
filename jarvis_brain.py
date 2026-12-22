@@ -121,18 +121,31 @@ def _brain_surface(n, rnd):
     return pts
 
 
+def _compact_header(cv, W, H, state):
+    label, col = NeonBrain.STATE_TEXT.get(state, NeonBrain.STATE_TEXT["idle"])
+    cv.create_text(14, 12, anchor="nw", text="JARVIS", fill="#e8f6ff", font=("Segoe UI", 13, "bold"), tags="header")
+    cv.create_text(14, 36, anchor="nw", text="● " + label, fill=col, font=("Consolas", 9, "bold"), tags="header")
+    clock = cv.create_text(14, 56, anchor="nw", text=time.strftime("%H:%M:%S\n%Y-%m-%d"), fill="#6fb6cf",
+                           font=("Consolas", 9), tags="header")
+    cv.create_text(W - 12, H - 10, anchor="se", fill="#3f7f99", font=("Consolas", 8),
+                   text="давхар дарж томруулна  •  VOICE • AI • PC CONTROL", tags="header")
+    return clock
+
+
 class Brain3D:
     """3D цэгэн тархи: хулганаар чирж эргүүлнэ, дугуйгаар томруулна, өөрөө аажуухан эргэлдэнэ."""
 
-    def __init__(self, win, skills=(), width=940, height=680, on_toggle=None):
+    def __init__(self, win, skills=(), width=940, height=680, on_toggle=None, compact=False):
         self.win = win
         self.on_toggle = on_toggle
+        self.compact = compact  # True: гол цонхны HUD-д багтсан хөнгөн хувилбар
+        self.state = "idle"
         self.W, self.H = width, height
         self.cv = tk.Canvas(self.win, width=width, height=height, bg=BG, highlightthickness=0)
         self.cv.pack(fill="both", expand=True)
         self.alive = True
         self.t = 0
-        self.yaw, self.pitch, self.zoom = math.pi - 0.25, -0.12, 1.0
+        self.yaw, self.pitch, self.zoom = math.pi - 0.25, -0.12, (1.35 if compact else 1.0)
         self.auto = 0.006
         self._drag = None
         self._idle_until = 0
@@ -150,7 +163,7 @@ class Brain3D:
             self.arcs.append([self.cv.create_arc(0, 0, 1, 1, start=k * 90, extent=ext, style="arc", outline=col, width=w),
                               k * 90.0, sp, 1.0 + k * 0.04])
         # Тархины гадаргуу (цэгэн үүл)
-        self.cloud = _brain_surface(520, rnd)
+        self.cloud = _brain_surface(300 if compact else 520, rnd)
         self.cloud_ids = [self.cv.create_oval(0, 0, 0, 0, fill="#1a5a78", outline="") for _ in self.cloud]
         self.cloud_tw = {}
         self.cloud_col = {cid: region_color(0.05 + (1.25 - p[0]) / 2.5 * 0.9, 0.08 + (0.82 - p[1]) / 1.9 * 0.9)
@@ -165,8 +178,16 @@ class Brain3D:
         self.tip = self.cv.create_text(0, 0, text="", fill="#e8fbff", font=("Segoe UI", 10, "bold"), state="hidden")
         self.hover = None
         self.detail = self.cv.create_text(width / 2, height - 20, fill="#7fb6c9", font=("Segoe UI", 9),
-                                          text="Чирж эргүүлнэ · дугуйгаар томруулна · цэг дээр дарвал тайлбар гарна")
+                                          text="Чирж эргүүлнэ · дугуйгаар томруулна · цэг дээр дарвал тайлбар гарна",
+                                          state="hidden" if compact else "normal")
         self._header()
+        if compact:
+            self.cv.bind("<Double-Button-1>", lambda e: self.on_toggle and self.on_toggle())
+            self.cv.bind("<ButtonPress-1>", self._press)
+            self.cv.bind("<B1-Motion>", self._move)
+            self.cv.bind("<ButtonRelease-1>", lambda e: setattr(self, "_drag", None))
+            self._tick()
+            return
         self.cv.bind("<ButtonPress-1>", self._press)
         self.cv.bind("<B1-Motion>", self._move)
         self.cv.bind("<ButtonRelease-1>", lambda e: setattr(self, "_drag", None))
@@ -225,7 +246,8 @@ class Brain3D:
         aura = self.cv.create_oval(0, 0, 0, 0, outline=_mix(color, BG, 0.4), fill="")
         halo = self.cv.create_oval(0, 0, 0, 0, outline="", fill=_mix(color, BG, 0.3))
         dot = self.cv.create_oval(0, 0, 0, 0, fill=_mix(color, "#ffffff", 0.6), outline="")
-        label = self.cv.create_text(0, 0, text=title, fill="#a9cfe4", font=("Segoe UI", 8)) if program else None
+        label = self.cv.create_text(0, 0, text=title, fill="#a9cfe4", font=("Segoe UI", 7 if self.compact else 8)) \
+            if program else None
         n = {"key": key, "title": title, "desc": desc, "region": region, "p": p, "r": r, "dot": dot, "halo": halo,
              "aura": aura, "label": label, "color": color, "learned": learned, "program": program,
              "phase": random.random() * 6.28, "scale": 1.0, "sx": 0, "sy": 0, "z": 0}
@@ -282,12 +304,20 @@ class Brain3D:
             self.edges.remove(e)
         self._header()
 
+    def set_state(self, state):
+        self.state = state
+        if self.compact:
+            self._header()
+
     def _header(self):
         self.cv.delete("header")
+        if self.compact:
+            self.clock = _compact_header(self.cv, self.W, self.H, self.state)
+            return
         learned = sum(1 for n in self.nodes.values() if n["learned"])
         progs = sum(1 for n in self.nodes.values() if n["program"])
         self.cv.create_text(20, 20, anchor="w", text="JARVIS ТАРХИ  3D", fill="#e8fbff", font=("Consolas", 14, "bold"), tags="header")
-        _toggle_button(self.cv, self.W, "◐ Энгийн харагдац", self.on_toggle)
+        _toggle_button(self.cv, self.W, "◐ Неон харагдац", self.on_toggle)
         self.cv.create_text(20, 42, anchor="w", fill="#7fb6c9", font=("Segoe UI", 10), tags="header",
                             text=f"{len(self.nodes) - progs} чадвар ({learned} нь сурсан)  ·  {progs} программ")
         for i, (color, label, fg) in enumerate([(CORE, "суурь чадвар", "#a6eedc"), (LEARNED, "сурсан чадвар", "#f3dfa8"),
@@ -351,7 +381,7 @@ class Brain3D:
         # Гадаргуугийн цэгүүд: ойрх нь тод, хол нь бүдэг
         for p, cid in zip(self.cloud, self.cloud_ids):
             x, y, z, f = self._project(p)
-            r = 2.0 * f * self.zoom ** 0.5
+            r = (2.3 if self.compact else 2.0) * f * self.zoom ** 0.5
             self.cv.coords(cid, x - r, y - r, x + r, y + r)
         if self.t % 3 == 1:
             for p, cid in zip(self.cloud, self.cloud_ids):
@@ -373,7 +403,7 @@ class Brain3D:
         for n in self.nodes.values():
             n["sx"], n["sy"], n["z"], f = self._project(n["p"])
             s = 0.5 + 0.5 * math.sin(self.t * 0.12 + n["phase"])
-            r = n["r"] * f * self.zoom ** 0.6 * n["scale"]
+            r = n["r"] * f * self.zoom ** 0.6 * n["scale"] * (0.6 if self.compact else 1)
             x, y = n["sx"], n["sy"]
             self.cv.coords(n["dot"], x - r, y - r, x + r, y + r)
             hr, ar = r * 1.7, r * (2.4 + 1.0 * s)
@@ -402,7 +432,12 @@ class Brain3D:
                 self.fading[lid] = k
                 self.cv.itemconfigure(lid, fill=_mix(LINE, LINE_HOT, k))
         # Импульсууд
-        if self.edges and len(self.pulses) < 10 and self.t % 4 == 0:
+        if self.compact and self.t % 20 == 0:
+            self.cv.itemconfigure(self.clock, text=time.strftime("%H:%M:%S\n%Y-%m-%d"))
+        if self.state == "speaking" and self.t % 8 == 0 and self.nodes:
+            self.flash(random.choice(list(self.nodes)))
+        busy = {"idle": 4, "listening": 2, "thinking": 1, "speaking": 2, "dictating": 2}.get(self.state, 4)
+        if self.edges and len(self.pulses) < (10 if busy == 4 else 24) and self.t % busy == 0:
             a, b, lid = random.choice(self.edges)
             self._pulse(a, b, lid) if random.random() < 0.5 else self._pulse(b, a, lid)
         for p in self.pulses[:]:
@@ -472,7 +507,8 @@ class Brain3D:
             self.cv.itemconfigure(self.tip, state="hidden")
             self.cv.itemconfigure(self.tip_bg, state="hidden")
         self.cv.tag_raise("header")
-        self.win.after(40, self._tick)
+        # Гол цонхонд хүлээж байх үед кадр цөөн (CPU хэмнэнэ)
+        self.win.after(70 if self.compact and self.state == "idle" else 40, self._tick)
 
     def stop(self):
         self.alive = False
@@ -923,15 +959,7 @@ class NeonBrain:
     def _header(self):
         self.cv.delete("header")
         if self.compact:
-            label, col = self.STATE_TEXT.get(self.state, self.STATE_TEXT["idle"])
-            self.cv.create_text(14, 12, anchor="nw", text="JARVIS", fill="#e8f6ff", font=("Segoe UI", 13, "bold"),
-                                tags="header")
-            self.cv.create_text(14, 36, anchor="nw", text="● " + label, fill=col, font=("Consolas", 9, "bold"),
-                                tags="header")
-            self.clock = self.cv.create_text(14, 56, anchor="nw", text=time.strftime("%H:%M:%S\n%Y-%m-%d"),
-                                             fill="#6fb6cf", font=("Consolas", 9), tags="header")
-            self.cv.create_text(self.W - 12, self.H - 10, anchor="se", fill="#3f7f99", font=("Consolas", 8),
-                                text="давхар дарж томруулна  •  VOICE • AI • PC CONTROL", tags="header")
+            self.clock = _compact_header(self.cv, self.W, self.H, self.state)
             return
         learned = sum(1 for n in self.nodes.values() if n["kind"] == "learned")
         progs = sum(1 for n in self.nodes.values() if n["kind"] == "program")
@@ -1107,7 +1135,8 @@ class NeonBrain:
             else:
                 self.cv.itemconfigure(n["dot"], fill="#ffffff")
         # Хулгана дээрх цэгийн нэр
-        self.win.after(40, self._tick)
+        # Гол цонхонд хүлээж байх үед кадр цөөн (CPU хэмнэнэ)
+        self.win.after(70 if self.compact and self.state == "idle" else 40, self._tick)
 
     def stop(self):
         self.alive = False
@@ -1117,7 +1146,7 @@ class NeonBrain:
 class BrainView:
     """Тархины цонх: видеон дээрх шиг неон харагдац, товч дарахад 3D эргэлддэг цэгэн тархи руу шилжинэ."""
 
-    def __init__(self, master, skills=(), width=940, height=680, on_close=None, mode="neon"):
+    def __init__(self, master, skills=(), width=940, height=680, on_close=None, mode="3d"):
         self.win = tk.Toplevel(master)
         self.win.title("JARVIS - Тархи")
         self.win.configure(bg="#030610")
@@ -1165,13 +1194,14 @@ class BrainView:
 class BrainHud(tk.Frame):
     """Гол цонхны HUD-ын оронд: жижиг неон тархи. set_state() нь HudCanvas-тай адил."""
 
-    def __init__(self, master, skills=(), height=330, on_open=None, **kw):
+    def __init__(self, master, skills=(), height=330, on_open=None, mode="3d", **kw):
         super().__init__(master, bg="#030610", height=height, **kw)
         self.pack_propagate(False)
         self.height = height
         self.skills = list(skills)
         self.on_open = on_open
         self.view = None
+        self.mode = mode
         self.state = "idle"
         self._width = 0
         self._pending = None
@@ -1188,7 +1218,8 @@ class BrainHud(tk.Frame):
         self._width = width
         if self.view is not None:
             self.view.stop()
-        self.view = NeonBrain(self, self.skills, width, self.height, on_toggle=self.on_open, compact=True)
+        cls = NeonBrain if self.mode == "neon" else Brain3D
+        self.view = cls(self, self.skills, width, self.height, on_toggle=self.on_open, compact=True)
         self.view.set_state(self.state)
 
     def set_state(self, state):

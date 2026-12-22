@@ -30,7 +30,7 @@ from datetime import datetime, timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "13.4"
+APP_VERSION = "13.5"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -60,7 +60,8 @@ DEFAULT_CONFIG = {
     "update_repo": "dreamcontent083-creator/jarvis",
     "auto_update_check": True,
     "tts_voice": "mn-MN-YesuiNeural",
-    "hud_style": "brain",  # "brain" = неон тархи, "rings" = хуучин дугуй HUD
+    "hud_style": "brain",  # "brain" = тархи, "rings" = хуучин дугуй HUD
+    "brain_style": "3d",  # "3d" = эргэлддэг цэгэн тархи, "neon" = хажуугаас харсан неон тархи
     "tts_rate": 0,
     "start_minimized": False,
     "confirm_file_send": True,
@@ -640,7 +641,8 @@ class JarvisApp:
             try:
                 from PIL import ImageTk  # noqa: F401  (неон тархи Pillow-оор зурагдана)
                 import jarvis_brain
-                self.hud = jarvis_brain.BrainHud(right, self.skills.all(), height=330, on_open=self.open_brain)
+                self.hud = jarvis_brain.BrainHud(right, self.skills.all(), height=330, on_open=self.open_brain,
+                                                 mode=CONFIG.get("brain_style", "3d"))
             except Exception as e:
                 log(f"Brain HUD unavailable, using rings: {e}")
                 self.hud = None
@@ -1407,7 +1409,8 @@ class JarvisApp:
 
             def closed():
                 self.brain = None
-            self.brain = jarvis_brain.BrainView(self.root, self.skills.all(), on_close=closed)
+            self.brain = jarvis_brain.BrainView(self.root, self.skills.all(), on_close=closed,
+                                                mode=CONFIG.get("brain_style", "3d"))
         self.ui(build)
 
     # ---------- Кити (хүүхэд) / Жарвис (том хүн) ----------
@@ -1475,7 +1478,7 @@ class JarvisApp:
             self.open_brain()
             self.reply("Миний тархи. Ягаан цэгүүд нь суурь чадварууд, улбар шар нь сурсан чадварууд, "
                        "цэнхэр нь холбогдсон программууд. Шинэ чадвар сурах бүрт нэг цэг нэмэгдэнэ. "
-                       "Дээд буланд дарвал 3D эргэлддэг харагдац руу шилжинэ.")
+                       "Дээд буланд дарвал неон харагдац руу шилжинэ.")
             return
         if self.awaiting_topic:
             kind, self.awaiting_topic = self.awaiting_topic, None
