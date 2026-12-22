@@ -22,6 +22,7 @@ import jarvis_skills
 import jarvis_games
 import jarvis_lang
 import jarvis_gold
+import jarvis_screen
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -33,7 +34,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "14.6"
+APP_VERSION = "14.7"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -188,7 +189,7 @@ ASSISTANT_PROMPT = (
     "Do not use Markdown, lists or emojis in chat replies. "
     "Things JARVIS can do on this PC when the user gives a command (not a question): open Notepad, Calculator, Paint, "
     "File Explorer, Chrome, Blender, AutoCAD, SketchUp, Photoshop; search the web on Google; find and open files and "
-    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
+    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
     "script. If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
@@ -733,6 +734,7 @@ class JarvisApp:
         self.command_deadline = 0.0
         self.speaking = False
         self._closing = False
+        self.screen = None
         self._voice_thread = None
         self._dictation_new_sentence = True
         self._tts_lock = threading.Lock()
@@ -1877,6 +1879,10 @@ class JarvisApp:
                                           "код"]) or self._has(c, self.NAME_MARKERS)) and not self._is_capability_question(c):
             self.start_code_mode(command, self._code_folder_name(command), then_test=True)
             return
+        screen_act = jarvis_screen.parse(command)
+        if screen_act and not self._is_capability_question(c):
+            threading.Thread(target=self.screen_command, args=(screen_act,), daemon=True).start()
+            return
         if has(self.CODE_START) and not self._is_capability_question(c):
             self.start_code_mode(command, self._code_folder_name(command))
             return
@@ -2560,6 +2566,65 @@ class JarvisApp:
         self.reply(f"Сурлаа! \"{meta.get('title')}\" чадвар нэмэгдлээ. Одоо {trig} гэж хэлбэл ажиллана. "
                    "Туршаад үзье.")
         self.run_skill(meta, command)
+
+    def screen_command(self, act):
+        """Дэлгэц удирдах: нэг үйлдэл эсвэл олон алхамтай даалгавар."""
+        if self.persona == "kiti":
+            self.reply("Үүнийг томчууд хийдэг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно.")
+            return
+        if self.screen is None:
+            self.screen = jarvis_screen.Screen(self)
+            time.sleep(0.6)
+        try:
+            if act["action"] == "task":
+                self.screen_task(act["task"])
+                return
+            ok, text = self.screen.do(act)
+            log(f"screen {act} -> {ok}: {text}")
+            self.reply(text)
+        except Exception as e:
+            log(f"screen error: {e!r}")
+            self.reply(f"Дэлгэцийн үйлдэл амжилтгүй: {e}")
+
+    def screen_task(self, task):
+        title, names = self.screen.window_summary()
+        if not title:
+            self.reply("Ямар цонх дээр ажиллахаа олсонгүй. Эхлээд тэр програмаа нээгээрэй.")
+            return
+        if names is None:
+            self.reply(f"\"{title}\" нь нууц үг, банк эсвэл төлбөрийн цонх шиг байна. Ийм цонхонд би хүрэхгүй.")
+            return
+        if not self.ask_yes_no("JARVIS - дэлгэц", f"\"{title}\" цонхны товчнуудын НЭРСИЙГ (зураг биш) AI руу илгээж "
+                               "алхмуудыг төлөвлүүлэх үү?"):
+            self.reply("За, илгээсэнгүй.")
+            return
+        self.reply("Алхмуудыг төлөвлөж байна...")
+        prompt = (f"User goal: {task}\nWindow title (data): {title}\nVisible controls (data):\n" +
+                  "\n".join(names[:150]))
+        try:
+            steps = jarvis_screen.parse_plan(self.ask_ai(prompt, system=jarvis_screen.PLAN_PROMPT))
+        except Exception as e:
+            self.reply(f"Төлөвлөж чадсангүй: {e}")
+            return
+        if not steps:
+            self.reply("Энэ даалгаврыг аюулгүйгээр хийх алхам олдсонгүй.")
+            return
+        plan = "\n".join(f"{i}. {jarvis_screen.describe_step(st)}" for i, st in enumerate(steps, 1))
+        if not self.ask_yes_no("JARVIS - дэлгэцийн алхмууд", f"\"{title}\" дээр дараах алхмуудыг хийх үү?\n\n{plan}\n\n"
+                               "Esc дарах эсвэл хулганаа хөдөлгөвөл шууд зогсоно."):
+            self.reply("За, хийсэнгүй.")
+            return
+        for i, st in enumerate(steps, 1):
+            if st["action"] == "wait":
+                time.sleep(st["seconds"])
+                continue
+            ok, text = self.screen.do(st)
+            log(f"screen task step {i} {st} -> {ok}: {text}")
+            if not ok:
+                self.reply(f"{i}-р алхам дээр зогслоо: {text}")
+                return
+            time.sleep(0.5)
+        self.reply(f"Боллоо. {len(steps)} алхам хийлээ.")
 
     def gold_price(self):
         """Суурь чадвар: алтны ханш. Татаж чадаагүй бол тоо хэлэхгүй."""
@@ -4285,7 +4350,7 @@ def set_autostart(on):
 if __name__ == "__main__":
     if "--selftest" in sys.argv:
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
-        assert jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
+        assert jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
         assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_code and jarvis_office and jarvis_tts
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
