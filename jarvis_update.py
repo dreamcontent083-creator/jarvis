@@ -49,18 +49,20 @@ def latest_release(repo, timeout=15, branch="main"):
     except urllib.error.HTTPError as e:
         if e.code != 404:
             raise
-    # Release алга: main салбарын хамгийн сүүлийн кодыг шалгана
-    src = _get(f"https://raw.githubusercontent.com/{repo}/{branch}/main.py", timeout)
-    m = re.search(r'^APP_VERSION\s*=\s*["\']([^"\']+)["\']', src, re.M)
-    if not m:
-        return None
-    notes = ""
+    # Release алга: main салбарын хамгийн сүүлийн commit-ийг SHA-аар нь уншина.
+    # (raw.githubusercontent.com салбарын нэрээр ~5 минут cache хийдэг тул SHA ашиглавал шууд шинэ хувилбар харагдана)
+    sha, notes = branch, ""
     try:
         commit = json.loads(_get(f"https://api.github.com/repos/{repo}/commits/{branch}", timeout))
+        sha = commit.get("sha") or branch
         notes = str(commit.get("commit", {}).get("message", "")).split("\n\n")[0][:800]
     except Exception:
         pass
-    return {"version": m.group(1), "zip_url": f"https://codeload.github.com/{repo}/zip/refs/heads/{branch}",
+    src = _get(f"https://raw.githubusercontent.com/{repo}/{sha}/main.py", timeout)
+    m = re.search(r'^APP_VERSION\s*=\s*["\']([^"\']+)["\']', src, re.M)
+    if not m:
+        return None
+    return {"version": m.group(1), "zip_url": f"https://codeload.github.com/{repo}/zip/{sha}",
             "notes": notes, "page": f"https://github.com/{repo}"}
 
 
