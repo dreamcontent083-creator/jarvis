@@ -23,6 +23,7 @@ import jarvis_games
 import jarvis_lang
 import jarvis_gold
 import jarvis_screen
+import jarvis_fileops
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -34,7 +35,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "14.7"
+APP_VERSION = "14.8"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -189,7 +190,7 @@ ASSISTANT_PROMPT = (
     "Do not use Markdown, lists or emojis in chat replies. "
     "Things JARVIS can do on this PC when the user gives a command (not a question): open Notepad, Calculator, Paint, "
     "File Explorer, Chrome, Blender, AutoCAD, SketchUp, Photoshop; search the web on Google; find and open files and "
-    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
+    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
     "script. If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
@@ -1879,6 +1880,10 @@ class JarvisApp:
                                           "код"]) or self._has(c, self.NAME_MARKERS)) and not self._is_capability_question(c):
             self.start_code_mode(command, self._code_folder_name(command), then_test=True)
             return
+        file_act = jarvis_fileops.parse(command)
+        if file_act and not self._is_capability_question(c):
+            threading.Thread(target=self.file_command, args=(file_act,), daemon=True).start()
+            return
         screen_act = jarvis_screen.parse(command)
         if screen_act and not self._is_capability_question(c):
             threading.Thread(target=self.screen_command, args=(screen_act,), daemon=True).start()
@@ -2566,6 +2571,130 @@ class JarvisApp:
         self.reply(f"Сурлаа! \"{meta.get('title')}\" чадвар нэмэгдлээ. Одоо {trig} гэж хэлбэл ажиллана. "
                    "Туршаад үзье.")
         self.run_skill(meta, command)
+
+    def _find_one(self, name, want_dir=None):
+        """Нэрээр хамгийн тохирохыг олно: (зам, бусад олдсон[]) эсвэл (None, [])."""
+        p = Path(name)
+        if p.is_absolute() and p.exists():
+            return str(p), []
+        if want_dir:
+            k = jarvis_fileops.known_folder(name)
+            if k and k.is_dir():
+                return str(k), []
+        folders, files = self._scan(name, limit=40, time_limit=40)
+        pool = folders if want_dir is True else files if want_dir is False else (files + folders)
+        pool = [x for x in pool if not jarvis_fileops.check_path(x, BASE_DIR)]
+        if not pool:
+            return None, []
+        pool.sort(key=lambda x: self._match_score(name, x), reverse=True)
+        return pool[0], pool[1:5]
+
+    def file_command(self, act):
+        """Файл, хавтас зөөх / хуулах / нэр солих / буцаах."""
+        if self.persona == "kiti":
+            self.reply("Үүнийг томчууд хийдэг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно.")
+            return
+        ops = jarvis_fileops.FileOps(DATA_DIR)
+        op = act["op"]
+        try:
+            if op == "undo":
+                last = ops.last()
+                if not last:
+                    self.reply("Буцаах файлын үйлдэл алга.")
+                    return
+                verb = {"move": "зөөсөн", "copy": "хуулсан", "rename": "нэр сольсон"}[last["op"]]
+                items = "\n".join(f"• {it['dst']}" for it in last["items"][:12])
+                extra = "\n\nХуулбаруудыг Хогийн сав (Recycle Bin) руу хийнэ." if last["op"] == "copy" else ""
+                if not self.ask_yes_no("JARVIS - буцаах", f"Сүүлд {verb} {len(last['items'])} зүйлийг буцаах уу?\n\n"
+                                       f"{items}{extra}"):
+                    self.reply("За, буцаасангүй.")
+                    return
+                n, problems = ops.undo(jarvis_fileops.to_recycle_bin)
+                self.reply(f"{n} зүйлийг буцаалаа." + (" Анхаар: " + "; ".join(problems[:3]) if problems else ""))
+                return
+            self.reply("Файлуудыг хайж байна...")
+            self.ui(lambda: self.set_hud("thinking"))
+            others = []
+            exts = jarvis_fileops.ext_filter(act["src"])
+            if exts:
+                if not act.get("from"):
+                    self.reply("Аль хавтаснаас вэ? Жишээ нь \"бүх pdf файлыг Downloads-аас Documents руу зөө\" гэж хэлээрэй.")
+                    return
+                src_dir, _ = self._find_one(act["from"], want_dir=True)
+                if not src_dir:
+                    self.reply(f"\"{act['from']}\" хавтас олдсонгүй.")
+                    return
+                sources = sorted(str(x) for x in Path(src_dir).iterdir() if x.is_file() and x.suffix.lower() in exts)
+                if not sources:
+                    self.reply(f"\"{src_dir}\" хавтаст тийм төрлийн файл алга.")
+                    return
+            else:
+                if act.get("from"):
+                    src_dir, _ = self._find_one(act["from"], want_dir=True)
+                    cand = Path(src_dir) / act["src"] if src_dir else None
+                    found = None
+                    if cand is not None:
+                        found = next((str(x) for x in Path(src_dir).iterdir()
+                                      if x.name.lower() == act["src"].lower() or x.stem.lower() == act["src"].lower()), None)
+                    src, others = (found, []) if found else self._find_one(act["src"])
+                else:
+                    src, others = self._find_one(act["src"])
+                if not src:
+                    self.reply(f"\"{act['src']}\" нэртэй файл, хавтас олдсонгүй. Нэрийг нь өөрөөр хэлээд үзээрэй.")
+                    return
+                sources = [src]
+            for x in sources:
+                why = jarvis_fileops.check_path(x, BASE_DIR)
+                if why:
+                    self.reply(why)
+                    return
+            if op == "rename":
+                if re.search(r'[\\/:*?"<>|]', act["new"]):
+                    self.reply("Шинэ нэрэнд \\ / : * ? \" < > | тэмдэгт байж болохгүй.")
+                    return
+                plan = jarvis_fileops.make_plan("rename", sources, new_name=act["new"])
+            else:
+                dst = jarvis_fileops.known_folder(act["dst"])
+                if dst is None:
+                    d, _ = self._find_one(act["dst"], want_dir=True)
+                    dst = Path(d) if d else None
+                if dst is None:
+                    new_dir = Path.home() / "Desktop" / act["dst"]
+                    if not self.ask_yes_no("JARVIS - файл", f"\"{act['dst']}\" хавтас олдсонгүй. Ширээний дэлгэц дээр "
+                                           f"шинээр үүсгэх үү?\n\n{new_dir}"):
+                        self.reply("За, юу ч хийсэнгүй.")
+                        return
+                    dst = new_dir
+                why = jarvis_fileops.check_path(str(dst), BASE_DIR)
+                if why and not str(dst).startswith(str(Path.home())):
+                    self.reply(why)
+                    return
+                for x in sources:
+                    if os.path.normcase(str(dst)).startswith(os.path.normcase(x) + os.sep) or \
+                            os.path.normcase(str(dst)) == os.path.normcase(x):
+                        self.reply("Хавтсыг өөр дотор нь зөөж болохгүй.")
+                        return
+                plan = jarvis_fileops.make_plan(op, sources, dst_dir=dst)
+            if not plan:
+                self.reply("Хийх зүйл алга: нэр, байрлал нь аль хэдийн ижил байна.")
+                return
+            text = jarvis_fileops.describe(op, plan)
+            if others:
+                text += "\n\nӨөр олдсон (сонгоогүй):\n" + "\n".join(f"• {o}" for o in others)
+            if not self.ask_yes_no("JARVIS - файл", text + "\n\nЗөв үү? Дарж бичихгүй, \"буцаа\" гэвэл буцаана."):
+                self.reply("За, юу ч хийсэнгүй.")
+                return
+            done = ops.run(op, plan)
+            verb = {"move": "зөөлөө", "copy": "хууллаа", "rename": "нэрийг нь сольлоо"}[op]
+            first = Path(done[0]["dst"])
+            self.reply(f"{len(done)} зүйл {verb}." + (f" Шинэ байрлал: {first.parent}" if op != "rename" else
+                                                       f" Шинэ нэр: {first.name}") + " Буцаах бол \"буцаа\" гэж хэлээрэй.")
+            self.last_found = done[0]["dst"]
+        except Exception as e:
+            log(f"file op error: {e!r}")
+            self.reply(f"Файлын үйлдэл амжилтгүй: {e}")
+        finally:
+            self.ui(lambda: self.set_hud("idle"))
 
     def screen_command(self, act):
         """Дэлгэц удирдах: нэг үйлдэл эсвэл олон алхамтай даалгавар."""
@@ -4350,7 +4479,7 @@ def set_autostart(on):
 if __name__ == "__main__":
     if "--selftest" in sys.argv:
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
-        assert jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
+        assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
         assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_code and jarvis_office and jarvis_tts
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
