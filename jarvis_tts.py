@@ -186,12 +186,41 @@ def speak_numbers_mn(text):
         return _say_number(sign, whole, frac, attributive)
     return _DECIMAL.sub(repl, t)
 
+# Ганц үсгийг (жишээ нь «а» үсгээр эхэлдэг) хүүхэд сонсож амжихаар удаан, нэрээр нь уншина
+LETTER_NAMES = {
+    "а": "аа", "э": "ээ", "и": "ии", "о": "оо", "у": "уу", "ө": "өө", "ү": "үү", "е": "йэ", "ё": "йо", "ю": "йү",
+    "я": "яа", "ы": "ы", "б": "бэ", "в": "вэ", "г": "гэ", "д": "дэ", "ж": "жэ", "з": "зэ", "й": "хагас и", "к": "ка",
+    "л": "эл", "м": "эм", "н": "эн", "п": "пэ", "р": "эр", "с": "эс", "т": "тэ", "ф": "фэ", "х": "хэ", "ц": "цэ",
+    "ч": "чэ", "ш": "шэ", "щ": "щэ", "ъ": "хатуугийн тэмдэг", "ь": "зөөлний тэмдэг",
+}
+_VOWEL_LONG = {"а": "ааа", "э": "эээ", "и": "иии", "о": "ооо", "у": "ууу", "ө": "өөө", "ү": "үүү"}
+_LETTER = r"[а-яёөүА-ЯЁӨҮ]"
+_QUOTED_LETTER = re.compile(r"[«\"“”„'‘’]\s*(" + _LETTER + r")\s*[»\"“”'‘’](?:-[а-яөү]+)?")
+_BARE_LETTER = re.compile(r"(?<![\w-])(" + _LETTER + r")(?:-[а-яөү]+)?(?=\s+(?:үсэг|үсг|эгшиг|гийгүүлэгч))")
+
+_SUFFIX_LETTER = re.compile(r"(?<![\w-])(" + _LETTER + r")-[а-яөү]+(?=\s+(?:эхэл|төгс|дуус))")
+
+
+def _letter_name(ch):
+    ch = ch.lower()
+    return _VOWEL_LONG.get(ch) or LETTER_NAMES.get(ch, ch)
+
+
+def speak_letters_mn(text):
+    """«а» үсгээр -> ", ааа, үсгээр": ганц үсгийг сунгаж, богино зогсолттой уншина."""
+    rep = lambda m: " ... " + _letter_name(m.group(1)) + ", "
+    text = _QUOTED_LETTER.sub(rep, text)
+    text = _BARE_LETTER.sub(rep, text)
+    text = _SUFFIX_LETTER.sub(lambda m: " ... " + _letter_name(m.group(1)) + ", үсгээр", text)
+    return re.sub(r",\s*,", ",", text)
+
+
 def clean_for_speech(text, teacher=False):
     """Markdown, emoji болон багшийн горимд англи үгийн араас бичсэн кирилл дуудлагыг (хэлоу) хасна."""
     t = re.sub(r"[*_`#>|]", " ", text)
     t = re.sub(r"https?://\S+", " ", t)
     if re.search(r"[а-яёөүА-ЯЁӨҮ]", t):
-        t = speak_numbers_mn(t)
+        t = speak_numbers_mn(speak_letters_mn(t))
     if teacher:
         t = re.sub(r"([A-Za-z][A-Za-z'’\- ]*)\s*\(([^()A-Za-z]*[а-яёөүА-ЯЁӨҮ][^()A-Za-z]*)\)", r"\1", t)
     t = re.sub(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]", " ", t)

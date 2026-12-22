@@ -29,7 +29,7 @@ from datetime import datetime, timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "12.9"
+APP_VERSION = "13.0"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -521,6 +521,8 @@ class JarvisApp:
         self.file_candidates = []  # сүүлд олдсон файлууд ("2-р файлыг унш")
         self.last_found = None  # сүүлд хайж олсон файл/хавтас
         self.skills = jarvis_skills.SkillManager(DATA_DIR)  # сурсан чадварууд (data/skills)
+        self.brain = None  # "Тархи" цонх (jarvis_brain.BrainView)
+        self._wire_brain()
         self.project = None  # код горимын төслийн хавтас
         self.project_files = []
         self.project_map = ""
@@ -596,7 +598,8 @@ class JarvisApp:
             ("📁  Файл хайх", self.find_file),
             ("📄  Файл уншуулах", self.read_file_dialog),
             ("💻  Код горим (төсөл)", self.code_mode_dialog),
-            ("🧠  Сурсан чадварууд", lambda: threading.Thread(target=self.list_skills, daemon=True).start()),
+            ("🧠  Тархи (чадварууд)", self.open_brain),
+            ("📋  Сурсан чадварууд", lambda: threading.Thread(target=self.list_skills, daemon=True).start()),
             ("🗂  Хавтас цэгцлэх", self.organize_folder),
             ("🖥  Программ нээх", self.open_program_dialog),
             ("⚙  Тохиргоо", self.settings),
@@ -1031,6 +1034,8 @@ class JarvisApp:
         return [w for w in words if w not in self.TOPIC_FILLER]
 
     def office_task(self, command, kind):
+        self.brain_flash("office")
+        self.brain_flash("prog:excel" if "excel" in str(kind).lower() else "prog:word")
         self.last_app = kind
         office = self._get_office()
         c = command.lower()
@@ -1317,9 +1322,60 @@ class JarvisApp:
             self.ui(lambda: self.set_hud("idle"))
             self.reply(f"Уучлаарай, алдаа гарлаа: {type(e).__name__}: {e}. Хөгжлийн тайланд тэмдэглэлээ.")
 
+    # ---------- Тархи: чадвар бүр нэг гэрлийн цэг ----------
+    BRAIN_WORDS = ["тархи!", "тархиа!", "тархийг!", "tarhi!", "tarhiaa!", "tarhiig!", "tarkhi!", "tarkhiaa!", "brain!"]
+    BRAIN_SHOW = ["харуул", "haruul", "нээ!", "нээгээд", "nee!", "neegeed", "neech", "show", "open"]
+    BRAIN_HOOKS = {  # метод -> асаах цэгүүд
+        "ask_ai": ("chat", "prog:ai"), "start_voice": ("voice", "prog:mic"), "search_web": ("web", "prog:chrome"),
+        "find_file": ("files", "prog:explorer"), "find_files": ("files", "prog:explorer"), "read_file": ("read",),
+        "calendar_task": ("calendar", "prog:calendar"), "check_update": ("update", "prog:github"),
+        "code_chat": ("code", "prog:vscode"), "test_project": ("test", "prog:vscode"),
+        "sketchup_task": ("sketchup", "prog:sketchup"), "house_plan_task": ("sketchup", "prog:sketchup"),
+        "blender_task": ("blender", "prog:blender"), "learn_skill": ("learn",), "start_dictation": ("office", "prog:word"),
+        "open_program_dialog": ("apps",),
+    }
+
+    def _wire_brain(self):
+        """Чадвар ажиллах бүрт тархины харгалзах цэгийг асаана (тархи нээлттэй үед л)."""
+        for name, keys in self.BRAIN_HOOKS.items():
+            fn = getattr(self, name, None)
+            if not callable(fn):
+                continue
+
+            def wrapped(*a, _fn=fn, _keys=keys, **kw):
+                for k in _keys:
+                    self.brain_flash(k)
+                return _fn(*a, **kw)
+            setattr(self, name, wrapped)
+
+    def brain_flash(self, key):
+        if self.brain is not None:
+            self.ui(lambda: self.brain and self.brain.flash(key))
+
+    def open_brain(self):
+        def build():
+            if self.brain is not None:
+                try:
+                    self.brain.win.deiconify()
+                    self.brain.win.lift()
+                    return
+                except Exception:
+                    self.brain = None
+            import jarvis_brain
+
+            def closed():
+                self.brain = None
+            self.brain = jarvis_brain.BrainView(self.root, self.skills.all(), on_close=closed)
+        self.ui(build)
+
     def _handle_command(self, command):
         command = self.normalize_slang(command.strip())
         c = command.lower().strip()
+        if self._has(c, self.BRAIN_WORDS) and (len(re.findall(r"\w+", c)) <= 2 or self._has(c, self.BRAIN_SHOW)):
+            self.open_brain()
+            self.reply("Миний тархи. Цэг бүр нэг чадвар: ногоон нь суурь чадвар, шар нь сурсан чадвар, "
+                       "цайвар цэнхэр нь холбогдсон программ. Шинэ чадвар сурах бүрт нэг цэг нэмэгдэнэ.")
+            return
         if self.awaiting_topic:
             kind, self.awaiting_topic = self.awaiting_topic, None
             if not self._has(c, ["болих", "boli", "cancel", "цуцал", "tsutsal"]):
@@ -2031,6 +2087,8 @@ class JarvisApp:
             self.reply("За, энэ чадварыг хадгалсангүй.")
             return None
         meta = self.skills.save(meta, code, approved=True)
+        if self.brain is not None:
+            self.ui(lambda m=dict(meta): self.brain and self.brain.add_skill(m))
         return meta
 
     def learn_skill(self, command, what=None):
@@ -2056,6 +2114,7 @@ class JarvisApp:
                 return
             self.skills.save(meta, code, approved=True)
         self.ui(lambda: self.set_hud("thinking"))
+        self.brain_flash("skill:" + slug)
         err = self.skills.run(slug, SkillAPI(self, slug), command)
         self.ui(lambda: self.set_hud("idle"))
         if err:
@@ -2092,6 +2151,8 @@ class JarvisApp:
             return
         if self.ask_yes_no("JARVIS - Чадвар устгах", f"\"{sk.get('title')}\" чадварыг бүр мөсөн устгах уу?"):
             self.skills.delete(sk["slug"])
+            if self.brain is not None:
+                self.ui(lambda s=sk["slug"]: self.brain and self.brain.remove_skill(s))
             self.reply(f"\"{sk.get('title')}\" чадварыг устгалаа.")
         else:
             self.reply("Устгасангүй.")
