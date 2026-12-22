@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "12.1"
+APP_VERSION = "12.2"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -1390,13 +1390,15 @@ class JarvisApp:
             return
         # Сурсан чадварууд (skill)
         if self._skill_word(c):
-            if has(["жагс", "jagsa", "haruul", "харуул", "list", "ямар ямар", "yamar yamar", "show"]):
+            # Дараалал чухал: "tsag agaar haruuldag skill sur" нь "haruul"-ыг агуулдаг ч СУРАХ команд.
+            if has(["ямар ямар", "yamar yamar", "skilluudaa", "чадваруудаа", "chadvaruudaa", "list skills", "my skills"]) or (
+                    has(self.SKILL_LIST_WORDS) and not has(self.LEARN_WORDS)):
                 self.list_skills()
                 return
             if has(["устга", "ustga", "delete", "remove", "арилга", "arilga"]):
                 self.delete_skill(command)
                 return
-            if has(["сайжруул", "saijruul", "sayjruul", "зас!", "zas!", "засаад", "zasaad", "improve", "fix", "өөрчил",
+            if has(["сайжруул", "saijruul", "sayjruul", "зас!", "zas!", "засаад", "zasaad", "improve", "fix!", "өөрчил",
                     "oorchil", "uurchil"]):
                 self.improve_skill(command)
                 return
@@ -1907,8 +1909,12 @@ class JarvisApp:
 
     # ---------- Шинэ чадвар (skill) сурах ----------
     SKILL_WORDS = ["skill", "скилл", "skil!", "skilluud", "skilliig", "чадвар", "chadvar", "chadwar", "ur chadvar"]
-    LEARN_WORDS = ["сур", "sur!", "surch", "surah", "surna", "surаад", "suraad", "learn", "заа", "zaa", "nem!", "нэм",
-                   "hiij sur", "hiij surch"]
+    LEARN_WORDS = ["сур!", "сураад", "сурч", "сурах", "сураарай", "сураач", "sur!", "surch", "surah!", "surna!", "suraad",
+                   "suraarai", "suraach", "surooroi", "learn", "заа!", "zaa!", "заагаад", "zaagaad", "nem!", "нэм!", "nemeerei",
+                   "нэмээрэй", "hiij sur", "hiij surch"]
+    # Бүтэн үгээр л тааруулна: "haruuldag" (харуулдаг) нь жагсаалт харуулах команд биш
+    SKILL_LIST_WORDS = ["харуул!", "харуулаач!", "харуулаарай!", "haruul!", "haruulaach!", "haruulaarai!", "haruulaad!",
+                        "haruuldaa!", "jagsaa!", "jagsaalt", "жагсаа!", "жагсаалт", "list!", "show!"]
     CAPABILITY_Q = ["чадах уу", "chadah uu", "chadah yu", "chadna uu", "boloh uu", "болох уу", "herhen", "хэрхэн",
                     "yaaj", "яаж", "can you", "how do", "how to"]
 
