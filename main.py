@@ -38,7 +38,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "15.4"
+APP_VERSION = "15.5"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -198,7 +198,7 @@ ASSISTANT_PROMPT = (
     "Do not use Markdown, lists or emojis in chat replies. "
     "Things JARVIS can do on this PC when the user gives a command (not a question): open Notepad, Calculator, Paint, "
     "File Explorer, Chrome, Blender, AutoCAD, SketchUp, Photoshop; search the web on Google; find and open files and "
-    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
+    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last house plan in Blender Cycles (preview, then final on request). IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
     "script. If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
@@ -1904,6 +1904,10 @@ class JarvisApp:
                 and not has(["paint", "пэйнт"]) and not self._is_capability_question(c):
             threading.Thread(target=self.image_enhance, args=(command,), daemon=True).start()
             return
+        if has(["рендер", "render", "rendr", "рэндэр", "archviz", "архитектурын зураг", "arhitektur"]) and \
+                not self._is_capability_question(c):
+            threading.Thread(target=self.arch_render, args=(command,), daemon=True).start()
+            return
         m_py = self.PY_RUN_RE.search(command)
         if m_py and not self._is_capability_question(c):
             threading.Thread(target=self.python_run, args=(m_py.group("n").strip(), bool(self._has(c, self.PY_FIX))),
@@ -2834,6 +2838,87 @@ class JarvisApp:
             self.reply(f"{label} дээрх өөрчлөлтийг буцаалаа.{note}")
         except Exception as e:
             self.reply(f"Буцааж чадсангүй: {e}")
+
+    def arch_render(self, command, quality=None):
+        """Blender + Cycles архитектурын рендер: сүүлийн байшингийн план (эсвэл шинэ) → эхлээд түргэн зураг →
+        зөвшөөрвөл эцсийн чанар. Өдөр / орой / өвөл, булангаас / урдаас."""
+        if self.persona == "kiti":
+            self.reply("Үүнийг томчууд хийдэг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно.")
+            return
+        c = command.lower()
+        has = lambda kws: self._has(c, kws)
+        preset = "evening" if has(["орой", "oroi", "evening", "үдэш", "udesh", "шөнө", "shono", "night"]) else \
+            "winter" if has(["өвөл", "uvul", "ovol", "winter", "цас", "tsas", "snow"]) else "day"
+        view = "front" if has(["урдаас", "urdaas", "front", "нүүр тал", "nuur tal"]) else "corner"
+        quality = quality or ("final" if has(["эцсийн", "etssiin", "final", "өндөр чанар", "undur chanar", "ondor chanar",
+                                             "бүрэн", "buren"]) else "preview")
+        blender = self._find_program("blender")
+        if not blender:
+            self.reply("Blender олдсонгүй. Тохиргоонд blender.exe-ийн замыг оруулаарай эсвэл blender.org-оос суулгаарай.")
+            return
+        pdir = DATA_DIR / "sketchup_plans"
+        plans = sorted(pdir.glob("house_*.json"), key=lambda p: p.stat().st_mtime) if pdir.exists() else []
+        new_words = has(["шинэ", "shine", "new"]) or has(["давхар", "davhar", "дээвэр", "deever", "өрөө", "uruu", "м2"])
+        if plans and not new_words:
+            plan_path = plans[-1]
+            plan = json.loads(plan_path.read_text(encoding="utf-8"))
+            src = f"сүүлд гаргасан план ({plan_path.stem})"
+        else:
+            self.reply("Байшингийн планыг гаргаж байна...")
+            plan = self._ai_plan(command) if self._ai_attempts(False) else None
+            if plan is None:
+                p = jarvis_sketchup.parse_house(command)
+                plan = jarvis_plan.default_plan(p["floors"], p["w"], p["d"], p["roof"])
+            pdir.mkdir(exist_ok=True)
+            plan_path = pdir / f"house_{datetime.now():%Y%m%d_%H%M%S}.json"
+            plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+            src = "шинэ план"
+        out_dir = Path.home() / "Pictures" / "JARVIS" / "render"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out = out_dir / f"render_{preset}_{quality}_{datetime.now():%Y%m%d_%H%M%S}.png"
+        names = {"day": "өдрийн", "evening": "оройн", "winter": "өвлийн"}
+        self.reply(f"{names[preset].capitalize()} {'эцсийн' if quality == 'final' else 'түргэн'} рендер эхэллээ "
+                   f"({src}). {'Хэдэн минут' if quality == 'preview' else '10-30 минут'} болно, JARVIS-ийг ашиглаж болно.")
+        script = BASE_DIR / "blender" / "jarvis_archviz.py"
+        cmd = [blender, "-b", "--factory-startup", "-P", str(script), "--", str(plan_path), str(out), preset, quality, view]
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        t0 = time.time()
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=flags,
+                                    text=True, encoding="utf-8", errors="replace")
+            last, tail, device = 0, [], "?"
+            for line in proc.stdout:
+                tail = (tail + [line.rstrip()])[-30:]
+                if "JARVIS_ARCHVIZ device=" in line:
+                    device = line.split("device=")[1].split()[0]
+                m = re.search(r"Sample (\d+)/(\d+)", line)
+                if m and time.time() - last > 20:
+                    last = time.time()
+                    self.ui(lambda m=m: self.set_status(f"Рендер: {m.group(1)}/{m.group(2)}")
+                            if hasattr(self, "set_status") else None)
+                if time.time() - t0 > (900 if quality == "preview" else 5400):
+                    proc.kill()
+                    self.reply("Рендер хэт удаан байсан тул зогсоолоо.")
+                    return
+            proc.wait()
+        except Exception as e:
+            log(f"render error: {e!r}")
+            self.reply(f"Blender-ийг ажиллуулж чадсангүй: {e}")
+            return
+        if proc.returncode != 0 or not out.exists():
+            log("render failed:\n" + "\n".join(tail))
+            self.reply("Рендер амжилтгүй боллоо. Дэлгэрэнгүйг data\\jarvis.log-оос харна уу.")
+            return
+        mins = (time.time() - t0) / 60
+        try:
+            os.startfile(str(out))
+        except Exception:
+            pass
+        self.last_found = str(out)
+        self.reply(f"Рендер бэлэн ({mins:.1f} минут, {'видео карт' if device == 'GPU' else 'процессор'}): {out}")
+        if quality == "preview" and self.ask_yes_no("JARVIS - рендер", "Түргэн рендер бэлэн боллоо. Эцсийн өндөр чанартай "
+                                                    "(1920×1080) рендер хийх үү? 10-30 минут болно."):
+            self.arch_render(command + " final", quality="final")
 
     def image_enhance(self, command):
         """Photoshop-д нээлттэй эсвэл нэрлэсэн зургийг сайжруулж ШИНЭ файл болгоно (эхэд нь хүрэхгүй)."""
