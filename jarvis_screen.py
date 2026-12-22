@@ -60,7 +60,7 @@ PROGRAMS = {
     "word": (["winword.exe"], ["word"]), "ворд": (["winword.exe"], ["word"]),
     "excel": (["excel.exe"], ["excel"]), "эксел": (["excel.exe"], ["excel"]),
     "chrome": (["chrome.exe"], ["chrome"]), "хром": (["chrome.exe"], ["chrome"]), "edge": (["msedge.exe"], ["edge"]),
-    "sketchup": (["sketchup.exe"], ["sketchup"]), "скетчап": (["sketchup.exe"], ["sketchup"]),
+    "enscape": ([], ["enscape"]), "sketchup": (["sketchup.exe"], ["sketchup"]), "скетчап": (["sketchup.exe"], ["sketchup"]),
     "blender": (["blender.exe"], ["blender"]), "блендер": (["blender.exe"], ["blender"]),
     "explorer": (["explorer.exe"], ["file explorer"]), "photoshop": (["photoshop.exe"], ["photoshop"]),
     "calculator": (["calculatorapp.exe", "calc.exe"], ["calculator", "тооны машин"]),

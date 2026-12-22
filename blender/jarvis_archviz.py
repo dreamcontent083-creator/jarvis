@@ -436,6 +436,127 @@ def build(plan, preset="day", view="corner"):
     return P
 
 
+# ---------------------------------------------------------------- SketchUp-ийн загвар (OBJ)
+GLASS_RE = ("glass", "glaz", "window", "шил", "цонх", "water", "ус")
+METAL_RE = ("metal", "steel", "alum", "төмөр", "ган", "хүрээ", "frame")
+
+
+def import_obj(path):
+    before = set(bpy.data.objects)
+    try:
+        bpy.ops.wm.obj_import(filepath=path, forward_axis="Y", up_axis="Z")
+    except AttributeError:
+        bpy.ops.import_scene.obj(filepath=path, axis_forward="Y", axis_up="Z")
+    return [o for o in bpy.data.objects if o not in before]
+
+
+def tune_materials(names):
+    """OBJ-оос ирсэн материалыг бодит болгоно: шил тунгалаг, металл гялгар, бусад нь бүдэг."""
+    for m in bpy.data.materials:
+        if not m.use_nodes:
+            continue
+        bsdf = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if bsdf is None:
+            continue
+        label = (names.get(m.name.split(".")[0], "") + " " + m.name).lower()
+        alpha = bsdf.inputs["Alpha"].default_value
+        if alpha < 0.9 or any(k in label for k in GLASS_RE):
+            bsdf.inputs["Alpha"].default_value = 1.0
+            bsdf.inputs["Transmission Weight"].default_value = 1.0
+            bsdf.inputs["Roughness"].default_value = 0.02
+            bsdf.inputs["IOR"].default_value = 1.45
+            for link in list(m.node_tree.links):
+                if link.to_socket == bsdf.inputs["Alpha"]:
+                    m.node_tree.links.remove(link)
+        elif any(k in label for k in METAL_RE):
+            bsdf.inputs["Metallic"].default_value = 0.8
+            bsdf.inputs["Roughness"].default_value = 0.3
+        else:
+            bsdf.inputs["Metallic"].default_value = 0.0
+            bsdf.inputs["Roughness"].default_value = 0.6
+        try:
+            bsdf.inputs["Specular IOR Level"].default_value = 0.4
+        except KeyError:
+            pass
+
+
+def model_bounds(objs, focus=False):
+    """Загварын хүрээ. focus=True үед газрын том хавтгайг (хэвтээ, хамгийн доод түвшинд) тооцохгүй - камерыг
+    барилга руу чиглүүлэхэд."""
+    from mathutils import Vector
+    lo, hi = Vector((1e9, 1e9, 1e9)), Vector((-1e9, -1e9, -1e9))
+    meshes = [o for o in objs if o.type == "MESH"]
+    zmin = min(((o.matrix_world @ v.co).z for o in meshes for v in o.data.vertices), default=0.0)
+    for o in meshes:
+        mw = o.matrix_world
+        for poly in o.data.polygons:
+            pts = [mw @ o.data.vertices[i].co for i in poly.vertices]
+            if focus and abs(poly.normal.z) > 0.95 and max(p.z for p in pts) < zmin + 0.3:
+                continue
+            for w in pts:
+                lo = Vector(map(min, lo, w))
+                hi = Vector(map(max, hi, w))
+    if lo.x > hi.x:
+        return model_bounds(objs) if focus else (Vector((0, 0, 0)), Vector((1, 1, 1)))
+    return lo, hi
+
+
+def model_camera(view_data, lo, hi, view, aspect=16 / 9):
+    from mathutils import Vector
+    cam = bpy.data.cameras.new("Камер")
+    cam.sensor_width = 36
+    ob = bpy.data.objects.new("Камер", cam)
+    bpy.context.scene.collection.objects.link(ob)
+    bpy.context.scene.camera = ob
+    if view == "sketchup" and view_data.get("perspective") and view_data.get("fov"):
+        eye, target = Vector(view_data["eye"]), Vector(view_data["target"])
+        ob.location = eye
+        ob.rotation_euler = (target - eye).to_track_quat("-Z", "Y").to_euler()
+        fov = math.radians(view_data["fov"])
+        if view_data.get("fov_is_height", True):
+            fov = 2 * math.atan(math.tan(fov / 2) * aspect)  # хэвтээ өнцөг болгоно
+        cam.angle = min(max(fov, math.radians(20)), math.radians(120))
+        return ob
+    size = hi - lo
+    center = (lo + hi) / 2
+    cam.lens = 24
+    yaw = 0.0 if view == "front" else math.radians(-32)
+    hfov = 2 * math.atan(cam.sensor_width / (2 * cam.lens))
+    span = max(size.x * abs(math.cos(yaw)) + size.y * abs(math.sin(yaw)), size.z * aspect * 1.1, 1.0)
+    dist = (span * 0.72) / math.tan(hfov / 2) + max(size.x, size.y) * 0.5
+    eye_h = lo.z + min(1.6, max(size.z * 0.5, 1.0)) if size.z < 30 else lo.z + size.z * 0.3
+    ob.location = (center.x + math.sin(yaw) * dist, center.y - math.cos(yaw) * dist, eye_h)
+    ob.rotation_euler = (math.radians(90), 0, yaw)
+    vfov_half = math.atan((cam.sensor_width / aspect) / (2 * cam.lens))
+    mid = lo.z + size.z * 0.45
+    cam.shift_y = max(-0.2, min(0.35, ((mid - eye_h) / dist) / (2 * math.tan(vfov_half))))
+    return ob
+
+
+def build_model(view_path, preset="day", view="sketchup"):
+    clear()
+    with open(view_path, encoding="utf-8") as f:
+        vd = json.load(f)
+    P = dict(PRESETS.get(preset, PRESETS["day"]))
+    objs = import_obj(os.path.join(os.path.dirname(view_path), "model.obj"))
+    tune_materials(vd.get("materials") or {})
+    lo, hi = model_bounds(objs)
+    size = hi - lo
+    big = max(size.x, size.y, 10.0)
+    M = materials(P)
+    box("Газар", lo.x - big * 3, lo.y - big * 3, lo.z - 0.06, size.x + big * 6, size.y + big * 6, 0.05, M["ground"])
+    sun = vd.get("sun")
+    if preset == "day" and sun and sun[2] > 0.15:
+        P["sun_elev"] = math.degrees(math.asin(max(-1.0, min(1.0, sun[2]))))
+        P["sun_rot"] = math.degrees(math.atan2(sun[1], sun[0]))
+    world(P)
+    flo, fhi = model_bounds(objs, focus=True)
+    flo.z = lo.z
+    model_camera(vd, flo, fhi, view)
+    print(f"JARVIS_ARCHVIZ model faces={vd.get('faces')} size={tuple(round(v, 1) for v in size)}", flush=True)
+    return P
+
+
 def main(argv):
     plan_path, out = argv[0], argv[1]
     preset = argv[2] if len(argv) > 2 else "day"
@@ -443,7 +564,10 @@ def main(argv):
     view = argv[4] if len(argv) > 4 else "corner"
     with open(plan_path, encoding="utf-8") as f:
         plan = json.load(f)
-    P = build(plan, preset, view)
+    if "eye" in plan and "faces" in plan:  # SketchUp-аас гаргасан загвар
+        P = build_model(plan_path, preset, view)
+    else:
+        P = build(plan, preset, "front" if view == "front" else "corner")
     device = setup_render(quality, P)
     bpy.context.scene.render.filepath = out
     print(f"JARVIS_ARCHVIZ device={device} preset={preset} quality={quality}", flush=True)

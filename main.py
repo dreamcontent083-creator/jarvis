@@ -28,6 +28,7 @@ import jarvis_paint
 import jarvis_officeedit
 import jarvis_image
 import jarvis_tales
+import jarvis_sumat
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -39,7 +40,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "15.6"
+APP_VERSION = "15.7"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -199,7 +200,7 @@ ASSISTANT_PROMPT = (
     "Do not use Markdown, lists or emojis in chat replies. "
     "Things JARVIS can do on this PC when the user gives a command (not a question): open Notepad, Calculator, Paint, "
     "File Explorer, Chrome, Blender, AutoCAD, SketchUp, Photoshop; search the web on Google; find and open files and "
-    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last house plan in Blender Cycles (preview, then final on request). IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
+    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last house plan in Blender Cycles (preview, then final on request). IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). SKETCHUP MATERIALS + ENSCAPE: 'sketchup deer material og' gives realistic materials (brick, wood, concrete, glass...) to the user's open SketchUp model after showing the list (backup copy, one Ctrl+Z undoes); 'enscape render hii' presses Render Image in the open Enscape window; 'sketchup-iin modeliig blender-eer render hii' renders the open SketchUp model in Blender from the current view. SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
     "script. If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
@@ -1908,8 +1909,16 @@ class JarvisApp:
                 and not has(["paint", "пэйнт"]) and not self._is_capability_question(c):
             threading.Thread(target=self.image_enhance, args=(command,), daemon=True).start()
             return
-        if has(["рендер", "render", "rendr", "рэндэр", "archviz", "архитектурын зураг", "arhitektur"]) and \
-                not self._is_capability_question(c):
+        su_words = self.SKETCHUP_WORDS + ["sketch!", "скетч!", "skech!"]
+        render_words = ["рендер", "render", "rendr", "рэндэр", "archviz", "архитектурын зураг", "arhitektur"]
+        if has(["материал", "material", "матерал", "materal"]) and (has(su_words) or has(self.ENSCAPE_WORDS) or (
+                self.last_app == "sketchup")) and not self._is_capability_question(c):
+            threading.Thread(target=self.sketchup_material, args=(command, has(render_words)), daemon=True).start()
+            return
+        if has(render_words) and (has(su_words) or has(self.ENSCAPE_WORDS)) and not self._is_capability_question(c):
+            threading.Thread(target=self.sketchup_render, args=(command,), daemon=True).start()
+            return
+        if has(render_words) and not self._is_capability_question(c):
             threading.Thread(target=self.arch_render, args=(command,), daemon=True).start()
             return
         m_py = self.PY_RUN_RE.search(command)
@@ -2851,7 +2860,166 @@ class JarvisApp:
         except Exception as e:
             self.reply(f"Буцааж чадсангүй: {e}")
 
-    def arch_render(self, command, quality=None):
+    # ---------- SketchUp загвар: материал + Enscape / Blender рендер ----------
+    ENSCAPE_WORDS = ["enscape", "энскейп", "энскэйп", "enskeip", "enscap", "enskape", "ensceip"]
+    SU_MAT_RB = BASE_DIR / "sketchup" / "jarvis_su_material.rb"
+
+    def _su_bridge(self, command):
+        """Нээлттэй SketchUp-тай холбогдоно. Bridge хавтас эсвэл None."""
+        setup = self._sketchup_setup(command)
+        if not setup:
+            return None
+        exe, bridge = setup
+        if not jarvis_system.is_running("sketchup"):
+            self.reply("SketchUp нээгдээгүй байна. Загвараа SketchUp-д нээгээд дахин хэлээрэй.")
+            return None
+        if not self._sketchup_ready(exe, bridge, command):
+            return None
+        self.last_app = "sketchup"
+        return bridge
+
+    def _su_call(self, bridge, call, out, timeout=120):
+        """jarvis_su_material.rb-ийн функцийг SketchUp дотор ажиллуулна. (ok, data|алдаа)."""
+        rb = self.SU_MAT_RB.as_posix().replace("'", "\\'")
+        script = f"load '{rb}'\nJarvisMat.{call}\n"
+        try:
+            Path(out).unlink()
+        except OSError:
+            pass
+        res = jarvis_sketchup.send(bridge, script, timeout=timeout)
+        if res is None:
+            return False, "SketchUp хариу өгсөнгүй (завгүй эсвэл цонх асуулт гаргасан байж магадгүй)."
+        if not res.get("ok"):
+            log(f"sketchup mat error: {res}")
+            return False, f"SketchUp алдаа: {res.get('error', '')[:200]}"
+        try:
+            return True, json.loads(Path(out).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            return False, f"SketchUp-ийн үр дүнг уншиж чадсангүй: {e}"
+
+    @staticmethod
+    def _rb_str(path):
+        return "'" + Path(path).as_posix().replace("\\", "/").replace("'", "\\'") + "'"
+
+    def sketchup_material(self, command, then_render=False):
+        """Нээлттэй SketchUp загварт бодит материал онооно (Enscape шууд ашиглана). Нөөц хуулбар + нэг undo."""
+        if self.persona == "kiti":
+            self.reply("Үүнийг томчууд хийдэг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно.")
+            return
+        bridge = self._su_bridge(command)
+        if not bridge:
+            return
+        self.reply("SketchUp загварын материал, group-уудыг уншиж байна...")
+        work = DATA_DIR / "sketchup_material"
+        work.mkdir(exist_ok=True)
+        out = work / "survey.json"
+        ok, data = self._su_call(bridge, f"survey({self._rb_str(out)})", out)
+        if not ok:
+            self.reply(data)
+            return
+        units = [u for u in data.get("units", []) if u.get("faces")]
+        if not units:
+            self.reply("Нээлттэй загварт гадаргуу (face) олдсонгүй. Загвараа нээсэн эсэхээ шалгаарай.")
+            return
+        mapping = None
+        if self._ai_attempts(False) and self.ask_yes_no(
+                "JARVIS - материал", f"\"{data.get('title') or 'Нэргүй'}\" загварын {len(units)} хэсгийн НЭР, талбай, "
+                "чиглэлийг (геометр биш) AI руу илгээж ямар материал тохирохыг санал болгуулах уу?\n\n"
+                "Үгүй гэвэл би нэр, хэлбэрээр нь өөрөө таана."):
+            self.reply("Материалын санал гаргаж байна...")
+            try:
+                prompt = (f"User request: {command}\nModel size (m): {data.get('size_m')}\n"
+                          f"Units (data): {json.dumps(units, ensure_ascii=False)}")
+                mapping = jarvis_sumat.parse_ai(self.ask_ai(prompt, system=jarvis_sumat.PROMPT), units)
+            except Exception as e:
+                log(f"sumat ai: {e!r}")
+                mapping = None
+        if mapping is None:
+            mapping = {u["key"]: jarvis_sumat.guess(u) for u in units}
+        lines = jarvis_sumat.describe(units, mapping)
+        if not lines:
+            self.reply("Өөрчлөх материал олдсонгүй (бүгд аль хэдийн бэлтгэл зурагтай байна).")
+            return
+        shown = "\n".join(lines[:25]) + (f"\n... бас {len(lines) - 25}" if len(lines) > 25 else "")
+        if not self.ask_yes_no("JARVIS - материал", f"Дараах материалыг өгөх үү?\n\n{shown}\n\n"
+                               "Өмнө нь загварын нөөц хуулбарыг хадгална. SketchUp-д Ctrl+Z нэг дарахад бүгд буцна."):
+            self.reply("За, материал өгсөнгүй. Загвар хэвээрээ.")
+            return
+        try:
+            items = jarvis_sumat.build_items(units, mapping, DATA_DIR / "su_textures")
+        except Exception as e:
+            self.reply(f"Материалын зураг бэлтгэж чадсангүй: {e}")
+            return
+        plan = work / "plan.json"
+        plan.write_text(json.dumps({"items": items, "backup_dir": str(DATA_DIR / "sketchup_backups")},
+                                   ensure_ascii=False), encoding="utf-8")
+        res_path = work / "result.json"
+        ok, res = self._su_call(bridge, f"apply({self._rb_str(plan)}, {self._rb_str(res_path)})", res_path, timeout=300)
+        if not ok:
+            self.reply(res + " Загвар өөрчлөгдөөгүй (алдаа гарвал бүгд буцдаг).")
+            return
+        backup = res.get("backup")
+        note = (f"Нөөц хуулбар: {backup}" if backup else
+                "Таны SketchUp хувилбар нөөц хуулбар гаргах боломжгүй тул Ctrl+Z-ээр буцаана уу.")
+        self.reply(f"{res.get('changed', 0)} гадаргуу/объектод материал өглөө ({len(items)} төрөл). Ctrl+Z нэг дарвал "
+                   f"бүгд буцна. {note}\nEnscape нээлттэй бол шинэ материал шууд харагдана.")
+        if then_render:
+            self.sketchup_render(command)
+
+    def sketchup_render(self, command):
+        """SketchUp-ийн загварыг рендерлэнэ: Enscape нээлттэй бол түүгээр, эс бөгөөс Blender-ээр."""
+        if self.persona == "kiti":
+            self.reply("Үүнийг томчууд хийдэг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно.")
+            return
+        c = command.lower()
+        want_blender = self._has(c, ["blender", "блендер"])
+        if not want_blender and self.screen is not None:
+            if self.enscape_render(command, quiet_missing=not self._has(c, self.ENSCAPE_WORDS)):
+                return
+            if self._has(c, self.ENSCAPE_WORDS):
+                return
+        bridge = self._su_bridge(command)
+        if not bridge:
+            return
+        self.reply("SketchUp-ийн загварыг Blender рүү гаргаж байна (загварт хүрэхгүй)...")
+        out_dir = DATA_DIR / "su_export" / datetime.now().strftime("%Y%m%d_%H%M%S")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        ok, data = self._su_call(bridge, f"export_obj({self._rb_str(out_dir)})", out_dir / "view.json", timeout=600)
+        if not ok:
+            self.reply(data)
+            return
+        if not data.get("faces"):
+            self.reply("Загварт харагдах гадаргуу олдсонгүй.")
+            return
+        self.arch_render(command, model_dir=out_dir)
+
+    def enscape_render(self, command, quiet_missing=False):
+        """Enscape-ийн цонхонд "Render Image" товчийг дарна. Enscape-д гадны API байхгүй тул товчийг нэрээр нь олж дарна."""
+        try:
+            h = self.screen.call(lambda b: b.program_window("enscape"))
+        except Exception as e:
+            log(f"enscape find: {e!r}")
+            h = None
+        if not h:
+            if not quiet_missing:
+                self.reply("Enscape-ийн цонх нээгдээгүй байна. SketchUp дээр Enscape-ийн \"Start Enscape\" товчийг нэг "
+                           "дараад, цонх нь нээгдсэний дараа \"enscape render hii\" гэж хэлээрэй.")
+            return False
+        for target in ("Render Image", "Render image", "Screenshot", "Capture"):
+            ok, text = self.screen.do({"action": "click", "target": target, "program": "enscape"})
+            log(f"enscape click {target}: {ok} {text}")
+            if ok:
+                self.reply("Enscape-д \"Render Image\" дарлаа. Хадгалах цонх гарвал нэр өгөөд хадгална уу. Enscape "
+                           "зургийг өөрийн тохиргооны хавтсанд хадгална.")
+                return True
+            if "олдсонгүй. Эхлээд" in text:
+                break
+        self.reply("Enscape-ийн цонхноос рендерийн товчийг олж чадсангүй. Enscape-ийн цонхны дээд хэсэгт байгаа "
+                   "\"Render Image\" (камерын дүрс) товчийг өөрөө дарна уу. Хүсвэл \"sketchup-iin modeliig blender-eer "
+                   "render hii\" гэвэл би Blender-ээр рендерлэнэ.")
+        return True
+
+    def arch_render(self, command, quality=None, model_dir=None):
         """Blender + Cycles архитектурын рендер: сүүлийн байшингийн план (эсвэл шинэ) → эхлээд түргэн зураг →
         зөвшөөрвөл эцсийн чанар. Өдөр / орой / өвөл, булангаас / урдаас."""
         if self.persona == "kiti":
@@ -2862,6 +3030,8 @@ class JarvisApp:
         preset = "evening" if has(["орой", "oroi", "evening", "үдэш", "udesh", "шөнө", "shono", "night"]) else \
             "winter" if has(["өвөл", "uvul", "ovol", "winter", "цас", "tsas", "snow"]) else "day"
         view = "front" if has(["урдаас", "urdaas", "front", "нүүр тал", "nuur tal"]) else "corner"
+        if model_dir and view == "corner" and not has(["булан", "bulan", "corner"]):
+            view = "sketchup"  # SketchUp-д харж буй өнцгөөрөө
         quality = quality or ("final" if has(["эцсийн", "etssiin", "final", "өндөр чанар", "undur chanar", "ondor chanar",
                                              "бүрэн", "buren"]) else "preview")
         blender = self._find_program("blender")
@@ -2870,8 +3040,13 @@ class JarvisApp:
             return
         pdir = DATA_DIR / "sketchup_plans"
         plans = sorted(pdir.glob("house_*.json"), key=lambda p: p.stat().st_mtime) if pdir.exists() else []
+        if model_dir:
+            plans = []
         new_words = has(["шинэ", "shine", "new"]) or has(["давхар", "davhar", "дээвэр", "deever", "өрөө", "uruu", "м2"])
-        if plans and not new_words:
+        if model_dir:
+            plan_path = Path(model_dir) / "view.json"
+            src = "SketchUp-ийн загвар"
+        elif plans and not new_words:
             plan_path = plans[-1]
             plan = json.loads(plan_path.read_text(encoding="utf-8"))
             src = f"сүүлд гаргасан план ({plan_path.stem})"
@@ -2930,7 +3105,7 @@ class JarvisApp:
         self.reply(f"Рендер бэлэн ({mins:.1f} минут, {'видео карт' if device == 'GPU' else 'процессор'}): {out}")
         if quality == "preview" and self.ask_yes_no("JARVIS - рендер", "Түргэн рендер бэлэн боллоо. Эцсийн өндөр чанартай "
                                                     "(1920×1080) рендер хийх үү? 10-30 минут болно."):
-            self.arch_render(command + " final", quality="final")
+            self.arch_render(command + " final", quality="final", model_dir=model_dir)
 
     def image_enhance(self, command):
         """Photoshop-д нээлттэй эсвэл нэрлэсэн зургийг сайжруулж ШИНЭ файл болгоно (эхэд нь хүрэхгүй)."""
