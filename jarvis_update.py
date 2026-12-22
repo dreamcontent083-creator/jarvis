@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 import zipfile
 from datetime import datetime
@@ -25,22 +26,42 @@ def parse_version(text):
     return tuple(int(n) for n in nums[:3]) or (0,)
 
 
-def latest_release(repo, timeout=15):
-    """{'version': '10.1', 'zip_url': ..., 'notes': ..., 'page': ...} эсвэл None."""
+def _get(url, timeout):
+    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "JARVIS-updater"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8", errors="replace")
+
+
+def latest_release(repo, timeout=15, branch="main"):
+    """{'version': '12.1', 'zip_url': ..., 'notes': ..., 'page': ...} эсвэл None.
+    GitHub Release байвал түүнийг, үгүй бол main салбарын main.py доторх APP_VERSION-ийг шалгана."""
     if not re.fullmatch(r"[\w.\-]+/[\w.\-]+", repo or ""):
         raise ValueError("update_repo нь 'owner/name' хэлбэртэй байх ёстой")
-    req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/latest",
-                                 headers={"Accept": "application/vnd.github+json", "User-Agent": "JARVIS-updater"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    zip_url = None
-    for asset in data.get("assets") or []:
-        if str(asset.get("name", "")).lower().endswith(".zip"):
-            zip_url = asset.get("browser_download_url")
-            break
-    zip_url = zip_url or data.get("zipball_url")
-    return {"version": str(data.get("tag_name") or "").lstrip("vV"), "zip_url": zip_url,
-            "notes": str(data.get("body") or "")[:800], "page": data.get("html_url")}
+    try:
+        data = json.loads(_get(f"https://api.github.com/repos/{repo}/releases/latest", timeout))
+        zip_url = None
+        for asset in data.get("assets") or []:
+            if str(asset.get("name", "")).lower().endswith(".zip"):
+                zip_url = asset.get("browser_download_url")
+                break
+        return {"version": str(data.get("tag_name") or "").lstrip("vV"), "zip_url": zip_url or data.get("zipball_url"),
+                "notes": str(data.get("body") or "")[:800], "page": data.get("html_url")}
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+    # Release алга: main салбарын хамгийн сүүлийн кодыг шалгана
+    src = _get(f"https://raw.githubusercontent.com/{repo}/{branch}/main.py", timeout)
+    m = re.search(r'^APP_VERSION\s*=\s*["\']([^"\']+)["\']', src, re.M)
+    if not m:
+        return None
+    notes = ""
+    try:
+        commit = json.loads(_get(f"https://api.github.com/repos/{repo}/commits/{branch}", timeout))
+        notes = str(commit.get("commit", {}).get("message", "")).split("\n\n")[0][:800]
+    except Exception:
+        pass
+    return {"version": m.group(1), "zip_url": f"https://codeload.github.com/{repo}/zip/refs/heads/{branch}",
+            "notes": notes, "page": f"https://github.com/{repo}"}
 
 
 def is_newer(remote, local):
