@@ -31,7 +31,7 @@ from datetime import datetime, timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "14.1"
+APP_VERSION = "14.2"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -944,6 +944,9 @@ class JarvisApp:
         if off:
             self.reply("За, компьютер асахад JARVIS автоматаар асахгүй болголоо.")
         else:
+            if autostart_status()[1] is False and autostart_status()[0]:
+                self.reply(autostart_status_text())
+                return
             self.reply("Боллоо. Компьютер асахад JARVIS нуугдмал асаж, цагны хажууд (tray) суугаад \"Жарвис\" гэж "
                        "дуудахыг сонсоно. Цонхыг нь \"Жарвис нээгд\" гэж хэлэх эсвэл tray-ийн дүрс дээр дарж гаргана.")
 
@@ -976,6 +979,16 @@ class JarvisApp:
         )
         self.tray = pystray.Icon("JARVIS", img, "JARVIS — 'Jarvis' гэж дуудаарай", menu)
         self.tray.run_detached()
+        if self.hidden_start and not getattr(self, "_start_notified", False):
+            self._start_notified = True
+
+            def notify():
+                time.sleep(2)
+                try:
+                    self.tray.notify("JARVIS аслаа. \"Жарвис\" гэж дуудаарай, эсвэл энэ дүрс дээр дарж нээнэ.", "JARVIS")
+                except Exception as e:
+                    startup_log(f"tray notify failed: {e}")
+            threading.Thread(target=notify, daemon=True).start()
 
     # ---------- Дуу: нэг микрофон, гурван горим (сэрээх үг / команд / Word-д бичүүлэх) ----------
     WAKE_RE = re.compile(r"(джарвис|жарвис|жарвиз|жаарвис|жарвас|жарбис|жавис|дарвис|jarvis|jarvys|jarwis|jervis|zharvis|harvis|"
@@ -1050,9 +1063,15 @@ class JarvisApp:
             mic = sr.Microphone()
         except Exception as e:
             log(f"Microphone error: {e}")
-            self.reply("Микрофон олдсонгүй. Микрофоноо залгаад дахин оролдоно уу.")
             self.command_pending = False
             self.ui(lambda: self.set_hud("idle"))
+            self._mic_tries = getattr(self, "_mic_tries", 0) + 1
+            if self.hidden_start and self._mic_tries <= 12:
+                # Компьютер дөнгөж асахад микрофон бэлэн болоогүй байж болно: 20 секунд тутам дахин оролдоно
+                startup_log(f"microphone not ready ({e}); retry {self._mic_tries}/12 in 20s")
+                threading.Timer(20, self._ensure_voice_loop).start()
+                return
+            self.reply("Микрофон олдсонгүй. Микрофоноо залгаад дахин оролдоно уу.")
             return
         net_warned = False
         with mic as source:
@@ -3955,7 +3974,9 @@ Rules:
         ttk.Entry(row_u, textvariable=repo_var, width=26).pack(side="left", padx=8)
         auto_var = tk.BooleanVar(value=get_autostart())
         ttk.Checkbutton(win, text="Компьютер асахад JARVIS нуугдмал (tray-д) асна", variable=auto_var).pack(
-            anchor="w", padx=18, pady=4)
+            anchor="w", padx=18, pady=(4, 0))
+        tk.Label(win, text="   " + autostart_status_text(), fg="#9ab7c5", bg="#0b2030", font=("Segoe UI", 9),
+                 wraplength=600, justify="left").pack(anchor="w", padx=18, pady=(0, 4))
         min_var = tk.BooleanVar(value=CONFIG.get("start_minimized", False))
         ttk.Checkbutton(win, text="Асахдаа жижигрэж, зөвхөн цагираг гаргах", variable=min_var).pack(anchor="w", padx=18, pady=4)
         fsend_var = tk.BooleanVar(value=CONFIG.get("confirm_file_send", True))
@@ -3999,6 +4020,16 @@ Rules:
     def on_close(self):
         self.quit_app()
 
+def startup_log(message):
+    """Нуугдмал асалтын тэмдэглэл: data/startup.log (асаагүй бол шалтгааныг эндээс харна)."""
+    try:
+        DATA_DIR.mkdir(exist_ok=True)
+        with open(DATA_DIR / "startup.log", "a", encoding="utf-8") as f:
+            f.write(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {message}\n")
+    except OSError:
+        pass
+
+
 # ---------- Нэг л JARVIS ажиллана; хоёр дахь асалт байгааг нь харуулна ----------
 INSTANCE_PORT = 47653
 
@@ -4026,8 +4057,15 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
 def autostart_command():
+    """Windows асахад ажиллах тушаал. VBScript (Windows 11-д байхгүй байж болно) биш, .venv-ийн pythonw-г шууд дуудна."""
     if getattr(sys, "frozen", False):
         return f'"{sys.executable}" --hidden'
+    pyw = BASE_DIR / ".venv" / "Scripts" / "pythonw.exe"
+    if not pyw.exists():
+        cand = Path(sys.executable).with_name("pythonw.exe")
+        pyw = cand if cand.exists() else None
+    if pyw is not None:
+        return f'"{pyw}" "{BASE_DIR / "jarvis_start.pyw"}"'
     return f'wscript.exe "{BASE_DIR / "run_hidden.vbs"}"'
 
 
@@ -4040,12 +4078,53 @@ def get_autostart():
         return False
 
 
+APPROVED_KEY = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+
+
+def autostart_status():
+    """(бүртгэлтэй эсэх, Windows зөвшөөрсөн эсэх, зам зөв эсэх) — Task Manager-т унтраасан бол зөвшөөрөөгүй."""
+    try:
+        import winreg
+    except ImportError:
+        return False, False, False
+    value = None
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            value = winreg.QueryValueEx(k, AUTOSTART_NAME)[0]
+    except OSError:
+        return False, False, False
+    allowed = True
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, APPROVED_KEY) as k:
+            data = winreg.QueryValueEx(k, AUTOSTART_NAME)[0]
+            allowed = not (data and data[0] & 1)  # 03... = Task Manager-т "Disabled"
+    except OSError:
+        pass
+    return True, allowed, value == autostart_command()
+
+
+def autostart_status_text():
+    reg, allowed, right = autostart_status()
+    if not reg:
+        return "Windows-ийн startup-д бүртгэлгүй."
+    if not allowed:
+        return "Бүртгэлтэй боловч Task Manager → Startup дээр унтраасан байна (Enable болгох хэрэгтэй)."
+    if not right:
+        return "Бүртгэлтэй боловч өөр хавтас руу заасан байна. Тохиргоог дахин хадгална уу."
+    return "Windows асахад нуугдмал асахаар бүртгэлтэй, зөвшөөрөгдсөн."
+
+
 def set_autostart(on):
     """Хэрэглэгчийн өөрийн Startup (HKCU\\...\\Run) — админ эрх хэрэггүй."""
     import winreg
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
         if on:
             winreg.SetValueEx(k, AUTOSTART_NAME, 0, winreg.REG_SZ, autostart_command())
+            try:  # өмнө нь Task Manager-т унтраасан бол дахин зөвшөөрнө (хэрэглэгч өөрөө асаалаа)
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, APPROVED_KEY, 0, winreg.KEY_SET_VALUE) as a:
+                    winreg.SetValueEx(a, AUTOSTART_NAME, 0, winreg.REG_BINARY, bytes([2] + [0] * 11))
+            except OSError:
+                pass
         else:
             try:
                 winreg.DeleteValue(k, AUTOSTART_NAME)
@@ -4060,8 +4139,17 @@ if __name__ == "__main__":
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     HIDDEN = "--hidden" in sys.argv
+    if HIDDEN:
+        startup_log(f"hidden start v{APP_VERSION} ({sys.executable})")
+
+        def _hook(t, v, tb):
+            import traceback
+            startup_log("CRASH: " + "".join(traceback.format_exception(t, v, tb))[-1500:])
+        sys.excepthook = _hook
     instance = claim_single_instance(HIDDEN)
     if instance is None:
+        if HIDDEN:
+            startup_log("another JARVIS is already running; exit")
         sys.exit(0)  # JARVIS аль хэдийн ажиллаж байна: түүнийг л харууллаа
     root = tk.Tk()
     if HIDDEN:
@@ -4069,7 +4157,15 @@ if __name__ == "__main__":
     app = JarvisApp(root, hidden=HIDDEN)
     if instance != "unknown":
         app.listen_instances(instance)
+    try:  # хуучин (VBScript) бүртгэлийг шинэ, найдвартай тушаалаар өөрөө солино
+        reg, _allowed, right = autostart_status()
+        if reg and not right:
+            set_autostart(True)
+            startup_log("autostart entry updated to " + autostart_command())
+    except Exception as e:
+        startup_log(f"autostart self-repair failed: {e}")
     if HIDDEN:
         root.after(300, app.minimize_to_tray)
+        root.after(5000, lambda: startup_log("running in tray" + ("" if app.tray else " (tray icon unavailable)")))
     root.after(3000, lambda: jarvis_update.confirm_started(BASE_DIR))  # шинэчлэлт амжилттай асав
     root.mainloop()
