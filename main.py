@@ -21,6 +21,7 @@ import jarvis_files
 import jarvis_skills
 import jarvis_code
 import jarvis_sketchup
+import jarvis_plan
 import subprocess
 import webbrowser
 from pathlib import Path
@@ -28,7 +29,7 @@ from datetime import datetime, timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "12.6"
+APP_VERSION = "12.7"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -1434,7 +1435,7 @@ class JarvisApp:
             self.chat_reply(command)
             return
         # SketchUp дээр байшин/загвар зурах
-        if (has(self.SKETCHUP_WORDS) and (has(self.BLENDER_ACTION) or has(self.HOUSE_WORDS))) or (
+        if (has(self.HOUSE_WORDS) and has(self.PLAN_WORDS)) or (has(self.SKETCHUP_WORDS) and (has(self.BLENDER_ACTION) or has(self.HOUSE_WORDS))) or (
                 self.last_app == "sketchup" and has(self.BLENDER_ACTION) and not has(["blender", "блендер"]) and (
                 has(self.HOUSE_WORDS) or has(["дүрс", "durs", "загвар", "zagvar", "model", "3d", "барилга", "barilga"]))):
             self.sketchup_task(command)
@@ -2354,6 +2355,151 @@ class JarvisApp:
         return not extras and not self._has(c, ["гараж", "garaj", "тагт", "tagt", "балкон", "balkon", "бассейн", "basein",
                                                   "шат", "shat!", "хашаа", "hashaa", "мод", "mod!", "интерьер", "interior"])
 
+    # ---------- Байшингийн план → SketchUp (суурнаас эхэлж үе шаттай) ----------
+    PLAN_WORDS = ["план", "plan!", "planaa", "planiig", "planyg", "plan garga", "zurag tusul", "зураг төсөл", "floor plan",
+                  "layout", "өрөөний байршил", "oroonii bairshil"]
+
+    def _ai_plan(self, command, current=None, change=None):
+        """AI-аар план гаргуулна/засуулна. Алдаатай бол None."""
+        if current is None:
+            hint = jarvis_sketchup.parse_house(command)
+            prompt = (f"User request: {command}\nDefaults if the user did not say: {hint['floors']} floors, "
+                      f"{hint['w']:g} x {hint['d']:g} m, roof {hint['roof']}.")
+        else:
+            prompt = jarvis_plan.MODIFY_PROMPT.format(plan=json.dumps(current, ensure_ascii=False), change=change)
+        problems, last = None, None
+        for _ in range(2):
+            if problems:
+                prompt += "\n\nYour previous plan had problems: " + "; ".join(problems) + ". Fix them."
+            answer = self.ask_ai(prompt, system=jarvis_plan.PLAN_PROMPT)
+            try:
+                plan = jarvis_plan.normalize(jarvis_plan.parse_json(answer))
+            except Exception as e:
+                problems = [f"invalid JSON: {e}"]
+                log(f"Plan parse error: {e}: {answer[:300]}")
+                continue
+            problems = jarvis_plan.coverage_problems(plan)
+            if not problems:
+                return plan
+            last = plan
+        return last  # жижиг давхцал/цоорхойтой ч хэрэглэгч харж засаж болно
+
+    def plan_review(self, plan, image_path, text):
+        """Планыг цонхонд харуулна. ('draw', None) / ('change', 'текст') / ('cancel', None)."""
+        done, result = threading.Event(), {"v": ("cancel", None)}
+
+        def show():
+            try:
+                from PIL import Image, ImageTk
+                win = tk.Toplevel(self.root)
+                win.title("JARVIS - Байшингийн план")
+                win.configure(bg="#04101a")
+                img = Image.open(image_path)
+                maxw, maxh = int(self.root.winfo_screenwidth() * 0.85), int(self.root.winfo_screenheight() * 0.6)
+                ratio = min(1.0, maxw / img.width, maxh / img.height)
+                if ratio < 1:
+                    img = img.resize((int(img.width * ratio), int(img.height * ratio)))
+                photo = ImageTk.PhotoImage(img)
+                lbl = tk.Label(win, image=photo, bg="white")
+                lbl.image = photo
+                lbl.pack(padx=10, pady=10)
+                tk.Label(win, text=text, bg="#04101a", fg="#c6e8f3", justify="left", wraplength=maxw,
+                         font=("Segoe UI", 10)).pack(anchor="w", padx=12)
+                tk.Label(win, text="Өөрчлөх зүйл байвал бичээд \"Өөрчлөх\" дарна (жишээ: унтлагын өрөөг томруул, "
+                         "угаалгын өрөө нэм, гал тогоог хойд тал руу):", bg="#04101a", fg="#8fb8c8",
+                         font=("Segoe UI", 9)).pack(anchor="w", padx=12, pady=(8, 0))
+                entry = ttk.Entry(win, font=("Segoe UI", 11))
+                entry.pack(fill="x", padx=12, pady=6)
+                row = tk.Frame(win, bg="#04101a")
+                row.pack(fill="x", padx=12, pady=10)
+
+                def close(v):
+                    result["v"] = v
+                    win.destroy()
+                    done.set()
+                ttk.Button(row, text="🏗 SketchUp-д зурах", command=lambda: close(("draw", None))).pack(side="right", padx=6)
+                ttk.Button(row, text="✏ Өөрчлөх", command=lambda: close(("change", entry.get().strip()) if entry.get().strip()
+                                                                       else ("noop", None))).pack(side="right", padx=6)
+                ttk.Button(row, text="✖ Цуцлах", command=lambda: close(("cancel", None))).pack(side="right")
+                win.protocol("WM_DELETE_WINDOW", lambda: close(("cancel", None)))
+                win.lift()
+                win.focus_force()
+            except Exception as e:
+                log(f"plan_review error: {e}")
+                ok = messagebox.askyesno("JARVIS - План", text + f"\n\nПланы зураг: {image_path}\n\nSketchUp-д зурах уу?")
+                result["v"] = ("draw", None) if ok else ("cancel", None)
+                done.set()
+        self.ui(show)
+        done.wait()
+        return result["v"]
+
+    def house_plan_task(self, command):
+        """1) План гаргана → 2) харуулж засуулна → 3) SketchUp-д суурнаас нь эхэлж үе шаттай зурна."""
+        self.last_app = "sketchup"
+        has_ai = bool(self._ai_attempts(False))
+        self.reply("Эхлээд байшингийн планыг гаргаж байна...")
+        self.ui(lambda: self.set_hud("thinking"))
+        plan = self._ai_plan(command) if has_ai else None
+        if plan is None:
+            p = jarvis_sketchup.parse_house(command)
+            plan = jarvis_plan.default_plan(p["floors"], p["w"], p["d"], p["roof"])
+            if has_ai:
+                self.reply("AI план гаргаж чадсангүй, энгийн загвар планаар эхэллээ.")
+        job = datetime.now().strftime("house_%Y%m%d_%H%M%S")
+        pdir = DATA_DIR / "sketchup_plans"
+        pdir.mkdir(exist_ok=True)
+        while True:
+            img = jarvis_plan.render_plan(plan, pdir / f"{job}.png")
+            (pdir / f"{job}.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+            text = jarvis_plan.summary(plan)
+            self.ui(lambda: self.set_hud("idle"))
+            self._append("📐 " + text.replace("\n", "\n   "))
+            self.reply("План бэлэн боллоо. Цонхонд харж, засах зүйл байвал бичээрэй, эсвэл SketchUp-д зурахыг дараарай.",
+                       speak="План бэлэн боллоо. Харж байгаад зөвшөөрнө үү.")
+            action, change = self.plan_review(plan, str(img), text)
+            if action == "cancel":
+                self.reply(f"За, зурсангүй. План {pdir / (job + '.png')} хавтсанд хадгалагдсан.")
+                return
+            if action == "noop":
+                continue
+            if action == "change":
+                if not has_ai:
+                    self.reply("Планыг өөрчлөхөд AI түлхүүр хэрэгтэй. Тохиргоонд Gemini түлхүүрээ оруулаарай.")
+                    continue
+                self.reply("Планыг засаж байна...")
+                self.ui(lambda: self.set_hud("thinking"))
+                new = self._ai_plan(command, plan, change)
+                if new is None:
+                    self.reply("Ингэж өөрчилж чадсангүй. Өөрөөр тайлбарлаад үзээрэй.")
+                else:
+                    plan = new
+                continue
+            break
+        self._remember(command, "Байшингийн план: " + text.splitlines()[0])
+        setup = self._sketchup_setup(command)
+        if not setup:
+            return
+        exe, bridge = setup
+        if not self._sketchup_ready(exe, bridge, command):
+            return
+        stages = jarvis_plan.stage_bodies(plan)
+        title = text.splitlines()[0].split(",")[0] + " байшин"
+        for k, (name, body) in enumerate(stages):
+            self.reply(f"{k + 1}/{len(stages)}: {name} зурж байна...", speak=f"{name}")
+            self.ui(lambda: self.set_hud("thinking"))
+            result = jarvis_sketchup.send(bridge, jarvis_sketchup.assemble(body, f"{title} - {name}", job=job, first=(k == 0)),
+                                          timeout=120)
+            if result is None or not result.get("ok"):
+                err = "хариу ирсэнгүй" if result is None else (result.get("error", "") + " " + result.get("where", ""))
+                self.ui(lambda: self.set_hud("idle"))
+                self.note_gap("skill_error", f"sketchup plan stage {name}: {err[:300]}", command)
+                self.reply(f"\"{name}\" шатанд алдаа гарлаа: {err[:200]}. Өмнөх шатнууд хэвээр, энэ шат буцаагдсан.")
+                return
+            time.sleep(0.6)  # хэрэглэгч шат бүрийг харах
+        self.ui(lambda: self.set_hud("idle"))
+        self.reply(f"Бэлэн! {text.splitlines()[0]}. Суурь, хана, цонх хаалга, шал шат, дээвэр гэсэн дарааллаар зурлаа. "
+                   "Шат бүр тусдаа undo тул Ctrl+Z дарах бүрт нэг шат буцна. План data\\sketchup_plans хавтсанд байна.")
+
     def _su_ai_body(self, command, previous=None, error=None):
         prompt = f"Draw this in SketchUp: {command}"
         if previous and error:
@@ -2377,9 +2523,8 @@ class JarvisApp:
             time.sleep(1)
         return False
 
-    def sketchup_task(self, command):
-        self.last_app = "sketchup"
-        c = command.lower()
+    def _sketchup_setup(self, command):
+        """SketchUp.exe олж, bridge суулгана. (exe, bridge) эсвэл None."""
         exe = CONFIG.get("sketchup_path") or jarvis_sketchup.find_sketchup()
         if not exe or not os.path.exists(exe):
             done, box = threading.Event(), {}
@@ -2392,7 +2537,7 @@ class JarvisApp:
             exe = box.get("p")
             if not exe:
                 self.reply("SketchUp олдсонгүй. Суулгасан эсэхээ шалгаарай.")
-                return
+                return None
             CONFIG["sketchup_path"] = exe
             save_config()
         version = jarvis_sketchup.version_of(exe) or "2022"
@@ -2402,30 +2547,12 @@ class JarvisApp:
         except Exception as e:
             self.reply(f"SketchUp-д JARVIS холбоос суулгаж чадсангүй: {e}")
             self.note_gap("crash", f"sketchup bridge install: {e}", command)
-            return
+            return None
+        return exe, bridge
 
-        # 1) Юу зурахаа бэлтгэнэ
-        from_ai = not self._house_is_simple(c)
-        if not from_ai:
-            params = jarvis_sketchup.parse_house(command)
-            body, title = jarvis_sketchup.house_body(params), jarvis_sketchup.describe_house(params) + "ыг"
-        else:
-            self.reply("SketchUp-д зурах загварыг AI-аар бэлтгэж байна...")
-            self.ui(lambda: self.set_hud("thinking"))
-            body, err = self._su_ai_body(command)
-            self.ui(lambda: self.set_hud("idle"))
-            if body is None:
-                self.reply("AI бичсэн скриптэд зөвшөөрөгдөөгүй код байсан тул ажиллуулсангүй: " + err)
-                return
-            title = "таны хүссэн загварыг"
-            if not self.review_code("JARVIS - SketchUp скрипт",
-                                    "AI дараах Ruby скриптийг бичлээ. Таны нээлттэй SketchUp дээр ШИНЭ group дотор, "
-                                    "байгаа загварын хажууд зурна. Юу ч устгахгүй, хадгалахгүй. Ctrl+Z-ээр бүхэлд нь буцаана. "
-                                    "Ажиллуулах уу?", body):
-                self.reply("Цуцаллаа.")
-                return
 
-        # 2) SketchUp бэлэн эсэх
+    def _sketchup_ready(self, exe, bridge, command):
+        """SketchUp нээгдэж JARVIS холбоос ажиллаж байгаа эсэх. Бэлэн бол True."""
         if not jarvis_sketchup.bridge_alive(bridge):
             if jarvis_system.is_running("sketchup"):
                 if not self.ask_yes_no("JARVIS - SketchUp",
@@ -2433,22 +2560,53 @@ class JarvisApp:
                                        "Ажлаа ХАДГАЛААД SketchUp-аа хаагаарай. Хаасны дараа OK дарвал би SketchUp-ыг дахин "
                                        "нээгээд зурна. (Энэ нэг л удаа хэрэгтэй.)"):
                     self.reply("За, дараа нь дахин хэлээрэй.")
-                    return
+                    return False
                 for _ in range(180):
                     if not jarvis_system.is_running("sketchup"):
                         break
                     time.sleep(1)
                 else:
                     self.reply("SketchUp хаагдаагүй байна. Хадгалаад хаачихаад дахин хэлээрэй.")
-                    return
+                    return False
             if not self._launch_sketchup(exe, bridge):
                 self.reply("SketchUp-тай холбогдож чадсангүй. SketchUp нээгдсэн бол Extensions > Extension Manager-ээс "
                            "\"jarvis_bridge\" идэвхтэй эсэхийг шалгаад дахин хэлээрэй.")
                 self.note_gap("crash", "sketchup bridge not responding", command)
-                return
+                return False
         else:
             jarvis_system.focus_program("sketchup")
+        return True
 
+
+    def sketchup_task(self, command):
+        self.last_app = "sketchup"
+        c = command.lower()
+        if self._has(c, self.HOUSE_WORDS) or self._has(c, self.PLAN_WORDS):
+            self.house_plan_task(command)
+            return
+        setup = self._sketchup_setup(command)
+        if not setup:
+            return
+        exe, bridge = setup
+        # 1) AI-аар Ruby скрипт бичүүлж, хэрэглэгчээр зөвшөөрүүлнэ
+        from_ai = True
+        self.reply("SketchUp-д зурах загварыг AI-аар бэлтгэж байна...")
+        self.ui(lambda: self.set_hud("thinking"))
+        body, err = self._su_ai_body(command)
+        self.ui(lambda: self.set_hud("idle"))
+        if body is None:
+            self.reply("AI бичсэн скриптэд зөвшөөрөгдөөгүй код байсан тул ажиллуулсангүй: " + err)
+            return
+        title = "таны хүссэн загварыг"
+        if not self.review_code("JARVIS - SketchUp скрипт",
+                                "AI дараах Ruby скриптийг бичлээ. Таны нээлттэй SketchUp дээр ШИНЭ group дотор, "
+                                "байгаа загварын хажууд зурна. Юу ч устгахгүй, хадгалахгүй. Ctrl+Z-ээр бүхэлд нь буцаана. "
+                                "Ажиллуулах уу?", body):
+            self.reply("Цуцаллаа.")
+            return
+
+        if not self._sketchup_ready(exe, bridge, command):
+            return
         # 3) Зурна (AI скрипт алдаатай бол 2 хүртэл удаа засуулна)
         self.ui(lambda: self.set_hud("thinking"))
         for attempt in range(3):

@@ -13,6 +13,19 @@ module JarvisSU
     end
   end
 
+  def self.offset
+    @ox
+  end
+
+  def self.set_offset(v)
+    @ox = v.to_f
+  end
+
+  # Үе шаттай зурахад өмнөх шатны group-ийг олно
+  def self.find_job(model, job)
+    model.entities.to_a.find { |e| e.is_a?(Sketchup::Group) && e.get_attribute('jarvis', 'id') == job }
+  end
+
   def self.pt(x, y, z)
     Geom::Point3d.new((x + @ox).m, y.m, z.m)
   end

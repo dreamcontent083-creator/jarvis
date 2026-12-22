@@ -1,0 +1,398 @@
+"""JARVIS: байшингийн план (давхар бүрийн өрөө, хана, хаалга, цонх) → зураг → SketchUp-д үе шаттай зурах.
+
+План (JSON, метрээр):
+{"w": 10, "d": 8, "floors": 2, "storey": 3.0, "wall": 0.25, "roof": "gable|hip|flat",
+ "levels": [{"rooms": [{"name": "Зочны өрөө", "x": 0, "y": 0, "w": 6, "d": 5}, ...],
+             "openings": [{"type": "window|door", "side": "front|back|left|right", "pos": 2.0, "width": 1.2}]}]}
+x, y нь байшингийн гадна булангаас (урд-зүүн) эхэлнэ. front = y=0 тал (орох хаалга), back = y=d тал.
+"""
+import json
+import re
+
+PLAN_PROMPT = """You are an architect. Design a FLOOR PLAN for a house and output ONLY JSON (no text), in METERS.
+Schema:
+{"w": width_x, "d": depth_y, "floors": N, "storey": 3.0, "wall": 0.25, "roof": "gable" | "hip" | "flat",
+ "levels": [  // one entry per floor, ground floor first
+   {"rooms": [{"name": "Mongolian Cyrillic room name", "x": 0, "y": 0, "w": 4, "d": 3}, ...],
+    "openings": [{"type": "window" | "door", "side": "front" | "back" | "left" | "right", "pos": 1.5, "width": 1.2}, ...]}
+ ]}
+Rules:
+- x,y = room corner measured from the house's outer front-left corner; front side is y=0, back is y=d, left x=0, right x=w.
+- Rooms are rectangles that together fill the whole footprint without overlaps or gaps (exact tiling).
+- Minimum room side 1.5 m (bathroom 1.8x2), bedrooms ~3x3.5+, living room 15-25 m2, kitchen 6-12 m2.
+- Multi-storey: a room named "Шат" (stairs, about 2.4 x 3.2 m) at the SAME place on every floor.
+- Ground floor has a hall/entrance ("Үүдний танхим") at the front with ONE "door" on side "front".
+- Every habitable room gets at least one window on an outer wall it touches; pos = distance along that wall from its
+  left end (front/back walls: measured along x; left/right walls: measured along y); window width 1.0-1.8.
+- Use Mongolian names: Зочны өрөө, Гал тогоо, Унтлагын өрөө, Хүүхдийн өрөө, Угаалгын өрөө, Ариун цэврийн өрөө,
+  Үүдний танхим, Коридор, Шат, Хадгалах өрөө, Ажлын өрөө, Хоолны өрөө, Гараж.
+Respect every size and room the user asked for."""
+
+MODIFY_PROMPT = """Here is the current floor plan JSON:
+{plan}
+The user wants this change: {change}
+Return the WHOLE updated plan JSON only, following the same schema and rules (rooms must still tile each floor exactly)."""
+
+SIDES = ("front", "back", "left", "right")
+
+
+def parse_json(text):
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        raise ValueError("План JSON олдсонгүй")
+    return json.loads(m.group(0))
+
+
+def _num(v, default, lo, hi):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return default
+    return max(lo, min(v, hi))
+
+
+def normalize(plan):
+    """Утгуудыг хязгаарт оруулж, дутууг нөхнө. Засварласан план буцаана."""
+    p = {"w": _num(plan.get("w"), 10, 4, 120), "d": _num(plan.get("d"), 8, 4, 120)}
+    p["floors"] = int(_num(plan.get("floors"), 1, 1, 30))
+    p["storey"] = _num(plan.get("storey"), 3.0, 2.4, 6.0)
+    p["wall"] = _num(plan.get("wall"), 0.25, 0.15, 0.6)
+    p["roof"] = plan.get("roof") if plan.get("roof") in ("gable", "hip", "flat") else "gable"
+    levels = list(plan.get("levels") or [])
+    out = []
+    for i in range(p["floors"]):
+        lv = levels[i] if i < len(levels) else (levels[-1] if levels else {})
+        rooms = []
+        for r in lv.get("rooms") or []:
+            x = _num(r.get("x"), 0, 0, p["w"])
+            y = _num(r.get("y"), 0, 0, p["d"])
+            w = _num(r.get("w"), 1, 0.5, p["w"] - x)
+            d = _num(r.get("d"), 1, 0.5, p["d"] - y)
+            if w >= 0.5 and d >= 0.5:
+                rooms.append({"name": str(r.get("name") or "Өрөө")[:30], "x": round(x, 2), "y": round(y, 2),
+                              "w": round(w, 2), "d": round(d, 2)})
+        if not rooms:
+            rooms = [{"name": "Өрөө", "x": 0, "y": 0, "w": p["w"], "d": p["d"]}]
+        ops = []
+        for o in lv.get("openings") or []:
+            side = o.get("side") if o.get("side") in SIDES else "front"
+            length = p["w"] if side in ("front", "back") else p["d"]
+            typ = "door" if o.get("type") == "door" else "window"
+            width = _num(o.get("width"), 1.0 if typ == "door" else 1.2, 0.6, min(4.0, length - 0.6))
+            pos = _num(o.get("pos"), 1.0, 0.3, length - width - 0.3)
+            ops.append({"type": typ, "side": side, "pos": round(pos, 2), "width": round(width, 2)})
+        out.append({"rooms": rooms, "openings": ops})
+    p["levels"] = out
+    return p
+
+
+def default_plan(floors=1, w=10.0, d=8.0, roof="gable"):
+    """AI-гүй үед энгийн план."""
+    floors = max(1, int(floors))
+    stair = floors > 1
+    levels = []
+    sw = 2.4 if stair else 0
+    for i in range(floors):
+        rooms, ops = [], []
+        if i == 0:
+            hall_w = 2.4
+            hx = round(w / 2 - hall_w / 2, 2)
+            front_d = round(min(d * 0.45, 4.0), 2)
+            rooms.append({"name": "Үүдний танхим", "x": hx, "y": 0, "w": hall_w, "d": front_d})
+            rooms.append({"name": "Зочны өрөө", "x": 0, "y": 0, "w": hx, "d": d})
+            rest_w = round(w - hx - hall_w, 2)
+            rooms.append({"name": "Гал тогоо", "x": hx + hall_w, "y": 0, "w": rest_w, "d": round(d * 0.6, 2)})
+            rooms.append({"name": "Угаалгын өрөө", "x": hx + hall_w, "y": round(d * 0.6, 2), "w": rest_w, "d": round(d * 0.4, 2)})
+            rooms.append({"name": "Шат" if stair else "Хадгалах өрөө", "x": hx, "y": front_d, "w": hall_w, "d": round(d - front_d, 2)})
+            ops.append({"type": "door", "side": "front", "pos": round(hx + hall_w / 2 - 0.5, 2), "width": 1.0})
+            ops += [{"type": "window", "side": "front", "pos": round(hx / 2 - 0.75, 2), "width": 1.5},
+                    {"type": "window", "side": "back", "pos": round(hx / 2 - 0.75, 2), "width": 1.5},
+                    {"type": "window", "side": "left", "pos": round(d / 2 - 0.75, 2), "width": 1.5},
+                    {"type": "window", "side": "front", "pos": round(hx + hall_w + rest_w / 2 - 0.6, 2), "width": 1.2},
+                    {"type": "window", "side": "right", "pos": round(d * 0.8 - 0.4, 2), "width": 0.8}]
+        else:
+            hx = round(w / 2 - 1.2, 2)
+            rooms.append({"name": "Унтлагын өрөө", "x": 0, "y": 0, "w": hx, "d": d})
+            rooms.append({"name": "Шат", "x": hx, "y": round(d * 0.45, 2) if d * 0.45 < 4.0 else 4.0, "w": 2.4,
+                          "d": round(d - (d * 0.45 if d * 0.45 < 4.0 else 4.0), 2)})
+            rooms.append({"name": "Коридор", "x": hx, "y": 0, "w": 2.4, "d": rooms[-1]["y"]})
+            rest_w = round(w - hx - 2.4, 2)
+            rooms.append({"name": "Хүүхдийн өрөө", "x": hx + 2.4, "y": 0, "w": rest_w, "d": round(d * 0.6, 2)})
+            rooms.append({"name": "Угаалгын өрөө", "x": hx + 2.4, "y": round(d * 0.6, 2), "w": rest_w, "d": round(d * 0.4, 2)})
+            ops += [{"type": "window", "side": "front", "pos": round(hx / 2 - 0.75, 2), "width": 1.5},
+                    {"type": "window", "side": "left", "pos": round(d / 2 - 0.75, 2), "width": 1.5},
+                    {"type": "window", "side": "front", "pos": round(hx + 2.4 + rest_w / 2 - 0.6, 2), "width": 1.2},
+                    {"type": "window", "side": "right", "pos": round(d * 0.8 - 0.4, 2), "width": 0.8}]
+        levels.append({"rooms": rooms, "openings": ops})
+    return normalize({"w": w, "d": d, "floors": floors, "roof": roof, "levels": levels})
+
+
+def coverage_problems(plan):
+    """Өрөөнүүд талбайг бүрэн хучиж байгаа эсэх (давхцал/цоорхой) — 0.5 м торон шалгалт."""
+    problems = []
+    w, d = plan["w"], plan["d"]
+    for i, lv in enumerate(plan["levels"]):
+        step = 0.5
+        nx, ny = int(w / step), int(d / step)
+        gaps = overlaps = 0
+        for a in range(nx):
+            for b in range(ny):
+                cx, cy = (a + 0.5) * step, (b + 0.5) * step
+                n = sum(1 for r in lv["rooms"] if r["x"] <= cx <= r["x"] + r["w"] and r["y"] <= cy <= r["y"] + r["d"])
+                gaps += n == 0
+                overlaps += n > 1
+        if gaps > nx * ny * 0.05:
+            problems.append(f"{i + 1}-р давхарт өрөөгүй хэсэг байна")
+        if overlaps > nx * ny * 0.05:
+            problems.append(f"{i + 1}-р давхарт өрөөнүүд давхцаж байна")
+    return problems
+
+
+# ---------- Дотоод хана ба хаалганы нүх ----------
+def interior_walls(level, w, d, door=0.9):
+    """[(orient, c, a, b)] хана (orient 'h' нь y=c дээр x∈[a,b], 'v' нь x=c дээр y∈[a,b]) ба хаалганы нүхнүүд."""
+    eps = 0.05
+    segs = {}
+    rooms = level["rooms"]
+    for r in rooms:
+        edges = [("h", r["y"], r["x"], r["x"] + r["w"]), ("h", r["y"] + r["d"], r["x"], r["x"] + r["w"]),
+                 ("v", r["x"], r["y"], r["y"] + r["d"]), ("v", r["x"] + r["w"], r["y"], r["y"] + r["d"])]
+        for o, c, a, b in edges:
+            if (o == "h" and (c < eps or c > d - eps)) or (o == "v" and (c < eps or c > w - eps)):
+                continue  # гадна хана
+            segs.setdefault((o, round(c, 2)), []).append((a, b))
+    walls = []
+    for (o, c), iv in segs.items():
+        iv.sort()
+        merged = []
+        for a, b in iv:
+            if merged and a <= merged[-1][1] + eps:
+                merged[-1][1] = max(merged[-1][1], b)
+            else:
+                merged.append([a, b])
+        for a, b in merged:
+            walls.append([o, c, a, b])
+    # Хоёр өрөөний дундах хана бүрт нэг хаалга (давхцал 1.2 м-ээс урт бол)
+    gaps = []
+    for i, r1 in enumerate(rooms):
+        for r2 in rooms[i + 1:]:
+            for o, c, a, b in _shared(r1, r2, eps):
+                if b - a >= door + 0.3:
+                    mid = (a + b) / 2
+                    gaps.append((o, round(c, 2), mid - door / 2, mid + door / 2))
+    return walls, gaps
+
+
+def _shared(r1, r2, eps):
+    out = []
+    for A, B in ((r1, r2), (r2, r1)):
+        if abs(A["y"] + A["d"] - B["y"]) < eps:
+            a, b = max(A["x"], B["x"]), min(A["x"] + A["w"], B["x"] + B["w"])
+            if b > a:
+                out.append(("h", B["y"], a, b))
+        if abs(A["x"] + A["w"] - B["x"]) < eps:
+            a, b = max(A["y"], B["y"]), min(A["y"] + A["d"], B["y"] + B["d"])
+            if b > a:
+                out.append(("v", B["x"], a, b))
+    return out
+
+
+def _subtract(a, b, holes):
+    parts = [(a, b)]
+    for ha, hb in holes:
+        nxt = []
+        for pa, pb in parts:
+            if hb <= pa or ha >= pb:
+                nxt.append((pa, pb))
+            else:
+                if ha > pa:
+                    nxt.append((pa, ha))
+                if hb < pb:
+                    nxt.append((hb, pb))
+        parts = nxt
+    return [(pa, pb) for pa, pb in parts if pb - pa > 0.05]
+
+
+# ---------- Планы зураг (Pillow) ----------
+def _font(size):
+    from PIL import ImageFont
+    for name in ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
+def render_plan(plan, path, px_per_m=None):
+    from PIL import Image, ImageDraw
+    w, d, n = plan["w"], plan["d"], plan["floors"]
+    scale = px_per_m or max(18, min(60, int(520 / max(w, d))))
+    pad, gap, head = 60, 50, 40
+    pw, ph = int(w * scale), int(d * scale)
+    img = Image.new("RGB", (pad * 2 + n * pw + (n - 1) * gap, pad * 2 + ph + head + 30), "white")
+    dr = ImageDraw.Draw(img)
+    f_t, f_r, f_s = _font(18), _font(max(11, min(15, scale // 3))), _font(12)
+    t = plan["wall"]
+    for i, lv in enumerate(plan["levels"]):
+        ox, oy = pad + i * (pw + gap), pad + head
+
+        def P(x, y):  # y=0 (урд тал) зургийн доод талд
+            return ox + x * scale, oy + (d - y) * scale
+        dr.text((ox, pad - 10), f"{i + 1}-р давхар", fill="black", font=f_t)
+        for r in lv["rooms"]:
+            x0, y0 = P(r["x"], r["y"] + r["d"])
+            x1, y1 = P(r["x"] + r["w"], r["y"])
+            fill = (232, 240, 248) if "Шат" not in r["name"] else (240, 232, 220)
+            dr.rectangle([x0, y0, x1, y1], fill=fill, outline=(120, 120, 120))
+            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+            label = f"{r['name']}\n{r['w']:g}×{r['d']:g} м\n{r['w'] * r['d']:.1f} м²"
+            dr.multiline_text((cx, cy), label, fill=(20, 20, 20), font=f_r, anchor="mm", align="center")
+            if "Шат" in r["name"]:
+                steps = 8
+                for k in range(1, steps):
+                    yy = y0 + (y1 - y0) * k / steps
+                    dr.line([x0 + 4, yy, x1 - 4, yy], fill=(160, 140, 120))
+        walls, gaps = interior_walls(lv, w, d)
+        for o, c, a, b in walls:
+            holes = [(ga, gb) for go, gc, ga, gb in gaps if go == o and abs(gc - c) < 0.05]
+            for pa, pb in _subtract(a, b, holes):
+                if o == "h":
+                    dr.line([P(pa, c), P(pb, c)], fill="black", width=max(3, int(0.12 * scale)))
+                else:
+                    dr.line([P(c, pa), P(c, pb)], fill="black", width=max(3, int(0.12 * scale)))
+        tw = max(4, int(t * scale))
+        x0, y0 = P(0, d)
+        x1, y1 = P(w, 0)
+        dr.rectangle([x0, y0, x1, y1], outline="black", width=tw)
+        for op in lv["openings"]:
+            col = (40, 140, 220) if op["type"] == "window" else (150, 90, 40)
+            a, b = op["pos"], op["pos"] + op["width"]
+            seg = {"front": (P(a, 0), P(b, 0)), "back": (P(a, d), P(b, d)),
+                   "left": (P(0, a), P(0, b)), "right": (P(w, a), P(w, b))}[op["side"]]
+            dr.line(seg, fill=col, width=tw + 2)
+        # Хэмжээ
+        dr.text(((x0 + x1) / 2, y1 + 16), f"{w:g} м", fill="black", font=f_s, anchor="mm")
+        dr.text((x0 - 22, (y0 + y1) / 2), f"{d:g} м", fill="black", font=f_s, anchor="mm")
+        dr.text(((x0 + x1) / 2, y1 + 30), "урд тал (орох хаалга)" if i == 0 else "урд тал", fill=(110, 110, 110),
+                font=f_s, anchor="mm")
+    img.save(path)
+    return path
+
+
+def summary(plan):
+    roof = {"gable": "хоёр талдаа налуу", "hip": "дөрвөн талдаа налуу", "flat": "хавтгай"}[plan["roof"]]
+    lines = [f"{plan['floors']} давхар, {plan['w']:g}×{plan['d']:g} м ({plan['w'] * plan['d']:.0f} м²/давхар), {roof} дээвэр"]
+    for i, lv in enumerate(plan["levels"]):
+        rooms = ", ".join(f"{r['name']} {r['w'] * r['d']:.0f}м²" for r in lv["rooms"])
+        wins = sum(1 for o in lv["openings"] if o["type"] == "window")
+        doors = sum(1 for o in lv["openings"] if o["type"] == "door")
+        lines.append(f"{i + 1}-р давхар: {rooms}. Цонх {wins}" + (f", гадна хаалга {doors}" if doors else ""))
+    return "\n".join(lines)
+
+
+# ---------- SketchUp үе шатууд (Ruby) ----------
+def _rb(s):
+    return "'" + str(s).replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+MATS = ("wall = JarvisSU.mat(model, 'JARVIS хана', [236, 226, 208])\n"
+        "iwall = JarvisSU.mat(model, 'JARVIS дотор хана', [245, 240, 230])\n"
+        "slab = JarvisSU.mat(model, 'JARVIS шал', [170, 170, 170])\n"
+        "roofm = JarvisSU.mat(model, 'JARVIS дээвэр', [150, 60, 45])\n"
+        "glass = JarvisSU.mat(model, 'JARVIS шил', [120, 180, 220], 0.55)\n"
+        "frame = JarvisSU.mat(model, 'JARVIS хүрээ', [250, 250, 250])\n"
+        "doorm = JarvisSU.mat(model, 'JARVIS хаалга', [110, 70, 40])\n"
+        "stairm = JarvisSU.mat(model, 'JARVIS шат', [160, 120, 80])\n")
+BASE = 0.3  # суурийн өндөр
+
+
+def stage_bodies(plan):
+    """[(нэр, ruby body)] — суурь+план → хана → цонх/хаалга → шал/шат → дээвэр."""
+    w, d, sh, t = plan["w"], plan["d"], plan["storey"], plan["wall"]
+    stages = []
+    # 1. Суурь + план шугам + өрөөний нэр
+    b = [MATS, f"JarvisSU.box(ents, -0.3, -0.3, 0, {w + 0.6}, {d + 0.6}, {BASE}, slab, 'Суурь')"]
+    b.append("pl = ents.add_group\npl.name = 'План (1-р давхар)'\npe = pl.entities")
+    for r in plan["levels"][0]["rooms"]:
+        x, y, rw, rd = r["x"], r["y"], r["w"], r["d"]
+        b.append(f"pe.add_line(JarvisSU.pt({x}, {y}, {BASE + 0.01}), JarvisSU.pt({x + rw}, {y}, {BASE + 0.01}))")
+        b.append(f"pe.add_line(JarvisSU.pt({x + rw}, {y}, {BASE + 0.01}), JarvisSU.pt({x + rw}, {y + rd}, {BASE + 0.01}))")
+        b.append(f"pe.add_line(JarvisSU.pt({x + rw}, {y + rd}, {BASE + 0.01}), JarvisSU.pt({x}, {y + rd}, {BASE + 0.01}))")
+        b.append(f"pe.add_line(JarvisSU.pt({x}, {y + rd}, {BASE + 0.01}), JarvisSU.pt({x}, {y}, {BASE + 0.01}))")
+        b.append(f"JarvisSU.label(pe, {_rb(r['name'] + ' ' + format(rw * rd, '.1f') + ' м²')}, {x + rw / 2}, {y + rd / 2}, {BASE + 0.02})")
+    stages.append(("Суурь ба план", "\n".join(b)))
+    # 2. Хана (гадна + дотор, хаалганы нүхтэй)
+    b = [MATS]
+    for i, lv in enumerate(plan["levels"]):
+        z = BASE + i * sh
+        b.append(f"fl = ents.add_group\nfl.name = '{i + 1}-р давхарын хана'\ne = fl.entities")
+        b += [f"JarvisSU.box(e, 0, 0, {z}, {w}, {t}, {sh}, wall)",
+              f"JarvisSU.box(e, 0, {d - t}, {z}, {w}, {t}, {sh}, wall)",
+              f"JarvisSU.box(e, 0, {t}, {z}, {t}, {d - 2 * t}, {sh}, wall)",
+              f"JarvisSU.box(e, {w - t}, {t}, {z}, {t}, {d - 2 * t}, {sh}, wall)"]
+        walls, gaps = interior_walls(lv, w, d)
+        it = 0.12
+        for o, c, a, bb in walls:
+            holes = [(ga, gb) for go, gc, ga, gb in gaps if go == o and abs(gc - c) < 0.05]
+            a, bb = max(a, t), min(bb, (w if o == "h" else d) - t)
+            for pa, pb in _subtract(a, bb, holes):
+                if o == "h":
+                    b.append(f"JarvisSU.box(e, {pa:.3f}, {c - it / 2:.3f}, {z}, {pb - pa:.3f}, {it}, {sh - 0.2}, iwall)")
+                else:
+                    b.append(f"JarvisSU.box(e, {c - it / 2:.3f}, {pa:.3f}, {z}, {it}, {pb - pa:.3f}, {sh - 0.2}, iwall)")
+            for ga, gb in holes:  # хаалганы дээд хэсэг
+                if o == "h":
+                    b.append(f"JarvisSU.box(e, {ga:.3f}, {c - it / 2:.3f}, {z + 2.1}, {gb - ga:.3f}, {it}, {sh - 2.3:.2f}, iwall)")
+                else:
+                    b.append(f"JarvisSU.box(e, {c - it / 2:.3f}, {ga:.3f}, {z + 2.1}, {it}, {gb - ga:.3f}, {sh - 2.3:.2f}, iwall)")
+    stages.append(("Хана", "\n".join(b)))
+    # 3. Цонх, хаалга
+    b = [MATS]
+    for i, lv in enumerate(plan["levels"]):
+        z = BASE + i * sh
+        for op in lv["openings"]:
+            if op["type"] == "door":
+                b.append(f"JarvisSU.opening(ents, :{op['side']}, 0, 0, {w}, {d}, {op['pos']}, {z}, {op['width']}, 2.1, doorm, frame)")
+            else:
+                b.append(f"JarvisSU.opening(ents, :{op['side']}, 0, 0, {w}, {d}, {op['pos']}, {z + 0.9}, {op['width']}, 1.4, glass, frame)")
+    stages.append(("Цонх, хаалга", "\n".join(b)))
+    # 4. Давхар хоорондын шал (шатны нүхтэй), шат
+    b = [MATS]
+    for i in range(plan["floors"]):
+        z = BASE + (i + 1) * sh - 0.2
+        top = i == plan["floors"] - 1
+        for r in plan["levels"][i]["rooms"]:
+            above = plan["levels"][i + 1]["rooms"] if not top else []
+            stair_hole = "Шат" in r["name"] and any("Шат" in a["name"] for a in above)
+            if stair_hole:
+                continue
+            # Гадна хананы дотор талаас эхэлнэ (хананы гадаргуутай давхцахгүй)
+            x0, y0 = max(r["x"], t), max(r["y"], t)
+            x1, y1 = min(r["x"] + r["w"], w - t), min(r["y"] + r["d"], d - t)
+            if x1 - x0 > 0.05 and y1 - y0 > 0.05:
+                b.append(f"JarvisSU.box(ents, {x0:.3f}, {y0:.3f}, {z}, {x1 - x0:.3f}, {y1 - y0:.3f}, 0.2, slab)")
+        if not top:
+            for r in plan["levels"][i]["rooms"]:
+                if "Шат" in r["name"]:
+                    steps = int(sh / 0.18)
+                    run = max(0.22, (max(r["w"], r["d"]) - 0.4) / steps)
+                    along_y = r["d"] >= r["w"]
+                    for k in range(steps):
+                        zz = BASE + i * sh + k * sh / steps
+                        if along_y:
+                            b.append(f"JarvisSU.box(ents, {r['x'] + 0.1}, {r['y'] + 0.2 + k * run:.3f}, {zz:.3f}, {min(1.1, r['w'] - 0.2)}, {run:.3f}, {sh / steps:.3f}, stairm)")
+                        else:
+                            b.append(f"JarvisSU.box(ents, {r['x'] + 0.2 + k * run:.3f}, {r['y'] + 0.1}, {zz:.3f}, {run:.3f}, {min(1.1, r['d'] - 0.2)}, {sh / steps:.3f}, stairm)")
+    stages.append(("Шал, тааз, шат", "\n".join(b)))
+    # 5. Дээвэр
+    top = BASE + plan["floors"] * sh
+    if plan["roof"] == "flat":
+        body = f"JarvisSU.flat_roof(ents, 0, 0, {top}, {w}, {d}, slab)"
+    elif plan["roof"] == "hip":
+        body = f"JarvisSU.hip_roof(ents, 0, 0, {top}, {w}, {d}, {min(d * 0.3, 3.5):.2f}, roofm)"
+    else:
+        body = (f"JarvisSU.gable_roof(ents, 0, 0, {top}, {w}, {d}, {min(min(w, d) * 0.35, 4.0):.2f}, roofm, 0.5, "
+                f"{':x' if w >= d else ':y'}, wall)")
+    stages.append(("Дээвэр", MATS + body))
+    return stages

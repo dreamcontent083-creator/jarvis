@@ -88,15 +88,26 @@ def check_code(code):
     return f"Хориотой код: {bad.group(0)}" if bad else None
 
 
-def assemble(body, title):
+def assemble(body, title, job=None, first=True):
+    """Скриптийг undo-д нэг үйлдэл болгож боож өгнө. job өгвөл олон үе шаттай нэг group дотор зурна."""
     helpers = HELPERS.as_posix()
     safe_title = re.sub(r"[^\w\s\-.]", "", title.replace("×", "x"), flags=re.U)[:48] or "JARVIS"
+    job = re.sub(r"[^\w]", "", job or "") or None
+    if job and not first:
+        head = (f"  __jg = JarvisSU.find_job(model, '{job}')\n"
+                "  raise 'JARVIS-ийн өмнөх шатны group олдсонгүй (устгасан эсвэл Ctrl+Z хийсэн байж магадгүй)' if __jg.nil?\n"
+                "  JarvisSU.set_offset(__jg.get_attribute('jarvis', 'ox').to_f)\n")
+    else:
+        head = ("  JarvisSU.prepare(model)\n"
+                f"  __jg = JarvisSU.new_group(model, 'JARVIS {safe_title}')\n")
+        if job:
+            head += (f"  __jg.set_attribute('jarvis', 'id', '{job}')\n"
+                     "  __jg.set_attribute('jarvis', 'ox', JarvisSU.offset)\n")
     return (f"load '{helpers}'\n"
             "model = Sketchup.active_model\n"
             f"model.start_operation('JARVIS: {safe_title}', true)\n"
             "begin\n"
-            "  JarvisSU.prepare(model)\n"
-            f"  __jg = JarvisSU.new_group(model, 'JARVIS {safe_title}')\n"
+            + head +
             "  ents = __jg.entities\n"
             "# ==== body ====\n"
             f"{body}\n"
