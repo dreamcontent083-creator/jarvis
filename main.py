@@ -37,7 +37,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "15.2"
+APP_VERSION = "15.3"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -192,7 +192,7 @@ ASSISTANT_PROMPT = (
     "Do not use Markdown, lists or emojis in chat replies. "
     "Things JARVIS can do on this PC when the user gives a command (not a question): open Notepad, Calculator, Paint, "
     "File Explorer, Chrome, Blender, AutoCAD, SketchUp, Photoshop; search the web on Google; find and open files and "
-    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
+    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
     "script. If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
@@ -1892,6 +1892,11 @@ class JarvisApp:
         if has(jarvis_paint.PAINT_WORDS) and has(jarvis_paint.DRAW_WORDS) and not self._is_capability_question(c):
             threading.Thread(target=self.paint_draw, args=(command,), daemon=True).start()
             return
+        m_py = self.PY_RUN_RE.search(command)
+        if m_py and not self._is_capability_question(c):
+            threading.Thread(target=self.python_run, args=(m_py.group("n").strip(), bool(self._has(c, self.PY_FIX))),
+                             daemon=True).start()
+            return
         file_act = jarvis_fileops.parse(command)
         if file_act and not self._is_capability_question(c):
             threading.Thread(target=self.file_command, args=(file_act,), daemon=True).start()
@@ -3078,6 +3083,92 @@ class JarvisApp:
             self.reply(msg)
         else:
             self.reply("За, файлуудад бичсэнгүй. Өөр яаж өөрчлөх вэ?")
+
+    PY_RUN_RE = re.compile(r"(?i)(?P<n>(?:[a-z]:\\[^\"<>|*?]+?|[\w\-. ()]+?)\.py)\b(?:\s*-?(?:файл\w*|fail\w*|file\w*|скрипт\w*|"
+                           r"script\w*|ийг|ыг|г|iig|ig|g))*(?:\s+\S+){0,3}?\s+(?:ажиллуул|ajilluul|ajiluul|run|асаа|asaa|"
+                           r"турш|tursh)\w*")
+    PY_FIX = ["зас", "zas", "fix", "засаад", "zasaad", "алдаа", "aldaa"]
+
+    def python_run(self, name, want_fix=False, rounds=3):
+        """Python скрипт ажиллуулна; алдаатай бол тайлбарлаж, засварыг (diff) харуулж зөвшөөрвөл засаад дахин ажиллуулна."""
+        if self.persona == "kiti":
+            self.reply("Үүнийг томчууд хийдэг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно.")
+            return
+        name = re.sub(r"(?i)^(?:python|питон|пайтон|пайтоны)\s+(?:(?:deer|дээр|-?д)\s+)?", "", name).strip()
+        path = name if os.path.isfile(name) else None
+        if not path:
+            self.reply(f"\"{name}\" файлыг хайж байна...")
+            _, files = self._scan(name, limit=40, time_limit=40)
+            files = [f for f in files if f.lower().endswith(".py")]
+            if not files:
+                self.reply(f"\"{name}\" нэртэй Python файл олдсонгүй.")
+                return
+            files.sort(key=lambda x: self._match_score(name, x), reverse=True)
+            path = files[0]
+        folder, fname = os.path.dirname(path), os.path.basename(path)
+        py = jarvis_code._python_for(folder)
+        try:
+            head = "".join(open(path, encoding="utf-8", errors="replace").readlines()[:25])
+        except OSError as e:
+            self.reply(f"Файлыг уншиж чадсангүй: {e}")
+            return
+        if not self.review_code("JARVIS - Python ажиллуулах", f"{path}\n\nЭнэ скриптийг таны компьютер дээр ажиллуулах уу? "
+                                f"({py}, 30 секунд хүртэл; эхний мөрүүд доор)", head):
+            self.reply("За, ажиллуулсангүй.")
+            return
+        for round_no in range(rounds + 1):
+            self.reply(f"{fname} ажиллаж байна...")
+            self.ui(lambda: self.set_hud("thinking"))
+            status, code, out = jarvis_code.run_plan(folder, [py, fname], 30, True)
+            self.ui(lambda: self.set_hud("idle"))
+            tail = out.strip()[-1500:] or "(гаралт хоосон)"
+            self._append(f"▶ {fname} гаралт:\n{tail}")
+            if status == "ok":
+                self.reply(f"✅ {fname} алдаагүй ажиллаж дууслаа." + (" Засвар амжилттай боллоо." if round_no else ""))
+                return
+            if status == "running":
+                if self.ask_yes_no("JARVIS - Python", f"{fname} 30 секундээс удаан ажиллаж байна (цонхтой эсвэл сервер "
+                                   "програм байж магадгүй), тиймээс зогсоолоо.\n\nШинэ цонхонд ердийнхөөрөө асаах уу?"):
+                    flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+                    subprocess.Popen([py, fname], cwd=folder, creationflags=flags)
+                    self.reply(f"{fname}-г шинэ цонхонд асаалаа.")
+                else:
+                    self.reply(f"{fname} алдаагүй асаж ажиллаж байсан. Зогсоосон.")
+                return
+            if round_no >= rounds:
+                self.reply(f"❌ {rounds} удаа засаад ч алдаа арилсангүй. Гаралтыг дээр харуулсан.")
+                return
+            if jarvis_code.SECRET.search(fname):
+                self.reply(f"❌ {fname} алдаатай. Энэ файл нууц мэдээлэлтэй байж болзошгүй тул AI руу илгээхгүй.")
+                return
+            if not (want_fix or round_no) and not self.ask_yes_no(
+                    "JARVIS - Python алдаа", f"{fname} алдаатай дууслаа (код {code}).\n\n{tail[-600:]}\n\n"
+                    "Алдааг тайлбарлаж засуулахын тулд энэ файлын кодыг AI руу илгээх үү?"):
+                self.reply(f"❌ {fname} алдаатай. Гаралтыг дээр харууллаа.")
+                return
+            self.reply("Алдааг судалж, засвар бэлдэж байна...")
+            self.ui(lambda: self.set_hud("thinking"))
+            src = open(path, encoding="utf-8", errors="replace").read()
+            prompt = (f"The user's Python script failed on their PC. File: {fname}\nExit code: {code}\nOutput:\n"
+                      f"{out[-5000:]}\n\nFull file:\n```python\n{src[:60000]}\n```\n"
+                      "Explain briefly in Cyrillic Mongolian what is wrong and why, then give the COMPLETE corrected "
+                      f"file as a ```file:{fname}``` block. If the error is not in this file (missing package, missing "
+                      "input file, wrong Python), explain how to fix it and give no file block. Do not add destructive "
+                      "code (no deleting files, no network uploads).")
+            answer = self.ask_ai(prompt, system=jarvis_code.CODE_PROMPT)
+            self.ui(lambda: self.set_hud("idle"))
+            changes = [ch for ch in jarvis_code.proposed_changes(answer, folder) if ch[1] == fname]
+            explain = jarvis_code.FILE_BLOCK.sub("", answer).strip()
+            self.reply(explain[:1500] or "Тайлбар ирсэнгүй.")
+            if not changes:
+                return
+            diff = "\n\n".join(jarvis_code.make_diff(rel, old, new) for _, rel, new, old in changes)
+            if not self.review_code("JARVIS - Python засвар", f"{fname}-д дараах засварыг хийгээд дахин ажиллуулах уу? "
+                                    "Хуучин хувилбарыг backup хийнэ.", diff):
+                self.reply("За, засаагүй.")
+                return
+            bdir = jarvis_code.apply_changes(changes, DATA_DIR / "code_backups")
+            self.reply(f"Засварыг бичлээ (хуучин нь {bdir}). Дахин ажиллуулж шалгаж байна...")
 
     def test_project(self, command):
         """Төслийг ажиллуулж, тест хийгээд, алдааг монголоор тайлбарлана. Тайланг clipboard-д хуулна."""
