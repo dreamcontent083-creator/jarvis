@@ -132,104 +132,109 @@ def _compact_header(cv, W, H, state):
     return clock
 
 
+def _rgb(c):
+    return tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
+
+
 class Brain3D:
-    """3D цэгэн тархи: хулганаар чирж эргүүлнэ, дугуйгаар томруулна, өөрөө аажуухан эргэлдэнэ."""
+    """3D цэгэн тархи. Зургийг тусдаа thread дээр Pillow-оор бэлдэж, интерфейс дээр зөвхөн бэлэн зургийг
+    солино: Tk-д нэг л зураг байдаг тул сул компьютер дээр ч цонх гацахгүй. Хулганаар чирж эргүүлнэ,
+    дугуйгаар томруулна, өөрөө аажуухан эргэлдэнэ. Кадрын хурдыг компьютерийн хүчинд тааруулна."""
+
+    BG_RGB = (3, 9, 18)
 
     def __init__(self, win, skills=(), width=940, height=680, on_toggle=None, compact=False):
-        self.win = win
-        self.on_toggle = on_toggle
-        self.compact = compact  # True: гол цонхны HUD-д багтсан хөнгөн хувилбар
+        import threading
+        import queue
+        self.win, self.on_toggle, self.compact = win, on_toggle, compact
+        self.W, self.H = int(width), int(height)
         self.state = "idle"
-        self.W, self.H = width, height
-        self.cv = tk.Canvas(self.win, width=width, height=height, bg=BG, highlightthickness=0)
+        self.cv = tk.Canvas(win, width=width, height=height, bg=BG, highlightthickness=0)
         self.cv.pack(fill="both", expand=True)
         self.alive = True
-        self.t = 0
-        self.yaw, self.pitch, self.zoom = math.pi - 0.25, -0.12, (1.35 if compact else 1.0)
-        self.auto = 0.006
-        self._drag = None
-        self._idle_until = 0
-        self.nodes, self.edges, self.pulses, self.effects = {}, [], [], []
-        self.fading = {}
+        self._cmds = queue.Queue()
+        self._frame = None  # (зураг, цэгүүдийн дэлгэц дээрх байрлал) — thread-ээс ирсэн хамгийн сүүлийн кадр
+        self._visible = True
+        self._render_ms = 20.0
+        self._show_ms = 5.0
+        self.fps = 14.0
+        self.photo = None
+        self.positions = {}
+        self.hover = None
+        # Загвар (зөвхөн render thread өөрчилнө; эхлэхээс өмнө энд бэлдэнэ)
         rnd = random.Random(5)
-        # Од
-        self.stars = []
-        for _ in range(90):
-            x, y, r = rnd.uniform(0, width), rnd.uniform(0, height), rnd.choice((0.7, 1.0, 1.4))
-            self.stars.append(self.cv.create_oval(x - r, y - r, x + r, y + r, fill="#12334a", outline=""))
-        # HUD нумууд
-        self.arcs = []
-        for k, (ext, w, col, sp) in enumerate(((70, 2, "#145a78", 0.6), (40, 1, "#0f4660", -1.0), (25, 3, "#1f7fa6", 1.5))):
-            self.arcs.append([self.cv.create_arc(0, 0, 1, 1, start=k * 90, extent=ext, style="arc", outline=col, width=w),
-                              k * 90.0, sp, 1.0 + k * 0.04])
-        # Тархины гадаргуу (цэгэн үүл)
-        self.cloud = _brain_surface(300 if compact else 520, rnd)
-        self.cloud_ids = [self.cv.create_oval(0, 0, 0, 0, fill="#1a5a78", outline="") for _ in self.cloud]
-        self.cloud_tw = {}
-        self.cloud_col = {cid: region_color(0.05 + (1.25 - p[0]) / 2.5 * 0.9, 0.08 + (0.82 - p[1]) / 1.9 * 0.9)
-                          for p, cid in zip(self.cloud, self.cloud_ids)}
+        self.yaw, self.pitch = math.pi - 0.25, -0.12
+        self.zoom = 1.35 if compact else 1.0
+        self._drag = None
+        self._manual_until = 0.0
+        self.nodes, self.edges, self.pulses, self.effects = {}, [], [], []
+        self.cloud = _brain_surface(260 if compact else 460, rnd)
+        self.cloud_rgb = [_rgb(region_color(0.05 + (1.25 - p[0]) / 2.5 * 0.9, 0.08 + (0.82 - p[1]) / 1.9 * 0.9))
+                          for p in self.cloud]
+        self.sparkle = {}
         for key, title, desc, region in CORE_SKILLS:
             self._add(key, title, desc, region, learned=False, animate=False)
         for key, title, desc, angle, links in PROGRAMS:
             self._add_program(key, title, desc, angle, links)
         for meta in skills:
-            self.add_skill(meta, animate=False)
-        self.tip_bg = self.cv.create_rectangle(0, 0, 0, 0, fill="#0a2535", outline=CORE_DIM, state="hidden")
-        self.tip = self.cv.create_text(0, 0, text="", fill="#e8fbff", font=("Segoe UI", 10, "bold"), state="hidden")
-        self.hover = None
-        self.detail = self.cv.create_text(width / 2, height - 20, fill="#7fb6c9", font=("Segoe UI", 9),
+            self._add_learned(meta, animate=False)
+        self._fonts()
+        self._background()
+        self.img_item = self.cv.create_image(0, 0, anchor="nw")
+        self.tip_bg = self.cv.create_rectangle(0, 0, 0, 0, fill="#0a1626", outline="#3a5b8a", state="hidden")
+        self.tip = self.cv.create_text(0, 0, text="", fill="#ffffff", font=("Segoe UI", 9, "bold"), state="hidden")
+        self.detail = self.cv.create_text(self.W / 2, self.H - 18, fill="#8fb3d9", font=("Segoe UI", 9),
                                           text="Чирж эргүүлнэ · дугуйгаар томруулна · цэг дээр дарвал тайлбар гарна",
                                           state="hidden" if compact else "normal")
         self._header()
-        if compact:
-            self.cv.bind("<Double-Button-1>", lambda e: self.on_toggle and self.on_toggle())
-            self.cv.bind("<ButtonPress-1>", self._press)
-            self.cv.bind("<B1-Motion>", self._move)
-            self.cv.bind("<ButtonRelease-1>", lambda e: setattr(self, "_drag", None))
-            self._tick()
-            return
         self.cv.bind("<ButtonPress-1>", self._press)
         self.cv.bind("<B1-Motion>", self._move)
-        self.cv.bind("<ButtonRelease-1>", lambda e: setattr(self, "_drag", None))
-        self.cv.bind("<MouseWheel>", lambda e: self._zoom(1 if e.delta > 0 else -1))
-        self.cv.bind("<Button-4>", lambda e: self._zoom(1))
-        self.cv.bind("<Button-5>", lambda e: self._zoom(-1))
-        self.cv.bind("<Configure>", self._resize)
-        self._tick()
+        self.cv.bind("<ButtonRelease-1>", self._release)
+        self.cv.bind("<Motion>", self._motion)
+        if compact:
+            self.cv.bind("<Double-Button-1>", lambda e: self.on_toggle and self.on_toggle())
+        else:
+            self.cv.bind("<MouseWheel>", lambda e: self._cmds.put(("zoom", 1 if e.delta > 0 else -1)))
+            self.cv.bind("<Button-4>", lambda e: self._cmds.put(("zoom", 1)))
+            self.cv.bind("<Button-5>", lambda e: self._cmds.put(("zoom", -1)))
+        self._thread = threading.Thread(target=self._render_loop, daemon=True)
+        self._thread.start()
+        self._ui_loop()
 
-    # ---------- 3D ----------
-    def _project(self, p):
-        x, y, z = p
-        cy, sy = math.cos(self.yaw), math.sin(self.yaw)
-        x, z = x * cy - z * sy, x * sy + z * cy
-        cp, sp = math.cos(self.pitch), math.sin(self.pitch)
-        y, z = y * cp - z * sp, y * sp + z * cp
-        f = 4.0 / (4.0 + z)
-        s = min(self.W, self.H) * 0.3 * self.zoom * f
-        return self.W / 2 + x * s, self.H / 2 + 10 - y * s, z, f
+    # ---------- бэлтгэл ----------
+    def _fonts(self):
+        from PIL import ImageFont
+        self.font = self.font_b = None
+        for names in (("segoeui.ttf", "segoeuib.ttf"), ("arial.ttf", "arialbd.ttf"),
+                      ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf")):
+            try:
+                self.font = ImageFont.truetype(names[0], 10 if self.compact else 11)
+                self.font_b = ImageFont.truetype(names[1], 10 if self.compact else 11)
+                break
+            except Exception:
+                continue
+        if self.font is None:
+            self.font = self.font_b = ImageFont.load_default()
 
-    def _resize(self, e):
-        if e.width > 50 and e.height > 50:
-            self.W, self.H = e.width, e.height
-            self.cv.coords(self.detail, self.W / 2, self.H - 20)
-            self._header()
+    def _background(self):
+        from PIL import Image, ImageDraw, ImageFilter
+        W, H = self.W, self.H
+        img = Image.new("RGB", (W, H), self.BG_RGB)
+        glow = Image.new("RGB", (W // 8 + 1, H // 8 + 1), (0, 0, 0))
+        ImageDraw.Draw(glow).ellipse([W // 8 * 0.2, H // 8 * 0.1, W // 8 * 0.8, H // 8 * 0.95], fill=(12, 26, 58))
+        glow = glow.filter(ImageFilter.GaussianBlur(5)).resize((W, H))
+        from PIL import ImageChops
+        img = ImageChops.add(img, glow)
+        d = ImageDraw.Draw(img)
+        rs = random.Random(9)
+        for _ in range(int(W * H / 2500)):
+            x, y = rs.uniform(0, W), rs.uniform(0, H)
+            v = rs.randint(30, 90)
+            r = rs.choice((0, 0, 1))
+            d.ellipse([x - r, y - r, x + r, y + r], fill=(v // 2, v // 2 + 10, v + 20))
+        self.bg = img
 
-    def _press(self, e):
-        self._drag = (e.x, e.y)
-        self._idle_until = self.t + 80
-
-    def _move(self, e):
-        if self._drag:
-            dx, dy = e.x - self._drag[0], e.y - self._drag[1]
-            self.yaw += dx * 0.01
-            self.pitch = max(-1.3, min(1.3, self.pitch + dy * 0.01))
-            self._drag = (e.x, e.y)
-            self._idle_until = self.t + 80
-
-    def _zoom(self, d):
-        self.zoom = max(0.5, min(2.6, self.zoom * (1.1 if d > 0 else 1 / 1.1)))
-
-    # ---------- цэгүүд ----------
+    # ---------- загвар ----------
     def _place(self, key, region):
         rnd = random.Random(_seed(key))
         rx, ry = REGIONS3D.get(region, REGIONS3D["center"])
@@ -242,307 +247,360 @@ class Brain3D:
                     return list(p)
         return [rx, ry, 0.3]
 
-    def _make(self, key, title, desc, region, p, color, r, learned=False, program=False):
-        aura = self.cv.create_oval(0, 0, 0, 0, outline=_mix(color, BG, 0.4), fill="")
-        halo = self.cv.create_oval(0, 0, 0, 0, outline="", fill=_mix(color, BG, 0.3))
-        dot = self.cv.create_oval(0, 0, 0, 0, fill=_mix(color, "#ffffff", 0.6), outline="")
-        label = self.cv.create_text(0, 0, text=title, fill="#a9cfe4", font=("Segoe UI", 7 if self.compact else 8)) \
-            if program else None
-        n = {"key": key, "title": title, "desc": desc, "region": region, "p": p, "r": r, "dot": dot, "halo": halo,
-             "aura": aura, "label": label, "color": color, "learned": learned, "program": program,
-             "phase": random.random() * 6.28, "scale": 1.0, "sx": 0, "sy": 0, "z": 0}
-        self.nodes[key] = n
-        for item in (dot, halo, aura):
-            self.cv.tag_bind(item, "<Enter>", lambda e, k=key: self._hover(k))
-            self.cv.tag_bind(item, "<Leave>", lambda e: self._unhover())
-            self.cv.tag_bind(item, "<Button-1>", lambda e, k=key: self._click(k))
-        return n
-
-    def _link(self, a, b, dashed=False):
-        lid = self.cv.create_line(0, 0, 0, 0, fill=LINE, width=1, dash=(3, 3) if dashed else ())
-        self.edges.append((a, b, lid))
+    def _make(self, key, title, desc, region, p, color, r, kind):
+        self.nodes[key] = {"key": key, "title": title, "desc": desc, "region": region, "p": p, "r": r,
+                           "rgb": _rgb(color), "color": color, "kind": kind, "learned": kind == "learned",
+                           "program": kind == "program", "phase": random.random() * 6.28, "scale": 1.0, "hot": 0.0}
+        return self.nodes[key]
 
     def _add(self, key, title, desc, region, learned, animate):
         p = self._place(key, region)
         others = sorted((n for n in self.nodes.values() if not n["program"]), key=lambda n: math.dist(n["p"], p))
         targets = others[:2] + [n for n in others[2:8] if n["region"] == region][:1]
-        n = self._make(key, title, desc, region, p, LEARNED if learned else CORE, 6 if learned else 5, learned=learned)
+        n = self._make(key, title, desc, region, p, LEARNED if learned else CORE, 6 if learned else 5,
+                       "learned" if learned else "core")
         for o in targets:
-            self._link(key, o["key"])
+            self.edges.append((key, o["key"], False))
         if animate:
             n["scale"] = 0.0
-            self.effects.append({"type": "birth", "key": key, "t": 0,
-                                 "ring": self.cv.create_oval(0, 0, 0, 0, outline=LEARNED, width=2)})
+            self.effects.append({"type": "birth", "key": key, "t": 0.0})
         return n
 
     def _add_program(self, key, title, desc, angle, links):
         a = math.radians(angle)
-        elev = 0.35 * math.sin(a * 3)
-        p = [1.55 * math.cos(a), elev + 0.1, 1.4 * math.sin(a)]
-        self._make(key, title, desc, "program", p, PROGRAM, 5, program=True)
+        p = [1.55 * math.cos(a), 0.35 * math.sin(a * 3) + 0.1, 1.4 * math.sin(a)]
+        self._make(key, title, desc, "program", p, PROGRAM, 5, "program")
         for link in links:
             if link in self.nodes:
-                self._link(key, link, dashed=True)
+                self.edges.append((key, link, True))
 
-    def add_skill(self, meta, animate=True):
+    def _add_learned(self, meta, animate=True):
         key = "skill:" + meta.get("slug", meta.get("name", "x"))
-        if key in self.nodes:
+        if key not in self.nodes:
+            self._add(key, meta.get("title") or meta.get("slug"), meta.get("description", ""), _region_for(meta),
+                      learned=True, animate=animate)
+
+    def _remove(self, slug):
+        key = "skill:" + slug
+        self.nodes.pop(key, None)
+        self.edges = [e for e in self.edges if key not in e[:2]]
+        self.pulses = [p for p in self.pulses if key not in (p["a"], p["b"])]
+
+    def _flash(self, key):
+        if key not in self.nodes:
+            key = next((k for k in ("skill:" + key, "prog:" + key) if k in self.nodes), None)
+        if not key:
             return
-        self._add(key, meta.get("title") or meta.get("slug"), meta.get("description", ""), _region_for(meta),
-                  learned=True, animate=animate)
-        self._header()
+        self.nodes[key]["hot"] = 1.0
+        self.effects.append({"type": "flash", "key": key, "t": 0.0})
+        for a, b, _ in self.edges:
+            if key in (a, b):
+                self.pulses.append({"a": key, "b": b if a == key else a, "t": 0.0, "v": 2.2, "hot": True})
+
+    # ---------- нийтийн API (интерфейсийн thread-ээс) ----------
+    def add_skill(self, meta, animate=True):
+        self._cmds.put(("add", dict(meta), animate))
 
     def remove_skill(self, slug):
-        key = "skill:" + slug
-        n = self.nodes.pop(key, None)
-        if not n:
-            return
-        for item in (n["dot"], n["halo"], n["aura"]):
-            self.cv.delete(item)
-        for e in [e for e in self.edges if key in e[:2]]:
-            self.cv.delete(e[2])
-            self.edges.remove(e)
-        self._header()
+        self._cmds.put(("remove", slug))
+
+    def flash(self, key):
+        self._cmds.put(("flash", key))
 
     def set_state(self, state):
         self.state = state
+        self._cmds.put(("state", state))
         if self.compact:
             self._header()
 
+    def stop(self):
+        self.alive = False
+        try:
+            self.cv.destroy()
+        except tk.TclError:
+            pass
+
+    # ---------- интерфейс ----------
     def _header(self):
         self.cv.delete("header")
         if self.compact:
             self.clock = _compact_header(self.cv, self.W, self.H, self.state)
             return
-        learned = sum(1 for n in self.nodes.values() if n["learned"])
-        progs = sum(1 for n in self.nodes.values() if n["program"])
-        self.cv.create_text(20, 20, anchor="w", text="JARVIS ТАРХИ  3D", fill="#e8fbff", font=("Consolas", 14, "bold"), tags="header")
-        _toggle_button(self.cv, self.W, "◐ Неон харагдац", self.on_toggle)
+        learned = sum(1 for n in list(self.nodes.values()) if n["learned"])
+        progs = sum(1 for n in list(self.nodes.values()) if n["program"])
+        self.cv.create_text(20, 20, anchor="w", text="JARVIS ТАРХИ  3D", fill="#e8fbff", font=("Consolas", 14, "bold"),
+                            tags="header")
         self.cv.create_text(20, 42, anchor="w", fill="#7fb6c9", font=("Segoe UI", 10), tags="header",
                             text=f"{len(self.nodes) - progs} чадвар ({learned} нь сурсан)  ·  {progs} программ")
-        for i, (color, label, fg) in enumerate([(CORE, "суурь чадвар", "#a6eedc"), (LEARNED, "сурсан чадвар", "#f3dfa8"),
+        for i, (color, label, fg) in enumerate([(CORE, "суурь чадвар", "#f6c3df"), (LEARNED, "сурсан чадвар", "#f3dfa8"),
                                                  (PROGRAM, "холбогдсон программ", "#bfe3fa")]):
             y = 16 + i * 18
-            self.cv.create_oval(self.W - 190, y - 5, self.W - 180, y + 5, fill=color, outline="", tags="header")
-            self.cv.create_text(self.W - 174, y, anchor="w", text=label, fill=fg, font=("Segoe UI", 9), tags="header")
+            self.cv.create_oval(self.W - 200, y - 5, self.W - 190, y + 5, fill=color, outline="", tags="header")
+            self.cv.create_text(self.W - 184, y, anchor="w", text=label, fill=fg, font=("Segoe UI", 9), tags="header")
+        _toggle_button(self.cv, self.W, "◐ Неон харагдац", self.on_toggle)
 
-    # ---------- харилцаа ----------
-    def _hover(self, key):
-        if key in self.nodes:
-            self.hover = key
-            n = self.nodes[key]
+    def _press(self, e):
+        self._drag = (e.x, e.y, e.x, e.y)
+
+    def _move(self, e):
+        if self._drag:
+            self._cmds.put(("rotate", (e.x - self._drag[2]) * 0.01, (e.y - self._drag[3]) * 0.01))
+            self._drag = (self._drag[0], self._drag[1], e.x, e.y)
+
+    def _release(self, e):
+        if self._drag and abs(e.x - self._drag[0]) + abs(e.y - self._drag[1]) < 4:
+            key = self._node_at(e.x, e.y)
+            if key:
+                self.flash(key)
+                self._show_detail(key)
+        self._drag = None
+
+    def _node_at(self, x, y):
+        best, bd = None, 14 ** 2
+        for key, (sx, sy, r) in list(self.positions.items()):
+            d = (sx - x) ** 2 + (sy - y) ** 2
+            if d < max(bd, (r + 4) ** 2) and d < bd + 200:
+                best, bd = key, d
+        return best
+
+    def _show_detail(self, key):
+        n = self.nodes.get(key)
+        if n:
             self.cv.itemconfigure(self.detail, text=f"{n['title']}: {n['desc']}")
 
-    def _unhover(self):
-        self.hover = None
+    def _motion(self, e):
+        key = None if self._drag else self._node_at(e.x, e.y)
+        self.hover = key
+        if key:
+            self._show_detail(key)
 
-    def _click(self, key):
-        self._idle_until = self.t + 60
-        self.flash(key)
-        self._hover(key)
-
-    def flash(self, key):
-        """Чадвар ажиллахад тэр цэг асаж, холбоосоор нь импульс гүйнэ."""
-        if key not in self.nodes:
-            key = next((k for k in ("skill:" + key, "prog:" + key) if k in self.nodes), None)
-        if not key or not self.alive:
-            return
-        n = self.nodes[key]
-        self.effects.append({"type": "flash", "key": key, "t": 0,
-                             "ring": self.cv.create_oval(0, 0, 0, 0, outline=n["color"], width=2)})
-        for a, b, lid in self.edges:
-            if key in (a, b):
-                self._pulse(key, b if a == key else a, lid, hot=True)
-
-    def _pulse(self, a, b, lid, hot=False):
-        if a not in self.nodes or b not in self.nodes:
-            return
-        col = self.nodes[b]["color"] if hot else "#7fe3ff"
-        glow = self.cv.create_oval(0, 0, 0, 0, fill=_mix(col, BG, 0.6), outline="")
-        dot = self.cv.create_oval(0, 0, 0, 0, fill="#ffffff" if hot else "#bff3ff", outline="")
-        self.pulses.append({"a": a, "b": b, "t": 0.0, "dot": dot, "glow": glow, "lid": lid, "hot": hot,
-                            "speed": 0.07 if hot else 0.028})
-
-    # ---------- хөдөлгөөн ----------
-    def _schedule(self):
-        """Кадрын хурдыг компьютерт тааруулна: хоцорвол аажмаар удаашруулж, хэт удаан бол зогсоно."""
-        now = time.perf_counter()
-        last = getattr(self, "_last_tick", None)
-        base = 80 if (self.compact or self.state == "idle") else 50
-        interval = getattr(self, "_interval", base)
-        if last is not None:
-            lag = (now - last) * 1000 - interval  # зурах, бусад ажил хэр удсан
-            if lag > interval * 0.5:
-                interval = min(400, interval * 1.5)
-            elif lag < interval * 0.15:
-                interval = max(base, interval * 0.95)
-        self._interval = interval
-        self._last_tick = now
-        if interval >= 400:
-            self._slow = getattr(self, "_slow", 0) + 1
-            if self._slow > 8:  # компьютер даахгүй байна: хөдөлгөөнийг зогсоож, хөдөлгөөнгүй зураг үлдээнэ
-                self.alive = False
-                return
-        else:
-            self._slow = 0
-        self.win.after(int(interval), self._tick)
-
-    def _tick(self):
+    def _ui_loop(self):
+        """Интерфейсийн thread: бэлэн кадр байвал зөвхөн зургийг солино. Ихдээ хэдхэн миллисекунд."""
         if not self.alive:
             return
         try:
-            if not self.cv.winfo_viewable():  # цонх нуугдсан/жижигрүүлсэн үед зурахгүй
-                self._last_tick = None
-                self.win.after(500, self._tick)
-                return
+            self._visible = bool(self.cv.winfo_viewable())
         except tk.TclError:
+            self.alive = False
             return
-        self.t += 1
-        if self.t > self._idle_until and not self._drag:
-            self.yaw += self.auto
-        cx, cy = self.W / 2, self.H / 2 + 10
-        # Нумууд
-        R = min(self.W, self.H) * 0.44 * self.zoom
-        for arc in self.arcs:
-            arc[1] = (arc[1] + arc[2]) % 360
-            r = R * arc[3]
-            self.cv.coords(arc[0], cx - r, cy - r * 0.8, cx + r, cy + r * 0.8)
-            self.cv.itemconfigure(arc[0], start=arc[1])
-        # Гадаргуугийн цэгүүд: ойрх нь тод, хол нь бүдэг
-        for p, cid in zip(self.cloud, self.cloud_ids):
-            x, y, z, f = self._project(p)
-            r = (2.3 if self.compact else 2.0) * f * self.zoom ** 0.5
-            self.cv.coords(cid, x - r, y - r, x + r, y + r)
-        if self.t % 3 == 1:
-            for p, cid in zip(self.cloud, self.cloud_ids):
-                z = self._project(p)[2]
-                k = min(1, max(0, (z + 1.2) / 2.4))
-                if cid not in self.cloud_tw:
-                    self.cv.itemconfigure(cid, fill=_mix(self.cloud_col[cid], BG, 0.05 + 0.6 * k))
-        if self.t % 2 == 0:
-            cid = random.choice(self.cloud_ids)
-            self.cloud_tw[cid] = 1.0
-        for cid, k in list(self.cloud_tw.items()):
-            k -= 0.08
-            if k <= 0:
-                del self.cloud_tw[cid]
+        if getattr(self, "_header_dirty", False) and not self.compact:
+            self._header_dirty = False
+            self._header()
+        frame, self._frame = self._frame, None
+        if frame is not None:
+            from PIL import ImageTk
+            t0 = time.perf_counter()
+            img, self.positions = frame
+            if self.photo is None or self.photo.width() != img.width or self.photo.height() != img.height:
+                self.photo = ImageTk.PhotoImage(img)
+                self.cv.itemconfigure(self.img_item, image=self.photo)
             else:
-                self.cloud_tw[cid] = k
-                self.cv.itemconfigure(cid, fill=_mix(self.cloud_col[cid], "#ffffff", math.sin(k * math.pi) * 0.8))
-        # Цэгүүд
-        for n in self.nodes.values():
-            n["sx"], n["sy"], n["z"], f = self._project(n["p"])
-            s = 0.5 + 0.5 * math.sin(self.t * 0.12 + n["phase"])
-            r = n["r"] * f * self.zoom ** 0.6 * n["scale"] * (0.6 if self.compact else 1)
-            x, y = n["sx"], n["sy"]
-            self.cv.coords(n["dot"], x - r, y - r, x + r, y + r)
-            hr, ar = r * 1.7, r * (2.4 + 1.0 * s)
-            self.cv.coords(n["halo"], x - hr, y - hr, x + hr, y + hr)
-            self.cv.coords(n["aura"], x - ar, y - ar, x + ar, y + ar)
-            if n["label"]:
-                self.cv.coords(n["label"], x, y + r + 12)
-        if self.t % 4 == 0:  # ойрх цэгүүд урд талд
-            for n in sorted(self.nodes.values(), key=lambda n: -n["z"]):
-                k = min(0.75, max(0, (n["z"] + 0.6) / 2.6))
-                self.cv.itemconfigure(n["halo"], fill=_mix(n["color"], BG, 0.2 + k * 0.6))
-                self.cv.itemconfigure(n["aura"], outline=_mix(n["color"], BG, 0.35 + k * 0.5))
-                for item in (n["aura"], n["halo"], n["dot"]) + ((n["label"],) if n["label"] else ()):
-                    self.cv.tag_raise(item)
-        # Шугамууд
-        for a, b, lid in self.edges:
-            na, nb = self.nodes.get(a), self.nodes.get(b)
-            if na and nb:
-                self.cv.coords(lid, na["sx"], na["sy"], nb["sx"], nb["sy"])
-        for lid, k in list(self.fading.items()):
-            k -= 0.1
-            if k <= 0:
-                del self.fading[lid]
-                self.cv.itemconfigure(lid, fill=LINE, width=1)
-            else:
-                self.fading[lid] = k
-                self.cv.itemconfigure(lid, fill=_mix(LINE, LINE_HOT, k))
-        # Импульсууд
-        if self.compact and self.t % 20 == 0:
-            self.cv.itemconfigure(self.clock, text=time.strftime("%H:%M:%S\n%Y-%m-%d"))
-        if self.state == "speaking" and self.t % 8 == 0 and self.nodes:
-            self.flash(random.choice(list(self.nodes)))
-        busy = {"idle": 4, "listening": 2, "thinking": 1, "speaking": 2, "dictating": 2}.get(self.state, 4)
-        if self.edges and len(self.pulses) < (10 if busy == 4 else 24) and self.t % busy == 0:
-            a, b, lid = random.choice(self.edges)
-            self._pulse(a, b, lid) if random.random() < 0.5 else self._pulse(b, a, lid)
-        for p in self.pulses[:]:
-            p["t"] += p["speed"]
-            na, nb = self.nodes.get(p["a"]), self.nodes.get(p["b"])
-            if p["t"] >= 1 or not na or not nb:
-                self.cv.delete(p["dot"])
-                self.cv.delete(p["glow"])
-                self.fading[p["lid"]] = 1.0
-                self.pulses.remove(p)
-                if nb:
-                    self.cv.itemconfigure(nb["dot"], fill="#ffffff")
-                continue
-            self.cv.itemconfigure(p["lid"], fill=LINE_HOT, width=2 if p["hot"] else 1)
-            x = na["sx"] + (nb["sx"] - na["sx"]) * p["t"]
-            y = na["sy"] + (nb["sy"] - na["sy"]) * p["t"]
-            g = 7 if p["hot"] else 4.5
-            self.cv.coords(p["glow"], x - g, y - g, x + g, y + g)
-            self.cv.coords(p["dot"], x - 2, y - 2, x + 2, y + 2)
-            self.cv.tag_raise(p["glow"])
-            self.cv.tag_raise(p["dot"])
-        # Цэгийн өнгө аажуухан анивчина
-        if self.nodes:
-            n = random.choice(list(self.nodes.values()))
-            dim = PROGRAM_DIM if n["program"] else LEARNED_DIM if n["learned"] else CORE_DIM
-            self.cv.itemconfigure(n["dot"], fill=_mix(n["color"], dim, random.uniform(0, 0.5)))
-            if self.t % 5 == 0:
-                for m in self.nodes.values():
-                    if self.cv.itemcget(m["dot"], "fill") == "#ffffff":
-                        self.cv.itemconfigure(m["dot"], fill=m["color"])
-        # Төрөх, гялсхийх
-        for fx in self.effects[:]:
-            fx["t"] += 1
-            n = self.nodes.get(fx["key"])
-            life = 34 if fx["type"] == "birth" else 22
-            if not n or fx["t"] >= life:
-                self.cv.delete(fx["ring"])
-                self.effects.remove(fx)
-                if n:
-                    n["scale"] = 1.0
-                    self.cv.itemconfigure(n["dot"], fill=n["color"])
-                continue
-            k = fx["t"] / life
-            rad = n["r"] + (46 if fx["type"] == "birth" else 28) * k
-            self.cv.coords(fx["ring"], n["sx"] - rad, n["sy"] - rad, n["sx"] + rad, n["sy"] + rad)
-            self.cv.itemconfigure(fx["ring"], outline=_mix(n["color"], BG, k))
-            self.cv.tag_raise(fx["ring"])
-            if fx["type"] == "birth":
-                n["scale"] = min(1.0, k * 2) * (1 + 0.5 * math.sin(min(1.0, k * 2) * math.pi))
-            else:
-                self.cv.itemconfigure(n["dot"], fill="#ffffff" if k < 0.5 else n["color"])
-        # Ганц нэг од анивчина
-        if self.t % 2 == 0:
-            self.cv.itemconfigure(random.choice(self.stars), fill=random.choice(("#12334a", "#2b6f8f", "#7fd8ff", "#0d2633")))
-        # Хулгана дээрх цэгийн нэр
-        if self.hover and self.hover in self.nodes:
-            n = self.nodes[self.hover]
-            right = n["sx"] < self.W - 220
-            self.cv.itemconfigure(self.tip, text=n["title"], state="normal", anchor="w" if right else "e")
-            self.cv.coords(self.tip, n["sx"] + (18 if right else -18), n["sy"] - 16)
+                self.photo.paste(img)
+            self._show_ms = self._show_ms * 0.8 + (time.perf_counter() - t0) * 1000 * 0.2
+            self._tooltip()
+            if self.compact and int(time.time()) != getattr(self, "_clock_s", 0):
+                self._clock_s = int(time.time())
+                self.cv.itemconfigure(self.clock, text=time.strftime("%H:%M:%S\n%Y-%m-%d"))
+        self.win.after(max(15, int(1000 / self.fps / 2)), self._ui_loop)
+
+    def _tooltip(self):
+        if self.hover and self.hover in self.positions and self.hover in self.nodes:
+            sx, sy, r = self.positions[self.hover]
+            right = sx < self.W - 220
+            self.cv.itemconfigure(self.tip, text=self.nodes[self.hover]["title"], state="normal",
+                                  anchor="w" if right else "e")
+            self.cv.coords(self.tip, sx + (16 if right else -16), sy - 14)
             bx = self.cv.bbox(self.tip)
-            self.cv.coords(self.tip_bg, bx[0] - 6, bx[1] - 3, bx[2] + 6, bx[3] + 3)
-            self.cv.itemconfigure(self.tip_bg, state="normal")
-            self.cv.tag_raise(self.tip_bg)
-            self.cv.tag_raise(self.tip)
+            if bx:
+                self.cv.coords(self.tip_bg, bx[0] - 6, bx[1] - 3, bx[2] + 6, bx[3] + 3)
+                self.cv.itemconfigure(self.tip_bg, state="normal")
+                self.cv.tag_raise(self.tip_bg)
+                self.cv.tag_raise(self.tip)
         else:
             self.cv.itemconfigure(self.tip, state="hidden")
             self.cv.itemconfigure(self.tip_bg, state="hidden")
-        self.cv.tag_raise("header")
-        # Гол цонхонд хүлээж байх үед кадр цөөн (CPU хэмнэнэ)
-        self._schedule()
 
-    def stop(self):
-        self.alive = False
-        self.cv.destroy()
+    # ---------- зурах thread ----------
+    def _target_fps(self):
+        base = {"idle": 12, "listening": 18, "thinking": 20, "speaking": 20, "dictating": 15}.get(self.state, 12)
+        if self.compact:
+            base = min(base, 15)
+        # Нэг кадр зурах хугацаа, үзүүлэх хугацаагаас хамаарч хурдыг бууруулна (CPU-гийн 35%-иас хэтрэхгүй)
+        cost = self._render_ms + self._show_ms * 2
+        return max(2.0, min(base, 350.0 / max(cost, 1.0)))
+
+    def _render_loop(self):
+        last = time.perf_counter()
+        while self.alive:
+            t0 = time.perf_counter()
+            dt = min(0.25, t0 - last)
+            last = t0
+            try:
+                self._process_cmds()
+                if self._visible and self._frame is None:
+                    self._step(dt)
+                    img, pos = self._draw()
+                    self._frame = (img, pos)
+                    self._render_ms = self._render_ms * 0.8 + (time.perf_counter() - t0) * 1000 * 0.2
+            except Exception:
+                import traceback
+                traceback.print_exc()
+                time.sleep(1)
+            self.fps = self._target_fps()
+            wait = 1.0 / self.fps - (time.perf_counter() - t0)
+            time.sleep(max(0.01, wait) if self._visible else 0.3)
+
+    def _process_cmds(self):
+        import queue
+        while True:
+            try:
+                cmd = self._cmds.get_nowait()
+            except queue.Empty:
+                return
+            kind = cmd[0]
+            if kind == "add":
+                self._add_learned(cmd[1], cmd[2])
+                self._header_dirty = True
+            elif kind == "remove":
+                self._remove(cmd[1])
+            elif kind == "flash":
+                self._flash(cmd[1])
+            elif kind == "rotate":
+                self.yaw += cmd[1]
+                self.pitch = max(-1.3, min(1.3, self.pitch + cmd[2]))
+                self._manual_until = time.time() + 3
+            elif kind == "zoom":
+                self.zoom = max(0.6, min(2.6, self.zoom * (1.12 if cmd[1] > 0 else 1 / 1.12)))
+
+    def _step(self, dt):
+        if time.time() > self._manual_until:
+            self.yaw += 0.18 * dt
+        busy = {"idle": 1.2, "listening": 3.0, "thinking": 6.0, "speaking": 3.5, "dictating": 2.5}.get(self.state, 1.2)
+        if self.edges and random.random() < busy * dt * 2.5 and len(self.pulses) < 18:
+            a, b, _ = random.choice(self.edges)
+            if random.random() < 0.5:
+                a, b = b, a
+            self.pulses.append({"a": a, "b": b, "t": 0.0, "v": 0.9, "hot": False})
+        if self.state == "speaking" and random.random() < dt * 2.5 and self.nodes:
+            self._flash(random.choice(list(self.nodes)))
+        for p in self.pulses[:]:
+            p["t"] += p["v"] * dt
+            if p["t"] >= 1:
+                self.pulses.remove(p)
+                if p["b"] in self.nodes:
+                    self.nodes[p["b"]]["hot"] = max(self.nodes[p["b"]]["hot"], 0.6)
+        for n in self.nodes.values():
+            n["hot"] = max(0.0, n["hot"] - dt * 1.6)
+        for fx in self.effects[:]:
+            fx["t"] += dt / (1.3 if fx["type"] == "birth" else 0.8)
+            n = self.nodes.get(fx["key"])
+            if fx["t"] >= 1 or not n:
+                self.effects.remove(fx)
+                if n:
+                    n["scale"] = 1.0
+                continue
+            if fx["type"] == "birth":
+                q = min(1.0, fx["t"] * 2.2)
+                n["scale"] = q * (1 + 0.6 * math.sin(q * math.pi))
+        if random.random() < dt * 8 and self.cloud:
+            self.sparkle[random.randrange(len(self.cloud))] = 1.0
+        for i in list(self.sparkle):
+            self.sparkle[i] -= dt * 1.8
+            if self.sparkle[i] <= 0:
+                del self.sparkle[i]
+
+    def _draw(self):
+        from PIL import ImageDraw
+        W, H = self.W, self.H
+        img = self.bg.copy()
+        d = ImageDraw.Draw(img, "RGBA")
+        cyw, syw = math.cos(self.yaw), math.sin(self.yaw)
+        cp, sp = math.cos(self.pitch), math.sin(self.pitch)
+        scale0 = min(W, H) * 0.3 * self.zoom
+        cx, cy = W / 2, H / 2 + 10
+        bgc = self.BG_RGB
+
+        def proj(p):
+            x, y, z = p
+            x, z = x * cyw - z * syw, x * syw + z * cyw
+            y, z = y * cp - z * sp, y * sp + z * cp
+            f = 4.0 / (4.0 + z)
+            s = scale0 * f
+            return cx + x * s, cy - y * s, z, f
+
+        # HUD нумууд
+        R = min(W, H) * 0.44 * self.zoom
+        t = time.time()
+        for k, (ext, w, col, spd) in enumerate(((70, 2, (20, 90, 120, 255), 25), (40, 1, (15, 70, 96, 255), -40),
+                                               (25, 3, (31, 127, 166, 255), 60))):
+            r = R * (1 + k * 0.04)
+            st = (k * 90 + t * spd) % 360
+            d.arc([cx - r, cy - r * 0.8, cx + r, cy + r * 0.8], st, st + ext, fill=col, width=w)
+        # Тархины гадаргуу: хол нь бүдэг, ойр нь тод
+        zoomr = self.zoom ** 0.5
+        pts = []
+        for i, p in enumerate(self.cloud):
+            x, y, z, f = proj(p)
+            pts.append((z, x, y, f, i))
+        pts.sort(reverse=True)
+        for z, x, y, f, i in pts:
+            k = min(1.0, max(0.0, (z + 1.2) / 2.4))  # 0 ойр, 1 хол
+            c = self.cloud_rgb[i]
+            light = 0.95 - 0.75 * k
+            sp_ = self.sparkle.get(i, 0)
+            col = tuple(int(bgc[j] + (c[j] - bgc[j]) * light + (255 - c[j]) * 0.7 * sp_) for j in range(3))
+            r = (1.0 + 1.3 * (1 - k)) * f * zoomr * (0.8 if self.compact else 1) + 2 * sp_
+            if r > 1.9:
+                d.ellipse([x - r * 2.2, y - r * 2.2, x + r * 2.2, y + r * 2.2], fill=col + (40,))
+            d.ellipse([x - r, y - r, x + r, y + r], fill=col)
+        # Цэгүүд
+        P = {}
+        for key, n in self.nodes.items():
+            P[key] = proj(n["p"])
+        for a, b, dashed in self.edges:
+            if a in P and b in P:
+                (x1, y1, z1, _), (x2, y2, z2, _) = P[a], P[b]
+                k = min(1.0, max(0.0, ((z1 + z2) / 2 + 1.5) / 3.2))
+                col = self.nodes[a]["rgb"] if not dashed else self.nodes[a]["rgb"]
+                d.line([(x1, y1), (x2, y2)], fill=col + (int(90 - 60 * k),), width=1)
+        for p in self.pulses:
+            if p["a"] in P and p["b"] in P:
+                (x1, y1, _, _), (x2, y2, _, _) = P[p["a"]], P[p["b"]]
+                x, y = x1 + (x2 - x1) * p["t"], y1 + (y2 - y1) * p["t"]
+                c = self.nodes[p["b"]]["rgb"] if p["hot"] else (130, 220, 255)
+                g = 6 if p["hot"] else 4
+                d.ellipse([x - g, y - g, x + g, y + g], fill=c + (90,))
+                d.ellipse([x - 1.8, y - 1.8, x + 1.8, y + 1.8], fill=(255, 255, 255))
+        positions = {}
+        shrink = 0.65 if self.compact else 1.0
+        for key in sorted(P, key=lambda k: -P[k][2]):
+            n = self.nodes[key]
+            x, y, z, f = P[key]
+            k = min(1.0, max(0.0, (z + 1.6) / 3.2))
+            s = 0.5 + 0.5 * math.sin(t * 2.2 + n["phase"])
+            r = n["r"] * f * self.zoom ** 0.6 * n["scale"] * shrink
+            if r <= 0.3:
+                continue
+            c = n["rgb"]
+            hot = n["hot"]
+            a1 = int((70 + 40 * s) * (1 - 0.6 * k) + 80 * hot)
+            d.ellipse([x - r * 3.2, y - r * 3.2, x + r * 3.2, y + r * 3.2], fill=c + (min(255, a1 // 2),))
+            d.ellipse([x - r * 1.9, y - r * 1.9, x + r * 1.9, y + r * 1.9], fill=c + (min(255, a1 + 40),))
+            core = tuple(int(c[j] + (255 - c[j]) * (0.55 + 0.45 * hot)) for j in range(3))
+            d.ellipse([x - r, y - r, x + r, y + r], fill=core)
+            positions[key] = (x, y, r * 2)
+            if n["program"] or n["learned"]:
+                label = n["title"]
+                fill = (190, 220, 240, int(255 - 140 * k)) if n["program"] else (255, 225, 170, int(255 - 120 * k))
+                tw = d.textlength(label, font=self.font)
+                d.text((x - tw / 2, y + r * 1.9 + 3), label, font=self.font_b if n["learned"] else self.font, fill=fill)
+        for fx in self.effects:
+            n = self.nodes.get(fx["key"])
+            if n and fx["key"] in P:
+                x, y = P[fx["key"]][0], P[fx["key"]][1]
+                rad = 6 + (44 if fx["type"] == "birth" else 26) * fx["t"]
+                d.ellipse([x - rad, y - rad, x + rad, y + rad], outline=n["rgb"] + (int(255 * (1 - fx["t"])),), width=2)
+        return img, positions
 
 
 # ---------- Видеон дээрх шиг неон тархи (хажуу тал) ----------

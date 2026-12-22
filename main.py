@@ -30,7 +30,7 @@ from datetime import datetime, timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "13.6"
+APP_VERSION = "13.7"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -60,7 +60,7 @@ DEFAULT_CONFIG = {
     "update_repo": "dreamcontent083-creator/jarvis",
     "auto_update_check": True,
     "tts_voice": "mn-MN-YesuiNeural",
-    "brain_hud": False,  # True = гол цонхны HUD-ын оронд тархи (сул компьютерт гацаж болзошгүй)
+    "brain_hud_v2": True,  # гол цонхны HUD-ын оронд 3D тархи (тусдаа thread-д зурна); False = дугуй HUD
     "brain_style": "3d",  # "3d" = эргэлддэг цэгэн тархи, "neon" = хажуугаас харсан неон тархи
     "tts_rate": 0,
     "start_minimized": False,
@@ -637,7 +637,7 @@ class JarvisApp:
         tk.Label(right, text="JARVIS CONSOLE", fg="#54d8ff", bg="#0b2030",
                  font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=14, pady=(14, 8))
         self.hud = None
-        if CONFIG.get("brain_hud", False) is True:
+        if CONFIG.get("brain_hud_v2", True) is True:
             try:
                 from PIL import ImageTk  # noqa: F401  (неон тархи Pillow-оор зурагдана)
                 import jarvis_brain
