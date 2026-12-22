@@ -30,7 +30,7 @@ from datetime import datetime, timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "13.2"
+APP_VERSION = "13.3"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -1456,8 +1456,9 @@ class JarvisApp:
             return
         if self._has(c, self.BRAIN_WORDS) and (len(re.findall(r"\w+", c)) <= 2 or self._has(c, self.BRAIN_SHOW)):
             self.open_brain()
-            self.reply("Миний тархи. Цэг бүр нэг чадвар: ногоон нь суурь чадвар, шар нь сурсан чадвар, "
-                       "цайвар цэнхэр нь холбогдсон программ. Шинэ чадвар сурах бүрт нэг цэг нэмэгдэнэ.")
+            self.reply("Миний тархи. Ягаан цэгүүд нь суурь чадварууд, улбар шар нь сурсан чадварууд, "
+                       "цэнхэр нь холбогдсон программууд. Шинэ чадвар сурах бүрт нэг цэг нэмэгдэнэ. "
+                       "Дээд буланд дарвал 3D эргэлддэг харагдац руу шилжинэ.")
             return
         if self.awaiting_topic:
             kind, self.awaiting_topic = self.awaiting_topic, None
