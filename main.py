@@ -20,6 +20,7 @@ import jarvis_update
 import jarvis_files
 import jarvis_skills
 import jarvis_games
+import jarvis_lang
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -30,7 +31,7 @@ from datetime import datetime, timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "13.9"
+APP_VERSION = "14.0"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -653,6 +654,7 @@ class JarvisApp:
         self.file_candidates = []  # сүүлд олдсон файлууд ("2-р файлыг унш")
         self.last_found = None  # сүүлд хайж олсон файл/хавтас
         self.skills = jarvis_skills.SkillManager(DATA_DIR)  # сурсан чадварууд (data/skills)
+        self.corrections = jarvis_lang.Corrections(DATA_DIR)  # хэрэглэгчийн заасан хэллэгийн засварууд
         self.persona = "jarvis"  # "kiti" = хүүхэд ярьж байна (багш, найз), "jarvis" = том хүн
         self.game = None  # үг таах тоглоом (jarvis_games.WordGuess)
         self.brain = None  # "Тархи" цонх (jarvis_brain.BrainView)
@@ -835,7 +837,11 @@ class JarvisApp:
                 self.ui(lambda: self.set_hud("idle"))
         threading.Thread(target=run, daemon=True).start()
 
-    def reply(self, text, speak=None):
+    def reply(self, text, speak=None, raw=False):
+        corr = getattr(self, "corrections", None)
+        if corr is not None and not raw:
+            text = corr.apply(text)
+            speak = corr.apply(speak) if speak else speak
         self._append(("KITI: " if self.persona == "kiti" else "JARVIS: ") + text)
         if self.overlay is not None:
             self.ui(lambda: self.overlay.set_text(text) if self.overlay.visible() else None)
@@ -1595,6 +1601,29 @@ class JarvisApp:
         c = command.lower().strip()
         if self.persona == "kiti":
             self._kiti_command(command, c)
+            return
+        # Хэллэгийн засвар: "алтын биш алтны гэж хэлдэг"
+        if self._has(c, jarvis_lang.LIST_WORDS):
+            items = self.corrections.items
+            if not items:
+                self.reply("Одоогоор хэллэгийн засвар алга. \"алтын биш алтны гэж хэлдэг\" гэх мэтээр зааж өгөөрэй.")
+            else:
+                self.reply("Миний сурсан хэллэгийн засварууд: " + "; ".join(f"{k} → {v}" for k, v in items.items()) +
+                           ". Устгах бол \"алтын засварыг устга\" гэж хэлээрэй.", raw=True)
+            return
+        m = jarvis_lang.DELETE_RE.search(c)
+        if m:
+            gone = self.corrections.remove(m.group("x").split()[-1])
+            self.reply(f"\"{gone[0]} → {gone[1]}\" засварыг устгалаа." if gone else "Тийм засвар олдсонгүй.", raw=True)
+            return
+        pair = jarvis_lang.parse_correction(command, self._latin_to_cyr)
+        if pair:
+            wrong, right = pair
+            self.corrections.add(wrong, right)
+            latin = not re.search(r"[а-яёөү]", command.lower())
+            self.reply(f"Ойлголоо, баярлалаа! Одоо \"{wrong}\" биш \"{right}\" гэж хэлнэ." +
+                       (" Латинаар бичсэн тул буруу хөрвүүлсэн бол кириллээр дахин зааж өгөөрэй." if latin else ""),
+                       speak=f"Ойлголоо, баярлалаа! Одоо {right} гэж хэлнэ.", raw=True)
             return
         if re.fullmatch(r"(тохиргоо|tohirgoo|tokhirgoo|tohirgoo nee|тохиргоо нээ|тохиргоогоо нээ|tohirgoogoo nee|settings?)[.!]?", c):
             self.ui(self.settings)
@@ -3253,6 +3282,7 @@ class JarvisApp:
             system = {"tutor": TUTOR_PROMPT, "homework": HOMEWORK_PROMPT}.get(self.mode, ASSISTANT_PROMPT)
             if self.persona == "kiti":
                 system = KITI_PROMPT
+            system += self.corrections.prompt()
             if self.mode == "chat" and self.persona != "kiti":
                 system += ACTION_PROMPT
                 learned = self.skills.all()
