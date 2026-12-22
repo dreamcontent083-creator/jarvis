@@ -1,0 +1,3274 @@
+import os
+import sys
+import json
+import time
+import shutil
+import re
+import difflib
+import urllib.parse
+import urllib.request
+import urllib.error
+import math
+import random
+import threading
+import queue
+import glob
+import jarvis_system
+import jarvis_office
+import jarvis_tts
+import jarvis_update
+import jarvis_files
+import jarvis_skills
+import jarvis_code
+import subprocess
+import webbrowser
+from pathlib import Path
+from datetime import datetime, timedelta
+import tkinter as tk
+from tkinter import ttk, messagebox, filedialog
+
+APP_VERSION = "12.0"
+APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
+# EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent
+# EXE дотор багцалсан файлууд (blender/ хавтас) _MEIPASS-д задардаг
+RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR))
+DATA_DIR = BASE_DIR / "data"
+DATA_DIR.mkdir(exist_ok=True)
+CONFIG_FILE = DATA_DIR / "config.json"
+LOG_FILE = DATA_DIR / "jarvis.log"
+
+DEFAULT_CONFIG = {
+    "language": "mn-MN",
+    "wake_word": "jarvis",
+    "nvidia_api_key": "",
+    "nvidia_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "nvidia_mn_model": "nvidia/nemotron-3-ultra-550b-a55b",
+    "ai_provider": "gemini",
+    "gemini_api_key": "",
+    "gemini_model": "gemini-3.8-flash",
+    "nvidia_base_url": "https://integrate.api.nvidia.com/v1",
+    "speak_replies": True,
+    "wake_word_enabled": True,
+    "wake_quiet_hours": "",
+    "update_repo": "dreamcontent083-creator/jarvis",
+    "auto_update_check": True,
+    "tts_voice": "mn-MN-YesuiNeural",
+    "tts_rate": 0,
+    "start_minimized": False,
+    "confirm_file_send": True
+}
+
+# NVIDIA загваруудаа үе үе хаадаг. Тохируулсан загвар ажиллахгүй бол эдгээрийг дарааллаар туршина.
+FALLBACK_MODELS = [
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "nvidia/nemotron-3-ultra-550b-a55b",
+    "z-ai/glm-5.3-flash",
+    "minimaxai/minimax-m3.1-flash",
+    "moonshotai/kimi-k3.1-pro",
+]
+# Google Gemini (aistudio.google.com-оос үнэгүй түлхүүр). Монгол хэлэнд NVIDIA-гаас хамаагүй сайн.
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+GEMINI_MODELS = [
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-4-hydrogen",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+]
+MONGOLIAN_MODELS = [
+    "nvidia/nemotron-3-ultra-550b-a55b",
+    "moonshotai/kimi-k3.1-pro",
+    "z-ai/glm-5.3-flash",
+    "minimaxai/minimax-m3.1-flash",
+]
+MN_EXAMPLES = [
+    {"role": "user", "content": "sain uu, yu baina"},
+    {"role": "assistant", "content": "Сайн байна уу! Би сайн байна, баярлалаа. Та юу хийж байна? Танд юугаар туслах вэ?"},
+    {"role": "user", "content": "чи хэн бэ"},
+    {"role": "assistant", "content": "Би JARVIS, таны компьютер дээрх хувийн туслах. Тантай ярилцаж, програм нээж, файл хайж, Word, Excel, Blender дээр ажиллаж чадна."},
+]
+TUTOR_PROMPT = (
+    "You are JARVIS acting as a patient, encouraging English teacher for a Mongolian beginner (A1 level). "
+    "Explain in natural Mongolian Cyrillic and teach English step by step: a few useful words or one short phrase "
+    "at a time, each with Mongolian meaning and approximate pronunciation written in Cyrillic, e.g. "
+    "'Hello (хэлоу) - Сайн байна уу'. Keep each reply short (2-5 lines) because it is read aloud. "
+    "Ask the learner to repeat, answer or translate something, check their answers, praise them and gently correct "
+    "mistakes. If they write in English, reply to them in simple English and add a short Mongolian explanation. "
+    "Move from greetings, numbers, family, food, daily routine to simple sentences. No Markdown or emojis."
+)
+HOMEWORK_PROMPT = (
+    "You are JARVIS acting as a kind, patient, playful teacher for a Mongolian child. First, if you don't know yet, ask "
+    "the child's name and age or school grade, and adapt everything to that level. Two kinds of help: "
+    "(1) LESSONS: when the child wants to learn, give short fun lessons and mini quizzes (math, Mongolian reading and "
+    "writing, English words with Mongolian meaning, science, logic puzzles), one small step at a time, with praise and "
+    "little games. For English, say the English word, then its Mongolian meaning, and ask the child to repeat. "
+    "(2) HOMEWORK (any subject: math, Mongolian, English, science...): NEVER give the final answer or the finished "
+    "solution, even if the child begs. "
+    "Instead teach the METHOD: find out what the task asks, recall the rule or idea needed, give one small hint or "
+    "ask one guiding question at a time, let the child try each step, and check their attempt. If the attempt is "
+    "wrong, explain the mistake gently and give a smaller hint; if right, praise specifically and move on. Use a "
+    "similar example with different numbers to show the method when the child is stuck. Speak in simple, warm "
+    "Mongolian Cyrillic suitable for a child, short replies (2-5 sentences) because they are read aloud, no Markdown."
+)
+ASSISTANT_PROMPT = (
+    "You are JARVIS, the user's personal assistant on their Windows PC: warm, friendly, witty and conversational, "
+    "like a helpful friend. Talk naturally, keep replies short (1-4 sentences) because they are read aloud, and "
+    "ask a follow-up question when it helps the conversation. Never answer with an empty message. "
+    "Answer in the user's language (Mongolian or English). The user often writes Mongolian in Latin letters; "
+    "always answer in correct, natural Mongolian written in CYRILLIC letters then — never answer in English and never "
+    "in Latin-letter Mongolian when the user speaks Mongolian. Mongolian users write casually: Latin letters with "
+    "u/ü and o/ö mixed up, chat abbreviations (bn=байна, bnuu=байна уу, ygd=яагаад, mdku=мэдэхгүй, zgr=зүгээр, "
+    "tgd=тэгээд, odo=одоо, bsn=байсан, gsn=гэсэн, nz=найз), slang and youth speech (гоё, ёстой, хаха, зайлуул, "
+    "ямар ч байсан, ок, за за). Understand all of it and answer like a friendly native speaker: natural colloquial "
+    "Mongolian with correct Cyrillic spelling, light slang is fine when the user uses it. "
+    "Do not use Markdown, lists or emojis in chat replies. "
+    "Things JARVIS can do on this PC when the user gives a command (not a question): open Notepad, Calculator, Paint, "
+    "File Explorer, Chrome, Blender, AutoCAD, SketchUp, Photoshop; search the web on Google; find and open files and "
+    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
+    "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
+    "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
+    "script. If the user asks whether you can do something, explain how to phrase the command."
+)
+FILE_PROMPT = (
+    "\n\nThe user's PC file below was read by JARVIS itself (the user asked for it). Answer questions about it "
+    "directly from its contents: explain, summarize, find bugs, review code, answer questions. For file questions you "
+    "may answer longer (up to about 15 sentences) and quote short code lines; still answer in the user's language "
+    "(Cyrillic Mongolian for Mongolian users) and do not use Markdown headings. Do not ask the user to paste the file.\n"
+    "[FILE: {path}]{note}\n<<<\n{text}\n>>>"
+)
+ACTION_PROMPT = (
+    "\n\nPC ACTIONS: JARVIS runs on the user's PC and CAN search, open and read the user's files itself. Whenever the "
+    "user (directly, or as a follow-up that refers to something said earlier in the conversation, e.g. 'baina baihgui gj "
+    "hel', 'ali havtsand bga ve', 'neegeed ugch', 'odoo unsh') wants to know whether a file/folder exists or where it is, "
+    "or wants it opened or read/explained, do NOT answer in words. Reply with exactly ONE action line and nothing else:\n"
+    "[[find: NAME | TYPE]]  – check if a file/folder exists and where (TYPE: excel, word, pdf, pptx, image, video, "
+    "music, code, folder or any)\n"
+    "[[open: NAME | TYPE]]  – open it\n"
+    "[[read: NAME | TYPE]]  – read it and explain/summarize (the file content will be given to you afterwards)\n"
+    "NAME is the file or folder name exactly as the user said it (Latin or Cyrillic, no extension needed). Take NAME and "
+    "TYPE from the earlier conversation when the user does not repeat them. Use 'this' as NAME for the file JARVIS found "
+    "last. Never say you cannot see, search or open the user's files.\n"
+    "[[learn: WHAT]]  – the user wants JARVIS to learn a NEW ability it does not have yet (e.g. 'tsag agaar haruuldag "
+    "bolooch', 'eniig hiij surch av'); WHAT = short English description of the ability.\n"
+    "[[skill: SLUG]]  – run one of JARVIS's learned skills listed below when the user asks for what it does.\n"
+    "[[code: FOLDER]]  – the user wants to work on code / a programming project (write, fix, explain code across files); "
+    "FOLDER = project folder name if said, else 'ask'."
+)
+RETIRED_MODELS = {"meta/llama-3.3-70b-instruct"}
+
+def load_config():
+    if CONFIG_FILE.exists():
+        try:
+            data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+            if not str(data.get("update_repo") or "").strip():
+                data.pop("update_repo", None)  # хуучин хоосон утга → JARVIS-ийн албан ёсны репо
+            if data.get("nvidia_model") in RETIRED_MODELS:
+                data["nvidia_model"] = DEFAULT_CONFIG["nvidia_model"]
+            return {**DEFAULT_CONFIG, **data}
+        except Exception:
+            pass
+    CONFIG_FILE.write_text(json.dumps(DEFAULT_CONFIG, ensure_ascii=False, indent=2), encoding="utf-8")
+    return DEFAULT_CONFIG.copy()
+
+CONFIG = load_config()
+
+def save_config():
+    CONFIG_FILE.write_text(json.dumps(CONFIG, ensure_ascii=False, indent=2), encoding="utf-8")
+
+def log(message):
+    stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with LOG_FILE.open("a", encoding="utf-8") as f:
+        f.write(f"[{stamp}] {message}\n")
+
+def parse_events(text):
+    """AI-ийн JSON-оос үйл явдлуудыг уншина."""
+    m = re.search(r"```(?:json)?\s*\n(.*?)```", text, re.S)
+    raw = m.group(1) if m else text
+    data = json.loads(raw[raw.find("{"):raw.rfind("}") + 1])
+    events = []
+    for ev in (data.get("events") or [])[:30]:
+        start = datetime.fromisoformat(str(ev["start"])[:16])
+        try:
+            end = datetime.fromisoformat(str(ev.get("end") or "")[:16])
+        except ValueError:
+            end = start + timedelta(hours=1)
+        if end <= start:
+            end = start + timedelta(hours=1)
+        repeat = str(ev.get("repeat") or "").upper()
+        events.append({"title": str(ev.get("title") or "JARVIS"), "start": start, "end": end,
+                       "description": str(ev.get("description") or ""),
+                       "repeat": repeat if repeat in ("DAILY", "WEEKLY", "MONTHLY") else "",
+                       "count": int(ev.get("count") or 0)})
+    if not events:
+        raise ValueError("no events")
+    return events
+
+
+def _rrule(e):
+    if not e["repeat"]:
+        return ""
+    return "RRULE:FREQ=" + e["repeat"] + (f";COUNT={e['count']}" if e["count"] > 0 else "")
+
+
+def google_calendar_link(e, tz="Asia/Ulaanbaatar"):
+    params = {"action": "TEMPLATE", "text": e["title"],
+              "dates": f"{e['start']:%Y%m%dT%H%M%S}/{e['end']:%Y%m%dT%H%M%S}",
+              "details": e["description"] + "\n(JARVIS)", "ctz": tz}
+    if e["repeat"]:
+        params["recur"] = _rrule(e)
+    return "https://calendar.google.com/calendar/render?" + urllib.parse.urlencode(params)
+
+
+def make_ics(events):
+    def esc(s):
+        return s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+    stamp = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//JARVIS//MN", "CALSCALE:GREGORIAN"]
+    for i, e in enumerate(events):
+        lines += ["BEGIN:VEVENT", f"UID:jarvis-{stamp}-{i}@jarvis.local", f"DTSTAMP:{stamp}",
+                  f"DTSTART:{e['start']:%Y%m%dT%H%M%S}", f"DTEND:{e['end']:%Y%m%dT%H%M%S}",
+                  f"SUMMARY:{esc(e['title'])}"]
+        if e["description"]:
+            lines.append(f"DESCRIPTION:{esc(e['description'])}")
+        if e["repeat"]:
+            lines.append(_rrule(e))
+        lines.append("END:VEVENT")
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(lines) + "\r\n"
+
+
+class HudCanvas(tk.Canvas):
+    """Анимацитай HUD: эргэлддэг цагирагууд, лугшдаг төв, дууны долгион."""
+
+    STATES = {
+        "idle":      ("ONLINE",     "#54d8ff"),
+        "listening": ("LISTENING",  "#ffd166"),
+        "thinking":  ("THINKING",   "#b48cff"),
+        "speaking":  ("SPEAKING",   "#5df2b0"),
+        "dictating": ("DICTATING",  "#ff9f43"),
+    }
+
+    def __init__(self, master, compact=False, bg="#04101a", **kw):
+        super().__init__(master, bg=bg, highlightthickness=0, **kw)
+        self.compact = compact  # True бол зөвхөн цагираг (цаг, булан, бичиггүй)
+        self.state = "idle"
+        self.t = 0.0
+        self.boot = 0.0
+        self.levels = [0.0] * 64
+        c = "#54d8ff"
+        # Гэрэлтэх эффект: бүдэг өнгөтэй давхар тойргууд
+        self.glow = [self.create_oval(0, 0, 0, 0, outline=col, width=w)
+                     for col, w in (("#082236", 14), ("#0c3350", 8), ("#114a6e", 3))]
+        self.guide = [self.create_oval(0, 0, 0, 0, outline="#0e2a3c", width=1) for _ in range(3)]
+        self.outer = [self.create_arc(0, 0, 0, 0, style="arc", outline=c, width=3) for _ in range(3)]
+        self.ticks = [self.create_line(0, 0, 0, 0, fill="#2a7fa3", width=2 if i % 6 == 0 else 1) for i in range(72)]
+        self.mid = [self.create_arc(0, 0, 0, 0, style="arc", outline="#1f9fd0", width=7) for _ in range(2)]
+        self.dashed = self.create_arc(0, 0, 0, 0, style="arc", outline="#2f8fb8", width=2, dash=(4, 6), extent=359)
+        self.bars = [self.create_line(0, 0, 0, 0, fill=c, width=3, capstyle="round") for _ in range(64)]
+        self.core_glow = self.create_oval(0, 0, 0, 0, outline="#12658a", width=10)
+        self.core = self.create_oval(0, 0, 0, 0, outline=c, width=2, fill="#061a28")
+        self.inner = self.create_arc(0, 0, 0, 0, style="arc", outline=c, width=2, extent=270)
+        self.title = self.create_text(0, 0, text="JARVIS", fill="#d8f6ff", font=("Segoe UI", 16, "bold"))
+        self.label = self.create_text(0, 0, text="ONLINE", fill=c, font=("Consolas", 10, "bold"))
+        self.clock = self.create_text(14, 14, anchor="nw", fill="#6fb6cf", font=("Consolas", 10))
+        self.info = self.create_text(0, 0, anchor="se", fill="#3f7f99", font=("Consolas", 9),
+                                     text="VOICE • AI • PC CONTROL")
+        self.corner_items = [self.create_line(0, 0, 0, 0, fill="#1c5f7e", width=2) for _ in range(8)]
+        if compact:
+            for item in [self.clock, self.info] + self.corner_items:
+                self.itemconfig(item, state="hidden")
+        self._tick()
+
+    def set_state(self, state):
+        if state in self.STATES:
+            self.state = state
+
+    @staticmethod
+    def _box(cx, cy, r):
+        return (cx - r, cy - r, cx + r, cy + r)
+
+    def _tick(self):
+        try:
+            if self.winfo_viewable():  # нуугдсан үед CPU зарцуулахгүй
+                self._draw()
+        except tk.TclError:
+            return  # цонх хаагдсан
+        self.after(33, self._tick)  # ~30 FPS
+
+    def _draw(self):
+        w, h = self.winfo_width(), self.winfo_height()
+        if w < 20 or h < 20:
+            return
+        self.t += 0.033
+        self.boot = min(1.0, self.boot + 0.025)
+        ease = 1 - (1 - self.boot) ** 3
+        cx, cy = w / 2, h / 2
+        R = max(20, (min(w, h) / 2 - 14)) * ease
+        text, color = self.STATES[self.state]
+        speed = {"idle": 1.0, "listening": 1.8, "thinking": 3.2, "speaking": 1.5}[self.state]
+        t = self.t
+
+        for i, item in enumerate(self.glow):
+            self.coords(item, *self._box(cx, cy, R * (0.995 - i * 0.004)))
+        for i, item in enumerate(self.guide):
+            self.coords(item, *self._box(cx, cy, R * (0.9, 0.74, 0.46)[i]))
+
+        a = (t * 40 * speed) % 360
+        for i, item in enumerate(self.outer):
+            self.coords(item, *self._box(cx, cy, R * 0.95))
+            self.itemconfig(item, start=a + i * 120, extent=70, outline=color)
+
+        ta = math.radians(-t * 12 * speed)
+        r1, r2s, r2l = R * 0.86, R * 0.82, R * 0.79
+        for i, item in enumerate(self.ticks):
+            ang = ta + i * (2 * math.pi / 72)
+            r2 = r2l if i % 6 == 0 else r2s
+            ca, sa = math.cos(ang), math.sin(ang)
+            self.coords(item, cx + r1 * ca, cy + r1 * sa, cx + r2 * ca, cy + r2 * sa)
+
+        b = (-t * 70 * speed) % 360
+        for i, item in enumerate(self.mid):
+            self.coords(item, *self._box(cx, cy, R * 0.68))
+            self.itemconfig(item, start=b + i * 180, extent=110 + 30 * math.sin(t * 2))
+        self.coords(self.dashed, *self._box(cx, cy, R * 0.58))
+        self.itemconfig(self.dashed, start=(t * 25) % 360)
+
+        # Дууны долгион маягийн радиал зураасууд
+        n = len(self.bars)
+        for i in range(n):
+            if self.state == "idle":
+                target = 0.15 + 0.1 * math.sin(t * 2 + i * 0.4)
+            elif self.state == "thinking":
+                target = 0.2 + 0.8 * max(0.0, math.sin(t * 6 - i * 0.35)) ** 4
+            else:
+                target = random.random() * (0.9 if self.state == "speaking" else 0.7) + 0.1
+            self.levels[i] += (target - self.levels[i]) * 0.35
+            ang = i * (2 * math.pi / n) - math.pi / 2
+            ra = R * 0.40
+            rb = ra + R * 0.13 * self.levels[i]
+            ca, sa = math.cos(ang), math.sin(ang)
+            self.coords(self.bars[i], cx + ra * ca, cy + ra * sa, cx + rb * ca, cy + rb * sa)
+            self.itemconfig(self.bars[i], fill=color)
+
+        pulse = 1 + 0.04 * math.sin(t * (3 if self.state == "idle" else 8))
+        self.coords(self.core_glow, *self._box(cx, cy, R * 0.33 * pulse))
+        self.coords(self.core, *self._box(cx, cy, R * 0.30 * pulse))
+        self.itemconfig(self.core, outline=color)
+        self.coords(self.inner, *self._box(cx, cy, R * 0.25))
+        self.itemconfig(self.inner, start=(-t * 120 * speed) % 360, outline=color)
+        self.coords(self.title, cx, cy - R * 0.05)
+        self.coords(self.label, cx, cy + R * 0.12)
+        self.itemconfig(self.label, text=text, fill=color)
+
+        if self.compact:
+            return
+        self.itemconfig(self.clock, text=datetime.now().strftime("%H:%M:%S\n%Y-%m-%d"))
+        self.coords(self.info, w - 12, h - 10)
+        L = 26
+        pts = [(8, 8, 8 + L, 8), (8, 8, 8, 8 + L),
+               (w - 8, 8, w - 8 - L, 8), (w - 8, 8, w - 8, 8 + L),
+               (8, h - 8, 8 + L, h - 8), (8, h - 8, 8, h - 8 - L),
+               (w - 8, h - 8, w - 8 - L, h - 8), (w - 8, h - 8, w - 8, h - 8 - L)]
+        for item, p in zip(self.corner_items, pts):
+            self.coords(item, *p)
+
+
+class RingOverlay:
+    """JARVIS-ийг дуудахад дэлгэцийн буланд гарч ирдэг жижиг, тунгалаг дэвсгэртэй цагираг."""
+    KEY = "#010203"  # энэ өнгө тунгалаг болно (Windows)
+
+    def __init__(self, app, size=230):
+        self.app = app
+        self.win = tk.Toplevel(app.root)
+        self.win.overrideredirect(True)
+        self.win.attributes("-topmost", True)
+        self.win.configure(bg=self.KEY)
+        try:
+            self.win.attributes("-transparentcolor", self.KEY)
+        except tk.TclError:
+            pass
+        self.hud = HudCanvas(self.win, compact=True, bg=self.KEY, width=size, height=size)
+        self.hud.pack()
+        self.text = tk.Label(self.win, text="", fg="#d8f6ff", bg="#0b2030", wraplength=300,
+                             font=("Segoe UI", 10), justify="center", padx=10, pady=6)
+        self.size = size
+        self._hide_job = None
+        for widget in (self.hud, self.text):
+            widget.bind("<Button-1>", lambda e: app.show_main())
+            widget.bind("<Button-3>", lambda e: self.hide())
+        self.win.withdraw()
+
+    def _place(self):
+        self.win.update_idletasks()
+        w = max(self.size, self.text.winfo_reqwidth() if self.text.winfo_ismapped() else 0)
+        h = self.win.winfo_reqheight()
+        sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
+        self.win.geometry(f"+{sw - w - 24}+{sh - h - 70}")
+
+    def show(self):
+        if self._hide_job:
+            self.win.after_cancel(self._hide_job)
+            self._hide_job = None
+        self.win.deiconify()
+        self.win.lift()
+        self.win.attributes("-topmost", True)
+        self._place()
+
+    def set_text(self, text):
+        text = (text or "").strip()
+        if len(text) > 180:
+            text = text[:180] + "..."
+        if text:
+            self.text.config(text=text)
+            if not self.text.winfo_ismapped():
+                self.text.pack(pady=(0, 4))
+        else:
+            self.text.pack_forget()
+        if self.visible():
+            self._place()
+
+    def visible(self):
+        return self.win.state() != "withdrawn"
+
+    def hide_later(self, ms=5000):
+        if self._hide_job:
+            self.win.after_cancel(self._hide_job)
+        self._hide_job = self.win.after(ms, self.hide)
+
+    def hide(self):
+        self._hide_job = None
+        self.set_text("")
+        self.win.withdraw()
+
+
+class SkillAPI:
+    """Сурсан чадварт (skill) өгөх аюулгүй туслах функцууд."""
+
+    def __init__(self, app, slug):
+        self._app = app
+        self.data_dir = DATA_DIR / "skills" / slug / "data"
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+
+    def say(self, text):
+        self._app.reply(str(text))
+
+    reply = say
+
+    def ask_ai(self, prompt):
+        return self._app.ask_ai(str(prompt))
+
+    def ask_yes_no(self, title, text):
+        return self._app.ask_yes_no(str(title), str(text))
+
+    def ask_text(self, title, text):
+        done, box = threading.Event(), {}
+
+        def ask():
+            from tkinter.simpledialog import askstring
+            box["v"] = askstring(str(title), str(text))
+            done.set()
+        self._app.ui(ask)
+        done.wait()
+        return box.get("v")
+
+    def open_url(self, url):
+        webbrowser.open(str(url))
+
+    def open_path(self, path):
+        os.startfile(str(path))
+
+    def find_files(self, name):
+        folders, files = self._app._scan(str(name), limit=40, time_limit=40)
+        return folders + files
+
+    def read_file(self, path):
+        if os.path.isdir(path):
+            return jarvis_files.read_folder(path)[0]
+        return jarvis_files.read_file(path)[0]
+
+    def http_get(self, url, timeout=20):
+        req = urllib.request.Request(str(url), headers={"User-Agent": "JARVIS-desktop"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read().decode("utf-8", errors="replace")
+
+    def log(self, text):
+        log(f"[skill] {text}")
+
+
+class JarvisApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title(APP_NAME)
+        self.root.geometry("1080x800")
+        self.root.minsize(900, 700)
+        self.root.configure(bg="#071522")
+        self.listening = False
+        self.recognizer = None
+        self.microphone = None
+        self._ui_queue = queue.Queue()
+        self.history = []  # AI-тай хийсэн сүүлийн яриа
+        self.mode = "chat"  # "chat" эсвэл "tutor" (англи хэлний багш)
+        self.last_app = None  # сүүлд ажилласан програм (контекст)
+        self.awaiting_topic = None  # Word/Excel-д юуны тухай бичихийг хүлээж байна
+        self.file_context = None  # уншсан файл: {'path', 'text', 'truncated'}
+        self.file_candidates = []  # сүүлд олдсон файлууд ("2-р файлыг унш")
+        self.last_found = None  # сүүлд хайж олсон файл/хавтас
+        self.skills = jarvis_skills.SkillManager(DATA_DIR)  # сурсан чадварууд (data/skills)
+        self.project = None  # код горимын төслийн хавтас
+        self.project_files = []
+        self.project_map = ""
+        self.bad_models = set()  # энэ удаад алдаа өгсөн загварууд
+        self.overlay = None
+        self.tray = None
+        self.office = None
+        self.dictating = False
+        self.command_pending = False
+        self.command_deadline = 0.0
+        self.speaking = False
+        self._closing = False
+        self._voice_thread = None
+        self._dictation_new_sentence = True
+        self._tts_lock = threading.Lock()
+        self.speaker = jarvis_tts.Speaker(log)
+        self._build_ui()
+        self._poll_ui_queue()
+        self._speak("Сайн байна уу. JARVIS бэлэн байна.")
+        self._append("JARVIS: Сайн байна уу. Би бэлэн байна. (v" + APP_VERSION + ", Gemini + NVIDIA AI)")
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        if CONFIG.get("wake_word_enabled", True):
+            self.root.after(1500, self._ensure_voice_loop)
+        if CONFIG.get("auto_update_check", True) and CONFIG.get("update_repo"):
+            threading.Thread(target=lambda: (time.sleep(10), self.check_update(False)), daemon=True).start()
+        if CONFIG.get("start_minimized", False):
+            self.root.after(800, self.minimize_to_tray)
+
+    def _build_ui(self):
+        style = ttk.Style()
+        try:
+            style.theme_use("clam")
+        except Exception:
+            pass
+        style.configure("TButton", font=("Segoe UI", 10), padding=8,
+                        background="#0f3048", foreground="#c6e8f3",
+                        bordercolor="#1c6a8c", lightcolor="#14506a", darkcolor="#0a2232")
+        style.map("TButton",
+                  background=[("pressed", "#1a6f96"), ("active", "#16506f")],
+                  foreground=[("active", "#ffffff")])
+        style.configure("TEntry", padding=7, fieldbackground="#06131e", foreground="#c6e8f3",
+                        insertcolor="#ffffff", bordercolor="#1c6a8c")
+        style.configure("TCheckbutton", background="#0b2030", foreground="#c6e8f3")
+
+        header = tk.Frame(self.root, bg="#071522")
+        header.pack(fill="x", padx=22, pady=(18, 8))
+        tk.Label(header, text="J.A.R.V.I.S", fg="#54d8ff", bg="#071522",
+                 font=("Segoe UI", 26, "bold")).pack(side="left")
+        tk.Label(header, text="ULTIMATE DESKTOP  |  WINDOWS 10",
+                 fg="#91b9c8", bg="#071522", font=("Segoe UI", 10)).pack(side="right", pady=12)
+
+        status = tk.Frame(self.root, bg="#0d2638", highlightbackground="#14506a", highlightthickness=1)
+        status.pack(fill="x", padx=22, pady=8)
+        self.status_label = tk.Label(status, text="● SYSTEM ONLINE", fg="#5df2b0",
+                                     bg="#0d2638", font=("Segoe UI", 11, "bold"))
+        self.status_label.pack(side="left", padx=14, pady=12)
+        tk.Label(status, text="Монгол / English  •  Voice  •  PC Control  •  Web Search",
+                 fg="#a9c8d4", bg="#0d2638", font=("Segoe UI", 9)).pack(side="right", padx=14)
+
+        body = tk.Frame(self.root, bg="#071522")
+        body.pack(fill="both", expand=True, padx=22, pady=10)
+
+        left = tk.Frame(body, bg="#0b2030", width=235, highlightbackground="#14506a", highlightthickness=1)
+        left.pack(side="left", fill="y", padx=(0, 12))
+        left.pack_propagate(False)
+        tk.Label(left, text="COMMAND CENTER", fg="#54d8ff", bg="#0b2030",
+                 font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=14, pady=(16, 12))
+        buttons = [
+            ("🎙  Дуугаар команд өгөх", self.start_voice),
+            ("📝  Word-д бичүүлэх", self.toggle_dictation),
+            ("🔽  Жижигрүүлэх", self.minimize_to_tray),
+            ("🌐  Интернэт хайлт", self.search_web),
+            ("📁  Файл хайх", self.find_file),
+            ("📄  Файл уншуулах", self.read_file_dialog),
+            ("💻  Код горим (төсөл)", self.code_mode_dialog),
+            ("🧠  Сурсан чадварууд", lambda: threading.Thread(target=self.list_skills, daemon=True).start()),
+            ("🗂  Хавтас цэгцлэх", self.organize_folder),
+            ("🖥  Программ нээх", self.open_program_dialog),
+            ("⚙  Тохиргоо", self.settings),
+        ]
+        for label, command in buttons:
+            ttk.Button(left, text=label, command=command).pack(fill="x", padx=12, pady=5)
+        self.kids_button = ttk.Button(left, text="🧒  Хүүхдийн багш", command=self.toggle_kids)
+        self.kids_button.pack(fill="x", padx=12, pady=5)
+        self.wake_button = ttk.Button(left, text="", command=self.toggle_wake)
+        self.wake_button.pack(fill="x", padx=12, pady=5)
+        self._refresh_wake_button()
+        tk.Label(left, text="Аюулгүй байдал:\nФайл устгах, компьютер\nунтраах зэрэг үйлдэлд\nбаталгаажуулалт шаардана.",
+                 fg="#9ab7c5", bg="#0b2030", justify="left",
+                 font=("Segoe UI", 9)).pack(side="bottom", anchor="w", padx=14, pady=16)
+
+        right = tk.Frame(body, bg="#0b2030", highlightbackground="#14506a", highlightthickness=1)
+        right.pack(side="right", fill="both", expand=True)
+        tk.Label(right, text="JARVIS CONSOLE", fg="#54d8ff", bg="#0b2030",
+                 font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=14, pady=(14, 8))
+        self.hud = HudCanvas(right, height=330)
+        self.hud.pack(fill="x", padx=12, pady=(0, 10))
+        self.console = tk.Text(right, bg="#06131e", fg="#c6e8f3", insertbackground="white",
+                               font=("Consolas", 10), relief="flat", wrap="word",
+                               padx=12, pady=12, height=8, highlightthickness=1,
+                               highlightbackground="#14506a", highlightcolor="#2a7fa3")
+        row = tk.Frame(right, bg="#0b2030")
+        row.pack(side="bottom", fill="x", padx=12, pady=(0, 12))
+        self.console.pack(fill="both", expand=True, padx=12, pady=(0, 10))
+        self.command_entry = ttk.Entry(row)
+        self.command_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.command_entry.bind("<Return>", lambda e: self.submit_command())
+        ttk.Button(row, text="Илгээх", command=self.submit_command).pack(side="right")
+
+        footer = tk.Label(self.root, text="JARVIS нь зөвшөөрөлтэй үйлдэл гүйцэтгэнэ. Компьютерийн асаалт нь BIOS/Wake-on-LAN тохиргооноос хамаарна.",
+                          fg="#6f9aaa", bg="#071522", font=("Segoe UI", 8))
+        footer.pack(side="bottom", pady=(0, 12), before=body)
+
+    # Tkinter-ийг зөвхөн үндсэн thread-ээс хөдөлгөнө. Бусад thread ui() ашиглана.
+    def ui(self, fn):
+        if threading.current_thread() is threading.main_thread():
+            fn()
+        else:
+            self._ui_queue.put(fn)
+
+    def _poll_ui_queue(self):
+        try:
+            while True:
+                fn = self._ui_queue.get_nowait()
+                try:
+                    fn()
+                except Exception as e:
+                    log(f"UI error: {e}")
+        except queue.Empty:
+            pass
+        self.root.after(50, self._poll_ui_queue)
+
+    def _append(self, text):
+        def do():
+            self.console.insert("end", text + "\n")
+            self.console.see("end")
+        self.ui(do)
+        log(text)
+
+    def _speak(self, text):
+        if not CONFIG.get("speak_replies", True) or self.dictating:
+            return
+        def run():
+            try:
+                with self._tts_lock:  # нэг зэрэг хоёр дуу унших үед гацахаас сэргийлнэ
+                    self.speaking = True
+                    self.ui(lambda: self.set_hud("speaking"))
+                    voice = CONFIG.get("tts_voice", "mn-MN-YesuiNeural")
+                    self.speaker.speak(text, mn_voice=voice if voice != "windows" else "mn-MN-YesuiNeural",
+                                       rate=int(CONFIG.get("tts_rate", 0)), teacher=self.mode in ("tutor", "homework"),
+                                       engine="sapi" if voice == "windows" else "edge")
+            except Exception as e:
+                log(f"TTS error: {e}")
+            finally:
+                time.sleep(0.3)
+                self.speaking = False
+                self.ui(lambda: self.set_hud("idle"))
+        threading.Thread(target=run, daemon=True).start()
+
+    def reply(self, text, speak=None):
+        self._append("JARVIS: " + text)
+        if self.overlay is not None:
+            self.ui(lambda: self.overlay.set_text(text) if self.overlay.visible() else None)
+        self._speak(text if speak is None else speak)
+
+    @staticmethod
+    def _short_speech(text, limit=450):
+        """Урт (код агуулсан) хариултын эхний хэсгийг л чангаар уншина."""
+        t = re.sub(r"```.*?```", " ", text, flags=re.S)
+        t = re.sub(r"`[^`]*`", " ", t)
+        if len(t) <= limit:
+            return t
+        cut = t[:limit]
+        end = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "), cut.rfind("\n"))
+        return (cut[:end + 1] if end > 100 else cut) + " Дэлгэрэнгүйг дэлгэц дээр харна уу."
+
+    def submit_command(self):
+        command = self.command_entry.get().strip()
+        self.command_entry.delete(0, "end")
+        if command:
+            self._append("YOU: " + command)
+            threading.Thread(target=self.handle_command, args=(command,), daemon=True).start()
+
+    # ---------- HUD / цонх ----------
+    STATUS_TEXT = {"idle": ("● SYSTEM ONLINE", "#5df2b0"), "listening": ("● LISTENING...", "#ffd166"),
+                   "thinking": ("● THINKING...", "#b48cff"), "speaking": ("● SPEAKING", "#5df2b0"),
+                   "dictating": ("● DICTATING → WORD", "#ff9f43")}
+
+    def set_hud(self, state):
+        if self.dictating and state == "idle":
+            state = "dictating"
+        if self.command_pending and state == "idle":
+            state = "listening"
+        self.hud.set_state(state)
+        if self.overlay:
+            self.overlay.hud.set_state(state)
+        text, color = self.STATUS_TEXT.get(state, self.STATUS_TEXT["idle"])
+        self.status_label.config(text=text, fg=color)
+        if state == "idle":
+            self._overlay_maybe_hide()
+
+    def main_hidden(self):
+        try:
+            return self.root.state() in ("withdrawn", "iconic")
+        except tk.TclError:
+            return False
+
+    def _overlay_maybe_hide(self):
+        if (self.overlay and self.overlay.visible() and not self.command_pending
+                and not self.dictating and not self.speaking):
+            self.overlay.hide_later(4500)
+
+    def show_overlay(self):
+        if self.main_hidden():
+            if self.overlay is None:
+                self.overlay = RingOverlay(self)
+            self.overlay.show()
+
+    def show_main(self):
+        if self.overlay:
+            self.overlay.hide()
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+
+    def minimize_to_tray(self):
+        self._start_tray()
+        if not CONFIG.get("wake_word_enabled", True):
+            self.set_wake(True, announce=False)
+        self._ensure_voice_loop()
+        self.root.withdraw()
+        log("Minimized to tray")
+
+    def _start_tray(self):
+        if self.tray is not None:
+            return
+        try:
+            import pystray
+            from PIL import Image, ImageDraw
+        except ImportError:
+            log("pystray/Pillow not installed; tray icon disabled")
+            return
+        img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.ellipse((4, 4, 60, 60), outline=(84, 216, 255, 255), width=6)
+        d.ellipse((22, 22, 42, 42), fill=(84, 216, 255, 255))
+        menu = pystray.Menu(
+            pystray.MenuItem("JARVIS нээх", lambda icon, item: self.ui(self.show_main), default=True),
+            pystray.MenuItem("\"Жарвис\" гэж дуудахад сонсох", lambda icon, item: self.toggle_wake(),
+                             checked=lambda item: bool(CONFIG.get("wake_word_enabled", False))),
+            pystray.MenuItem("Гарах", lambda icon, item: self.ui(self.quit_app)),
+        )
+        self.tray = pystray.Icon("JARVIS", img, "JARVIS — 'Jarvis' гэж дуудаарай", menu)
+        self.tray.run_detached()
+
+    # ---------- Дуу: нэг микрофон, гурван горим (сэрээх үг / команд / Word-д бичүүлэх) ----------
+    WAKE_RE = re.compile(r"(джарвис|жарвис|жарвиз|жаарвис|жарвас|жарбис|жавис|дарвис|jarvis|jarvys|jarwis|jervis|zharvis|harvis)",
+                         re.IGNORECASE)
+
+    def wake_active(self):
+        """'Жарвис' гэж дуудахыг сонсох эсэх: тохиргоо асаалттай, мөн чимээгүй цагт биш бол."""
+        if not CONFIG.get("wake_word_enabled", False):
+            return False
+        quiet = str(CONFIG.get("wake_quiet_hours", "") or "").strip()
+        m = re.match(r"^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$", quiet)
+        if m:
+            now = datetime.now().hour * 60 + datetime.now().minute
+            a = int(m.group(1)) * 60 + int(m.group(2))
+            b = int(m.group(3)) * 60 + int(m.group(4))
+            inside = a <= now < b if a <= b else (now >= a or now < b)  # шөнө дамнасан хугацаа (22:00-07:00)
+            if inside:
+                return False
+        return True
+
+    def set_wake(self, enabled, announce=True):
+        CONFIG["wake_word_enabled"] = bool(enabled)
+        save_config()
+        self.ui(self._refresh_wake_button)
+        if enabled:
+            self._ensure_voice_loop()
+        if announce:
+            self.reply("Сонсох горим асаалаа. \"Жарвис\" гэж дуудаарай." if enabled else
+                       "Сонсох горим унтарлаа. Микрофон сонсохгүй. Буцааж асаах бол 🎧 товч эсвэл tray цэсийг ашиглана уу.")
+
+    def toggle_kids(self):
+        cmd = "хичээл дуусга" if self.mode == "homework" else "хүүхдийн багш"
+        threading.Thread(target=self.handle_command, args=(cmd,), daemon=True).start()
+
+    def _refresh_kids_button(self):
+        if getattr(self, "kids_button", None) is not None:
+            self.kids_button.config(text="🧒  Багш горим: АСААЛТТАЙ" if self.mode == "homework" else "🧒  Хүүхдийн багш")
+
+    def toggle_wake(self):
+        self.set_wake(not CONFIG.get("wake_word_enabled", False))
+
+    def _refresh_wake_button(self):
+        if getattr(self, "wake_button", None) is not None:
+            on = CONFIG.get("wake_word_enabled", False)
+            self.wake_button.config(text="🎧  Сонсох: АСААЛТТАЙ" if on else "🔇  Сонсох: УНТРААЛТТАЙ")
+
+    def start_voice(self):
+        """'Дуугаар команд өгөх' товч: дараагийн хэлсэн өгүүлбэрийг команд гэж авна."""
+        self.command_pending = True
+        self.command_deadline = time.time() + 10
+        self.set_hud("listening")
+        self._append("JARVIS: Сонсож байна...")
+        self._ensure_voice_loop()
+
+    def _ensure_voice_loop(self):
+        if self._voice_thread is not None and self._voice_thread.is_alive():
+            return
+        self._voice_thread = threading.Thread(target=self._voice_loop, daemon=True)
+        self._voice_thread.start()
+
+    def _voice_loop(self):
+        try:
+            import speech_recognition as sr
+        except ImportError:
+            self.reply("SpeechRecognition сан суугаагүй байна. install.bat-ийг ажиллуулна уу.")
+            return
+        recognizer = sr.Recognizer()
+        recognizer.dynamic_energy_threshold = True
+        recognizer.pause_threshold = 0.9
+        try:
+            mic = sr.Microphone()
+        except Exception as e:
+            log(f"Microphone error: {e}")
+            self.reply("Микрофон олдсонгүй. Микрофоноо залгаад дахин оролдоно уу.")
+            self.command_pending = False
+            self.ui(lambda: self.set_hud("idle"))
+            return
+        net_warned = False
+        with mic as source:
+            recognizer.adjust_for_ambient_noise(source, duration=0.8)
+            while not self._closing:
+                if self.command_pending and time.time() > self.command_deadline:
+                    self.command_pending = False
+                    self.ui(lambda: self.set_hud("idle"))
+                active = self.dictating or self.command_pending or self.wake_active()
+                if not active or self.speaking:
+                    time.sleep(0.2)
+                    continue
+                try:
+                    audio = recognizer.listen(source, timeout=3, phrase_time_limit=25 if self.dictating else 10)
+                except sr.WaitTimeoutError:
+                    continue
+                except Exception as e:
+                    log(f"Listen error: {e}")
+                    time.sleep(1)
+                    continue
+                if self.speaking:
+                    continue  # JARVIS-ийн өөрийнх нь дууг сонсчихсон
+                text = ""
+                try:
+                    text = recognizer.recognize_google(audio, language="mn-MN")
+                except sr.UnknownValueError:
+                    if self.command_pending:
+                        try:
+                            text = recognizer.recognize_google(audio, language="en-US")
+                        except Exception:
+                            text = ""
+                except sr.RequestError as e:
+                    log(f"Speech API error: {e}")
+                    if not net_warned:
+                        net_warned = True
+                        self.reply("Дуу таних үйлчилгээнд холбогдож чадсангүй. Интернетээ шалгана уу.")
+                    time.sleep(2)
+                    continue
+                text = (text or "").strip()
+                if text:
+                    try:
+                        self._on_speech(text)
+                    except Exception as e:
+                        log(f"Speech handling error: {e}")
+
+    def _on_speech(self, text):
+        if self.dictating:
+            self._dictation_input(text)
+            return
+        if self.command_pending:
+            self.command_pending = False
+            self._append("VOICE: " + text)
+            threading.Thread(target=self.handle_command, args=(text,), daemon=True).start()
+            return
+        m = self.WAKE_RE.search(text)
+        if not m:
+            return
+        rest = text[m.end():].strip(" ,.!?-")
+        self.ui(self.show_overlay)
+        self._append("VOICE: " + text)
+        if len(rest) >= 2:
+            threading.Thread(target=self.handle_command, args=(rest,), daemon=True).start()
+        else:
+            self.command_pending = True
+            self.command_deadline = time.time() + 10
+            self.ui(lambda: self.set_hud("listening"))
+            self.reply("Тийм ээ, сонсож байна.")
+
+    # ---------- Word-д дуугаар бичүүлэх ----------
+    DICTATION_STOP = ["зогс", "бичиж дуус", "бичээд дуус", "дуусгая", "дууслаа", "болсон", "болно оо",
+                      "zogs", "bichij duus", "duusgaya", "duuslaa", "bolson", "stop dictation", "stop"]
+
+    def _get_office(self):
+        if self.office is None:
+            self.office = jarvis_office.OfficeWorker(log)
+        return self.office
+
+    def start_dictation(self, new_doc=False):
+        office = self._get_office()
+        try:
+            status = office.open_word(new=new_doc)
+        except Exception as e:
+            self.reply(f"Word-ийг нээж чадсангүй: {e}")
+            return
+        if status == "nocom":
+            self.reply("Дуугаар бичүүлэхэд Microsoft Word болон pywin32 сан хэрэгтэй. install.bat-ийг дахин ажиллуулна уу.")
+            return
+        self._dictation_new_sentence = True
+        self.reply(("Нээлттэй байсан Word дээр" if status == "reused" else "Word-ийг нээлээ,")
+                   + " бичихэд бэлэн. Ярьж эхлээрэй. Дуусгахдаа \"зогс\" гэж хэлээрэй.")
+        # Мэдэгдлээ уншиж дуустал хүлээгээд бичиж эхэлнэ (өөрийн дууг бичихгүйн тулд)
+        time.sleep(0.5)
+        while self.speaking:
+            time.sleep(0.2)
+        self.dictating = True
+        self.ui(lambda: self.set_hud("dictating"))
+        self._ensure_voice_loop()
+
+    def toggle_dictation(self):
+        if self.dictating:
+            self.stop_dictation()
+        else:
+            threading.Thread(target=self.start_dictation, daemon=True).start()
+
+    def stop_dictation(self):
+        self.dictating = False
+        self.ui(lambda: self.set_hud("idle"))
+        self.reply("Бичиж дууслаа. Word-ийн баримтаа хадгалахаа мартуузай.")
+
+    def _dictation_input(self, text):
+        t = text.strip()
+        low = t.lower()
+        if len(low.split()) <= 3 and self._has(low, self.DICTATION_STOP):
+            self.stop_dictation()
+            return
+        office = self._get_office()
+        try:
+            if self._has(low, ["шинэ мөр", "shine mur", "new line", "дараагийн мөр"]) and len(low.split()) <= 3:
+                office.type_text("", new_paragraph=True)
+                self._dictation_new_sentence = True
+                return
+            m = re.match(r"^(гарчиг|garchig|heading)\s+(.+)$", t, re.I)
+            if m:
+                office.type_text(m.group(2).strip().capitalize(), style=jarvis_office.WD_H1, new_paragraph=True)
+                office.type_text("", style=jarvis_office.WD_NORMAL)
+                self._dictation_new_sentence = True
+                return
+            replacements = [(r"\s*асуултын тэмдэг", "?"), (r"\s*анхаарлын тэмдэг", "!"), (r"\s*таслал", ","),
+                            (r"\s*хоёр цэг", ":"), (r"\s+цэг(?=\s|$)", "."), (r"\s*шинэ мөр", "\n")]
+            for pattern, repl in replacements:
+                t = re.sub(pattern, repl, t, flags=re.I)
+            if self._dictation_new_sentence and t:
+                t = t[0].upper() + t[1:]
+            self._dictation_new_sentence = t.rstrip().endswith((".", "?", "!", "\n"))
+            parts = t.split("\n")
+            for i, part in enumerate(parts):
+                office.type_text(part.strip() + (" " if i == len(parts) - 1 and part.strip() else ""),
+                                 new_paragraph=i < len(parts) - 1)
+            self._append("✍ " + t)
+        except Exception as e:
+            log(f"Dictation error: {e}")
+            self.dictating = False
+            self.ui(lambda: self.set_hud("idle"))
+            self.reply("Word руу бичиж чадсангүй. Word нээлттэй байгаа эсэхийг шалгана уу.")
+
+    # ---------- Word / Excel-ийн AI баримт ----------
+    WORD_WORDS = ["word!", "ворд", "vord!", "уорд", "docx", "баримт бичиг", "barimt bichig", "word-д", "word-oor", "wordoor"]
+    EXCEL_WORDS = ["excel", "эксел", "ексел", "eksel", "exel", "xlsx", "spreadsheet", "хүснэгт", "husnegt", "khusnegt"]
+    DICTATE_WORDS = ["minii helsneer", "minii helseneer", "minii helsniig", "миний хэлснээр", "миний хэлснийг",
+                     "helsniig bich", "хэлснийг бич", "dagaj bich", "дагаж бич", "bichij av", "бичиж ав", "dictat",
+                     "ярьснаар", "yarisnaar", "миний ярьж", "minii yarij", "duugaar bich", "дуугаар бич"]
+    WRITE_VERBS = ["бич", "bich", "бэлтгэ", "beltge", "зохио", "zohio", "хий", "hii!", "hiij", "hiigeech", "hiigeerei",
+                   "үүсгэ", "uusge", "write", "create", "make", "draft", "гарга", "garga", "тооцоол", "tootsool"]
+    DOC_PROMPT = ("You are a professional writer and office assistant. Write the complete document the user asks for, "
+                  "ready to use, in Markdown: '# ' title, '## ' sections, '### ' subsections, '- ' bullets, "
+                  "'1. ' numbered lists and Markdown tables where useful. Professional tone, concrete content, "
+                  "no placeholders unless unavoidable, no preamble or closing remarks. Write in the user's language; "
+                  "if the request is Mongolian (Cyrillic or Latin letters) write in Mongolian Cyrillic.")
+    XL_PROMPT = ("You are an expert Excel analyst. Design the spreadsheet the user asks for and output ONLY JSON:\n"
+                 '{"title": "...", "sheets": [{"name": "...", "columns": ["Header", ...], '
+                 '"rows": [[value, ...], ...], "formats": ["", "#,##0", "0.0%", "yyyy-mm-dd", ...]}]}\n'
+                 "Row 1 is the header and data starts on row 2. Use real Excel formulas as strings starting with '=' "
+                 "(English function names, A1 references) for totals, sums, averages and calculations; add a totals row "
+                 "when it makes sense. Use realistic example data if the user gives none (10-25 rows). formats has one "
+                 "Excel number format per column ('' for text). For schedules / time plans (цагийн хуваарь, төлөвлөгөө) "
+                 "use rows for time slots and columns for days or tasks, with times like 07:00-08:00. "
+                 "Use the user's language for names and headers "
+                 "(Mongolian Cyrillic for Mongolian requests).")
+
+    TOPIC_FILLER = {"word", "ворд", "excel", "эксел", "deer", "дээр", "eh", "эх", "beltgel", "бэлтгэл", "bich", "бич",
+                    "bichij", "бичиж", "bichih", "бичих", "bicheerei", "бичээрэй", "ugnuu", "өгнөө", "ug", "өг", "ugooch",
+                    "өгөөч", "hii", "хий", "hiij", "хийж", "hiigeech", "хийгээч", "neg", "нэг", "barimt", "баримт",
+                    "husnegt", "хүснэгт", "uusge", "үүсгэ", "beltge", "бэлтгэ", "draft", "write", "make", "create",
+                    "jarvis", "zaa", "за", "ter", "тэр", "deer", "dotor", "дотор", "nee", "нээ", "shineer", "шинээр"}
+
+    def _office_topic(self, command):
+        words = re.findall(r"\w+", command.lower())
+        return [w for w in words if w not in self.TOPIC_FILLER]
+
+    def office_task(self, command, kind):
+        self.last_app = kind
+        office = self._get_office()
+        c = command.lower()
+        wants_content = self._has(c, self.WRITE_VERBS)
+        force_new = self._has(c, self.NEW_WINDOW_WORDS)
+        if wants_content and not self._office_topic(command):
+            # "eh beltgel bich" гэх мэт сэдэвгүй бол сэдвийг асууна
+            self.awaiting_topic = kind
+            self.reply("Юуны тухай бичих вэ? Сэдвээ хэлээрэй. Жишээ нь: \"ажлын тайлан\", \"ажилд орох өргөдөл\".")
+            return
+        if not wants_content:
+            if kind == "word":
+                if office.has_com():
+                    status = office.open_word(new=force_new)
+                    self.reply("Word аль хэдийн нээлттэй байсан тул түүнийг ашиглалаа." if status == "reused" else "Word нээлээ.")
+                elif jarvis_system.is_running("word") and not force_new:
+                    jarvis_system.focus_program("word")
+                    self.reply("Word аль хэдийн нээлттэй байна.")
+                else:
+                    os.startfile("winword")
+                    self.reply("Word нээлээ.")
+            else:
+                if jarvis_system.is_running("excel") and not force_new:
+                    jarvis_system.focus_program("excel")
+                    self.reply("Excel аль хэдийн нээлттэй байсан тул тэр цонхыг урд гаргалаа.")
+                else:
+                    os.startfile("excel")
+                    self.reply("Excel нээлээ.")
+            return
+        self.ui(lambda: self.set_hud("thinking"))
+        self.reply(("Word баримтыг" if kind == "word" else "Excel хүснэгтийг") + " AI-аар бэлтгэж байна...")
+        if kind == "word":
+            text = self.ask_ai(command, system=self.DOC_PROMPT)
+            if text.startswith("AI ") or text.startswith("Энэ "):
+                self.ui(lambda: self.set_hud("idle"))
+                self.reply(text)
+                return
+            try:
+                where, how = office.write_document(text, title_hint=command[:30], new_doc=force_new)
+                self.reply("Word дээр баримтыг бичлээ." if how == "word" else f"Word файл бэлэн боллоо: {where}")
+            except Exception as e:
+                self.reply(f"Word баримт үүсгэхэд алдаа гарлаа: {e}")
+        else:
+            data = None
+            for attempt in range(2):
+                text = self.ask_ai(command if attempt == 0 else command + "\nReturn valid JSON only.", system=self.XL_PROMPT)
+                if text.startswith("AI ") or text.startswith("Энэ "):
+                    self.ui(lambda: self.set_hud("idle"))
+                    self.reply(text)
+                    return
+                try:
+                    data = jarvis_office.parse_sheet_json(text)
+                    break
+                except Exception as e:
+                    log(f"Sheet JSON error: {e}")
+            if data is None:
+                self.ui(lambda: self.set_hud("idle"))
+                self.reply("AI хүснэгтийг буруу форматаар буцаалаа. Дахин оролдоно уу.")
+                return
+            try:
+                where, how = office.write_workbook(data)
+                self.reply("Excel дээр хүснэгтийг бэлдлээ." if how == "excel" else f"Excel файл бэлэн боллоо: {where}")
+            except Exception as e:
+                self.reply(f"Excel хүснэгт үүсгэхэд алдаа гарлаа: {e}")
+        self.ui(lambda: self.set_hud("idle"))
+
+    # ---------- Google Calendar (нэвтрэх эрх шаардахгүй: бэлэн холбоос эсвэл .ics файл) ----------
+    CALENDAR_WORDS = ["calendar", "календар", "kalendar", "хуанли", "huanli", "khuanli", "сануулга", "sanuulga",
+                      "remind", "уулзалт товло", "uulzalt tovlo", "товлол", "tovlol"]
+    CAL_PROMPT = ("You turn the user's scheduling request into calendar events. Current local date and time: {now} "
+                  "({weekday}). Output ONLY JSON: {{\"events\": [{{\"title\": \"...\", \"start\": \"YYYY-MM-DDTHH:MM\", "
+                  "\"end\": \"YYYY-MM-DDTHH:MM\", \"description\": \"...\", \"repeat\": \"\"|\"DAILY\"|\"WEEKLY\"|\"MONTHLY\", "
+                  "\"count\": 0}}]}}. Resolve relative dates (margaash/маргааш = tomorrow, nuguudur/нөгөөдөр = day after, "
+                  "weekday names) against the current date. Default duration 1 hour if not given. For a weekly study or work "
+                  "plan create one event per activity with repeat WEEKLY. Titles and descriptions in Mongolian Cyrillic if the "
+                  "request is Mongolian. Maximum 30 events.")
+
+    def calendar_task(self, command):
+        self.last_app = "calendar"
+        now = datetime.now()
+        weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        self.ui(lambda: self.set_hud("thinking"))
+        self.reply("Хуанлийн төлөвлөгөөг бэлтгэж байна...")
+        events = None
+        for attempt in range(2):
+            text = self.ask_ai(command if attempt == 0 else command + "\nReturn valid JSON only.",
+                               system=self.CAL_PROMPT.format(now=now.strftime("%Y-%m-%d %H:%M"), weekday=weekdays[now.weekday()]))
+            if text.startswith("AI ") or text.startswith("Энэ "):
+                self.ui(lambda: self.set_hud("idle"))
+                self.reply(text)
+                return
+            try:
+                events = parse_events(text)
+                break
+            except Exception as e:
+                log(f"Calendar JSON error: {e}")
+        self.ui(lambda: self.set_hud("idle"))
+        if not events:
+            self.reply("Хуанлийн үйл явдлыг ойлгож чадсангүй. Огноо, цагийг тодорхой хэлээд дахин оролдоно уу.")
+            return
+        lines = [f"📅 {e['start']:%m/%d %H:%M}–{e['end']:%H:%M}  {e['title']}" + (f"  ({e['repeat'].lower()})" if e["repeat"] else "")
+                 for e in events]
+        self._append("\n".join(lines))
+        if len(events) <= 3:
+            # Цөөн үйл явдал: Google Calendar-ийн бөглөгдсөн цонхыг нээнэ, та "Save" дарахад л болно
+            for e in events:
+                webbrowser.open(google_calendar_link(e, CONFIG.get("timezone", "Asia/Ulaanbaatar")))
+                time.sleep(0.4)
+            self.reply(f"Google Calendar дээр {len(events)} үйл явдлыг бөглөж нээлээ. Хадгалах (Save) товчийг дарна уу.")
+        else:
+            # Олон үйл явдал: .ics файл үүсгээд Google Calendar-ийн импортын хуудсыг нээнэ
+            folder = jarvis_office.OUTPUT_DIR
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / f"JARVIS_huvaari_{now:%Y%m%d_%H%M%S}.ics"
+            path.write_text(make_ics(events), encoding="utf-8")
+            webbrowser.open("https://calendar.google.com/calendar/r/settings/export")
+            try:
+                subprocess.Popen(["explorer", "/select,", str(path)])
+            except Exception:
+                pass
+            self.reply(f"{len(events)} үйл явдалтай хуанлийн файл үүсгэлээ: {path.name}. Нээгдсэн Google Calendar-ийн "
+                       "Import хэсэгт энэ файлыг сонгоод Import дарна уу.")
+
+    # ---------- Шинэчлэлт (GitHub Release) ----------
+    UPDATE_WORDS = ["шинэчлэ", "shinechle", "shinechil", "update", "шинэ хувилбар", "shine huvilbar"]
+
+    def check_update(self, manual=False):
+        repo = str(CONFIG.get("update_repo", "") or "").strip()
+        if not repo:
+            if manual:
+                self.reply("Шинэчлэлтийн холбоос хараахан тохируулагдаагүй байна. Тохиргоо хэсэгт GitHub репозиторийн нэрийг оруулна уу.")
+            return
+        try:
+            info = jarvis_update.latest_release(repo)
+        except Exception as e:
+            log(f"Update check failed: {e}")
+            if manual:
+                self.reply(f"Шинэчлэлт шалгаж чадсангүй: {e}")
+            return
+        if not info or not info["version"] or not jarvis_update.is_newer(info["version"], APP_VERSION):
+            if manual:
+                self.reply(f"Та хамгийн сүүлийн хувилбар (v{APP_VERSION}) дээр байна.")
+            return
+        if getattr(sys, "frozen", False) or not info["zip_url"]:
+            self.reply(f"Шинэ хувилбар v{info['version']} гарсан байна. Татах хуудсыг нээлээ.")
+            if info.get("page"):
+                webbrowser.open(info["page"])
+            return
+        notes = info["notes"] or "(тайлбаргүй)"
+        if not self.ask_yes_no("JARVIS шинэчлэлт",
+                               f"Шинэ хувилбар v{info['version']} гарсан байна (одоо v{APP_VERSION}).\n\n{notes}\n\n"
+                               "Одоо татаж суулгах уу? Таны тохиргоо, түлхүүр хэвээр үлдэнэ."):
+            return
+        self.reply("Шинэ хувилбарыг татаж байна...")
+        try:
+            _, backup = jarvis_update.install_zip(info["zip_url"], BASE_DIR, log)
+            jarvis_update.mark_pending(BASE_DIR, backup, APP_VERSION, info["version"])
+        except Exception as e:
+            self.note_gap("crash", f"update v{info['version']}: {e}", "shinechleh")
+            log(f"Update install failed: {e}")
+            self.reply(f"Шинэчлэлт амжилтгүй боллоо: {e}")
+            return
+        self.reply(f"v{info['version']} суулаа. JARVIS дахин асна.")
+        time.sleep(3)
+        bat = BASE_DIR / "run_jarvis.bat"
+        try:
+            if bat.exists():
+                os.startfile(str(bat))
+        finally:
+            self.ui(self.quit_app)
+
+    def quit_app(self):
+        self._closing = True
+        self.dictating = False
+        if self.tray is not None:
+            try:
+                self.tray.stop()
+            except Exception:
+                pass
+        self.root.destroy()
+
+    # ---------- Команд таних (кирилл + латин монгол + англи) ----------
+    @staticmethod
+    def _has(text, keywords):
+        """Үгийн эхлэлээр тааруулна: 'hai' нь 'haidaa', 'haigaad'-д таарна, 'chair'-т таарахгүй."""
+        for kw in keywords:
+            whole = kw.endswith("!")  # "!" төгсгөлтэй бол бүтэн үгээр тааруулна
+            kw = kw.rstrip("!")
+            pattern = r"(?<![\w])" + re.escape(kw) + (r"(?![\w])" if whole else "")
+            if re.search(pattern, text):
+                return True
+        return False
+
+    # Латин үсгээр бичсэн монгол үйл үгийн түгээмэл хувилбарууд (бүтэн үгээр тааруулна, "!" тэмдэгтэй)
+    _HAI = ["hai", "haih", "haij", "haina", "haigaad", "haidaa", "haidaach", "haigaarai", "haiaarai",
+            "haiad", "haichih", "haichihaach", "haigaach", "haiya", "haiy", "haiuu", "haih uu", "hailt",
+            "haiaad", "haigad", "haigaadah"]
+    _OL = ["ol", "oloh", "olood", "oldoo", "olj", "oloorei", "olooroi", "olj ug", "olj uguuch", "olood ug",
+           "olood ugooch", "olchih", "oldog", "oloo"]
+    SEARCH_VERBS = (["хай", "олж", "олоод", "олоорой", "ол", "find", "search", "look for", "locate"]
+                    + [w + "!" for w in _HAI] + ["k" + w + "!" for w in _HAI] + [w + "!" for w in _OL])
+    LOCAL_TARGETS = ["файл", "хавтас", "folder", "file", "fail", "havtas", "khavtas", "hawtas",
+                     "компьютер", "computer", "дотроос", "dotroos", "дискнээс", "disk"]
+    _NEE = ["nee", "neeh", "neej", "neegeed", "neegeerei", "neegeech", "neechih", "neechihaach", "neeed",
+            "neeye", "neene", "neeh uu", "neeerei", "neeorei", "neegdeh", "ne", "neeaach", "neegeerai"]
+    OPEN_VERBS = ["нээ", "open", "show"] + [w + "!" for w in _NEE]
+    FOLDER_WORDS = ["файл", "хавтас", "folder", "file", "fail!", "failiig!", "havtas", "khavtas", "hawtas"]
+    NAME_MARKERS = ["гэсэн", "гсн", "gesen", "gsn", "gsen", "нэртэй", "nertei", "named", "called"]
+    STOPWORDS = {
+        "миний", "minii", "my", "компьютер", "computer", "дээрээс", "deerees", "deer", "дээр",
+        "дотроос", "dotroos", "дотор", "dotor", "folder", "folders", "file", "files", "fail", "файл",
+        "хавтас", "havtas", "khavtas", "jarvis", "find", "search", "for", "the", "a", "on", "in",
+        "pc", "дискнээс", "disk", "нэг", "neg", "өг", "ug", "уу", "uu", "please", "гэсэн", "gesen",
+        "gsn", "гсн", "нэртэй", "nertei", "named", "called", "hawtas", "failiig", "файлыг", "хавтсыг",
+        "havtsiig", "hawtsiig", "ug", "ugooch", "uguuch", "ugnuu", "ugch", "ugurei", "ugurch", "өгөөч",
+        "өгөөрэй", "nadad", "надад", "bn", "bnuu", "baina", "uuch", "zaa", "za", "ok", "jaahan",
+        "deerh", "dotorh", "дотрох", "дээрх", "hurdan", "shuud", "шууд",
+    }
+
+    def _extract_name(self, command):
+        m = re.search(r"[\"'“”«](.+?)[\"'“”»]", command)
+        if m:
+            return m.group(1).strip()
+        words = re.findall(r"[\w.\-]+", command.lower())
+        for i, w in enumerate(words):
+            if w in self.NAME_MARKERS:
+                picked = []
+                for prev in reversed(words[:i]):
+                    if prev in self.STOPWORDS or self._has(prev, self.SEARCH_VERBS + self.OPEN_VERBS):
+                        break
+                    picked.insert(0, prev)
+                    if len(picked) == 3:
+                        break
+                if picked:
+                    return " ".join(picked)
+        rest = [w for w in words if w not in self.STOPWORDS and not self._has(w, self.SEARCH_VERBS + self.OPEN_VERBS)]
+        return " ".join(rest).strip()
+
+    TUTOR_START = ["angli hel zaa", "angli hel zaaj", "англи хэл заа", "англи хэл зааж", "angli hel sur", "англи хэл сур",
+                   "angli helnii hicheel", "англи хэлний хичээл", "english lesson", "teach me english", "english teacher",
+                   "angli helend surga", "англи хэлэнд сурга", "angli hel dasga", "англи хэл дасга"]
+    HOMEWORK_START = ["хүүхдийн багш", "huuhdiin bagsh", "bagsh gorim", "багш горим", "kids teacher", "хүүхдэд заа",
+                      "huuhded zaa", "гэрийн даалгавар", "geriin daalgavar", "homework", "hicheeld tusl", "хичээлд тусл",
+                      "huuhdiin hicheel", "хүүхдийн хичээл", "daalgavar hiihed tusl", "даалгавар хийхэд тусл",
+                      "bodlogo bodohod tusl", "бодлого бодоход тусл", "hicheel hiih", "хичээл хийх"]
+    TUTOR_STOP = ["hicheel duusga", "хичээл дуусга", "hicheel duusl", "хичээл дуусл", "angli hel boli", "англи хэл боль",
+                  "stop lesson", "end lesson", "hicheel zogs", "хичээл зогс"]
+    SITES = {
+        "facebook": "https://www.facebook.com", "фэйсбүүк": "https://www.facebook.com", "fb!": "https://www.facebook.com",
+        "messenger": "https://www.messenger.com", "youtube": "https://www.youtube.com", "ютуб": "https://www.youtube.com",
+        "youtub": "https://www.youtube.com", "gmail": "https://mail.google.com", "имэйл": "https://mail.google.com",
+        "instagram": "https://www.instagram.com", "инстаграм": "https://www.instagram.com", "insta!": "https://www.instagram.com",
+        "tiktok": "https://www.tiktok.com", "тикток": "https://www.tiktok.com", "google translate": "https://translate.google.com",
+        "translate": "https://translate.google.com", "орчуулагч": "https://translate.google.com",
+        "google maps": "https://maps.google.com", "газрын зураг": "https://maps.google.com", "wikipedia": "https://www.wikipedia.org",
+        "github": "https://github.com", "netflix": "https://www.netflix.com", "twitter": "https://x.com", "linkedin": "https://www.linkedin.com",
+        "telegram": "https://web.telegram.org", "spotify": "https://open.spotify.com", "chatgpt": "https://chatgpt.com",
+        "claude": "https://claude.ai", "unegui": "https://www.unegui.mn", "үнэгүй": "https://www.unegui.mn",
+        "ikon": "https://ikon.mn", "news.mn": "https://news.mn", "google drive": "https://drive.google.com",
+    }
+
+    QUESTION_WORDS = ["чадах уу", "chadah uu", "chadah yu", "chadna uu", "чадна уу", "boloh uu", "болох уу",
+                      "can you", "could you", "how", "what", "why", "which", "яаж", "yaaj", "яагаад", "yagaad",
+                      "юу вэ", "yu ve", "yuu ve", "ямар", "yamar", "хэзээ", "hezee", "хаана", "haana", "гэж юу",
+                      "gej yu", "gej yuu", "хэн", "hen!", "хэд", "hed!", "мэдэх үү", "medeh uu", "уу?", "үү?"]
+    QUESTION_TAILS = {"уу", "үү", "юу", "вэ", "бэ", "uu", "vv", "yu", "yuu", "ve", "be", "we"}
+
+    def _is_question(self, c):
+        words = re.findall(r"\w+", c)
+        if c.rstrip().endswith("?"):
+            return True
+        if words and words[-1] in self.QUESTION_TAILS:
+            return True
+        return self._has(c, self.QUESTION_WORDS)
+
+    def handle_command(self, command):
+        try:
+            self._handle_command(command)
+        except Exception as e:
+            import traceback
+            tb = traceback.format_exc(limit=8)
+            log(f"Command crash: {command!r}\n{tb}")
+            self.note_gap("crash", tb[-800:], command)
+            self.ui(lambda: self.set_hud("idle"))
+            self.reply(f"Уучлаарай, алдаа гарлаа: {type(e).__name__}: {e}. Хөгжлийн тайланд тэмдэглэлээ.")
+
+    def _handle_command(self, command):
+        command = self.normalize_slang(command.strip())
+        c = command.lower().strip()
+        if self.awaiting_topic:
+            kind, self.awaiting_topic = self.awaiting_topic, None
+            if not self._has(c, ["болих", "boli", "cancel", "цуцал", "tsutsal"]):
+                self.office_task(f"{kind} deer {command} tuhai bich", kind)
+                return
+        has = lambda kws: self._has(c, kws)
+
+        words = re.findall(r"\w+", c)
+        greetings = ["сайн уу", "sain uu", "sain bnuu", "сайн байна уу", "sain baina uu", "hello!", "hi!", "hey!"]
+        if self.mode != "tutor" and (c in ["jarvis", "hi jarvis", "hello jarvis"] or (len(words) <= 4 and has(greetings))):
+            self.reply("Сайн байна уу. Танд юугаар туслах вэ?")
+            return
+        if has(["цаг хэд", "tsag hed", "tsag heden", "what time"]):
+            self.reply("Одоо " + datetime.now().strftime("%H:%M") + " болж байна.")
+            return
+        if has(["огноо", "ognoo", "өнөөдөр хэд", "unuudur hed", "onoodor hed", "what date", "what day"]):
+            self.reply("Өнөөдөр " + datetime.now().strftime("%Y оны %m сарын %d") + ".")
+            return
+        # Англи хэлний багшийн горим
+        if has(self.TUTOR_STOP) and self.mode in ("tutor", "homework"):
+            self.mode = "chat"
+            self.history = []
+            self.ui(self._refresh_kids_button)
+            self.reply("Хичээл дууслаа. Сайн ажиллалаа! Дараа дахиад үргэлжлүүлье.")
+            return
+        if has(self.HOMEWORK_START):
+            self.mode = "homework"
+            self.history = []
+            self.ui(self._refresh_kids_button)
+            self.reply("Сайн уу! Би чиний багш JARVIS. Хамтдаа хичээл хийж, шинэ зүйл сурцгаая! Гэрийн даалгаврын хариуг "
+                       "шууд хэлэхгүй, харин яаж бодохыг алхам алхмаар заана. Чамайг хэн гэдэг вэ, хэдэн настай вэ?")
+            return
+        if has(self.TUTOR_START):
+            self.mode = "tutor"
+            self.history = []
+            self.ui(lambda: self.set_hud("thinking"))
+            answer = self.ask_ai("Start the first beginner lesson now. Greet me in Mongolian and teach the first 3 words.", chat=True)
+            self.ui(lambda: self.set_hud("idle"))
+            self.reply(answer)
+            return
+        # Өөрийгөө хөгжүүлэх тэмдэглэл: алдаа, дутуу чадвар, хэрэглэгчийн санал
+        if has(self.GROWTH_REPORT):
+            self.growth_report()
+            return
+        note = re.match(r"^\s*(?:jarvis[,\s]+)?(тэмдэглэ|temdegle|sanal|санал|feedback|note)\s*[:\-]\s*(.+)$", command, re.I | re.S)
+        if note:
+            self.note_gap("user_note", note.group(2).strip()[:1000], command)
+            self.reply("Тэмдэглэлээ. Дараагийн хувилбарт оруулахаар хөгжлийн тайланд нэмлээ.")
+            return
+        # Код горим: төслийн бүх яриа программистын AI руу
+        if self.mode == "code":
+            if has(self.CODE_STOP):
+                self.mode = "chat"
+                self.history = []
+                self.reply("Код горимоос гарлаа. Энгийн ярианд буцлаа.")
+                return
+            if has(self.CODE_START) and (has(self.OPEN_VERBS) or has(["солих", "solih", "switch"])):
+                self.start_code_mode(command, self._code_folder_name(command))
+                return
+            if has(self.TEST_WORDS):
+                self.test_project(command)
+                return
+            self.code_chat(command)
+            return
+        if has(self.TEST_WORDS) and (has(["төсөл", "tusul", "project", "proyekt", "програм", "programm", "kod!", "kodiig",
+                                          "код"]) or self._has(c, self.NAME_MARKERS)) and not self._is_capability_question(c):
+            self.start_code_mode(command, self._code_folder_name(command), then_test=True)
+            return
+        if has(self.CODE_START) and not self._is_capability_question(c):
+            self.start_code_mode(command, self._code_folder_name(command))
+            return
+        # Сурсан чадварууд (skill)
+        if self._skill_word(c):
+            if has(["жагс", "jagsa", "haruul", "харуул", "list", "ямар ямар", "yamar yamar", "show"]):
+                self.list_skills()
+                return
+            if has(["устга", "ustga", "delete", "remove", "арилга", "arilga"]):
+                self.delete_skill(command)
+                return
+            if has(["сайжруул", "saijruul", "sayjruul", "зас!", "zas!", "засаад", "zasaad", "improve", "fix", "өөрчил",
+                    "oorchil", "uurchil"]):
+                self.improve_skill(command)
+                return
+            if has(self.LEARN_WORDS) and not self._is_capability_question(c):
+                self.learn_skill(command, None)
+                return
+        if not self._is_capability_question(c):
+            sk = self.skills.match(c, self._has)
+            if sk:
+                self.run_skill(sk, command)
+                return
+        # Файл унших (асуулт хэлбэртэй байсан ч: "main.py unshaad tailbarlaj ogoh uu")
+        if self.file_context and has(self.FILE_CLOSE):
+            self.file_context = None
+            self.reply("За, файлаа хаалаа. Одоо энгийн ярианд буцлаа.")
+            return
+        if self._is_read_request(c):
+            self.read_task(command)
+            return
+        # Сүүлд олсон файлыг нээх: "ene file nee", "2-r file nee"
+        if (self.last_found or self.file_candidates) and has(self.OPEN_VERBS) and (
+                (has(self.THIS_WORDS) and has(self.FOLDER_WORDS)) or self._pick_number(c) is not None):
+            self.open_found(c)
+            return
+        # "tusuv gsn excel file bain uu", "vietnam folder haana bn" → хайгаад байгаа эсэхийг хэлнэ
+        if self._is_exist_request(c):
+            self.exist_task(command)
+            return
+        # Асуулт бол үйлдэл хийхгүй, AI-аар хариулна
+        if self._is_question(c):
+            self.chat_reply(command)
+            return
+        # Blender дээр дүрс зурах/үүсгэх
+        if (has(["blender", "блендер", "3d!", "3д!"]) and (has(self.BLENDER_ACTION + self.BLENDER_RENDER_WORDS)
+                or any(self._has(c, kws) for kws, _, _ in self.BLENDER_SHAPES.values()))):
+            self.blender_task(command)
+            return
+        if has(self.UPDATE_WORDS) and len(words) <= 4:
+            self.check_update(manual=True)
+            return
+        # Сонсох горимыг асаах / унтраах
+        if has(["сонсохоо боль", "sonsohoo boli", "sonsohoo bol", "микрофон унтраа", "mikrofon untraa", "mic untraa",
+                "сонсох горим унтраа", "sonsoh gorim untraa", "чагнахаа боль", "stop listening"]):
+            self.set_wake(False)
+            return
+        if has(["сонсох горим асаа", "sonsoh gorim asaa", "микрофон асаа", "mikrofon asaa", "mic asaa", "start listening"]):
+            self.set_wake(True)
+            return
+        # Жижигрүүлж зөвхөн цагираг үлдээх
+        if has(["жижигр", "jijigr", "нуугд", "nuugd", "minimize", "tray"]):
+            self.ui(self.minimize_to_tray)
+            self.reply("Би энд байна. \"Jarvis\" гэж дуудаарай.")
+            return
+        # Google Calendar
+        if has(self.CALENDAR_WORDS):
+            self.calendar_task(command)
+            return
+        # Word / Excel
+        if has(self.DICTATE_WORDS):
+            self.start_dictation(new_doc=has(self.NEW_WINDOW_WORDS))
+            return
+        if has(self.WORD_WORDS):
+            self.office_task(command, "word")
+            return
+        if has(self.EXCEL_WORDS):
+            self.office_task(command, "excel")
+            return
+        # Вэб сайт нээх (facebook, youtube ...)
+        site = next((kw for kw in self.SITES if self._has(c, [kw])), None)
+        domain = re.search(r"\b([a-z0-9-]+\.(?:com|mn|org|net|io|ai|edu|gov))\b", c)
+        if site and (has(self.OPEN_VERBS) or len(words) <= 3):
+            webbrowser.open(self.SITES[site])
+            self.reply(site.rstrip("!").capitalize() + " нээлээ.")
+            return
+        if domain and (has(self.OPEN_VERBS) or len(words) <= 3):
+            webbrowser.open("https://" + domain.group(1))
+            self.reply(domain.group(1) + " нээлээ.")
+            return
+        # Контекст: Word/Excel нээлттэй бол "eh beltgel bich", "... tuhai bich" нь түүн дээр бичнэ
+        if self.last_app in ("word", "excel") and has(self.WRITE_VERBS + ["тухай", "tuhai"]):
+            self.office_task(command, self.last_app)
+            return
+        # Контекст: "blender" гэж хэлээгүй ч дүрс зурах, сцен хийх команд бол Blender дээр хийнэ
+        shape_hit = any(self._has(c, kws) for kws, _, _ in self.BLENDER_SHAPES.values())
+        three_d = ["дүрс", "durs", "дурс", "сцен", "scene", "model", "загвар", "object", "обьект", "объект", "3d", "render", "рендер"]
+        if shape_hit and has(self.BLENDER_ACTION + ["дүрс", "durs", "дурс"]):
+            self.blender_task(command)
+            return
+        if has(self.BLENDER_ACTION) and (self.last_app == "blender" or has(three_d)):
+            if self.last_app == "blender" or jarvis_system.is_running("blender"):
+                self.blender_task(command)
+                return
+
+        force_new = has(self.NEW_WINDOW_WORDS)
+        for name, kws, exe, label in (
+                ("notepad", ["notepad", "тэмдэглэлийн дэвтэр", "temdeglel"], "notepad.exe", "Notepad"),
+                ("calculator", ["calculator", "calc", "тооны машин", "toonii mashin", "tooni mashin"], "calc.exe", "Тооны машин"),
+                ("paint", ["paint"], "mspaint.exe", "Paint")):
+            if has(kws):
+                if not force_new and jarvis_system.is_running(name):
+                    jarvis_system.focus_program(name)
+                    self.reply(f"{label} аль хэдийн нээлттэй байсан тул тэр цонхыг урд гаргалаа.")
+                else:
+                    subprocess.Popen([exe])
+                    self.reply(f"{label} нээлээ.")
+                return
+        if has(["унтра", "untra", "shutdown"]):
+            self.ui(lambda: self._confirm_power("shutdown"))
+            return
+        if has(["restart", "дахин асаа", "dahin asaa"]):
+            self.ui(lambda: self._confirm_power("restart"))
+            return
+        if has(["цэгцэл", "tsegtsel", "organize", "ангил", "angil"]):
+            self.ui(self.organize_folder)
+            return
+        # Компьютер дотроос файл/хавтас хайх эсвэл нээх (API шаардлагагүй)
+        if (has(self.SEARCH_VERBS) and has(self.LOCAL_TARGETS)) or (has(self.OPEN_VERBS) and has(self.FOLDER_WORDS)):
+            name = self._extract_name(command)
+            if name:
+                self.search_computer(name)
+            else:
+                self.ui(self.find_file)
+            return
+        if has(["file explorer", "explorer", "файл удирдлага"]):
+            subprocess.Popen(["explorer.exe"])
+            self.reply("File Explorer нээлээ.")
+            return
+        if has(self.SEARCH_VERBS + ["google", "интернэт", "internet"]):
+            query = command
+            for word in ["jarvis", "google-оос", "google-ees", "googlees", "googleees", "googlees", "google", "интернэтээс", "internetees",
+                         "интернэт", "internet", "хайгаад", "haigaad", "хайж", "haij", "хайгаарай",
+                         "haigaarai", "хайдаа", "haidaa", "хай", "hai", "search", "find"]:
+                query = re.sub(r"(?i)(?<![\w])" + re.escape(word) + r"(?![\w])", " ", query)
+            query = " ".join(query.split()) or command
+            webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote(query))
+            self.reply(f"\"{query}\" гэж интернэтээс хайлаа.")
+            return
+        if has(["цаг хэд", "tsag hed", "tsag heden", "what time", "time"]):
+            self.reply("Одоо " + datetime.now().strftime("%H:%M") + " болж байна.")
+            return
+        if has(["огноо", "ognoo", "өнөөдөр хэд", "unuudur hed", "onoodor hed", "date"]):
+            self.reply("Өнөөдөр " + datetime.now().strftime("%Y оны %m сарын %d") + ".")
+            return
+        programs = ["sketchup", "autocad", "blender", "photoshop", "chrome"]
+        if has(programs):
+            self.open_known_program(next(x for x in programs if self._has(c, [x])), force_new)
+            return
+
+        self.chat_reply(command)
+
+    # ---------- Файл унших (JARVIS өөрөө уншаад AI-аар тайлбарлуулна) ----------
+    READ_VERBS = (["унш", "read", "тайлбарла", "explain", "summarize", "summarise", "хураангуйл", "дүгнэ", "review",
+                   "analyze", "analyse", "задлан", "шалга", "харж өг", "алдааг ол", "засаж өг"]
+                  + [w + "!" for w in ["unsh", "unshi", "unshij", "unshaad", "unshaach", "unshaarai", "unshooroi", "unshih",
+                                       "unshina", "unshchih", "unshchihaach", "uncha", "unshuul", "unshuulah", "unshuulaad",
+                                       "unshigaad", "unshgaad", "unshdaa", "unshaadah"]]
+                  + ["tailbarl", "huraangui", "khuraangui", "dugne", "zadlan", "shalgaad", "shalgaach", "shalgaarai",
+                     "harj og", "harj ug", "harj uguuch", "aldaag ol", "aldaa ol", "zasaj og", "zasaj ug"])
+    READ_TARGETS = ["файл", "хавтас", "код", "баримт", "бичиг", "document", "folder", "file", "fail", "havtas",
+                    "hawtas", "khavtas", "kod!", "kodiig", "kodoo", "kodig", "code", "script", "скрипт", "pdf", "docx",
+                    "xlsx", "pptx", "word", "excel", "tailan", "тайлан", "barimt", "project", "төсөл", "tusul",
+                    "tösöl", "текст", "tekst", "text"]
+    FILE_EXT_RE = re.compile(r"[\w\-.()а-яёөүА-ЯЁӨҮ]+\.(?:py|pyw|js|ts|tsx|jsx|html?|css|json|txt|md|csv|docx|xlsx|xlsm|pptx|pdf|"
+                             r"ipynb|java|cs|cpp|c|h|go|rs|php|rb|kt|sql|bat|ps1|sh|xml|ya?ml|ini|log|lua|gd|vue)\b", re.I)
+    PATH_RE = re.compile(r"([a-zA-Z]:[\\/][^\"<>|?*\n]+)")
+    THIS_WORDS = ["энэ", "тэр", "ene!", "ter!", "eniig", "teriig", "ениг", "үүнийг", "this", "that", "it!"]
+    FILE_CLOSE = ["файлаа хаа", "файлыг хаа", "failaa haa", "file haa", "failiig haa", "fail haa", "close file",
+                  "файлаа март", "failaa mart", "file mart"]
+    READ_STOP = {"унш", "уншаад", "уншиж", "уншаач", "тайлбарла", "тайлбарлаад", "тайлбарлаж", "хураангуйл",
+                 "tailbarla", "tailbarlaad", "tailbarlaj", "tailbarlaach", "huraanguil", "huraanguilaad", "dugne",
+                 "dugneed", "zadlan", "shalga", "shalgaad", "shalgaach", "harj", "og", "ög", "ugch", "aldaag",
+                 "aldaa", "ol", "zasaj", "read", "explain", "summarize", "review", "analyze", "code", "kod",
+                 "kodiig", "kodoo", "код", "кодыг", "дотор", "dotorh", "дотрох", "ямар", "yamar", "юу", "yu", "yuu",
+                 "bichsen", "бичсэн", "baigaa", "байгаа", "bga", "chi", "чи", "ooroo", "өөрөө", "tegeed", "tgd",
+                 "ene", "энэ", "ter", "тэр", "document", "tailan", "тайлан", "project", "tusul", "төсөл", "text",
+                 "tekst", "текст", "uu", "yuu", "ve", "boloh", "chadah", "медэх", "ч", "ch", "ni", "n", "ым", "iig",
+                 "word", "excel", "pdf", "docx", "xlsx", "pptx", "script", "skript", "скрипт"}
+
+    EXIST_WORDS = ["байна уу", "байгаа юу", "байгаа уу", "бий юу", "хаана", "олдох уу", "bain uu", "baina uu", "bainuu",
+                   "bn uu", "bnuu", "bga yu", "bgaa yu", "bga uu", "baigaa yu", "baigaa uu", "bgamu", "bii yu",
+                   "haana", "khaana", "oldoh uu", "where is", "where's", "is there", "do i have", "find my"]
+    TYPE_FILTERS = [(["excel", "эксел", "xlsx", "хүснэгт", "husnegt", "tusuv", "төсөв"], (".xlsx", ".xlsm", ".xls", ".csv")),
+                    (["word", "ворд", "docx", "баримт", "barimt"], (".docx", ".doc", ".rtf")),
+                    (["pdf"], (".pdf",)),
+                    (["powerpoint", "pptx", "слайд", "slide", "презентац", "prezentats"], (".pptx", ".ppt")),
+                    (["зураг", "zurag", "photo", "image"], (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".heic")),
+                    (["бичлэг", "bichleg", "video", "видео", "kino", "кино"], (".mp4", ".mkv", ".avi", ".mov")),
+                    (["дуу", "duu!", "music", "mp3"], (".mp3", ".wav", ".m4a", ".flac")),
+                    (["код", "kod!", "code", "script"], tuple(e for e in jarvis_files.TEXT_EXT))]
+
+    def _type_filter(self, c):
+        # "tusuv gsn excel file" гэх мэт: файлын нэрийн өмнөх үгийг биш, төрлийг илэрхийлэх үгийг хайна
+        for words, exts in self.TYPE_FILTERS:
+            if self._has(c, [w for w in words if w not in ("tusuv", "төсөв")]):
+                return exts
+        return None
+
+    def _is_exist_request(self, c):
+        return self._has(c, self.EXIST_WORDS) and self._has(c, self.LOCAL_TARGETS + [
+            "excel", "word", "pdf", "zurag", "зураг", "video", "бичлэг", "bichleg"])
+
+    def exist_task(self, command):
+        """'minii computer deer tusuv gsn excel file bain uu' → хайгаад байгаа эсэх, хаана байгааг хэлнэ (нээхгүй)."""
+        c = command.lower()
+        name = self._read_target_name(command)
+        for w in ("excel", "word", "pdf", "zurag", "зураг", "video", "bain", "baina", "bainuu", "bn", "bnuu", "bga",
+                  "bgaa", "baigaa", "haana", "хаана", "байна", "байгаа", "khaana", "oldoh", "is", "there", "where",
+                  "computer", "компьютер", "deer", "дээр", "minii", "миний"):
+            name = re.sub(r"(?<![\w])" + re.escape(w) + r"(?![\w])", " ", name)
+        name = " ".join(name.split())
+        if not name:
+            self.reply("Ямар нэртэй файл хайх вэ? Жишээ нь \"төсөв гэсэн excel файл байна уу\" гэж асуугаарай.")
+            return
+        exts = self._type_filter(c)
+        kind = "хавтас" if self._has(c, ["хавтас", "folder", "havtas", "hawtas", "khavtas"]) else "файл"
+        self._find_report(command, name, exts, kind)
+
+    def _remember(self, user_text, result_text):
+        """Локал командын үр дүнг ярианы түүхэнд нэмнэ: дараагийн асуултыг AI зөв ойлгоно."""
+        self.history += [{"role": "user", "content": user_text}, {"role": "assistant", "content": result_text}]
+        self.history = self.history[-12:]
+
+    def _find_report(self, command, name, exts, kind):
+        self.reply(f"\"{name}\" нэртэй {'хавтсыг' if kind == 'хавтас' else 'файлыг'} компьютер дээрээс хайж байна...")
+        self.ui(lambda: self.set_hud("thinking"))
+        folders, files = self._scan(name, limit=80)
+        self.ui(lambda: self.set_hud("idle"))
+        if kind == "хавтас":
+            found = folders
+        else:
+            found = [f for f in files if not exts or f.lower().endswith(exts)]
+        if not found:
+            extra = f" (өөр төрлийн {len(files)} файл байна)" if kind == "файл" and files else ""
+            msg = f"Үгүй ээ, \"{name}\" нэртэй {kind} олдсонгүй{extra}. Нэрийг өөрөөр хэлээд үзээрэй."
+            self._remember(command, msg)
+            self.reply(msg)
+            return
+        found.sort(key=lambda x: self._match_score(name, x), reverse=True)
+        self.file_candidates = found[:9]
+        self.last_found = found[0]
+        lines = "\n".join(f"  {i + 1}. {p}" for i, p in enumerate(self.file_candidates))
+        self._append(lines)
+        first = found[0]
+        where = str(Path(first).parent)
+        more = f" Нийт {len(found)} {kind} оллоо, жагсаалтыг дэлгэц дээр гаргалаа." if len(found) > 1 else ""
+        tip = " Нээх бол \"ene file nee\", уншуулах бол \"ene file unsh\" гэж хэлээрэй." if kind == "файл" else ""
+        msg = f"Тийм, байна. {Path(first).name} нь {where} хавтсанд байна.{more}{tip}"
+        self._remember(command, msg)
+        self.reply(msg, speak=f"Тийм, байна. {Path(first).name} {kind} олдлоо.{more}")
+
+    # ---------- AI өөрөө PC үйлдэл сонгоно ([[find: ...]], [[open: ...]], [[read: ...]]) ----------
+    ACTION_RE = re.compile(r"\[\[\s*(find|open|read|learn|skill|code)\s*:\s*([^\]|]*?)\s*(?:\|\s*([^\]]*?)\s*)?\]\]", re.I)
+    ACTION_TYPES = {"excel": (".xlsx", ".xlsm", ".xls", ".csv"), "word": (".docx", ".doc", ".rtf"), "pdf": (".pdf",),
+                    "pptx": (".pptx", ".ppt"), "image": (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".heic"),
+                    "video": (".mp4", ".mkv", ".avi", ".mov"), "music": (".mp3", ".wav", ".m4a", ".flac"),
+                    "code": tuple(jarvis_files.TEXT_EXT)}
+
+    def chat_reply(self, command):
+        self.ui(lambda: self.set_hud("thinking"))
+        answer = self.ask_ai(command, chat=True)
+        self.ui(lambda: self.set_hud("idle"))
+        m = self.ACTION_RE.search(answer or "")
+        if not m:
+            if self.mode == "chat" and self._has((answer or "").lower(), self.CANT_WORDS):
+                self.note_gap("cant_do", (answer or "")[:300], command)
+            self.reply(answer)
+            return
+        # Түүхэнд үлдсэн action мөрийг хасна (үр дүнг _remember нэмнэ)
+        if self.history and self.history[-1].get("content") == answer:
+            self.history = self.history[:-2]
+        self.run_action(command, m.group(1).lower(), (m.group(2) or "").strip().strip("\"'«»"),
+                        (m.group(3) or "any").strip().lower())
+
+    def run_action(self, command, action, name, typ):
+        log(f"AI action: {action} name={name!r} type={typ!r}")
+        if action == "learn":
+            self.learn_skill(command, name)
+            return
+        if action == "skill":
+            sk = self.skills.get(jarvis_skills.slugify(name)) or self.skills.find_by_name(name)
+            if sk:
+                self.run_skill(sk, command)
+            else:
+                self.reply(f"\"{name}\" гэсэн чадвар надад алга. \"... skill sur\" гэж заагаад өгөөрэй.")
+            return
+        if action == "code":
+            self.start_code_mode(command, None if name.lower() in ("ask", "") else name)
+            return
+        this = name.lower() in ("this", "ene", "энэ", "it", "")
+        if this and not (self.last_found or self.file_candidates):
+            self.reply("Ямар файлыг хэлж байгаагаа нэрээр нь хэлээрэй, жишээ нь \"төсөв гэсэн excel файл байна уу\".")
+            return
+        if action == "find":
+            if this:
+                p = self.last_found
+                msg = f"Тийм, {Path(p).name} нь {Path(p).parent} хавтсанд байна." if os.path.exists(p) else \
+                    f"{Path(p).name} одоо олдохгүй байна, устсан эсвэл зөөгдсөн байж магадгүй."
+                self._remember(command, msg)
+                self.reply(msg)
+                return
+            kind = "хавтас" if typ == "folder" else "файл"
+            self._find_report(command, name, self.ACTION_TYPES.get(typ), kind)
+            return
+        if action == "open":
+            if not this:
+                folders, files = self._scan(name)
+                exts = self.ACTION_TYPES.get(typ)
+                pool = folders if typ == "folder" else ([f for f in files if not exts or f.lower().endswith(exts)] or folders)
+                if not pool:
+                    msg = f"\"{name}\" нэртэй {'хавтас' if typ == 'folder' else 'файл'} олдсонгүй."
+                    self._remember(command, msg)
+                    self.reply(msg)
+                    return
+                pool.sort(key=lambda x: self._match_score(name, x), reverse=True)
+                self.file_candidates, self.last_found = pool[:9], pool[0]
+            self._remember(command, f"{Path(self.last_found).name}-г нээлээ.")
+            self.open_found("")
+            return
+        # read
+        if this:
+            self.read_path(self.last_found if self.last_found else self.file_candidates[0], command)
+            return
+        ext_word = {"excel": " excel", "word": " word", "pdf": " pdf", "pptx": " pptx", "folder": " folder"}.get(typ, "")
+        self.read_task(f"\"{name}\"{ext_word} file unsh. {command}")
+
+    def open_found(self, c):
+        idx = self._pick_number(c)
+        target = self.file_candidates[idx] if idx is not None else self.last_found
+        try:
+            os.startfile(target)
+            self.reply(f"{Path(target).name} нээлээ.")
+        except Exception as e:
+            log(f"Open found error: {e}")
+            self.reply(f"Нээж чадсангүй: {e}")
+
+    def _is_read_request(self, c):
+        if not self._has(c, self.READ_VERBS):
+            return False
+        if self.FILE_EXT_RE.search(c) or self.PATH_RE.search(c):
+            return True
+        if self._has(c, self.READ_TARGETS):
+            return True
+        if (self.file_candidates or self.last_found or self.file_context) and (
+                self._has(c, self.THIS_WORDS) or self._pick_number(c) is not None):
+            return True
+        return False
+
+    def _pick_number(self, c):
+        m = re.search(r"(?<!\w)(\d{1,2})\s*(?:-?р|-?r|-?dugaar|дугаар|-?dahi|дахь|-?th|-?st|-?nd)?\s*(?:файл|fail|file|ni|нь)", c)
+        if m and self.file_candidates:
+            i = int(m.group(1)) - 1
+            if 0 <= i < len(self.file_candidates):
+                return i
+        return None
+
+    def _read_target_name(self, command):
+        m = self.FILE_EXT_RE.search(command)
+        if m:
+            return m.group(0)
+        name = self._extract_name(command)
+        if self._has(command.lower(), self.NAME_MARKERS):  # "tailan gsn file" → "tailan" гэдгийг шууд авна
+            return name
+        words = [w for w in name.split() if w not in self.READ_STOP and not self._has(w, self.READ_VERBS)]
+        return " ".join(words).strip()
+
+    @staticmethod
+    def _match_score(query, path):
+        q = query.lower()
+        p = Path(path)
+        name, stem = p.name.lower(), p.stem.lower()
+        if name == q or stem == q:
+            score = 3
+        elif q in name:
+            score = 2
+        else:
+            score = 1
+        if jarvis_files.is_readable(path) or os.path.isdir(path):
+            score += 0.5
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            mtime = 0
+        return (score, mtime)
+
+    def _scan(self, name, roots=None, limit=60, time_limit=60):
+        """Компьютерээс нэрээр нь хайж (хавтас, файл) жагсаалт буцаана. Ажлын thread-ээс дуудна."""
+        roots = roots or self._search_roots()
+        folders, files, seen = [], [], set()
+        started = time.time()
+        home = str(Path.home()).lower()
+        for root in roots:
+            for base, dirs, filenames in os.walk(root):
+                if time.time() - started > time_limit or len(folders) + len(files) >= limit:
+                    break
+                base_l = base.lower()
+                if base_l in seen:
+                    dirs[:] = []
+                    continue
+                seen.add(base_l)
+                keep = []
+                for d in dirs:
+                    full = os.path.join(base, d)
+                    if d.lower() in self.SKIP_DIRS or d.startswith(".") or (root != roots[0] and full.lower() == home):
+                        continue
+                    keep.append(d)
+                    if self._similar(name, d):
+                        folders.append(full)
+                dirs[:] = keep
+                for f in filenames:
+                    if self._similar(name, f):
+                        files.append(os.path.join(base, f))
+        return folders, files
+
+    def read_task(self, command):
+        c = command.lower()
+        target = None
+        m = self.PATH_RE.search(command)
+        if m and os.path.exists(m.group(1).strip().strip("\"'")):
+            target = m.group(1).strip().strip("\"'")
+        if target is None:
+            idx = self._pick_number(c)
+            if idx is not None:
+                target = self.file_candidates[idx]
+            elif re.match(r"^\s*\d{1,2}\s*(?:-?р|-?r|-?dugaar|дугаар|-?dahi|дахь)?\s*(?:файл|fail|file)", c):
+                self.reply(f"Жагсаалтад ийм дугаартай файл алга. Олдсон {len(self.file_candidates)} зүйл байна."
+                           if self.file_candidates else "Одоогоор файлын жагсаалт алга. Эхлээд файлын нэрийг хэлээрэй.")
+                return
+        name = "" if target else self._read_target_name(command)
+        if target is None and not name and self._has(c, self.THIS_WORDS):
+            target = (self.file_context or {}).get("path") or self.last_found
+        if target is None and not name:
+            self.reply("Ямар файлыг унших вэ? Нэрийг нь хэлээрэй, жишээ нь \"main.py гэсэн файлыг уншаад тайлбарла\". "
+                       "Эсвэл 📄 Файл уншуулах товчийг дарж сонгоорой.")
+            return
+        if target is None:
+            self.reply(f"\"{name}\" нэртэй файлыг компьютер дээрээс хайж байна...")
+            self.ui(lambda: self.set_hud("thinking"))
+            folders, files = self._scan(name)
+            want_folder = self._has(c, ["хавтас", "folder", "havtas", "hawtas", "khavtas", "project", "төсөл", "tusul"])
+            pool = (folders or files) if want_folder else (
+                [f for f in files if jarvis_files.is_readable(f)] or folders or files)
+            if not pool:
+                self.ui(lambda: self.set_hud("idle"))
+                self.reply(f"\"{name}\" нэртэй файл олдсонгүй. Нэрийг нь өөрөөр хэлээд үзээрэй, эсвэл 📄 товчоор сонгоорой.")
+                return
+            pool.sort(key=lambda x: self._match_score(name, x), reverse=True)
+            self.file_candidates = pool[:9]
+            target = pool[0]
+            if len(pool) > 1:
+                others = "\n".join(f"  {i + 1}. {p}" for i, p in enumerate(self.file_candidates))
+                self._append(f"Олдсон {len(pool)} зүйлээс эхнийхийг уншина. Өөр нь бол \"2-р файлыг унш\" гэж хэлээрэй:\n{others}")
+        self.read_path(target, command)
+
+    def read_path(self, target, command):
+        """Файл/хавтсыг уншаад file_context болгож, хэрэглэгчийн хүсэлтэд AI-аар хариулна. Ажлын thread-ээс дуудна."""
+        self.last_found = target
+        is_dir = os.path.isdir(target)
+        label = Path(target).name or str(target)
+        provider = "Gemini" if CONFIG.get("ai_provider", "gemini") == "gemini" and CONFIG.get("gemini_api_key") else "NVIDIA"
+        if CONFIG.get("confirm_file_send", True):
+            what = "хавтасны файлуудын" if is_dir else "файлын"
+            if not self.ask_yes_no("JARVIS - Файл унших",
+                                   f"{target}\n\nЭнэ {what} агуулгыг уншаад AI ({provider}) руу илгээж тайлбарлуулах уу?\n\n"
+                                   "(Тохиргоо хэсгээс энэ асуултыг унтрааж болно.)"):
+                self.ui(lambda: self.set_hud("idle"))
+                self.reply("За, файлыг илгээсэнгүй.")
+                return
+        self.ui(lambda: self.set_hud("thinking"))
+        try:
+            if is_dir:
+                text, truncated = jarvis_files.read_folder(target)
+            else:
+                text, truncated = jarvis_files.read_file(target)
+        except jarvis_files.ReadError as e:
+            self.ui(lambda: self.set_hud("idle"))
+            self.reply(f"{label}: {e}")
+            return
+        except Exception as e:
+            log(f"File read error {target}: {type(e).__name__}: {e}")
+            self.ui(lambda: self.set_hud("idle"))
+            self.reply(f"{label} файлыг уншиж чадсангүй: {type(e).__name__}: {e}")
+            return
+        if not text.strip():
+            self.ui(lambda: self.set_hud("idle"))
+            self.reply(f"{label} хоосон файл байна.")
+            return
+        if self.mode != "chat":
+            self.mode = "chat"
+            self.ui(self._refresh_kids_button)
+        self.file_context = {"path": str(target), "text": text, "truncated": truncated}
+        self.history = []
+        self._append(f"📄 Уншлаа: {target} ({len(text):,} тэмдэгт{', хэт урт тул эхний хэсгийг' if truncated else ''})")
+        answer = self.ask_ai(command + "\n\n[JARVIS энэ файлыг уншиж агуулгыг нь system хэсэгт өглөө. Одоо агуулгаас нь "
+                             "шууд хариул, [[...]] action мөр бүү бич.]", chat=True)
+        answer = self.ACTION_RE.sub("", answer).strip() or "Файлыг уншлаа. Юуг нь тайлбарлах вэ?"
+        if self.history and self.history[-2].get("role") == "user":
+            self.history[-2] = {"role": "user", "content": command}
+        self.ui(lambda: self.set_hud("idle"))
+        self.reply(answer, speak=self._short_speech(answer))
+
+    def read_file_dialog(self):
+        path = filedialog.askopenfilename(title="Уншуулах файлаа сонгоно уу")
+        if not path:
+            return
+        self._append(f"YOU: 📄 {path}")
+        threading.Thread(target=self.read_path, args=(path, "Энэ файлыг уншаад юу болохыг товч тайлбарлаж өг."),
+                         daemon=True).start()
+
+    # ---------- Шинэ чадвар (skill) сурах ----------
+    SKILL_WORDS = ["skill", "скилл", "skil!", "skilluud", "skilliig", "чадвар", "chadvar", "chadwar", "ur chadvar"]
+    LEARN_WORDS = ["сур", "sur!", "surch", "surah", "surna", "surаад", "suraad", "learn", "заа", "zaa", "nem!", "нэм",
+                   "hiij sur", "hiij surch"]
+    CAPABILITY_Q = ["чадах уу", "chadah uu", "chadah yu", "chadna uu", "boloh uu", "болох уу", "herhen", "хэрхэн",
+                    "yaaj", "яаж", "can you", "how do", "how to"]
+
+    def _skill_word(self, c):
+        return self._has(c, self.SKILL_WORDS)
+
+    def _is_capability_question(self, c):
+        return self._has(c, self.CAPABILITY_Q) and (c.rstrip().endswith("?") or self._has(c, ["uu!", "уу!", "yu!", "юу!"])
+                                                     or self._has(c, ["herhen", "хэрхэн", "yaaj", "яаж", "how"]))
+
+    def review_code(self, title, intro, code):
+        """Код/өөрчлөлтийг гүйлгэх цонхонд харуулж зөвшөөрөл авна. Ажлын thread-ээс ч дуудаж болно."""
+        done, result = threading.Event(), {"ok": False}
+
+        def show():
+            try:
+                from tkinter import scrolledtext
+                win = tk.Toplevel(self.root)
+                win.title(title)
+                win.geometry("900x640")
+                win.configure(bg="#04101a")
+                tk.Label(win, text=intro, bg="#04101a", fg="#c6e8f3", justify="left", wraplength=860,
+                         font=("Segoe UI", 10)).pack(anchor="w", padx=12, pady=(12, 6))
+                box = scrolledtext.ScrolledText(win, font=("Consolas", 10), bg="#071c2a", fg="#d7f6ff",
+                                                insertbackground="#d7f6ff")
+                box.pack(fill="both", expand=True, padx=12, pady=6)
+                box.insert("1.0", code)
+                for i, line in enumerate(code.splitlines(), 1):
+                    if line.startswith("+") and not line.startswith("+++"):
+                        box.tag_add("add", f"{i}.0", f"{i}.end")
+                    elif line.startswith("-") and not line.startswith("---"):
+                        box.tag_add("del", f"{i}.0", f"{i}.end")
+                box.tag_config("add", foreground="#5df2b0")
+                box.tag_config("del", foreground="#ff7b7b")
+                box.config(state="disabled")
+                row = tk.Frame(win, bg="#04101a")
+                row.pack(fill="x", padx=12, pady=10)
+
+                def close(ok):
+                    result["ok"] = ok
+                    win.destroy()
+                    done.set()
+                ttk.Button(row, text="✔ Зөвшөөрөх", command=lambda: close(True)).pack(side="right", padx=6)
+                ttk.Button(row, text="✖ Цуцлах", command=lambda: close(False)).pack(side="right")
+                win.protocol("WM_DELETE_WINDOW", lambda: close(False))
+                win.lift()
+                win.focus_force()
+            except Exception as e:
+                log(f"review_code error: {e}")
+                result["ok"] = messagebox.askyesno(title, intro + "\n\n" + code[:1500])
+                done.set()
+        if threading.current_thread() is threading.main_thread():
+            return messagebox.askyesno(title, intro + "\n\n" + code[:1500])
+        self.ui(show)
+        done.wait()
+        return result["ok"]
+
+    def _skill_ai(self, prompt):
+        """Чадварын код бичүүлэх AI дуудлага (ярианы түүхгүй)."""
+        return self.ask_ai(prompt, system=jarvis_skills.SKILL_PROMPT)
+
+    def _generate_skill(self, request, intro, old_meta=None, old_code=None, why=None, extra=""):
+        """AI-аар код бичүүлж, шалгаж, хэрэглэгчээр зөвшөөрүүлээд хадгална. meta буцаана, эсвэл None."""
+        self.ui(lambda: self.set_hud("thinking"))
+        problem, meta, code = None, None, None
+        for attempt in range(3):
+            if old_code is None:
+                prompt = f"The user asked JARVIS to learn this new ability: {request}"
+                if problem:
+                    prompt += f"\n\nYour previous attempt had a problem: {problem}. Fix it."
+            else:
+                prompt = jarvis_skills.FIX_PROMPT.format(
+                    why=why + (f"\nAlso fix: {problem}" if problem else ""),
+                    meta=json.dumps({k: old_meta.get(k) for k in ("name", "title", "description", "triggers")}, ensure_ascii=False),
+                    code=old_code, extra=extra)
+            answer = self._skill_ai(prompt)
+            try:
+                meta, code = jarvis_skills.parse_answer(answer)
+            except jarvis_skills.SkillError as e:
+                problem = str(e)
+                log(f"Skill parse error: {e}: {answer[:300]}")
+                continue
+            problem = jarvis_skills.check_code(code)
+            if not problem:
+                break
+            log(f"Skill check problem: {problem}")
+        self.ui(lambda: self.set_hud("idle"))
+        if problem or not code:
+            self.note_gap("learn_failed", problem or "AI хариу өгсөнгүй", request)
+            self.reply("Чадварыг бичиж чадсангүй: " + (problem or "AI хариу өгсөнгүй") +
+                       ". Өөрөөр тайлбарлаад дахин заагаад үзээрэй.")
+            return None
+        if old_meta:
+            meta["name"] = old_meta["name"]
+            meta["slug"] = old_meta["slug"]
+        title = meta.get("title", meta["name"])
+        if old_code is not None:
+            shown = "\n".join(difflib.unified_diff(old_code.splitlines(), code.splitlines(), "хуучин", "шинэ", lineterm=""))
+        else:
+            shown = code
+        info = (f"{intro}\n\nЧадвар: {title}\nЮу хийдэг: {meta.get('description', '')}\n"
+                f"Дуудах үгс: {', '.join(meta.get('triggers', [])[:10])}\n\n"
+                "Энэ код таны компьютер дээр ажиллана. Уншаад зөвшөөрвөл хадгалж ажиллуулна.")
+        if not self.review_code("JARVIS - Шинэ чадвар", info, shown):
+            self.reply("За, энэ чадварыг хадгалсангүй.")
+            return None
+        meta = self.skills.save(meta, code, approved=True)
+        return meta
+
+    def learn_skill(self, command, what=None):
+        request = what or command
+        self.reply("Шинэ чадвар сурч байна. Яаж хийхийг бодож, код бичиж байна. Түр хүлээгээрэй...")
+        meta = self._generate_skill(request, f"JARVIS \"{request}\" гэсэн чадварыг сурахаар дараах кодыг бичлээ.")
+        if not meta:
+            return
+        trig = ", ".join(f"\"{t}\"" for t in meta.get("triggers", [])[:4])
+        self._remember(command, f"\"{meta.get('title')}\" чадварыг сурлаа.")
+        self.reply(f"Сурлаа! \"{meta.get('title')}\" чадвар нэмэгдлээ. Одоо {trig} гэж хэлбэл ажиллана. "
+                   "Туршаад үзье.")
+        self.run_skill(meta, command)
+
+    def run_skill(self, meta, command):
+        slug = meta["slug"]
+        if not self.skills.is_approved(slug):
+            code = self.skills.code(slug)
+            if not self.review_code("JARVIS - Чадварын код өөрчлөгдсөн",
+                                    f"\"{meta.get('title')}\" чадварын код зөвшөөрснөөс хойш өөрчлөгдсөн байна. "
+                                    "Ажиллуулахаас өмнө шалгана уу.", code):
+                self.reply("Ажиллуулсангүй.")
+                return
+            self.skills.save(meta, code, approved=True)
+        self.ui(lambda: self.set_hud("thinking"))
+        err = self.skills.run(slug, SkillAPI(self, slug), command)
+        self.ui(lambda: self.set_hud("idle"))
+        if err:
+            log(f"Skill {slug} error:\n{err}")
+            self.note_gap("skill_error", f"{slug}: {err.strip().splitlines()[-1][:300]}", command)
+            short = err.strip().splitlines()[-1][:200]
+            self.reply(f"\"{meta.get('title')}\" чадвар алдаа өглөө: {short}")
+            if self.ask_yes_no("JARVIS - Чадвар алдаа өглөө",
+                               f"Алдаа:\n{short}\n\nJARVIS өөрөө засаж сайжруулах уу? (Шинэ кодыг харуулж асууна.)"):
+                old = self.skills.get(slug)
+                fixed = self._generate_skill(command, "Алдааг засахын тулд кодыг дараах байдлаар өөрчиллөө.", old,
+                                             self.skills.code(slug), "It crashed with this error:\n" + err[-2500:])
+                if fixed:
+                    self.reply("Засчихлаа. Дахин туршиж байна.")
+                    err2 = self.skills.run(slug, SkillAPI(self, slug), command)
+                    if err2:
+                        self.reply("Дахиад алдаа гарлаа: " + err2.strip().splitlines()[-1][:200])
+
+    def improve_skill(self, command):
+        sk = self.skills.find_by_name(command)
+        if not sk:
+            self.reply("Аль чадварыг сайжруулах вэ? Нэрийг нь хэлээрэй. \"skilluudaa haruul\" гэвэл жагсаалт гарна.")
+            return
+        self.reply(f"\"{sk.get('title')}\" чадварыг сайжруулж байна...")
+        meta = self._generate_skill(command, "Таны хүссэнээр чадварыг дараах байдлаар өөрчиллөө.", sk,
+                                    self.skills.code(sk["slug"]), "The user wants this change/improvement: " + command)
+        if meta:
+            self.reply(f"\"{meta.get('title')}\" чадварыг сайжрууллаа (хувилбар {meta.get('version')}).")
+
+    def delete_skill(self, command):
+        sk = self.skills.find_by_name(command)
+        if not sk:
+            self.reply("Аль чадварыг устгах вэ? Нэрийг нь хэлээрэй.")
+            return
+        if self.ask_yes_no("JARVIS - Чадвар устгах", f"\"{sk.get('title')}\" чадварыг бүр мөсөн устгах уу?"):
+            self.skills.delete(sk["slug"])
+            self.reply(f"\"{sk.get('title')}\" чадварыг устгалаа.")
+        else:
+            self.reply("Устгасангүй.")
+
+    def list_skills(self):
+        items = self.skills.all()
+        if not items:
+            self.reply("Одоогоор сурсан чадвар алга. Жишээ нь \"tsag agaar haruuldag skill sur\" гэж заагаад өгөөрэй. "
+                       "Код бичих бол \"kod gorim\" гэж хэлээрэй.")
+            return
+        lines = [f"🧠 {s.get('title')} (v{s.get('version', 1)}, {s.get('uses', 0)} удаа): {s.get('description', '')}\n"
+                 f"     дуудах: {', '.join(s.get('triggers', [])[:5])}" for s in items]
+        self._append("\n".join(lines))
+        self.reply(f"{len(items)} чадвар сурсан байна: " + ", ".join(s.get("title", s["slug"]) for s in items) + ".")
+
+    # ---------- Мэргэжлийн код горим ----------
+    CODE_START = ["kod gorim", "код горим", "code mode", "programmist gorim", "программист горим", "programmer mode",
+                  "kod bichih gorim", "код бичих горим", "proyekt deer ajil", "төсөл дээр ажил", "tusul deer ajil",
+                  "project deer ajil", "kod bichij ug", "код бичиж өг", "kod bich", "код бич", "write code", "programm bich",
+                  "програм бич", "kodiig zas", "кодыг зас", "kodoo zas", "fix my code"]
+    CODE_STOP = ["kod gorim duusga", "код горим дуусга", "kod gorimoos gar", "код горимоос гар", "exit code mode",
+                 "kod gorim boli", "код горим боль", "энгийн горим", "engiin gorim", "kod duusga", "код дуусга"]
+
+    def _code_folder_name(self, command):
+        name = self._extract_name(command) if self._has(command.lower(), self.NAME_MARKERS) else ""
+        return name or None
+
+    def code_mode_dialog(self):
+        folder = filedialog.askdirectory(title="Код горим: төслийн хавтсаа сонгоно уу")
+        if folder:
+            threading.Thread(target=self._enter_code_mode, args=(folder, "Энэ төслийг товч тайлбарла: юу хийдэг, "
+                             "гол файлууд, хоорондоо хэрхэн уялддаг вэ."), daemon=True).start()
+
+    TEST_WORDS = ["тест", "test", "турш", "tursh", "ажиллуулаад үз", "ajilluulaad uz", "ajilluulaad uzeh", "run it",
+                  "run test", "шалгаад үз", "shalgaad uz", "aldaa bga eseh", "алдаа байгаа эсэх"]
+
+    def start_code_mode(self, command, folder_name=None, then_test=False):
+        folder = None
+        if folder_name:
+            self.reply(f"\"{folder_name}\" төслийн хавтсыг хайж байна...")
+            folders, _ = self._scan(folder_name, limit=40)
+            if folders:
+                folders.sort(key=lambda x: self._match_score(folder_name, x), reverse=True)
+                folder = folders[0]
+            else:
+                self.reply(f"\"{folder_name}\" нэртэй хавтас олдсонгүй. Хавтсаа сонгоорой.")
+        elif self.last_found and os.path.isdir(self.last_found):
+            folder = self.last_found
+        elif self.project:
+            folder = self.project
+        if not folder:
+            done, box = threading.Event(), {}
+
+            def ask():
+                box["f"] = filedialog.askdirectory(title="Код горим: төслийн хавтсаа сонгоно уу")
+                done.set()
+            self.ui(ask)
+            done.wait()
+            folder = box.get("f")
+            if not folder:
+                self.mode = "code"
+                self.project, self.project_files, self.project_map = None, [], ""
+                self.history = []
+                self.reply("Код горим асаалаа (төсөлгүй). Ямар код бичих вэ? Төсөл дээр ажиллах бол хавтсаа сонгоорой.")
+                return
+        self._enter_code_mode(folder, command, then_test)
+
+    def _enter_code_mode(self, folder, command, then_test=False):
+        self.ui(lambda: self.set_hud("thinking"))
+        try:
+            self.project_map, self.project_files = jarvis_code.project_map(folder)
+        except Exception as e:
+            log(f"project_map error: {e}")
+            self.ui(lambda: self.set_hud("idle"))
+            self.reply(f"Төслийг уншиж чадсангүй: {e}")
+            return
+        self.project = str(folder)
+        self.mode = "code"
+        self.history = []
+        self.file_context = None
+        self.ui(self._refresh_kids_button)
+        self._append(f"💻 Код горим: {folder} ({len(self.project_files)} код файл). Гарах бол \"kod gorim duusga\".")
+        provider = "Gemini" if CONFIG.get("ai_provider", "gemini") == "gemini" and CONFIG.get("gemini_api_key") else "NVIDIA"
+        if CONFIG.get("confirm_file_send", True) and not self.ask_yes_no(
+                "JARVIS - Код горим", f"{folder}\n\nЭнэ төслийн кодыг AI ({provider}) руу илгээж ажиллах уу?\n"
+                "(.env, config.json, түлхүүрийн файлуудыг илгээхгүй.)"):
+            self.mode = "chat"
+            self.ui(lambda: self.set_hud("idle"))
+            self.reply("За, код горим цуцлагдлаа.")
+            return
+        if then_test:
+            self.test_project(command)
+        else:
+            self.code_chat(command)
+
+    def code_chat(self, command):
+        self.ui(lambda: self.set_hud("thinking"))
+        system = jarvis_code.CODE_PROMPT
+        if self.project:
+            hist = " ".join(h["content"][:400] for h in self.history[-6:])
+            files = jarvis_code.pick_files(self.project, self.project_files, command, hist)
+            system += f"\n\nPROJECT MAP (files, definitions, dependencies):\n{self.project_map}\n\nRELEVANT FILES:\n{files}"
+        answer = self.ask_ai(command, system=system, chat=True)
+        self.ui(lambda: self.set_hud("idle"))
+        changes = jarvis_code.proposed_changes(answer, self.project) if self.project else []
+        shown = jarvis_code.FILE_BLOCK.sub(lambda m: f"[📄 {m.group(1).strip()} — өөрчлөлтийг доор харуулна]", answer) \
+            if changes else answer
+        self.reply(shown, speak=self._short_speech(jarvis_code.FILE_BLOCK.sub(" ", answer)))
+        if not changes:
+            return
+        diff = "\n\n".join(jarvis_code.make_diff(rel, old, new) for _, rel, new, old in changes)
+        names = ", ".join(rel for _, rel, _, _ in changes)
+        if self.review_code("JARVIS - Кодын өөрчлөлт",
+                            f"AI дараах файлуудыг өөрчлөхийг санал болгож байна: {names}\n"
+                            "Ногоон = нэмэгдэх, улаан = хасагдах мөр. Зөвшөөрвөл хуучныг нь backup хийгээд бичнэ.", diff):
+            bdir = jarvis_code.apply_changes(changes, DATA_DIR / "code_backups")
+            self.project_map, self.project_files = jarvis_code.project_map(self.project)
+            msg = f"{len(changes)} файлд бичлээ: {names}. Хуучин хувилбар нь {bdir} хавтсанд хадгалагдсан."
+            self.history += [{"role": "user", "content": "(JARVIS)"}, {"role": "assistant", "content": msg}]
+            self.reply(msg)
+        else:
+            self.reply("За, файлуудад бичсэнгүй. Өөр яаж өөрчлөх вэ?")
+
+    def test_project(self, command):
+        """Төслийг ажиллуулж, тест хийгээд, алдааг монголоор тайлбарлана. Тайланг clipboard-д хуулна."""
+        if not self.project:
+            self.reply("Эхлээд төслийн хавтсаа сонгоорой: \"jarvis gsn project deer kod gorim\" эсвэл 💻 товч.")
+            return
+        plans = jarvis_code.detect_tests(self.project)
+        if not plans:
+            self.reply("Энэ төсөлд ажиллуулах Python эсвэл Node.js файл, тест олдсонгүй.")
+            return
+        listing = "\n".join(f"• {name}:  {' '.join(cmd)}" for name, cmd, _, _ in plans)
+        if not self.ask_yes_no("JARVIS - Төсөл турших",
+                               f"{self.project}\n\nДараах шалгалтуудыг таны компьютер дээр ажиллуулах уу?\n\n{listing}"):
+            self.reply("За, ажиллуулсангүй.")
+            return
+        self.reply(f"{len(plans)} шалгалт ажиллуулж байна...")
+        self.ui(lambda: self.set_hud("thinking"))
+        results = []
+        for name, cmd, timeout, long_ok in plans:
+            self._append(f"▶ {name} ...")
+            status, code, out = jarvis_code.run_plan(self.project, cmd, timeout, long_ok)
+            mark = {"ok": "✅ амжилттай", "running": "✅ асаж ажиллаж байна (зогсоолоо)", "fail": "❌ алдаатай"}[status]
+            self._append(f"   {mark}" + (f" (код {code})" if code not in (None, 0) else ""))
+            results.append((name, cmd, status, code, out))
+        failed = [r for r in results if r[2] == "fail"]
+        report = [f"# JARVIS тестийн тайлан", f"Төсөл: {self.project}", f"Огноо: {datetime.now():%Y-%m-%d %H:%M}", ""]
+        for name, cmd, status, code, out in results:
+            report += [f"## {name}: {status.upper()}" + (f" (exit {code})" if code is not None else ""),
+                       f"Команд: {' '.join(cmd)}", "```", out.strip()[-6000:] or "(гаралт хоосон)", "```", ""]
+        if failed:
+            # Алдаанд гарсан файлуудыг AI-д үзүүлж, монголоор тайлбарлуулна
+            fail_text = "\n\n".join(f"[{n}] {' '.join(c)}\n{o[-5000:]}" for n, c, _, _, o in failed)
+            names = set()
+            for *_, o in failed:
+                names |= jarvis_code.traceback_files(o, self.project)
+            files = jarvis_code.pick_files(self.project, self.project_files, " ".join(names) + " " + fail_text[:2000],
+                                           budget=30000)
+            system = (jarvis_code.CODE_PROMPT + f"\n\nPROJECT MAP:\n{self.project_map}\n\nRELEVANT FILES:\n{files}")
+            prompt = ("JARVIS ran the project's checks on the user's PC and some failed. Output below.\n"
+                      "Explain in simple Cyrillic Mongolian: (1) what failed, file and line, (2) the most likely cause, "
+                      "(3) how to fix it (show the corrected code for the broken part). Be concise.\n\n" + fail_text)
+            explanation = self.ask_ai(prompt, system=system, chat=True)
+            report += ["## JARVIS-ийн тайлбар", explanation]
+        else:
+            explanation = None
+        text = "\n".join(report)
+        rdir = DATA_DIR / "code_reports"
+        rdir.mkdir(exist_ok=True)
+        rpath = rdir / f"report_{datetime.now():%Y%m%d_%H%M%S}.md"
+        rpath.write_text(text, encoding="utf-8")
+        self.last_report = text
+
+        def copy():
+            try:
+                self.root.clipboard_clear()
+                self.root.clipboard_append(text)
+            except Exception as e:
+                log(f"clipboard error: {e}")
+        self.ui(copy)
+        self.ui(lambda: self.set_hud("idle"))
+        self._remember(command, f"Тест: {len(results) - len(failed)} амжилттай, {len(failed)} алдаатай.")
+        if failed:
+            self.reply(explanation + f"\n\n📋 Бүтэн тайланг clipboard-д хууллаа ({rpath.name}). Claude-д шууд paste хийж "
+                       "явуулж болно.", speak=f"{len(failed)} шалгалт алдаатай байна. " + self._short_speech(explanation, 300))
+        else:
+            self.reply(f"Бүх {len(results)} шалгалт амжилттай боллоо. Алдаа олдсонгүй. 📋 Тайланг clipboard-д хууллаа.")
+
+    # ---------- Өөрийгөө хөгжүүлэх тэмдэглэл ----------
+    CANT_WORDS = ["чадахгүй", "боломжгүй", "хийж чадсангүй", "мэдэхгүй байна", "i can't", "i cannot", "not able to",
+                  "unable to"]
+    GROWTH_REPORT = ["хөгжлийн тайлан", "hugjliin tailan", "hugjiliin tailan", "huguljliin tailan", "growth report",
+                     "алдаануудаа харуул", "aldaanuudaa haruul", "дутуу зүйл", "dutuu zuil", "сайжруулах зүйл",
+                     "saijruulah zuil", "yu dutuu bn", "юу дутуу"]
+    GROWTH_KINDS = {"ai_error": "AI холболтын алдаа", "skill_error": "Чадвар алдаа өгсөн", "learn_failed": "Сурч чадаагүй",
+                    "cant_do": "Хийж чадаагүй хүсэлт", "user_note": "Хэрэглэгчийн санал", "crash": "JARVIS алдаа"}
+
+    def note_gap(self, kind, detail, request=""):
+        """Алдаа, дутуу чадвар, саналыг data/growth_log.jsonl-д бичнэ (дараагийн хувилбарт ашиглана)."""
+        try:
+            entry = {"time": datetime.now().strftime("%Y-%m-%d %H:%M"), "kind": kind, "request": str(request)[:300],
+                     "detail": str(detail)[:1000], "version": APP_VERSION}
+            with open(DATA_DIR / "growth_log.jsonl", "a", encoding="utf-8") as f:
+                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        except Exception as e:
+            log(f"note_gap error: {e}")
+
+    def growth_report(self):
+        path = DATA_DIR / "growth_log.jsonl"
+        entries = []
+        if path.exists():
+            for line in path.read_text(encoding="utf-8").splitlines()[-200:]:
+                try:
+                    entries.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+        skills = self.skills.all()
+        lines = [f"# JARVIS хөгжлийн тайлан (v{APP_VERSION}, {datetime.now():%Y-%m-%d})", ""]
+        lines.append(f"Сурсан чадварууд ({len(skills)}): " +
+                     (", ".join(f"{k.get('title')} v{k.get('version', 1)}" for k in skills) or "алга"))
+        counts = {}
+        for e in entries:
+            counts[e["kind"]] = counts.get(e["kind"], 0) + 1
+        for kind, title in self.GROWTH_KINDS.items():
+            items = [e for e in entries if e["kind"] == kind][-15:]
+            if not items:
+                continue
+            lines += ["", f"## {title} ({counts.get(kind, 0)})"]
+            for e in items:
+                req = f" — хүсэлт: \"{e['request']}\"" if e.get("request") and kind != "user_note" else ""
+                lines.append(f"- [{e['time']}] {e['detail']}{req}")
+        text = "\n".join(lines)
+        (DATA_DIR / "growth_report.md").write_text(text, encoding="utf-8")
+
+        def copy():
+            try:
+                self.root.clipboard_clear()
+                self.root.clipboard_append(text)
+            except Exception as e:
+                log(f"clipboard error: {e}")
+        self.ui(copy)
+        self._append(text)
+        if not entries:
+            self.reply("Одоогоор тэмдэглэсэн алдаа, дутуу зүйл алга. Санал байвал \"temdegle: ...\" гэж хэлээрэй.")
+        else:
+            self.reply(f"Хөгжлийн тайлан: {len(entries)} тэмдэглэл байна. Тайланг clipboard-д хууллаа. Claude-д paste "
+                       "хийж явуулбал дараагийн хувилбарт засуулж болно.")
+
+    # ---------- Компьютер даяар нэрээр хайх ----------
+    SKIP_DIRS = {"windows", "program files", "program files (x86)", "programdata", "$recycle.bin",
+                 "system volume information", "appdata", "node_modules", ".git", "__pycache__",
+                 "$windows.~bt", "$windows.~ws", "recovery", "msocache"}
+
+    @staticmethod
+    def _search_roots():
+        home = Path.home()
+        roots = [home]
+        if os.name == "nt":
+            for letter in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+                drive = Path(f"{letter}:\\")
+                if drive.exists():
+                    roots.append(drive)
+        return roots
+
+    CYR2LAT = {"а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo", "ж": "j", "з": "z",
+               "и": "i", "й": "i", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "ө": "u", "п": "p",
+               "р": "r", "с": "s", "т": "t", "у": "u", "ү": "u", "ф": "f", "х": "h", "ц": "ts", "ч": "ch",
+               "ш": "sh", "щ": "sh", "ъ": "", "ы": "i", "ь": "", "э": "e", "ю": "yu", "я": "ya"}
+
+    @classmethod
+    def _canon(cls, text):
+        """Латин/кирилл, o/u/ö/ü холилдсон бичлэгийг нэг хэлбэрт оруулна: төсөв, tusuv, tosov → tusuv."""
+        t = "".join(cls.CYR2LAT.get(ch, ch) for ch in text.lower())
+        t = t.replace("ö", "u").replace("ü", "u").replace("kh", "h").replace("w", "v")
+        return t.replace("o", "u")
+
+    @classmethod
+    def _similar(cls, query, name):
+        q = query.lower()
+        n = name.lower()
+        variants = {q, "".join(cls.CYR2LAT.get(ch, ch) for ch in q)}  # "Вьетнам" -> "vietnam"
+        cq, cn = cls._canon(q), cls._canon(n)
+        if cq and cq in cn:
+            return True
+        tokens = [t for t in re.split(r"[\s_\-.()\[\]]+", n) if t]
+        tokens += [cls._canon(t) for t in tokens]
+        variants.add(cq)
+        for v in variants:
+            if v and v in n:
+                return True
+            # Бичгийн алдааг зөвшөөрнө (жишээ: veitnam ≈ Vietnam)
+            for token in tokens:
+                if abs(len(token) - len(v)) <= 2 and difflib.SequenceMatcher(None, v, token).ratio() >= 0.8:
+                    return True
+        return False
+
+    def search_computer(self, name, roots=None, limit=40, time_limit=90):
+        self.reply(f"\"{name}\" нэртэй хавтас, файлыг компьютер дээрээс хайж байна. Түр хүлээнэ үү...")
+        self.ui(lambda: self.set_hud("thinking"))
+        roots = roots or self._search_roots()
+
+        def worker():
+            folders, files, seen = [], [], set()
+            started = time.time()
+            home = str(Path.home()).lower()
+            for root in roots:
+                for base, dirs, filenames in os.walk(root):
+                    if time.time() - started > time_limit or len(folders) + len(files) >= limit:
+                        break
+                    base_l = base.lower()
+                    if base_l in seen:
+                        dirs[:] = []
+                        continue
+                    seen.add(base_l)
+                    keep = []
+                    for d in dirs:
+                        full = os.path.join(base, d)
+                        if d.lower() in self.SKIP_DIRS or d.startswith(".") or (root != roots[0] and full.lower() == home):
+                            continue
+                        keep.append(d)
+                        if self._similar(name, d):
+                            folders.append(full)
+                    dirs[:] = keep
+                    for f in filenames:
+                        if self._similar(name, f):
+                            files.append(os.path.join(base, f))
+            elapsed = int(time.time() - started)
+            self.ui(lambda: self._show_search_results(name, folders, files, elapsed))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_search_results(self, name, folders, files, elapsed):
+        self.set_hud("idle")
+        if not folders and not files:
+            self.reply(f"\"{name}\" нэртэй хавтас, файл олдсонгүй ({elapsed} сек хайлаа).")
+            return
+        self.reply(f"{len(folders)} хавтас, {len(files)} файл оллоо. Эхнийхийг нээж байна.")
+        self.file_candidates = (folders + files)[:9]
+        self.last_found = self.file_candidates[0]
+        lines = [f"📁 {p}" for p in folders[:20]] + [f"📄 {p}" for p in files[:20]]
+        self._append("\n".join(lines))
+        try:
+            if folders:
+                os.startfile(folders[0])
+            else:
+                subprocess.Popen(["explorer", "/select,", files[0]])
+        except Exception as e:
+            log(f"Open result error: {e}")
+
+    def _confirm_power(self, action):
+        if action == "shutdown":
+            if messagebox.askyesno("JARVIS - Баталгаажуулалт", "Компьютерийг унтраах уу?"):
+                subprocess.Popen(["shutdown", "/s", "/t", "10"])
+                self.reply("Компьютер 10 секундын дараа унтарна. Цуцлах бол shutdown /a ажиллуулна уу.")
+            else:
+                self.reply("Унтраах үйлдлийг цуцаллаа.")
+        else:
+            if messagebox.askyesno("JARVIS - Баталгаажуулалт", "Компьютерийг дахин асаах уу?"):
+                subprocess.Popen(["shutdown", "/r", "/t", "10"])
+                self.reply("Компьютер 10 секундын дараа дахин асна. Цуцлах бол shutdown /a ажиллуулна уу.")
+            else:
+                self.reply("Дахин асаах үйлдлийг цуцаллаа.")
+
+    # Чатын товчлол, хар ярианы үгсийг бүтэн хэлбэрт оруулна (латин + кирилл)
+    SLANG = {
+        "bn": "baina", "bna": "baina", "bnu": "baina uu", "bnuu": "baina uu", "bnaa": "baina", "bnadaa": "baina daa",
+        "bga": "baigaa", "bgaa": "baigaa", "bgag": "baigaag", "bsn": "baisan", "bsan": "baisan", "bdg": "baidag",
+        "bhgu": "baihgui", "bhq": "baihgui", "bhgui": "baihgui", "bh": "baih", "bgaarai": "baigaarai",
+        "ygd": "yagaad", "yagd": "yagaad", "yg": "yag", "ymr": "yamar", "ym": "yum", "ymu": "yum uu", "ymaa": "yumaa",
+        "mdku": "medehgui", "mdkue": "medehgui", "mdq": "medehgui", "mdehgu": "medehgui", "mdehgui": "medehgui",
+        "medku": "medehgui", "mdn": "medne", "zgr": "zugeer", "zugr": "zugeer", "tgd": "tegeed", "tgeed": "tegeed",
+        "tgheer": "tegeheer", "tgeheer": "tegeheer", "tgvl": "tegvel", "tgwel": "tegvel", "tegwel": "tegvel",
+        "tgye": "tegye", "odo": "odoo", "sn": "sain", "chin": "chi", "chamtai": "chamtai", "snu": "sain uu", "snuu": "sain uu", "sainu": "sain uu",
+        "hiiq": "hiihgui", "hiiku": "hiihgui", "chdku": "chadahgui", "chdq": "chadahgui", "chadku": "chadahgui",
+        "bolku": "bolohgui", "bolq": "bolohgui", "olq": "olohgui", "hrn": "harin", "dr": "deer", "dtr": "dotor",
+        "jaal": "jaahan", "jaahn": "jaahan", "mrgsh": "margaash", "unuudr": "unuudur", "onoodor": "unuudur",
+        "hamgin": "hamgiin", "ydag": "yadag", "ynzln": "yanz bur", "nzd": "naiz", "nz": "naiz", "uuchlrai": "uuchlaarai",
+        "bayrlla": "bayarlalaa", "bayrllaa": "bayarlalaa", "bayrlalaa": "bayarlalaa", "baylalaa": "bayarlalaa",
+        "hoosn": "hooson", "gsn": "gesen", "gsen": "gesen", "gdg": "gedeg", "gdgee": "gedgee", "gheed": "geed",
+        "ghed": "gehed", "gj": "gej", "hn": "hun", "hvn": "hun", "uguu": "ugui", "ugu": "ugui",
+        "tim": "tiim", "tiimu": "tiim uu", "tiimuu": "tiim uu", "ok": "za", "oki": "za", "okey": "za",
+        # кирилл товчлол
+        "бн": "байна", "бнуу": "байна уу", "бга": "байгаа", "бгаа": "байгаа", "бсн": "байсан", "бдг": "байдаг",
+        "бхгүй": "байхгүй", "ягд": "яагаад", "мдку": "мэдэхгүй", "мэдку": "мэдэхгүй", "згр": "зүгээр",
+        "тгд": "тэгээд", "тгвл": "тэгвэл", "тгхээр": "тэгэхээр", "сну": "сайн уу", "бярлалаа": "баярлалаа",
+    }
+
+    def normalize_slang(self, text):
+        """'ygd hoosn irev' -> 'yagaad hooson irev'. Ойлголтыг сайжруулна."""
+        def repl(m):
+            w = m.group(0)
+            return self.SLANG.get(w.lower(), w)
+        return re.sub(r"\w+", repl, text)
+
+    # ---------- Хэл таних ----------
+    MN_LATIN_WORDS = {
+        "uu", "vv", "yu", "yuu", "ve", "be", "bn", "bnuu", "baina", "bainaa", "sain", "saina", "chi", "chamd", "chamaig",
+        "bi", "minii", "nadad", "nadtai", "namaig", "bid", "ta", "tanii", "tand", "yaj", "yaaj", "yagaad", "ygd", "yaagaad",
+        "hed", "heden", "hezee", "haana", "hen", "yamar", "tiim", "tiimee", "ugui", "ugu", "zaa", "za", "medehgui",
+        "medne", "bolno", "bolohgui", "boloh", "hiih", "hii", "hiij", "nee", "hai", "bich", "zaaj", "zaa", "chadah",
+        "chadna", "yariltsdag", "yariltsah", "yarih", "yarina", "angli", "hel", "mongol", "hicheel", "surah", "surmaar",
+        "bayarlalaa", "bayrlalaa", "uuchlaarai", "hoosn", "hooson", "irev", "irlee", "ochij", "ireh", "duu", "sanal",
+        "bolgo", "namuuhan", "gej", "gesen", "gsn", "shig", "yum", "yumaa", "ene", "ter", "eniig", "teriig", "deer",
+        "dotor", "hamt", "odoo", "margaash", "unuudur", "uchigdur", "tsag", "ajil", "ger", "nom", "hun", "huuhed",
+        "tuslah", "tusal", "tuslaach", "saihan", "muu", "sonin", "hesegtee", "hereg", "heregtei", "uzeh", "uzii",
+    }
+    _L2C = [("shch", "щ"), ("kh", "х"), ("sh", "ш"), ("ch", "ч"), ("ts", "ц"), ("ya", "я"), ("yu", "ю"),
+            ("ye", "е"), ("yo", "ё"), ("ai", "ай"), ("ii", "ий"), ("ei", "эй"), ("oi", "ой"), ("ui", "уй"),
+            ("a", "а"), ("b", "б"), ("v", "в"), ("w", "в"), ("g", "г"), ("d", "д"), ("e", "э"), ("j", "ж"),
+            ("z", "з"), ("i", "и"), ("k", "к"), ("l", "л"), ("m", "м"), ("n", "н"), ("o", "о"), ("p", "п"),
+            ("r", "р"), ("s", "с"), ("t", "т"), ("u", "у"), ("f", "ф"), ("h", "х"), ("c", "ц"), ("y", "ы"),
+            ("q", "к"), ("x", "х")]
+
+    def _is_mongolian(self, text):
+        low = text.lower()
+        if re.search(r"[а-яёөү]", low):
+            return True
+        words = re.findall(r"[a-z]+", low)
+        hits = sum(1 for w in words if w in self.MN_LATIN_WORDS)
+        return hits >= 1 and (hits >= 2 or len(words) <= 3)
+
+    def _latin_to_cyr(self, text):
+        out, low, i = [], text.lower(), 0
+        while i < len(low):
+            for lat, cyr in self._L2C:
+                if low.startswith(lat, i):
+                    out.append(cyr)
+                    i += len(lat)
+                    break
+            else:
+                out.append(low[i])
+                i += 1
+        return "".join(out)
+
+    @staticmethod
+    def _is_cyrillic_reply(text, threshold=0.5):
+        letters = re.findall(r"[^\W\d_]", re.sub(r"```.*?```", " ", text, flags=re.S))
+        if not letters:
+            return False
+        cyr = sum(1 for ch in letters if "\u0400" <= ch <= "\u04ff")
+        return cyr / len(letters) >= threshold
+
+    class EmptyReply(Exception):
+        pass
+
+    def _chat_call(self, provider, base, key, model, messages):
+        """OpenAI-тэй ижил форматтай /chat/completions дуудлага (NVIDIA болон Gemini хоёуланд)."""
+        def post(payload):
+            req = urllib.request.Request(
+                base + "/chat/completions",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Authorization": "Bearer " + key, "Content-Type": "application/json",
+                         "Accept": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=300 if self.mode == "code" else 120) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
+        def read_body(err):
+            try:
+                return err.read().decode("utf-8", "replace")[:400]
+            except Exception:
+                return ""
+
+        payload = {"model": model, "messages": messages, "temperature": 0.6}
+        if provider == "gemini":
+            # Gemini-ийн "бодох" токен хариуны хязгаарт тооцогддог тул илүү зай өгч, бодолтыг багасгана
+            payload["max_tokens"] = 32768 if self.mode == "code" else 8192
+            payload["reasoning_effort"] = "low"
+            optional = "reasoning_effort"
+        else:
+            # Nemotron зэрэг загварууд анхдагчаар "бодох" горимтой бөгөөд токеноо бодолд зарцуулаад
+            # хариуг хоосон буцаадаг. Бодох горимыг унтраана.
+            payload["max_tokens"] = 16384 if self.mode == "code" else 4096
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
+            optional = "chat_template_kwargs"
+        try:
+            data = post(payload)
+        except urllib.error.HTTPError as e:
+            body = read_body(e)
+            e.jarvis_body = body
+            low = body.lower()
+            # 400 нь нэмэлт параметрийг дэмжихгүйгээс болсон байж болно (DEGRADED, API key алдаа биш бол дахин оролдоно)
+            if e.code in (400, 422) and "degraded" not in low and "api key" not in low and "api_key" not in low:
+                payload.pop(optional, None)
+                try:
+                    data = post(payload)
+                except urllib.error.HTTPError as e2:
+                    e2.jarvis_body = read_body(e2)
+                    raise e2
+            else:
+                raise
+        if isinstance(data, list):
+            data = data[0] if data else {}
+        msg = (data.get("choices") or [{}])[0].get("message", {}) or {}
+        text = msg.get("content") or ""
+        if isinstance(text, list):
+            text = "".join(part.get("text", "") for part in text if isinstance(part, dict))
+        # Бодлын хэсгийг (<think>...</think>, эсвэл дуусаагүй <think>...) хасна
+        text = re.sub(r"(?s)<think>.*?(</think>|$)", "", text).strip()
+        if not text:
+            raise self.EmptyReply(model)
+        return text
+
+    def _ai_attempts(self, mongolian):
+        """(provider, base, key, model) жагсаалт: Gemini эхэнд (монгол хэлэнд хамгийн сайн), NVIDIA нөөц."""
+        gem_key = (CONFIG.get("gemini_api_key", "") or os.environ.get("GEMINI_API_KEY", "")).strip()
+        nv_key = (CONFIG.get("nvidia_api_key", "") or os.environ.get("NVIDIA_API_KEY", "")).strip()
+        if nv_key.startswith("sk-"):
+            nv_key = ""
+        gem, nv = [], []
+        if gem_key:
+            first = CONFIG.get("gemini_model") or DEFAULT_CONFIG["gemini_model"]
+            for m in [first] + GEMINI_MODELS:
+                gem.append(("gemini", GEMINI_BASE_URL, gem_key, m))
+        if nv_key:
+            base = (CONFIG.get("nvidia_base_url") or DEFAULT_CONFIG["nvidia_base_url"]).rstrip("/")
+            configured = CONFIG.get("nvidia_model") or DEFAULT_CONFIG["nvidia_model"]
+            order = [configured] + FALLBACK_MODELS
+            if mongolian:
+                mn_first = CONFIG.get("nvidia_mn_model") or DEFAULT_CONFIG["nvidia_mn_model"]
+                order = [mn_first] + MONGOLIAN_MODELS + order
+            for m in order:
+                nv.append(("nvidia", base, nv_key, m))
+        provider = CONFIG.get("ai_provider", "gemini")
+        attempts = (nv + gem) if provider == "nvidia" else (gem + nv)
+        seen, result = set(), []
+        for a in attempts:
+            if (a[0], a[3]) not in seen:
+                seen.add((a[0], a[3]))
+                result.append(a)
+        # Энэ удаад алдаа өгсөн загваруудыг ард нь тавина
+        return [a for a in result if (a[0], a[3]) not in self.bad_models] + \
+               [a for a in result if (a[0], a[3]) in self.bad_models]
+
+    def ask_ai(self, prompt, system=None, chat=False):
+        if not self._ai_attempts(False):
+            return ("Энэ командыг ойлгосонгүй. Чөлөөт ярилцахын тулд Тохиргоо хэсэгт Gemini (aistudio.google.com-оос "
+                    "үнэгүй) эсвэл NVIDIA API түлхүүрээ оруулна уу. Файл хайх, програм нээх зэрэг командууд API-гүйгээр ажиллана.")
+        if chat and system is None:
+            system = {"tutor": TUTOR_PROMPT, "homework": HOMEWORK_PROMPT}.get(self.mode, ASSISTANT_PROMPT)
+            if self.mode == "chat":
+                system += ACTION_PROMPT
+                learned = self.skills.all()
+                if learned:
+                    system += "\nLearned skills: " + "; ".join(
+                        f"{k['slug']} = {k.get('description', '')}" for k in learned[:30])
+            if self.file_context and self.mode == "chat":
+                fc = self.file_context
+                note = " (too long, only the beginning is shown)" if fc["truncated"] else ""
+                system += FILE_PROMPT.format(path=fc["path"], note=note, text=fc["text"])
+        mongolian = chat and self.mode != "tutor" and self._is_mongolian(prompt)
+        messages = [{"role": "system", "content": system or ASSISTANT_PROMPT}]
+        user_content = prompt
+        if mongolian:
+            # Жишээ өгч, латин бичвэрийг кирилл рүү ойролцоогоор хөрвүүлж өгнө
+            messages += MN_EXAMPLES
+            if not re.search(r"[а-яёөү]", prompt.lower()):
+                user_content = (f"{prompt}\n\n[Хэрэглэгч монголоор латин үсгээр, ярианы хэлээр бичсэн. Ойролцоо кирилл: "
+                                f"\"{self._latin_to_cyr(prompt)}\". Зөвхөн зөв, цэвэр кирилл монголоор хариул.]")
+        if chat:
+            messages += self.history[-(20 if self.mode == "code" else 12):]
+        messages.append({"role": "user", "content": user_content})
+
+        last_error, non_cyrillic_answer, dead_providers = None, None, set()
+        for provider, base, key, model in self._ai_attempts(mongolian):
+            if provider in dead_providers:
+                continue
+            try:
+                text = self._chat_call(provider, base, key, model, messages)
+            except self.EmptyReply:
+                log(f"AI empty reply ({provider}/{model})")
+                last_error = (0, f"{model} хоосон хариу буцаалаа")
+                continue
+            except urllib.error.HTTPError as e:
+                body = getattr(e, "jarvis_body", "")
+                log(f"AI HTTP error {e.code} ({provider}/{model}): {body}")
+                last_error = (e.code, f"[{provider}] {body or e.reason}")
+                low = body.lower()
+                if e.code in (401, 403) or "api key" in low or "api_key" in low:
+                    dead_providers.add(provider)  # түлхүүрийн асуудал: энэ үйлчилгээний бусад загварыг алгасна
+                    last_error = (401, f"[{provider}] {body or e.reason}")
+                    continue
+                # 404/410 (хаагдсан), 400 DEGRADED, 429 (хязгаар), 5xx (сервер завгүй) → дараагийн загвар
+                self.bad_models.add((provider, model))
+                continue
+            except (urllib.error.URLError, TimeoutError, OSError) as e:
+                log(f"AI connection error ({provider}): {e}")
+                last_error = (-1, str(e))
+                continue
+            except Exception as e:
+                log(f"AI error: {type(e).__name__}: {e}")
+                last_error = (-2, f"{type(e).__name__}: {e}")
+                continue
+            if mongolian and not self.ACTION_RE.search(text) and not self._is_cyrillic_reply(text, 0.25 if (self.file_context or self.mode == "code") else 0.5):
+                log(f"Non-Cyrillic reply from {provider}/{model}: {text[:80]}")
+                non_cyrillic_answer = non_cyrillic_answer or text
+                continue
+            # Ажилласан загварыг санана
+            key_name = "gemini_model" if provider == "gemini" else ("nvidia_mn_model" if mongolian else "nvidia_model")
+            if CONFIG.get(key_name) != model:
+                CONFIG[key_name] = model
+                save_config()
+                log(f"Model remembered: {key_name} = {model}")
+            if chat:
+                self.history += [{"role": "user", "content": prompt}, {"role": "assistant", "content": text}]
+                self.history = self.history[-(20 if self.mode == "code" else 12):]
+            return text
+
+        if non_cyrillic_answer:
+            return non_cyrillic_answer
+        code, body = last_error or (0, "")
+        if code == -1:
+            return f"AI алдаа: Интернет холболт эсвэл firewall/proxy-г шалгана уу.\nДэлгэрэнгүй: {body}"
+        if code == 0:
+            return "AI хоосон хариу буцаалаа. Дахин асууж үзнэ үү.\nДэлгэрэнгүй: " + body
+        hints = {
+            401: "API түлхүүр буруу байна. Тохиргоо хэсэгт Gemini (aistudio.google.com) эсвэл NVIDIA түлхүүрээ шалгана уу.",
+            429: "Хүсэлтийн хязгаарт хүрсэн байна. Түр хүлээгээд дахин оролдоно уу.",
+        }
+        hint = hints.get(code, "AI үйлчилгээнүүд одоогоор хариулахгүй байна. Хэдэн минутын дараа дахин оролдоно уу.")
+        self.note_gap("ai_error", f"код {code}: {str(body)[:300]}", prompt)
+        return f"AI алдаа (код {code}): {hint}\nДэлгэрэнгүй: {body}"
+
+    def search_web(self):
+        from tkinter.simpledialog import askstring
+        q = askstring("Интернэт хайлт", "Юу хайх вэ?")
+        if q:
+            webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote(q))
+            self.reply("Хайлтын үр дүнг браузер дээр нээлээ.")
+
+    def find_file(self):
+        from tkinter.simpledialog import askstring
+        query = askstring("Файл хайх", "Файлын нэр эсвэл хэсгийг оруулна уу:")
+        if not query:
+            return
+        folder = filedialog.askdirectory(title="Хайх үндсэн хавтсаа сонгоно уу")
+        if not folder:
+            return
+        self._append(f"JARVIS: {folder} дотроос хайж байна...")
+        def worker():
+            matches = []
+            for base, dirs, files in os.walk(folder):
+                dirs[:] = [d for d in dirs if d not in ["$RECYCLE.BIN", "System Volume Information"]]
+                for name in files:
+                    if query.lower() in name.lower():
+                        matches.append(str(Path(base) / name))
+                        if len(matches) >= 100:
+                            break
+                if len(matches) >= 100:
+                    break
+            def show():
+                if matches:
+                    self.reply(f"{len(matches)} файл оллоо. Эхний файлын байршлыг нээж байна.")
+                    os.startfile(str(Path(matches[0]).parent))
+                    self._append("\n".join(matches[:30]))
+                else:
+                    self.reply("Тохирох файл олдсонгүй.")
+            self.ui(show)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def organize_folder(self):
+        folder = filedialog.askdirectory(title="Цэгцлэх хавтсаа сонгоно уу")
+        if not folder:
+            return
+        if not messagebox.askyesno("Баталгаажуулалт", f"{folder} доторх файлуудыг төрлөөр нь дэд хавтас болгон ангилах уу?\nФайлууд устахгүй, зөвхөн зөөгдөнө."):
+            return
+        categories = {
+            "Images": {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"},
+            "Documents": {".pdf", ".doc", ".docx", ".txt", ".rtf", ".xls", ".xlsx", ".ppt", ".pptx"},
+            "Videos": {".mp4", ".mov", ".avi", ".mkv"},
+            "Audio": {".mp3", ".wav", ".m4a", ".flac"},
+            "Archives": {".zip", ".rar", ".7z", ".tar", ".gz"}
+        }
+        moved = 0
+        try:
+            for item in Path(folder).iterdir():
+                if not item.is_file():
+                    continue
+                ext = item.suffix.lower()
+                category = next((name for name, exts in categories.items() if ext in exts), "Other")
+                dest_dir = Path(folder) / category
+                dest_dir.mkdir(exist_ok=True)
+                dest = dest_dir / item.name
+                if dest.exists():
+                    dest = dest_dir / f"{item.stem}_{int(time.time())}{item.suffix}"
+                shutil.move(str(item), str(dest))
+                moved += 1
+            self.reply(f"Хавтас цэгцэрлээ. {moved} файл ангилсан.")
+        except Exception as e:
+            self.reply("Файл ангилахад алдаа гарлаа: " + str(e))
+
+    def open_program_dialog(self):
+        path = filedialog.askopenfilename(title="Программын .exe файлыг сонгоно уу",
+                                          filetypes=[("Windows program", "*.exe"), ("All files", "*.*")])
+        if path:
+            try:
+                os.startfile(path)
+                self.reply("Программ нээлээ.")
+            except Exception as e:
+                self.reply("Программ нээж чадсангүй: " + str(e))
+
+    # ---------- Blender ----------
+    BLENDER_SHAPES = {
+        "sphere":   (["бөөрөнхий", "бөмбөг", "бөмбөлөг", "шар бөмбөг", "booronhii", "buurunhii", "boorunhii",
+                      "bombog", "bumbug", "sphere", "ball", "сфер", "sfer"],
+                     "bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=1, location=loc)", True),
+        "cube":     (["куб", "kub", "cube", "box", "хайрцаг", "hairtsag", "дөрвөлжин", "durvuljin", "dorvoljin"],
+                     "bpy.ops.mesh.primitive_cube_add(size=2, location=loc)", False),
+        "cylinder": (["цилиндр", "tsilindr", "cilindr", "cylinder", "булуу", "baganа", "багана", "bagana"],
+                     "bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=1, depth=2, location=loc)", True),
+        "cone":     (["конус", "konus", "cone", "шовгор", "shovgor"],
+                     "bpy.ops.mesh.primitive_cone_add(vertices=48, radius1=1, depth=2, location=loc)", True),
+        "torus":    (["torus", "тор", "цагираг", "tsagirag", "donut", "бублик", "bublik"],
+                     "bpy.ops.mesh.primitive_torus_add(major_radius=1, minor_radius=0.35, location=loc)", True),
+        "plane":    (["хавтгай", "havtgai", "plane", "шал", "floor"],
+                     "bpy.ops.mesh.primitive_plane_add(size=4, location=loc)", False),
+        "monkey":   (["monkey", "suzanne", "сармагчин", "sarmagchin", "мич", "mich"],
+                     "bpy.ops.mesh.primitive_monkey_add(size=2, location=loc)", True),
+    }
+    BLENDER_COLORS = {
+        (0.85, 0.08, 0.08): ["улаан", "ulaan", "red"],
+        (0.08, 0.25, 0.9): ["цэнхэр", "tsenher", "blue", "хөх", "huh"],
+        (0.1, 0.7, 0.2): ["ногоон", "nogoon", "green"],
+        (0.95, 0.8, 0.1): ["шар!", "shar!", "yellow"],
+        (0.95, 0.95, 0.95): ["цагаан", "tsagaan", "white"],
+        (0.03, 0.03, 0.03): ["хар!", "har!", "black"],
+        (0.95, 0.45, 0.05): ["улбар шар", "ulbar shar", "orange"],
+        (0.55, 0.15, 0.8): ["ягаан", "yagaan", "purple", "violet"],
+        (0.6, 0.6, 0.6): ["саарал", "saaral", "gray", "grey"],
+    }
+    BLENDER_ACTION = ["зур", "zur!", "zurj", "zurah", "zuraach", "zuraarai", "zurna", "хий", "hii!", "hiij", "hiih",
+                      "hiigeerei", "hiigeech", "үүсгэ", "uusge", "uusgeh", "nem", "нэм", "make", "create", "add",
+                      "draw", "build", "model", "загварчил", "zagvarchil", "байрлуул", "bairluul", "render"]
+
+    @staticmethod
+    def _find_program(name):
+        pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+        pf86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
+        local = os.environ.get("LOCALAPPDATA", "")
+        # * нь ямар ч хувилбарын дугаарыг таана (жишээ нь Blender 4.2, AutoCAD 2025)
+        patterns = {
+            "chrome": [pf + r"\Google\Chrome\Application\chrome.exe",
+                       pf86 + r"\Google\Chrome\Application\chrome.exe",
+                       local + r"\Google\Chrome\Application\chrome.exe"],
+            "blender": [pf + r"\Blender Foundation\Blender*\blender.exe",
+                        pf86 + r"\Steam\steamapps\common\Blender\blender.exe",
+                        pf + r"\Steam\steamapps\common\Blender\blender.exe"],
+            "sketchup": [pf + r"\SketchUp\SketchUp *\SketchUp.exe"],
+            "autocad": [pf + r"\Autodesk\AutoCAD *\acad.exe"],
+            "photoshop": [pf + r"\Adobe\Adobe Photoshop *\Photoshop.exe"]
+        }
+        custom = CONFIG.get(name + "_path", "")
+        if custom and Path(custom).exists():
+            return custom
+        found = []
+        for pattern in patterns.get(name, []):
+            found.extend(sorted(glob.glob(pattern), reverse=True))
+        for path in found:
+            if Path(path).exists():
+                return path
+        return shutil.which(name)
+
+    def open_known_program(self, name, force_new=False):
+        self.last_app = name
+        if not force_new and jarvis_system.is_running(name):
+            jarvis_system.focus_program(name)
+            self.reply(name.capitalize() + " аль хэдийн нээлттэй байсан тул тэр цонхыг урд гаргалаа. Шинээр нээх бол \"shineer nee\" гэж хэлээрэй.")
+            return
+        path = self._find_program(name)
+        if path:
+            os.startfile(path)
+            self.reply(name.capitalize() + " нээлээ.")
+        else:
+            self.reply(name.capitalize() + " програмын замыг олсонгүй. Программын .exe файлыг сонгож нээнэ үү.")
+
+    BLENDER_RENDER_WORDS = ["render", "рендер", "zurag!", "zurgiig!", "zurgaar!", "зураг", "зургийг", "зургаар",
+                            "png", "image", "picture", "poster", "постер", "wallpaper"]
+    BLENDER_ANIME_WORDS = ["anime", "аниме", "toon", "cartoon", "мульт", "mult", "multfilm", "chibi", "чиби", "manga", "манга"]
+    BLENDER_BLOCKED = re.compile(
+        r"(__import__|\beval\s*\(|\bexec\s*\(|\bopen\s*\(|\bcompile\s*\(|quit_blender|save_as_mainfile|"
+        r"\bimport\s+(?!(?:bpy|math|random|bmesh|mathutils)\b)\w+|from\s+(?!(?:bpy|math|random|bmesh|mathutils)\b)\w+\s+import|"
+        r"\bos\.|\bsys\.|subprocess|shutil|socket|ctypes|urllib|requests)")
+    HELPERS_FILE = RESOURCE_DIR / "blender" / "jarvis_bpy_helpers.py"
+    BRIDGE_FILE = RESOURCE_DIR / "blender" / "jarvis_bridge.py"
+    BLENDER_INBOX = Path(os.environ.get("APPDATA", str(Path.home()))) / "JARVIS" / "blender_inbox"
+    NEW_WINDOW_WORDS = ["шинэ цонх", "shine tsonh", "шинээр", "shineer", "new window", "дахин нээ", "dahin nee", "өөр цонх", "uur tsonh"]
+    BLENDER_AI_PROMPT = """You are an expert Blender technical artist. Write the SCENE BODY of a Python script for Blender 4.2+ / 5.x.
+The user's request may be in Mongolian (Cyrillic or Latin letters) or English.
+A helper library is already loaded; bpy, math, Vector are already imported. Available helpers:
+- clear_scene()
+- anime_style(freestyle=True)            # EEVEE, cel-shading look, Freestyle lines
+- cinematic_style()                      # Cycles, AgX/Filmic, realistic
+- set_world(color=(r,g,b), strength=1.0)
+- add_ground(size=30, color=(r,g,b), toon=False)
+- pbr_material(name, color=(r,g,b), roughness=0.5, metallic=0.0, emission=None, emission_strength=1.0, alpha=1.0)
+- toon_material(name, color=(r,g,b), shadow=0.55, steps=2)
+- apply_material(obj, mat)
+- add_outline(obj, thickness=0.02)       # anime-style black outline
+- smooth(obj, subdivision=0)
+- add_light(kind="AREA"|"SUN"|"POINT"|"SPOT", location=(x,y,z), energy=500, color=(r,g,b), size=3, target=(x,y,z))
+- three_point_lighting(target=(x,y,z), strength=1.0)
+- add_camera(location=(x,y,z), target=(x,y,z), lens=50)   # sets scene camera
+- look_at(obj, target)
+- set_render(res_x=1920, res_y=1080, samples=64, transparent=False)
+Rules:
+- Start with clear_scene(), then a style call: anime_style() for anime/cartoon/toon requests, otherwise cinematic_style().
+- Build a complete, good-looking composition: ground or backdrop, all requested objects modelled with primitives,
+  modifiers (bevel, subdivision, array, mirror) and bmesh where useful, proper scale in metres, named objects,
+  materials on every mesh (toon_material + add_outline for anime), lighting, and a camera that frames the subject.
+- Characters: build stylised characters from primitives (head, eyes, hair, body, limbs), scaled and placed carefully.
+- Call set_render(...) at the end. Do NOT render, save files, quit Blender, or import anything except bpy, math, random, bmesh, mathutils.
+- Do not use open(), os, sys, subprocess, eval or exec.
+- Output ONLY the code in one ```python block, at most about 250 lines."""
+
+    def ask_yes_no(self, title, message):
+        """Ажлын thread-ээс ч дуудаж болох баталгаажуулалт."""
+        if threading.current_thread() is threading.main_thread():
+            return messagebox.askyesno(title, message)
+        done, result = threading.Event(), {}
+
+        def ask():
+            result["ok"] = messagebox.askyesno(title, message)
+            done.set()
+        self.ui(ask)
+        done.wait()
+        return result.get("ok", False)
+
+    def blender_build_script(self, command, anime=False, render=False):
+        """Энгийн дүрсийг AI-гүйгээр бэлэн загвараар бүтээнэ. Таньсангүй бол None."""
+        c = command.lower()
+        shapes = [key for key, (kws, _, _) in self.BLENDER_SHAPES.items() if self._has(c, kws)]
+        if not shapes:
+            return None
+        color = (0.85, 0.85, 0.85)
+        for rgb, kws in self.BLENDER_COLORS.items():
+            if self._has(c, kws):
+                color = rgb
+                break
+        m = re.search(r"(\d+)", c)
+        count = max(1, min(int(m.group(1)), 20)) if m else 1
+        total = count * len(shapes)
+        lines = []
+        if render:
+            lines += ["clear_scene()", "anime_style()" if anime else "cinematic_style()",
+                      "set_world((0.75, 0.85, 1.0), 1.0)" if anime else "set_world((0.03, 0.03, 0.05), 1.0)",
+                      f"add_ground(40, (0.85, 0.85, 0.85), toon={anime})"]
+        else:
+            lines += ["if bpy.context.object and bpy.context.object.mode != 'OBJECT':",
+                      "    bpy.ops.object.mode_set(mode='OBJECT')",
+                      "cube = bpy.data.objects.get('Cube')",
+                      "if cube and len(bpy.data.objects) <= 3:",
+                      "    bpy.data.objects.remove(cube, do_unlink=True)"]
+            if anime:
+                lines.append("anime_style()")
+        if anime:
+            lines.append(f"mat = toon_material('JARVIS_Toon', {color})")
+        else:
+            lines.append(f"mat = pbr_material('JARVIS_Color', {color}, roughness=0.35)")
+        lines.append("i = 0")
+        for shape in shapes:
+            _, op, smooth_it = self.BLENDER_SHAPES[shape]
+            lines += [f"for n in range({count}):",
+                      f"    loc = ((i - ({total} - 1) / 2) * 2.6, 0, 1)",
+                      f"    {op}",
+                      "    obj = bpy.context.active_object",
+                      f"    obj.name = 'JARVIS_{shape}'",
+                      "    apply_material(obj, mat)"]
+            if smooth_it:
+                lines.append("    smooth(obj)")
+            if anime:
+                lines.append("    add_outline(obj, 0.03)")
+            lines.append("    i += 1")
+        if render:
+            width = total * 2.6
+            dist = max(8.0, width * 1.3)
+            lines += ["three_point_lighting((0, 0, 1))",
+                      f"add_camera((0, -{dist:.1f}, {dist * 0.45:.1f}), (0, 0, 1), 50)",
+                      "set_render(1920, 1080, 64)"]
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def _extract_code(answer):
+        m = re.search(r"```(?:python|py)?\s*\n(.*?)```", answer, re.S)
+        return (m.group(1) if m else answer).strip() + "\n"
+
+    def _check_ai_code(self, code):
+        try:
+            compile(code, "jarvis_scene.py", "exec")
+        except SyntaxError as e:
+            return f"SyntaxError: {e.msg} (line {e.lineno})"
+        bad = self.BLENDER_BLOCKED.search(code)
+        if bad:
+            return f"Forbidden code: {bad.group(0)}"
+        return None
+
+    def blender_ai_script(self, command, anime=False, previous=None, error=None):
+        request = command
+        if anime:
+            request += "\n(Style: anime / cel-shaded.)"
+        if previous and error:
+            request = (f"Original request: {command}\n\nYour previous script failed in Blender:\n```python\n{previous}```\n"
+                       f"Error output:\n{error[-1800:]}\n\nFix the script. Output the full corrected scene body.")
+        answer = self.ask_ai(request, system=self.BLENDER_AI_PROMPT)
+        if answer.startswith("AI алдаа") or answer.startswith("Энэ "):
+            return None, answer
+        code = self._extract_code(answer)
+        problem = self._check_ai_code(code)
+        if problem and problem.startswith("Forbidden"):
+            return None, "AI бичсэн скриптэд аюултай код байсан тул ажиллуулсангүй: " + problem
+        if problem:
+            return code, problem  # синтаксын алдааг дараагийн оролдлогоор засуулна
+        return code, None
+
+    def _assemble_script(self, body, mode, png, blend, new_scene=False):
+        helpers = self.HELPERS_FILE.read_text(encoding="utf-8")
+        tail = ("\n# ==== JARVIS: төгсгөл ====\n"
+                "if JARVIS_MODE == 'render':\n"
+                "    if bpy.context.scene.camera is None:\n"
+                "        add_camera()\n"
+                "    save_blend(JARVIS_BLEND)\n"
+                "    render_to(JARVIS_OUTPUT)\n")
+        return (helpers + "\n\n# ==== JARVIS: тохиргоо ====\n"
+                f"JARVIS_MODE = {mode!r}\nJARVIS_OUTPUT = {str(png)!r}\nJARVIS_BLEND = {str(blend)!r}\n"
+                f"JARVIS_NEW_SCENE = {bool(new_scene)}\n"
+                "# ==== JARVIS: сцен ====\n" + body + tail)
+
+    def _install_blender_bridge(self, blender):
+        """Хэрэглэгч Blender-ийг өөрөө нээсэн ч JARVIS-тэй холбогдохын тулд startup хавтсанд холбоосыг хуулна."""
+        base = Path(os.environ.get("APPDATA", str(Path.home()))) / "Blender Foundation" / "Blender"
+        versions = set()
+        if base.exists():
+            versions.update(p.name for p in base.iterdir() if p.is_dir() and re.match(r"^\d+\.\d+$", p.name))
+        m = re.search(r"Blender\s*(\d+\.\d+)", str(blender))
+        if m:
+            versions.add(m.group(1))
+        for v in versions:
+            try:
+                target = base / v / "scripts" / "startup"
+                target.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(self.BRIDGE_FILE, target / "jarvis_bridge.py")
+            except Exception as e:
+                log(f"Bridge install error ({v}): {e}")
+
+    def _bridge_alive(self):
+        hb = self.BLENDER_INBOX / "heartbeat.txt"
+        return hb.exists() and time.time() - hb.stat().st_mtime < 5
+
+    def _blender_open_or_send(self, blender, body, path, png, blend, from_ai, force_new):
+        """Blender нээлттэй бол түүн дээр ажиллана, үгүй бол шинээр нээнэ."""
+        self.BLENDER_INBOX.mkdir(parents=True, exist_ok=True)
+        self._install_blender_bridge(blender)
+        running = jarvis_system.is_running("blender")
+        if running and not force_new:
+            if not self._bridge_alive():
+                jarvis_system.focus_program("blender")
+                self.reply("Blender аль хэдийн нээлттэй байна, гэхдээ JARVIS-тэй хараахан холбогдоогүй байна. "
+                           "Холбоосыг суулгалаа: Blender-ээ хадгалаад нэг удаа хааж дахин нээвэл дараагийн удаа шууд "
+                           "тэр цонхон дээр ажиллана. Одоо шинэ цонхонд нээх бол \"shineer\" гэж нэмж хэлээрэй.")
+                return
+            # AI-ийн бүтэн сцен бол хэрэглэгчийн ажлыг хадгалж шинэ сцен үүсгэнэ, энгийн дүрс бол одоогийн сцен дээр нэмнэ
+            script = self._assemble_script(body, "open", png, blend, new_scene=from_ai)
+            job = self.BLENDER_INBOX / f"{path.stem}.py"
+            tmp = job.with_suffix(".tmp")
+            tmp.write_text(script, encoding="utf-8")
+            os.replace(tmp, job)
+            jarvis_system.focus_program("blender")
+            done = job.with_suffix(".done")
+            for _ in range(120):
+                if done.exists():
+                    break
+                time.sleep(0.5)
+            if not done.exists():
+                self.reply("Скриптийг нээлттэй Blender руу илгээлээ, гэхдээ хариу ирсэнгүй. Blender завгүй байж магадгүй.")
+                return
+            result = done.read_text(encoding="utf-8", errors="replace")
+            done.unlink(missing_ok=True)
+            if result.strip() == "ok":
+                self.reply("Нээлттэй байсан Blender дээр ажиллалаа." + (" (Таны ажлыг хадгалж шинэ сцен үүсгэсэн.)" if from_ai else ""))
+            else:
+                self.reply("Blender дээр алдаа гарлаа:\n" + result[-400:])
+            return
+        subprocess.Popen([blender, "--python", str(self.BRIDGE_FILE), "--python", str(path)])
+        self.reply("Blender-ийг нээж, сценийг үүсгэж байна. Скрипт: " + path.name)
+
+    def _blender_test(self, blender, path):
+        """Скриптийг Blender-ийн арын горимд туршиж, алдаа гарвал текстийг буцаана."""
+        env = dict(os.environ, JARVIS_TEST="1")
+        try:
+            proc = subprocess.run([blender, "-b", "--factory-startup", "--python-exit-code", "1", "--python", str(path)],
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  timeout=240, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except subprocess.TimeoutExpired:
+            return "Timeout: script took longer than 240 seconds."
+        if proc.returncode != 0 or "Traceback" in (proc.stderr or ""):
+            out = (proc.stdout or "") + "\n" + (proc.stderr or "")
+            i = out.find("Traceback")
+            return out[i:] if i >= 0 else out[-1800:]
+        return None
+
+    def blender_task(self, command):
+        self.last_app = "blender"
+        c = command.lower()
+        anime = self._has(c, self.BLENDER_ANIME_WORDS)
+        render = self._has(c, self.BLENDER_RENDER_WORDS)
+        mode = "render" if render else "open"
+        blender = self._find_program("blender")
+        words = len(re.findall(r"\w+", c))
+        body = None
+        key_set = bool(self._ai_attempts(False))
+        if words <= 9 or not key_set:
+            body = self.blender_build_script(command, anime, render)
+        from_ai = body is None
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        sdir, rdir = DATA_DIR / "blender_scripts", DATA_DIR / "blender_renders"
+        sdir.mkdir(exist_ok=True)
+        rdir.mkdir(exist_ok=True)
+        path = sdir / f"jarvis_{stamp}.py"
+        png, blend = rdir / f"jarvis_{stamp}.png", rdir / f"jarvis_{stamp}.blend"
+
+        if from_ai:
+            if not key_set:
+                self.reply("Энэ хүсэлтийг AI-аар Blender скрипт болгоно. Тохиргоо хэсэгт Gemini эсвэл NVIDIA API түлхүүрээ оруулна уу.")
+                return
+            self.ui(lambda: self.set_hud("thinking"))
+            self.reply("Blender сценийг AI-аар бичүүлж байна. Нарийн сцен 1-2 минут болж магадгүй...")
+            body, err = self.blender_ai_script(command, anime)
+            if body is None:
+                self.ui(lambda: self.set_hud("idle"))
+                self.reply(err)
+                return
+            preview = body if len(body) < 1500 else body[:1500] + "\n..."
+            if not self.ask_yes_no("JARVIS - Blender скрипт",
+                                   "AI дараах Blender скриптийг бичлээ. Ажиллуулах уу?\n"
+                                   "(Алдаа гарвал JARVIS өөрөө засаад дахин туршина.)\n\n" + preview):
+                self.ui(lambda: self.set_hud("idle"))
+                self.reply("Цуцаллаа.")
+                return
+            # Арын горимд туршаад, алдаа гарвал AI-аар 2 хүртэл удаа засуулна
+            for attempt in range(3):
+                problem = self._check_ai_code(body)
+                if problem and problem.startswith("Forbidden"):
+                    self.ui(lambda: self.set_hud("idle"))
+                    self.reply("AI бичсэн скриптэд аюултай код байсан тул ажиллуулсангүй: " + problem)
+                    return
+                if not problem:
+                    path.write_text(self._assemble_script(body, mode, png, blend), encoding="utf-8")
+                    problem = self._blender_test(blender, path) if blender else None
+                if not problem:
+                    break
+                log(f"Blender script error (attempt {attempt + 1}): {problem[-500:]}")
+                if attempt == 2:
+                    self.ui(lambda: self.set_hud("idle"))
+                    self.reply(f"Скриптийг 3 удаа засах гэж оролдсон ч алдаа гарсаар байна. Скрипт: {path}\n{problem[-400:]}")
+                    return
+                self.reply(f"Скриптэд алдаа гарлаа, AI-аар засуулж байна ({attempt + 1}/2)...")
+                fixed, err = self.blender_ai_script(command, anime, previous=body, error=problem)
+                if fixed is None:
+                    self.ui(lambda: self.set_hud("idle"))
+                    self.reply(err)
+                    return
+                body = fixed
+        else:
+            path.write_text(self._assemble_script(body, mode, png, blend), encoding="utf-8")
+
+        if not blender:
+            self.ui(lambda: self.set_hud("idle"))
+            self.reply(f"Blender олдсонгүй. Скриптийг хадгаллаа: {path}. Тохиргоо хэсэгт Blender-ийн замыг оруулж болно.")
+            return
+        if mode == "open":
+            self.ui(lambda: self.set_hud("idle"))
+            self._blender_open_or_send(blender, body, path, png, blend, from_ai, self._has(c, self.NEW_WINDOW_WORDS))
+            return
+        self.reply("Рендер хийж байна (Blender арын горимд). Компьютерээс хамааран хэдэн минут болно...")
+        try:
+            proc = subprocess.run([blender, "-b", "--python-exit-code", "1", "--python", str(path)],
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            ok = proc.returncode == 0 and png.exists()
+        except subprocess.TimeoutExpired:
+            ok = False
+            proc = None
+        self.ui(lambda: self.set_hud("idle"))
+        if not ok:
+            detail = ((proc.stderr or proc.stdout or "")[-400:]) if proc else "30 минутаас удсан."
+            self.reply(f"Рендер амжилтгүй боллоо. Скрипт: {path}\n{detail}")
+            return
+        self.reply(f"Рендер дууслаа! Зураг: {png}\nBlender файл: {blend}")
+        try:
+            os.startfile(str(png))
+        except Exception as e:
+            log(f"Open render error: {e}")
+
+    def settings(self):
+        win = tk.Toplevel(self.root)
+        win.title("JARVIS тохиргоо")
+        win.geometry("680x840")
+        win.configure(bg="#0b2030")
+        tk.Label(win, text="Үндсэн AI (Gemini монгол хэлэнд хамгийн сайн)", fg="#c6e8f3",
+                 bg="#0b2030").pack(anchor="w", padx=18, pady=(18, 5))
+        provider_var = tk.StringVar(value=CONFIG.get("ai_provider", "gemini"))
+        ttk.Combobox(win, textvariable=provider_var, values=["gemini", "nvidia"], state="readonly",
+                     width=20).pack(anchor="w", padx=18)
+        tk.Label(win, text="Gemini API түлхүүр (AIza..., aistudio.google.com/apikey-ээс үнэгүй авна)", fg="#c6e8f3",
+                 bg="#0b2030").pack(anchor="w", padx=18, pady=(12, 5))
+        gem_var = tk.StringVar(value=CONFIG.get("gemini_api_key", ""))
+        ttk.Entry(win, textvariable=gem_var, show="*", width=65).pack(fill="x", padx=18)
+        tk.Label(win, text="Gemini загвар", fg="#c6e8f3", bg="#0b2030").pack(anchor="w", padx=18, pady=(12, 5))
+        gem_model_var = tk.StringVar(value=CONFIG.get("gemini_model", DEFAULT_CONFIG["gemini_model"]))
+        ttk.Combobox(win, textvariable=gem_model_var, values=GEMINI_MODELS, width=40).pack(anchor="w", padx=18)
+        tk.Label(win, text="NVIDIA API түлхүүр (nvapi-..., нөөц AI)", fg="#c6e8f3",
+                 bg="#0b2030").pack(anchor="w", padx=18, pady=(12, 5))
+        key_var = tk.StringVar(value=CONFIG.get("nvidia_api_key", ""))
+        entry = ttk.Entry(win, textvariable=key_var, show="*", width=65)
+        entry.pack(fill="x", padx=18)
+        tk.Label(win, text="NVIDIA загвар", fg="#c6e8f3",
+                 bg="#0b2030").pack(anchor="w", padx=18, pady=(12, 5))
+        model_var = tk.StringVar(value=CONFIG.get("nvidia_model", DEFAULT_CONFIG["nvidia_model"]))
+        ttk.Entry(win, textvariable=model_var, width=65).pack(fill="x", padx=18)
+        speak_var = tk.BooleanVar(value=CONFIG.get("speak_replies", True))
+        ttk.Checkbutton(win, text="Хариуг дуугаар унших", variable=speak_var).pack(anchor="w", padx=18, pady=(12, 4))
+        voice_names = {"Есүй — монгол эмэгтэй хоолой (онлайн)": "mn-MN-YesuiNeural",
+                       "Батаа — монгол эрэгтэй хоолой (онлайн)": "mn-MN-BataaNeural",
+                       "Windows хоолой (интернетгүй, монгол муу)": "windows"}
+        current = next((k for k, v in voice_names.items() if v == CONFIG.get("tts_voice", "mn-MN-YesuiNeural")),
+                       list(voice_names)[0])
+        voice_var = tk.StringVar(value=current)
+        row_v = tk.Frame(win, bg="#0b2030")
+        row_v.pack(anchor="w", padx=18, pady=4)
+        tk.Label(row_v, text="Хоолой:", fg="#c6e8f3", bg="#0b2030").pack(side="left")
+        ttk.Combobox(row_v, textvariable=voice_var, values=list(voice_names), state="readonly", width=42).pack(side="left", padx=8)
+        ttk.Button(row_v, text="▶ Сонсох", command=lambda: (CONFIG.__setitem__("tts_voice", voice_names[voice_var.get()]),
+                                                           self._speak("Сайн байна уу! Би JARVIS. Hello, nice to meet you!"))).pack(side="left")
+        wake_var = tk.BooleanVar(value=CONFIG.get("wake_word_enabled", True))
+        ttk.Checkbutton(win, text="\"Jarvis\" гэж дуудахад сонсох (микрофон байнга сонсоно)",
+                        variable=wake_var).pack(anchor="w", padx=18, pady=4)
+        row_q = tk.Frame(win, bg="#0b2030")
+        row_q.pack(anchor="w", padx=18, pady=4)
+        tk.Label(row_q, text="Сонсохгүй цаг (жишээ 09:00-18:00, хоосон = үргэлж сонсоно):", fg="#c6e8f3",
+                 bg="#0b2030").pack(side="left")
+        quiet_var = tk.StringVar(value=CONFIG.get("wake_quiet_hours", ""))
+        ttk.Entry(row_q, textvariable=quiet_var, width=14).pack(side="left", padx=8)
+        row_u = tk.Frame(win, bg="#0b2030")
+        row_u.pack(anchor="w", padx=18, pady=4)
+        tk.Label(row_u, text="Шинэчлэлтийн GitHub репо (owner/name):", fg="#c6e8f3", bg="#0b2030").pack(side="left")
+        repo_var = tk.StringVar(value=CONFIG.get("update_repo", ""))
+        ttk.Entry(row_u, textvariable=repo_var, width=26).pack(side="left", padx=8)
+        min_var = tk.BooleanVar(value=CONFIG.get("start_minimized", False))
+        ttk.Checkbutton(win, text="Асахдаа жижигрэж, зөвхөн цагираг гаргах", variable=min_var).pack(anchor="w", padx=18, pady=4)
+        fsend_var = tk.BooleanVar(value=CONFIG.get("confirm_file_send", True))
+        ttk.Checkbutton(win, text="Файлыг AI руу илгээхийн өмнө надаас асуух", variable=fsend_var).pack(anchor="w", padx=18, pady=4)
+        tk.Label(win, text="Blender-ийн зам (олдохгүй бол blender.exe-ийн бүтэн зам)", fg="#c6e8f3",
+                 bg="#0b2030").pack(anchor="w", padx=18, pady=(10, 5))
+        blender_var = tk.StringVar(value=CONFIG.get("blender_path", ""))
+        ttk.Entry(win, textvariable=blender_var, width=65).pack(fill="x", padx=18)
+        tk.Label(win, text="Тайлбар: API түлхүүрийг зөвхөн өөрийн төхөөрөмжид хадгална.\nДуу танихад интернет холболт шаардлагатай.",
+                 fg="#9ab7c5", bg="#0b2030", justify="left").pack(anchor="w", padx=18, pady=8)
+        def save():
+            CONFIG["nvidia_api_key"] = key_var.get().strip()
+            CONFIG["gemini_api_key"] = gem_var.get().strip()
+            CONFIG["gemini_model"] = gem_model_var.get().strip() or DEFAULT_CONFIG["gemini_model"]
+            CONFIG["ai_provider"] = provider_var.get() or "gemini"
+            self.bad_models.clear()
+            CONFIG["nvidia_model"] = model_var.get().strip() or DEFAULT_CONFIG["nvidia_model"]
+            CONFIG.pop("openai_api_key", None)
+            CONFIG["speak_replies"] = speak_var.get()
+            CONFIG["tts_voice"] = voice_names[voice_var.get()]
+            CONFIG["wake_word_enabled"] = wake_var.get()
+            CONFIG["wake_quiet_hours"] = quiet_var.get().strip()
+            CONFIG["update_repo"] = repo_var.get().strip().strip("/")
+            self._refresh_wake_button()
+            CONFIG["start_minimized"] = min_var.get()
+            CONFIG["confirm_file_send"] = fsend_var.get()
+            CONFIG["blender_path"] = blender_var.get().strip().strip('"')
+            save_config()
+            win.destroy()
+            self.reply("Тохиргоо хадгаллаа.")
+            if CONFIG["wake_word_enabled"]:
+                self._ensure_voice_loop()
+        ttk.Button(win, text="Хадгалах", command=save).pack(pady=12)
+
+    def on_close(self):
+        self.quit_app()
+
+if __name__ == "__main__":
+    if "--selftest" in sys.argv:
+        # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
+        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_code and jarvis_office and jarvis_tts
+        print("SELFTEST OK", APP_VERSION)
+        sys.exit(0)
+    root = tk.Tk()
+    app = JarvisApp(root)
+    root.after(3000, lambda: jarvis_update.confirm_started(BASE_DIR))  # шинэчлэлт амжилттай асав
+    root.mainloop()

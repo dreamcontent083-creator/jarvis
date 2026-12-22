@@ -1,0 +1,188 @@
+"""JARVIS шинэчлэгч.
+
+Тохиргооны "update_repo" (жишээ нь "owner/jarvis") GitHub репозиторийн хамгийн сүүлийн Release-ийг шалгана.
+Шинэ хувилбар байвал хэрэглэгчээс зөвшөөрөл аваад .zip-ийг татаж, програмын хавтсанд хуулна.
+data\\ (тохиргоо, түлхүүр) болон .venv\\ хавтсанд хүрэхгүй. Хуучин файлуудыг backup\\ хавтсанд хадгална.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import zipfile
+from datetime import datetime
+from pathlib import Path
+
+PROTECTED = {"data", ".venv", "backup", "__pycache__", ".git"}
+MARKER = "update_pending.json"
+
+
+def parse_version(text):
+    nums = re.findall(r"\d+", str(text))
+    return tuple(int(n) for n in nums[:3]) or (0,)
+
+
+def latest_release(repo, timeout=15):
+    """{'version': '10.1', 'zip_url': ..., 'notes': ..., 'page': ...} эсвэл None."""
+    if not re.fullmatch(r"[\w.\-]+/[\w.\-]+", repo or ""):
+        raise ValueError("update_repo нь 'owner/name' хэлбэртэй байх ёстой")
+    req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/latest",
+                                 headers={"Accept": "application/vnd.github+json", "User-Agent": "JARVIS-updater"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    zip_url = None
+    for asset in data.get("assets") or []:
+        if str(asset.get("name", "")).lower().endswith(".zip"):
+            zip_url = asset.get("browser_download_url")
+            break
+    zip_url = zip_url or data.get("zipball_url")
+    return {"version": str(data.get("tag_name") or "").lstrip("vV"), "zip_url": zip_url,
+            "notes": str(data.get("body") or "")[:800], "page": data.get("html_url")}
+
+
+def is_newer(remote, local):
+    return parse_version(remote) > parse_version(local)
+
+
+def _find_app_root(extract_dir):
+    """Задалсан zip дотроос main.py байгаа хавтсыг олно."""
+    for path in Path(extract_dir).rglob("main.py"):
+        if path.parent.name != "__pycache__":
+            return path.parent
+    return None
+
+
+def install_zip(zip_url, app_dir, log=print, timeout=120, python=None):
+    """Татаж, шалгаж, хуулна. Шинэ хувилбар --selftest-ээ давахгүй бол шууд буцаана.
+    Буцаах: (файлын тоо, backup хавтас). Амжилтгүй бол Exception (хуучин хувилбар сэргээгдсэн)."""
+    app_dir = Path(app_dir)
+    tmp = Path(tempfile.mkdtemp(prefix="jarvis_update_"))
+    try:
+        zpath = tmp / "update.zip"
+        req = urllib.request.Request(zip_url, headers={"User-Agent": "JARVIS-updater"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp, open(zpath, "wb") as f:
+            shutil.copyfileobj(resp, f)
+        extract = tmp / "x"
+        with zipfile.ZipFile(zpath) as zf:
+            for info in zf.infolist():
+                name = info.filename.replace("\\", "/")
+                if name.startswith("/") or ".." in name.split("/") or re.match(r"^[a-zA-Z]:", name):
+                    raise ValueError(f"Аюултай зам: {name}")
+            zf.extractall(extract)
+        root = _find_app_root(extract)
+        if root is None:
+            raise ValueError("Шинэ хувилбарын zip дотор main.py олдсонгүй")
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        backup, n = app_dir / "backup" / stamp, 1
+        while backup.exists():  # нэг секундэд хоёр удаа шинэчилсэн ч backup дарагдахгүй
+            n += 1
+            backup = app_dir / "backup" / f"{stamp}_{n}"
+        backup.mkdir(parents=True)
+        count, added = 0, []
+        for src in root.rglob("*"):
+            rel = src.relative_to(root)
+            if rel.parts and rel.parts[0] in PROTECTED or src.is_dir():
+                continue
+            dst = app_dir / rel
+            if dst.exists():
+                (backup / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(dst, backup / rel)
+            else:
+                added.append(rel.as_posix())
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            count += 1
+        (backup / "added_files.json").write_text(json.dumps(added), encoding="utf-8")
+        log(f"Update installed: {count} files, backup at {backup}")
+        # Шинэ хувилбар импорт хийгдэж чадах эсэхийг шалгана (цонх нээхгүй)
+        ok, out = selftest(app_dir, python)
+        if not ok:
+            rollback(app_dir, backup, log)
+            raise RuntimeError("Шинэ хувилбар шалгалтад унасан тул хуучин хувилбарыг сэргээлээ:\n" + out[-600:])
+        return count, backup
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def selftest(app_dir, python=None, timeout=90):
+    py = python or (sys.executable if not getattr(sys, "frozen", False) else None)
+    if not py:
+        return True, "frozen exe: selftest skipped"
+    try:
+        proc = subprocess.run([py, "main.py", "--selftest"], cwd=str(app_dir), capture_output=True, timeout=timeout,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except Exception as e:
+        return False, f"{type(e).__name__}: {e}"
+    out = (proc.stdout + proc.stderr).decode("utf-8", errors="replace")
+    return proc.returncode == 0 and "SELFTEST OK" in out, out
+
+
+def rollback(app_dir, backup, log=print):
+    """backup хавтаснаас хуучин файлуудыг сэргээж, шинээр нэмэгдсэн файлуудыг устгана."""
+    app_dir, backup = Path(app_dir), Path(backup)
+    for src in backup.rglob("*"):
+        if src.is_file() and src.name != "added_files.json":
+            dst = app_dir / src.relative_to(backup)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+    try:
+        added = json.loads((backup / "added_files.json").read_text(encoding="utf-8"))
+    except Exception:
+        added = []
+    for rel in added:
+        p = (app_dir / rel)
+        if p.is_file() and app_dir in p.resolve().parents:
+            p.unlink()
+    log(f"Rolled back from {backup}")
+
+
+# ---------- Асахгүй бол буцаах хамгаалалт (run_jarvis.bat дуудна) ----------
+def mark_pending(app_dir, backup, old_version, new_version):
+    data = Path(app_dir) / "data"
+    data.mkdir(exist_ok=True)
+    (data / MARKER).write_text(json.dumps({"backup": str(backup), "from": old_version, "to": new_version,
+                                           "starts": 0}), encoding="utf-8")
+
+
+def confirm_started(app_dir):
+    """JARVIS амжилттай ассаны дараа дуудна: шинэчлэлт баталгаажлаа."""
+    m = Path(app_dir) / "data" / MARKER
+    if m.exists():
+        m.unlink()
+
+
+def guard(app_dir):
+    """Шинэчлэлтийн дараа JARVIS нэг удаа асаад унасан бол хуучин хувилбарыг сэргээнэ.
+    Буцаах: 'rolled_back', 'pending' эсвэл 'none'."""
+    app_dir = Path(app_dir)
+    m = app_dir / "data" / MARKER
+    if not m.exists():
+        return "none"
+    try:
+        info = json.loads(m.read_text(encoding="utf-8"))
+    except Exception:
+        m.unlink()
+        return "none"
+    if info.get("starts", 0) >= 1 and Path(info.get("backup", "")).is_dir():
+        rollback(app_dir, info["backup"])
+        m.unlink()
+        note = app_dir / "data" / "growth_log.jsonl"
+        with open(note, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"time": datetime.now().strftime("%Y-%m-%d %H:%M"), "kind": "crash",
+                                "request": f"update {info.get('from')} -> {info.get('to')}",
+                                "detail": f"v{info.get('to')} асаж чадаагүй тул v{info.get('from')} руу буцаалаа.",
+                                "version": info.get("from")}, ensure_ascii=False) + "\n")
+        print(f"JARVIS: v{info.get('to')} асаж чадсангүй. v{info.get('from')} хувилбарыг сэргээлээ.")
+        return "rolled_back"
+    info["starts"] = info.get("starts", 0) + 1
+    m.write_text(json.dumps(info), encoding="utf-8")
+    return "pending"
+
+
+if __name__ == "__main__":
+    if "--guard" in sys.argv:
+        result = guard(Path(__file__).resolve().parent)
+        sys.exit(3 if result == "rolled_back" else 0)

@@ -1,0 +1,10 @@
+SpeechRecognition==3.14.3
+pyttsx3==2.99
+edge-tts>=7.4
+pywin32>=306
+python-docx>=1.1
+openpyxl>=3.1
+pypdf>=5.0
+pystray>=0.19
+Pillow>=10.0
+pyinstaller>=6.12.0
