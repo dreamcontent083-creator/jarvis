@@ -31,7 +31,7 @@ from datetime import datetime, timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "14.2"
+APP_VERSION = "14.3"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -923,6 +923,7 @@ class JarvisApp:
                     conn, _ = srv.accept()
                     with conn:
                         msg = conn.recv(16)
+                        conn.sendall(b"ok")
                     if msg.startswith(b"show"):
                         self.ui(self.show_main)
                 except OSError:
@@ -955,6 +956,13 @@ class JarvisApp:
         if not CONFIG.get("wake_word_enabled", True):
             self.set_wake(True, announce=False)
         self._ensure_voice_loop()
+        if self.tray is None:
+            # Tray-ийн дүрс үүсээгүй бол цонхыг бүр нууж болохгүй: taskbar дээр жижигрүүлж үлдээнэ
+            self.root.deiconify()
+            self.root.iconify()
+            startup_log("tray icon unavailable; minimized to taskbar instead")
+            log("Tray unavailable; iconified")
+            return
         self.root.withdraw()
         log("Minimized to tray")
 
@@ -966,6 +974,7 @@ class JarvisApp:
             from PIL import Image, ImageDraw
         except ImportError:
             log("pystray/Pillow not installed; tray icon disabled")
+            startup_log("pystray/Pillow not installed; tray icon disabled")
             return
         img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
@@ -977,8 +986,14 @@ class JarvisApp:
                              checked=lambda item: bool(CONFIG.get("wake_word_enabled", False))),
             pystray.MenuItem("Гарах", lambda icon, item: self.ui(self.quit_app)),
         )
-        self.tray = pystray.Icon("JARVIS", img, "JARVIS — 'Jarvis' гэж дуудаарай", menu)
-        self.tray.run_detached()
+        try:
+            self.tray = pystray.Icon("JARVIS", img, "JARVIS — 'Jarvis' гэж дуудаарай", menu)
+            self.tray.run_detached()
+        except Exception as e:
+            self.tray = None
+            log(f"Tray icon failed: {e}")
+            startup_log(f"tray icon failed: {e!r}")
+            return
         if self.hidden_start and not getattr(self, "_start_notified", False):
             self._start_notified = True
 
@@ -4045,11 +4060,17 @@ def claim_single_instance(hidden):
     except OSError:
         srv.close()
         try:
-            with socket.create_connection(("127.0.0.1", INSTANCE_PORT), timeout=2) as c:
-                c.sendall(b"ping" if hidden else b"show")
-        except OSError:
-            return "unknown"  # порт өөр программд эзлэгдсэн байж магадгүй: JARVIS-ийг ердийнхөөрөө асаана
-        return None
+            # Гараар дахин асаасан бол ажиллаж байгаа JARVIS-ийг үргэлж харуулна (нуугдмал асалт ч гэсэн)
+            with socket.create_connection(("127.0.0.1", INSTANCE_PORT), timeout=3) as c:
+                c.sendall(b"show")
+                c.settimeout(4)
+                ack = c.recv(8)
+            if ack.startswith(b"ok"):
+                return None
+            startup_log("running JARVIS did not answer; starting a new one")
+        except OSError as e:
+            startup_log(f"instance port busy but no answer ({e}); starting a new one")
+        return "unknown"  # хуучин JARVIS гацсан эсвэл порт өөр программынх: ердийнхөөрөө асаана
 
 
 AUTOSTART_NAME = "JARVIS"
