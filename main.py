@@ -30,7 +30,7 @@ from datetime import datetime, timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "13.7"
+APP_VERSION = "13.8"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -176,24 +176,110 @@ ACTION_PROMPT = (
 )
 RETIRED_MODELS = {"meta/llama-3.3-70b-instruct"}
 
+SECRET_KEYS = ("gemini_api_key", "nvidia_api_key")
+CONFIG_BACKUP = CONFIG_FILE.with_name("config.backup.json")
+# Програмын хавтсаас гадна хадгалах нөөц: хавтсаа шинээр задалсан, data устсан ч түлхүүр сэргэнэ
+APPDATA_BACKUP = Path(os.environ.get("APPDATA") or Path.home()) / "JARVIS" / "config.backup.json"
+
+
+def _parse_config(path):
+    """config.json-ийг уншина. Notepad-ын BOM, сүүлийн таслал зэрэг жижиг алдааг өөрөө засна."""
+    text = Path(path).read_text(encoding="utf-8-sig")
+    try:
+        data = json.loads(text)
+    except ValueError:
+        fixed = re.sub(r",\s*([}\]])", r"\1", text)  # {"a": 1,} гэх мэт
+        fixed = re.sub(r"^\s*//.*$", "", fixed, flags=re.M)
+        data = json.loads(fixed)
+    if not isinstance(data, dict):
+        raise ValueError("config.json is not an object")
+    return data
+
+
+def _has_keys(data):
+    return any(str(data.get(k) or "").strip() for k in SECRET_KEYS)
+
+
+def _old_configs():
+    """Түлхүүр хайх нөөц газрууд: data доторх нөөц, AppData-ын нөөц, хажуу хавтсанд задалсан хуучин JARVIS."""
+    yield CONFIG_BACKUP
+    yield APPDATA_BACKUP
+    found = []
+    for root in {BASE_DIR.parent, BASE_DIR.parent.parent}:
+        try:
+            for cand in list(root.glob("*/data/config.json")) + list(root.glob("*/*/data/config.json")):
+                if cand.parent.parent.resolve() != BASE_DIR.resolve() and (cand.parent.parent / "main.py").exists():
+                    found.append(cand)
+        except OSError:
+            continue
+    yield from sorted(set(found), key=lambda c: c.stat().st_mtime, reverse=True)  # хамгийн сүүлд хэрэглэсэн нь эхэнд
+
+
 def load_config():
+    data = None
     if CONFIG_FILE.exists():
         try:
-            data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-            if not str(data.get("update_repo") or "").strip():
-                data.pop("update_repo", None)  # хуучин хоосон утга → JARVIS-ийн албан ёсны репо
-            if data.get("nvidia_model") in RETIRED_MODELS:
-                data["nvidia_model"] = DEFAULT_CONFIG["nvidia_model"]
-            return {**DEFAULT_CONFIG, **data}
-        except Exception:
-            pass
-    CONFIG_FILE.write_text(json.dumps(DEFAULT_CONFIG, ensure_ascii=False, indent=2), encoding="utf-8")
-    return DEFAULT_CONFIG.copy()
+            data = _parse_config(CONFIG_FILE)
+        except Exception as e:
+            # Эвдэрсэн файлыг хэзээ ч дарж бичихгүй: хадгалж үлдээгээд нөөцөөс сэргээнэ
+            broken = CONFIG_FILE.with_name(f"config.broken-{datetime.now():%Y%m%d-%H%M%S}.json")
+            try:
+                CONFIG_FILE.replace(broken)
+            except OSError:
+                pass
+            print(f"config.json could not be read ({e}); kept as {broken.name}")
+    restored_from = None
+    if data is None or not _has_keys(data):
+        for cand in _old_configs():
+            try:
+                if cand.exists():
+                    old = _parse_config(cand)
+                    if _has_keys(old):
+                        base = data or {}
+                        data = {**old, **{k: v for k, v in base.items() if k not in SECRET_KEYS or str(v or "").strip()}}
+                        restored_from = str(cand)
+                        break
+            except Exception:
+                continue
+    data = data or {}
+    if not str(data.get("update_repo") or "").strip():
+        data.pop("update_repo", None)  # хуучин хоосон утга → JARVIS-ийн албан ёсны репо
+    if data.get("nvidia_model") in RETIRED_MODELS:
+        data["nvidia_model"] = DEFAULT_CONFIG["nvidia_model"]
+    cfg = {**DEFAULT_CONFIG, **data}
+    if restored_from:
+        cfg["_restored_from"] = restored_from
+    if restored_from or not CONFIG_FILE.exists():
+        _write_config(cfg)
+    return cfg
+
+
+def _write_config(cfg):
+    """Атомаар бичнэ (тасарвал хуучин файл бүтэн үлдэнэ), түлхүүртэй бол нөөцийг ч шинэчилнэ."""
+    data = {k: v for k, v in cfg.items() if not k.startswith("_")}
+    text = json.dumps(data, ensure_ascii=False, indent=2)
+    DATA_DIR.mkdir(exist_ok=True)
+    tmp = CONFIG_FILE.with_name("config.json.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, CONFIG_FILE)
+    if _has_keys(data):
+        for dest in (CONFIG_BACKUP, APPDATA_BACKUP):
+            try:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                t2 = dest.with_name(dest.name + ".tmp")
+                t2.write_text(text, encoding="utf-8")
+                os.replace(t2, dest)
+            except OSError:
+                pass
+
 
 CONFIG = load_config()
 
 def save_config():
-    CONFIG_FILE.write_text(json.dumps(CONFIG, ensure_ascii=False, indent=2), encoding="utf-8")
+    _write_config(CONFIG)
 
 def log(message):
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
