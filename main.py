@@ -27,6 +27,7 @@ import jarvis_fileops
 import jarvis_paint
 import jarvis_officeedit
 import jarvis_image
+import jarvis_tales
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -38,7 +39,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "15.5"
+APP_VERSION = "15.6"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -137,7 +138,7 @@ KITI_PROMPT = (
     "understands, very short sentences. You play games (word guessing, riddles, counting), tell short stories, "
     "and teach. Never talk about files, programs, settings or the computer; if the child asks for such things, "
     "kindly say a grown-up can do that by calling Jarvis. Never share anything scary or unsuitable for children. "
-) + HOMEWORK_PROMPT
+) + jarvis_tales.TALE_RULE + HOMEWORK_PROMPT
 try:  # Windows-ийн өөрийн гэрчилгээ шалгалт (дутуу дунд гэрчилгээг Windows шиг өөрөө татна). Шалгалт асаалттай.
     import truststore
     truststore.inject_into_ssl()
@@ -1834,6 +1835,9 @@ class JarvisApp:
             self.reply("Өнөөдөр " + datetime.now().strftime("%Y оны %m сарын %d") + ".")
             return
         # Англи хэлний багшийн горим
+        if has(jarvis_tales.TALE_WORDS) and jarvis_tales.find(c):  # алдартай үлгэрийг шалгасан бүрэн текстээр
+            self.reply(jarvis_tales.find(c)["text"])
+            return
         # Үг таах тоглоом (шалгасан үгсийн жагсаалтаар)
         if self.game is not None:
             text, cont = self.game.answer(c, has)
@@ -2251,6 +2255,14 @@ class JarvisApp:
             self.game = jarvis_games.WordGuess()
             self.reply(self.game.new_round())
             return
+        if has(jarvis_tales.TALE_WORDS):
+            tale = jarvis_tales.find(c)
+            if tale:
+                self.reply(tale["text"])
+                return
+            if has(["ямар", "yamar", "мэдэх", "medeh", "мэднэ", "medne"]) and not has(["тухай", "tuhai"]):
+                self.reply("Би эдгээр үлгэрийг цээжээр мэднэ: " + jarvis_tales.titles() + ". Алийг нь ярих вэ?")
+                return
         if has(["цаг хэд", "tsag hed", "tsag heden"]):
             now = datetime.now()
             self.reply(f"Одоо {now.hour} цаг {now.minute} минут болж байна.")
