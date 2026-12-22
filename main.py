@@ -24,6 +24,7 @@ import jarvis_lang
 import jarvis_gold
 import jarvis_screen
 import jarvis_fileops
+import jarvis_paint
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -35,7 +36,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "14.9"
+APP_VERSION = "15.0"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -190,7 +191,7 @@ ASSISTANT_PROMPT = (
     "Do not use Markdown, lists or emojis in chat replies. "
     "Things JARVIS can do on this PC when the user gives a command (not a question): open Notepad, Calculator, Paint, "
     "File Explorer, Chrome, Blender, AutoCAD, SketchUp, Photoshop; search the web on Google; find and open files and "
-    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
+    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
     "script. If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
@@ -1885,6 +1886,9 @@ class JarvisApp:
                                           "код"]) or self._has(c, self.NAME_MARKERS)) and not self._is_capability_question(c):
             self.start_code_mode(command, self._code_folder_name(command), then_test=True)
             return
+        if has(jarvis_paint.PAINT_WORDS) and has(jarvis_paint.DRAW_WORDS) and not self._is_capability_question(c):
+            threading.Thread(target=self.paint_draw, args=(command,), daemon=True).start()
+            return
         file_act = jarvis_fileops.parse(command)
         if file_act and not self._is_capability_question(c):
             threading.Thread(target=self.file_command, args=(file_act,), daemon=True).start()
@@ -2700,6 +2704,39 @@ class JarvisApp:
             self.reply(f"Файлын үйлдэл амжилтгүй: {e}")
         finally:
             self.ui(lambda: self.set_hud("idle"))
+
+    def paint_draw(self, command):
+        """'paint deer ... zur': AI хэлбэр/өнгө өгнө → шалгаад PNG → шинэ файлаар Paint-д нээнэ."""
+        topic = re.sub(r"(?i)\b(paint|пэйнт|пейнт|mspaint)\b(\s*(deer|дээр|-д|d))?", " ", command)
+        topic = re.sub(r"(?i)\b(зур|zur|draw|зураад|zuraad|зурж|zurj|зураач|zuraach)\w*", " ", topic)
+        topic = " ".join(topic.split()) or "хүүхдэд зориулсан хөгжилтэй зураг"
+        self.reply(f"\"{topic}\" зургийг зурж байна...")
+        self.ui(lambda: self.set_hud("thinking"))
+        pic = None
+        for attempt in range(2):
+            ans = self.ask_ai(f"Draw: {topic}" + ("" if attempt == 0 else "\nReturn valid JSON only."),
+                              system=jarvis_paint.PROMPT)
+            if ans.startswith("AI ") or ans.startswith("Энэ "):
+                self.ui(lambda: self.set_hud("idle"))
+                self.reply(ans)
+                return
+            try:
+                pic = jarvis_paint.parse(ans)
+                break
+            except Exception as e:
+                log(f"paint parse error: {e}")
+        self.ui(lambda: self.set_hud("idle"))
+        if pic is None:
+            self.reply("Зургийн өгөгдлийг уншиж чадсангүй. Дахин оролдоод үзээрэй.")
+            return
+        try:
+            path = jarvis_paint.render(pic, jarvis_paint.new_path(pic["title"]))
+            jarvis_paint.open_in_paint(path)
+            self.last_found = str(path)
+            self.reply(f"Зурлаа! \"{pic['title']}\" зургийг шинэ файлаар хадгалаад Paint-д нээлээ: {path}")
+        except Exception as e:
+            log(f"paint render error: {e!r}")
+            self.reply(f"Зураг зурахад алдаа гарлаа: {e}")
 
     def screen_command(self, act):
         """Дэлгэц удирдах: нэг үйлдэл эсвэл олон алхамтай даалгавар."""
