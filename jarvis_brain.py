@@ -5,6 +5,7 @@
 import hashlib
 import math
 import random
+import time
 import tkinter as tk
 
 BG = "#04101a"
@@ -543,13 +544,22 @@ class NeonBrain:
 
     BG_RGB = (3, 6, 16)
 
-    def __init__(self, win, skills=(), width=940, height=680, on_toggle=None):
+    def __init__(self, win, skills=(), width=940, height=680, on_toggle=None, compact=False):
         self.win, self.W, self.H, self.on_toggle = win, width, height, on_toggle
+        self.compact = compact  # True: гол цонхны HUD-д багтсан жижиг хувилбар
+        self.state = "idle"
         self.cv = tk.Canvas(win, width=width, height=height, bg="#030610", highlightthickness=0)
         self.cv.pack(fill="both", expand=True)
         self.alive, self.t = True, 0
         # Тархины хайрцаг (дэлгэцийн пиксел, томруулаагүй үед)
-        self.bx, self.by, self.bw, self.bh = 40, 78, 600, 520
+        if compact:
+            self.bh = (height - 12) / 0.9
+            self.bw = self.bh * 600 / 520
+            self.by = 6 - 0.045 * self.bh
+            self.bx = width * 0.40 - self.bw / 2
+        else:
+            self.bx, self.by, self.bw, self.bh = 40, 78, 600, 520
+        self.f = self.bh / 520
         self.zoom, self.ox, self.oy = 1.0, 0.0, 0.0
         self.nodes, self.edges, self.pulses, self.effects, self.sparks = {}, [], [], [], []
         self.fans = {}
@@ -580,8 +590,13 @@ class NeonBrain:
         self.tip_bg = self.cv.create_polygon(0, 0, 0, 0, fill="#0b1324", outline="#3a5b8a", smooth=True, state="hidden")
         self.tip = self.cv.create_text(0, 0, text="", fill="#ffffff", font=("Segoe UI", 10, "bold"), state="hidden")
         self.detail = self.cv.create_text(width / 2, height - 18, fill="#8fb3d9", font=("Segoe UI", 9),
-                                          text="Чирж хөдөлгөнө · дугуйгаар томруулна · цэг дээр дарвал тайлбар гарна")
+                                          text="Чирж хөдөлгөнө · дугуйгаар томруулна · цэг дээр дарвал тайлбар гарна",
+                                          state="hidden" if compact else "normal")
         self._header()
+        if compact:
+            self.cv.bind("<Double-Button-1>", lambda e: self.on_toggle and self.on_toggle())
+            self._tick()
+            return
         self.cv.bind("<ButtonPress-1>", self._press)
         self.cv.bind("<B1-Motion>", self._move)
         self.cv.bind("<ButtonRelease-1>", lambda e: setattr(self, "_drag", None))
@@ -622,7 +637,7 @@ class NeonBrain:
 
     def _sample_points(self, rnd):
         pts = []
-        step = 17
+        step = max(10, int(17 * self.f))
         for gy in range(int(self.by), int(self.by + self.bh), step):
             for gx in range(int(self.bx), int(self.bx + self.bw), step):
                 x, y = gx + rnd.uniform(-6, 6), gy + rnd.uniform(-6, 6)
@@ -632,7 +647,8 @@ class NeonBrain:
                     pts.append({"x": x, "y": y, "c": region_color(nx, ny), "r": rnd.choice((1.2, 1.6, 2.0, 2.6))})
         return pts
 
-    def _neighbors(self, max_d=30, k=3):
+    def _neighbors(self, max_d=None, k=3):
+        max_d = max_d or 30 * self.f
         grid = {}
         for i, p in enumerate(self.points):
             grid.setdefault((int(p["x"] // max_d), int(p["y"] // max_d)), []).append(i)
@@ -785,7 +801,7 @@ class NeonBrain:
 
     def _spot(self, key, kind):
         rnd = random.Random(_seed(key))
-        for min_d in (58, 50, 42, 34, 26):
+        for min_d in [d * self.f for d in (58, 50, 42, 34, 26, 20)]:
             for _ in range(300):
                 x = rnd.uniform(self.bx + 25, self.bx + self.bw - 25)
                 y = rnd.uniform(self.by + 25, self.by + self.bh * 0.8)
@@ -856,8 +872,8 @@ class NeonBrain:
         sx, sy = self.S(n["x"], n["y"])
         right = sx < self.W - 230
         tx = sx + (16 if right else -16)
-        text = self.cv.create_text(tx, sy - 16, text=n["title"], anchor="w" if right else "e", fill="#ffffff",
-                                   font=("Segoe UI", 9, "bold"), tags="world")
+        text = self.cv.create_text(tx, sy - 16 * self.f ** 0.5, text=n["title"], anchor="w" if right else "e",
+                                   fill="#ffffff", font=("Segoe UI", 8 if self.compact else 9, "bold"), tags="world")
         x1, y1, x2, y2 = self.cv.bbox(text)
         x1, y1, x2, y2 = x1 - 8, y1 - 4, x2 + 8, y2 + 4
         r = 6
@@ -895,8 +911,28 @@ class NeonBrain:
             self.edges.remove(e)
         self._header()
 
+    STATE_TEXT = {"idle": ("ONLINE", "#54d8ff"), "listening": ("LISTENING", "#ffd166"),
+                  "thinking": ("THINKING", "#b48cff"), "speaking": ("SPEAKING", "#5df2b0"),
+                  "dictating": ("DICTATING", "#ff9f43")}
+
+    def set_state(self, state):
+        self.state = state
+        if self.compact:
+            self._header()
+
     def _header(self):
         self.cv.delete("header")
+        if self.compact:
+            label, col = self.STATE_TEXT.get(self.state, self.STATE_TEXT["idle"])
+            self.cv.create_text(14, 12, anchor="nw", text="JARVIS", fill="#e8f6ff", font=("Segoe UI", 13, "bold"),
+                                tags="header")
+            self.cv.create_text(14, 36, anchor="nw", text="● " + label, fill=col, font=("Consolas", 9, "bold"),
+                                tags="header")
+            self.clock = self.cv.create_text(14, 56, anchor="nw", text=time.strftime("%H:%M:%S\n%Y-%m-%d"),
+                                             fill="#6fb6cf", font=("Consolas", 9), tags="header")
+            self.cv.create_text(self.W - 12, self.H - 10, anchor="se", fill="#3f7f99", font=("Consolas", 8),
+                                text="давхар дарж томруулна  •  VOICE • AI • PC CONTROL", tags="header")
+            return
         learned = sum(1 for n in self.nodes.values() if n["kind"] == "learned")
         progs = sum(1 for n in self.nodes.values() if n["kind"] == "program")
         self.cv.create_text(22, 24, anchor="w", text="JARVIS ТАРХИ", fill="#ffffff", font=("Consolas", 15, "bold"),
@@ -968,7 +1004,7 @@ class NeonBrain:
         for n in self.nodes.values():
             s = 0.5 + 0.5 * math.sin(self.t * 0.1 + n["phase"])
             x, y = self.S(n["x"], n["y"])
-            k = n["scale"] * z ** 0.5
+            k = n["scale"] * z ** 0.5 * self.f ** 0.6
             for item, r in ((n["aura"], (11 + 6 * s) * k), (n["halo"], (6.5 + 1.2 * s) * k), (n["dot"], 3.2 * k)):
                 self.cv.coords(item, x - r, y - r, x + r, y + r)
         # Гэрлийн урсгал
@@ -1000,7 +1036,16 @@ class NeonBrain:
             elif sp["k"] <= 0:
                 self.cv.coords(sp["id"], 0, 0, 0, 0)
         # Цацрагаар гүйх импульс
-        if self.t % 3 == 0 and len(self.pulses) < 14 and self.fans:
+        if self.compact and self.t % 25 == 0:
+            self.cv.itemconfigure(self.clock, text=time.strftime("%H:%M:%S\n%Y-%m-%d"))
+        busy = {"idle": 3, "listening": 2, "thinking": 1, "speaking": 2, "dictating": 2}.get(self.state, 3)
+        if self.state == "speaking" and self.t % 10 == 0 and self.nodes:
+            self.flash(random.choice(list(self.nodes)))
+        if self.state == "thinking" and self.t % 4 == 0 and self.edges:
+            a, b, lid = random.choice(self.edges)
+            if a in self.nodes and b in self.nodes:
+                self._pulse_edge(a, b, lid)
+        if self.t % busy == 0 and len(self.pulses) < (14 if busy == 3 else 30) and self.fans:
             key = random.choice(list(self.fans))
             if self.fans[key]:
                 lid, p = random.choice(self.fans[key])
@@ -1034,7 +1079,7 @@ class NeonBrain:
                 if key in self.nodes and key != self.hover:
                     self._hide_label(self.nodes[key])
             pool = [k for k, n in self.nodes.items() if n["kind"] != "learned"]
-            self.label_cycle = random.sample(pool, min(4, len(pool)))
+            self.label_cycle = random.sample(pool, min(2 if self.compact else 4, len(pool)))
             for key in self.label_cycle:
                 self._show_label(self.nodes[key])
             self._restack()
@@ -1115,3 +1160,53 @@ class BrainView:
         finally:
             if self.on_close:
                 self.on_close()
+
+
+class BrainHud(tk.Frame):
+    """Гол цонхны HUD-ын оронд: жижиг неон тархи. set_state() нь HudCanvas-тай адил."""
+
+    def __init__(self, master, skills=(), height=330, on_open=None, **kw):
+        super().__init__(master, bg="#030610", height=height, **kw)
+        self.pack_propagate(False)
+        self.height = height
+        self.skills = list(skills)
+        self.on_open = on_open
+        self.view = None
+        self.state = "idle"
+        self._width = 0
+        self._pending = None
+        self.bind("<Configure>", self._configure)
+
+    def _configure(self, e):
+        if abs(e.width - self._width) > 30 and e.width > 200:
+            if self._pending:
+                self.after_cancel(self._pending)
+            self._pending = self.after(250, lambda w=e.width: self._build(w))
+
+    def _build(self, width):
+        self._pending = None
+        self._width = width
+        if self.view is not None:
+            self.view.stop()
+        self.view = NeonBrain(self, self.skills, width, self.height, on_toggle=self.on_open, compact=True)
+        self.view.set_state(self.state)
+
+    def set_state(self, state):
+        self.state = state
+        if self.view is not None:
+            self.view.set_state(state)
+
+    def flash(self, key):
+        if self.view is not None:
+            self.view.flash(key)
+
+    def add_skill(self, meta, animate=True):
+        if not any(m.get("slug") == meta.get("slug") for m in self.skills):
+            self.skills.append(meta)
+        if self.view is not None:
+            self.view.add_skill(meta, animate)
+
+    def remove_skill(self, slug):
+        self.skills = [m for m in self.skills if m.get("slug") != slug]
+        if self.view is not None:
+            self.view.remove_skill(slug)

@@ -30,7 +30,7 @@ from datetime import datetime, timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "13.3"
+APP_VERSION = "13.4"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -60,6 +60,7 @@ DEFAULT_CONFIG = {
     "update_repo": "dreamcontent083-creator/jarvis",
     "auto_update_check": True,
     "tts_voice": "mn-MN-YesuiNeural",
+    "hud_style": "brain",  # "brain" = неон тархи, "rings" = хуучин дугуй HUD
     "tts_rate": 0,
     "start_minimized": False,
     "confirm_file_send": True,
@@ -634,7 +635,17 @@ class JarvisApp:
         right.pack(side="right", fill="both", expand=True)
         tk.Label(right, text="JARVIS CONSOLE", fg="#54d8ff", bg="#0b2030",
                  font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=14, pady=(14, 8))
-        self.hud = HudCanvas(right, height=330)
+        self.hud = None
+        if CONFIG.get("hud_style", "brain") == "brain":
+            try:
+                from PIL import ImageTk  # noqa: F401  (неон тархи Pillow-оор зурагдана)
+                import jarvis_brain
+                self.hud = jarvis_brain.BrainHud(right, self.skills.all(), height=330, on_open=self.open_brain)
+            except Exception as e:
+                log(f"Brain HUD unavailable, using rings: {e}")
+                self.hud = None
+        if self.hud is None:
+            self.hud = HudCanvas(right, height=330)
         self.hud.pack(fill="x", padx=12, pady=(0, 10))
         self.console = tk.Text(right, bg="#06131e", fg="#c6e8f3", insertbackground="white",
                                font=("Consolas", 10), relief="flat", wrap="word",
@@ -1374,8 +1385,14 @@ class JarvisApp:
             setattr(self, name, wrapped)
 
     def brain_flash(self, key):
-        if self.brain is not None:
-            self.ui(lambda: self.brain and self.brain.flash(key))
+        def do():
+            for view in (self.brain, getattr(self, "hud", None)):
+                if view is not None and hasattr(view, "flash"):
+                    view.flash(key)
+        self.ui(do)
+
+    def _brain_views(self):
+        return [v for v in (self.brain, getattr(self, "hud", None)) if v is not None and hasattr(v, "add_skill")]
 
     def open_brain(self):
         def build():
@@ -2206,8 +2223,7 @@ class JarvisApp:
             self.reply("За, энэ чадварыг хадгалсангүй.")
             return None
         meta = self.skills.save(meta, code, approved=True)
-        if self.brain is not None:
-            self.ui(lambda m=dict(meta): self.brain and self.brain.add_skill(m))
+        self.ui(lambda m=dict(meta): [v.add_skill(m) for v in self._brain_views()])
         return meta
 
     def learn_skill(self, command, what=None):
@@ -2270,8 +2286,7 @@ class JarvisApp:
             return
         if self.ask_yes_no("JARVIS - Чадвар устгах", f"\"{sk.get('title')}\" чадварыг бүр мөсөн устгах уу?"):
             self.skills.delete(sk["slug"])
-            if self.brain is not None:
-                self.ui(lambda s=sk["slug"]: self.brain and self.brain.remove_skill(s))
+            self.ui(lambda s=sk["slug"]: [v.remove_skill(s) for v in self._brain_views()])
             self.reply(f"\"{sk.get('title')}\" чадварыг устгалаа.")
         else:
             self.reply("Устгасангүй.")
