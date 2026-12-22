@@ -280,7 +280,7 @@ class Speaker:
                 self.edge_ok = False
         return self.edge_ok
 
-    def speak(self, text, mn_voice="mn-MN-YesuiNeural", rate=0, teacher=False, engine="edge"):
+    def speak(self, text, mn_voice="mn-MN-YesuiNeural", rate=0, teacher=False, engine="edge", pitch=0):
         """Блоклох функц: уншиж дуустал хүлээнэ."""
         text = clean_for_speech(text, teacher)
         if not text:
@@ -288,14 +288,14 @@ class Speaker:
         with self.lock:
             if engine == "edge" and self._has_edge():
                 try:
-                    self._speak_edge(text, mn_voice, rate, teacher)
+                    self._speak_edge(text, mn_voice, rate, teacher, pitch)
                     return
                 except Exception as e:
                     self.log(f"edge-tts error, fallback to Windows voice: {type(e).__name__}: {e}")
             self._speak_sapi(text, rate)
 
     # ---------- Edge онлайн хоолой ----------
-    def _speak_edge(self, text, mn_voice, rate, teacher):
+    def _speak_edge(self, text, mn_voice, rate, teacher, pitch=0):
         import edge_tts
         en_voice = EN_VOICES.get(mn_voice, "en-US-AvaNeural")
         files = []
@@ -304,7 +304,7 @@ class Speaker:
             r = rate - (15 if (teacher and lang == "en") else 0)  # багш англи үгийг удаан, тод хэлнэ
             self._n += 1
             path = os.path.join(tempfile.gettempdir(), f"jarvis_tts_{os.getpid()}_{self._n}.mp3")
-            comm = edge_tts.Communicate(seg, voice, rate=f"{r:+d}%")
+            comm = edge_tts.Communicate(seg, voice, rate=f"{r:+d}%", pitch=f"{int(pitch):+d}Hz")
             asyncio.run(comm.save(path))
             files.append(path)
         for path in files:

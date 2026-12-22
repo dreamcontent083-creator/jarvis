@@ -30,7 +30,7 @@ from datetime import datetime, timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "13.1"
+APP_VERSION = "13.2"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -121,6 +121,13 @@ HOMEWORK_PROMPT = (
     "accept close synonyms as correct. Speak in simple, warm "
     "Mongolian Cyrillic suitable for a child, short replies (2-5 sentences) because they are read aloud, no Markdown."
 )
+KITI_PROMPT = (
+    "Your name is Kiti (Кити). A child gave you this name and a child is talking to you now. You are the child's "
+    "cheerful friend and teacher: playful, kind, encouraging, always simple everyday Mongolian words a small child "
+    "understands, very short sentences. You play games (word guessing, riddles, counting), tell short stories, "
+    "and teach. Never talk about files, programs, settings or the computer; if the child asks for such things, "
+    "kindly say a grown-up can do that by calling Jarvis. Never share anything scary or unsuitable for children. "
+) + HOMEWORK_PROMPT
 ASSISTANT_PROMPT = (
     "You are JARVIS, the user's personal assistant on their Windows PC: warm, friendly, witty and conversational, "
     "like a helpful friend. Talk naturally, keep replies short (1-4 sentences) because they are read aloud, and "
@@ -525,6 +532,7 @@ class JarvisApp:
         self.file_candidates = []  # сүүлд олдсон файлууд ("2-р файлыг унш")
         self.last_found = None  # сүүлд хайж олсон файл/хавтас
         self.skills = jarvis_skills.SkillManager(DATA_DIR)  # сурсан чадварууд (data/skills)
+        self.persona = "jarvis"  # "kiti" = хүүхэд ярьж байна (багш, найз), "jarvis" = том хүн
         self.game = None  # үг таах тоглоом (jarvis_games.WordGuess)
         self.brain = None  # "Тархи" цонх (jarvis_brain.BrainView)
         self._wire_brain()
@@ -609,8 +617,10 @@ class JarvisApp:
             ("🖥  Программ нээх", self.open_program_dialog),
             ("⚙  Тохиргоо", self.settings),
         ]
+        safe = (self.start_voice, self.minimize_to_tray, self.open_brain)
         for label, command in buttons:
-            ttk.Button(left, text=label, command=command).pack(fill="x", padx=12, pady=5)
+            ttk.Button(left, text=label, command=command if command in safe else self.adult_only(command)).pack(
+                fill="x", padx=12, pady=5)
         self.kids_button = ttk.Button(left, text="🧒  Хүүхдийн багш", command=self.toggle_kids)
         self.kids_button.pack(fill="x", padx=12, pady=5)
         self.wake_button = ttk.Button(left, text="", command=self.toggle_wake)
@@ -678,8 +688,10 @@ class JarvisApp:
                     self.ui(lambda: self.set_hud("speaking"))
                     voice = CONFIG.get("tts_voice", "mn-MN-YesuiNeural")
                     self.speaker.speak(text, mn_voice=voice if voice != "windows" else "mn-MN-YesuiNeural",
-                                       rate=int(CONFIG.get("tts_rate", 0)), teacher=self.mode in ("tutor", "homework"),
-                                       engine="sapi" if voice == "windows" else "edge")
+                                       rate=int(CONFIG.get("tts_rate", 0)) + (6 if self.persona == "kiti" else 0),
+                                       teacher=self.mode in ("tutor", "homework"),
+                                       engine="sapi" if voice == "windows" else "edge",
+                                       pitch=18 if self.persona == "kiti" else 0)
             except Exception as e:
                 log(f"TTS error: {e}")
             finally:
@@ -689,7 +701,7 @@ class JarvisApp:
         threading.Thread(target=run, daemon=True).start()
 
     def reply(self, text, speak=None):
-        self._append("JARVIS: " + text)
+        self._append(("KITI: " if self.persona == "kiti" else "JARVIS: ") + text)
         if self.overlay is not None:
             self.ui(lambda: self.overlay.set_text(text) if self.overlay.visible() else None)
         self._speak(text if speak is None else speak)
@@ -726,6 +738,8 @@ class JarvisApp:
         if self.overlay:
             self.overlay.hud.set_state(state)
         text, color = self.STATUS_TEXT.get(state, self.STATUS_TEXT["idle"])
+        if getattr(self, "persona", "jarvis") == "kiti" and state == "idle":
+            text, color = self.KITI_THEME
         self.status_label.config(text=text, fg=color)
         if state == "idle":
             self._overlay_maybe_hide()
@@ -785,7 +799,8 @@ class JarvisApp:
         self.tray.run_detached()
 
     # ---------- Дуу: нэг микрофон, гурван горим (сэрээх үг / команд / Word-д бичүүлэх) ----------
-    WAKE_RE = re.compile(r"(джарвис|жарвис|жарвиз|жаарвис|жарвас|жарбис|жавис|дарвис|jarvis|jarvys|jarwis|jervis|zharvis|harvis)",
+    WAKE_RE = re.compile(r"(джарвис|жарвис|жарвиз|жаарвис|жарвас|жарбис|жавис|дарвис|jarvis|jarvys|jarwis|jervis|zharvis|harvis|"
+                         r"китти|кити|кити|кетти|кити|китэ|kitti|kitty|kiti|kity|keti|ketti|kiddy)",
                          re.IGNORECASE)
 
     def wake_active(self):
@@ -919,13 +934,18 @@ class JarvisApp:
         rest = text[m.end():].strip(" ,.!?-")
         self.ui(self.show_overlay)
         self._append("VOICE: " + text)
+        name = "kiti" if self.KITI_RE.match(m.group(1)) else "jarvis"
         if len(rest) >= 2:
-            threading.Thread(target=self.handle_command, args=(rest,), daemon=True).start()
+            threading.Thread(target=self.handle_command, args=(f"{name} {rest}",), daemon=True).start()
         else:
+            changed = self.set_persona(name)
             self.command_pending = True
             self.command_deadline = time.time() + 10
             self.ui(lambda: self.set_hud("listening"))
-            self.reply("Тийм ээ, сонсож байна.")
+            if name == "kiti":
+                self.reply("Сайн уу, найз минь! Кити сонсож байна. Юу хийх вэ?" if changed else "Кити сонсож байна!")
+            else:
+                self.reply("Тийм ээ, сонсож байна." if not changed else "Жарвис байна. Тийм ээ, сонсож байна.")
 
     # ---------- Word-д дуугаар бичүүлэх ----------
     DICTATION_STOP = ["зогс", "бичиж дуус", "бичээд дуус", "дуусгая", "дууслаа", "болсон", "болно оо",
@@ -1373,9 +1393,67 @@ class JarvisApp:
             self.brain = jarvis_brain.BrainView(self.root, self.skills.all(), on_close=closed)
         self.ui(build)
 
+    # ---------- Кити (хүүхэд) / Жарвис (том хүн) ----------
+    # Зөвхөн өгүүлбэрийн эхэнд (эсвэл "сайн уу"-ны дараа) дуудсан нэрийг тооцно: "jarvis gsn folder" хавтасны нэр хэвээр
+    _NAME_LEAD = r"^\s*(?:(?:сайн\s+уу|sain\s+uu|hi|hello|hey|хөөе|хүүе|huuye)[\s,!]+)?"
+    KITI_RE = re.compile(_NAME_LEAD + r"(китти|кити|кетти|китэ|kitti|kitty|kiti|kity|keti|ketti|kiddy)(?!\w)",
+                         re.IGNORECASE)
+    JARVIS_NAME_RE = re.compile(_NAME_LEAD + r"(джарвис|жарвис|жарвиз|жаарвис|жарвас|жарбис|jarvis|jarvys|jarwis|jervis|zharvis)"
+                                r"(?!\w)(?!\s+(?:gsn|гэсэн|gesen|folder|хавтас|havtas|project|төсөл))", re.IGNORECASE)
+    KITI_THEME = ("● KITI ONLINE", "#ff8fd0")
+
+    def set_persona(self, name):
+        """Нэрээр нь дуудахад горим солигдоно. Өөрчлөгдсөн бол True."""
+        if name == self.persona:
+            return False
+        self.persona = name
+        self.history = []
+        self.game = None
+        if name == "kiti":
+            self.mode = "homework"
+        elif self.mode == "homework":
+            self.mode = "chat"
+
+        def ui():
+            try:
+                self.root.title("KITI - найз, багш" if name == "kiti" else APP_NAME)
+                self._refresh_kids_button()
+                self.set_hud("idle")
+            except Exception:
+                pass
+        self.ui(ui)
+        return True
+
+    def adult_only(self, fn):
+        """Кити горимд файл, программ, тохиргооны товчнууд ажиллахгүй."""
+        def wrapped(*a, **kw):
+            if self.persona == "kiti":
+                self.reply("Энэ товчийг томчууд ашигладаг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно шүү.")
+                return None
+            return fn(*a, **kw)
+        return wrapped
+
     def _handle_command(self, command):
         command = self.normalize_slang(command.strip())
+        # Нэрээр дуудсан бол горимоо солиод нэрийг хасна
+        mk, mj = self.KITI_RE.search(command), self.JARVIS_NAME_RE.search(command)
+        if mk or mj:
+            name = "kiti" if mk else "jarvis"
+            m = mk or mj
+            changed = self.set_persona(name)
+            rest = command[m.end():].strip(" ,.!?-")
+            if len(rest) < 2:
+                if name == "kiti":
+                    self.reply("Сайн уу, найз минь! Би Кити. Хамтдаа тоглох уу, хичээл хийх үү?" if changed
+                               else "Кити энд байна! Юу хийх вэ?")
+                else:
+                    self.reply("Жарвис байна. Танд юугаар туслах вэ?" if changed else "Тийм ээ, сонсож байна.")
+                return
+            command = rest
         c = command.lower().strip()
+        if self.persona == "kiti":
+            self._kiti_command(command, c)
+            return
         if self._has(c, self.BRAIN_WORDS) and (len(re.findall(r"\w+", c)) <= 2 or self._has(c, self.BRAIN_SHOW)):
             self.open_brain()
             self.reply("Миний тархи. Цэг бүр нэг чадвар: ногоон нь суурь чадвар, шар нь сурсан чадвар, "
@@ -1754,7 +1832,30 @@ class JarvisApp:
         self.run_action(command, m.group(1).lower(), (m.group(2) or "").strip().strip("\"'«»"),
                         (m.group(3) or "any").strip().lower())
 
+    def _kiti_command(self, command, c):
+        """Хүүхэд: зөвхөн тоглоом, цаг, ярилцах, хичээл. Файл, программ, чадвар сурах, код, тохиргоо байхгүй."""
+        has = lambda kws: self._has(c, kws)
+        if self.game is not None:
+            text, cont = self.game.answer(c, has)
+            if not cont:
+                self.game = None
+            if text:
+                self.reply(text)
+                return
+        if has(jarvis_games.START_WORDS):
+            self.game = jarvis_games.WordGuess()
+            self.reply(self.game.new_round())
+            return
+        if has(["цаг хэд", "tsag hed", "tsag heden"]):
+            now = datetime.now()
+            self.reply(f"Одоо {now.hour} цаг {now.minute} минут болж байна.")
+            return
+        self.chat_reply(command)
+
     def run_action(self, command, action, name, typ):
+        if self.persona == "kiti":
+            self.reply("Үүнийг томчууд хийдэг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно.")
+            return
         log(f"AI action: {action} name={name!r} type={typ!r}")
         if action == "learn":
             self.learn_skill(command, name)
@@ -3005,7 +3106,9 @@ class JarvisApp:
                     "үнэгүй) эсвэл NVIDIA API түлхүүрээ оруулна уу. Файл хайх, програм нээх зэрэг командууд API-гүйгээр ажиллана.")
         if chat and system is None:
             system = {"tutor": TUTOR_PROMPT, "homework": HOMEWORK_PROMPT}.get(self.mode, ASSISTANT_PROMPT)
-            if self.mode == "chat":
+            if self.persona == "kiti":
+                system = KITI_PROMPT
+            if self.mode == "chat" and self.persona != "kiti":
                 system += ACTION_PROMPT
                 learned = self.skills.all()
                 if learned:
