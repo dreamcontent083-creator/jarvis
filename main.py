@@ -26,6 +26,7 @@ import jarvis_screen
 import jarvis_fileops
 import jarvis_paint
 import jarvis_officeedit
+import jarvis_image
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -37,7 +38,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "15.3"
+APP_VERSION = "15.4"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -176,6 +177,11 @@ NO_LIVE_DATA_RULE = (
     " You have NO live internet data. NEVER state current or today's prices, exchange rates, gold/stock/crypto "
     "quotes, weather, scores or other live figures from memory, and never invent numbers. If the user wants live "
     "data, say honestly that you cannot see it now and offer to open a web search."
+    " HONESTY: in this chat you only TALK — you cannot see the screen or work inside Photoshop, Paint, Word or other "
+    "programs by yourself. NEVER say you are doing, have done or will finish a task (editing, fixing, drawing, "
+    "improving, 'болчихлоо', 'янзалж байна') unless JARVIS really ran it and reported the result. If you cannot do it, "
+    "say so plainly and tell the user the exact JARVIS command that can (e.g. 'photoshop deer zurgaa saijruul', "
+    "'paint deer ... zur', 'excel deer ...', 'Save tovch dar')."
 )
 
 ASSISTANT_PROMPT = (
@@ -192,7 +198,7 @@ ASSISTANT_PROMPT = (
     "Do not use Markdown, lists or emojis in chat replies. "
     "Things JARVIS can do on this PC when the user gives a command (not a question): open Notepad, Calculator, Paint, "
     "File Explorer, Chrome, Blender, AutoCAD, SketchUp, Photoshop; search the web on Google; find and open files and "
-    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
+    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
     "script. If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
@@ -1892,6 +1898,12 @@ class JarvisApp:
         if has(jarvis_paint.PAINT_WORDS) and has(jarvis_paint.DRAW_WORDS) and not self._is_capability_question(c):
             threading.Thread(target=self.paint_draw, args=(command,), daemon=True).start()
             return
+        if has(jarvis_image.WORDS_FIX) and (has(jarvis_image.WORDS_PS) or re.search(
+                r"(?i)\.(png|jpe?g|bmp|tiff?|webp|gif)\b", command) or has(["лого", "logo", "зураг", "zurag", "zurgaa",
+                                                                            "зургаа", "zurgiig", "зургийг"])) \
+                and not has(["paint", "пэйнт"]) and not self._is_capability_question(c):
+            threading.Thread(target=self.image_enhance, args=(command,), daemon=True).start()
+            return
         m_py = self.PY_RUN_RE.search(command)
         if m_py and not self._is_capability_question(c):
             threading.Thread(target=self.python_run, args=(m_py.group("n").strip(), bool(self._has(c, self.PY_FIX))),
@@ -2191,11 +2203,25 @@ class JarvisApp:
                     "video": (".mp4", ".mkv", ".avi", ".mov"), "music": (".mp3", ".wav", ".m4a", ".flac"),
                     "code": tuple(jarvis_files.TEXT_EXT)}
 
+    FAKE_DONE_RE = re.compile(
+        r"(?i)(засаж|янзалж|зурж|сайжруулж|өөрчилж|ажиллаад|хийгээд|бүтээж|засварлаж)\s+(л\s+)?(байна|сууж)|"
+        r"болчихлоо|янзалчихна|засчихлаа|засчихна|хийчихлээ|хийчихнэ|сайжруулчихлаа|сайжруулчихна|янзаллаа|"
+        r"засварлалаа|удахгүй харуулна|удахгүй харуулах|бараг болчихлоо|i'?m (now )?(editing|fixing|working on)|"
+        r"i('ve| have) (edited|fixed|improved|finished)")
+
     def chat_reply(self, command):
         self.ui(lambda: self.set_hud("thinking"))
         answer = self.ask_ai(command, chat=True)
         self.ui(lambda: self.set_hud("idle"))
         m = self.ACTION_RE.search(answer or "")
+        if not m and self.FAKE_DONE_RE.search(answer or ""):
+            # AI ажил хийсэн мэт худлаа хэлэв: JARVIS юу ч гүйцэтгээгүй тул үнэнийг хэлнэ
+            log(f"fake-done reply replaced: {answer[:200]}")
+            answer = ("Уучлаарай, би үүнийг одоогоор хийгээгүй, юу ч өөрчлөгдөөгүй. Чат дотроос би програм дээр өөрөө "
+                      "ажиллаж чадахгүй. Жишээ нь \"photoshop deer zurgaa saijruul\", \"paint deer ... zur\", "
+                      "\"excel deer ...\" эсвэл \"Save tovch dar\" гэх мэт командаар хийлгэж болно.")
+            if self.history and self.history[-1].get("role") == "assistant":
+                self.history[-1]["content"] = answer
         if not m:
             if self.mode == "chat" and self._has((answer or "").lower(), self.CANT_WORDS):
                 self.note_gap("cant_do", (answer or "")[:300], command)
@@ -2808,6 +2834,61 @@ class JarvisApp:
             self.reply(f"{label} дээрх өөрчлөлтийг буцаалаа.{note}")
         except Exception as e:
             self.reply(f"Буцааж чадсангүй: {e}")
+
+    def image_enhance(self, command):
+        """Photoshop-д нээлттэй эсвэл нэрлэсэн зургийг сайжруулж ШИНЭ файл болгоно (эхэд нь хүрэхгүй)."""
+        c = command.lower()
+        logo = self._has(c, ["лого", "logo"])
+        path, ps = None, None
+        m = re.search(r"(?i)([\w\-. ()]+\.(?:png|jpe?g|bmp|tiff?|webp|gif))\b", command)
+        if m:
+            _, files = self._scan(m.group(1), limit=20, time_limit=30)
+            files = [f for f in files if f.lower().endswith(jarvis_image.IMG_EXT)]
+            if files:
+                files.sort(key=lambda x: self._match_score(m.group(1), x), reverse=True)
+                path = files[0]
+        if path is None and os.name == "nt":
+            try:
+                path, ps = self._get_office().call(jarvis_image.active_photoshop_file)
+            except Exception as e:
+                log(f"photoshop COM: {e}")
+                if self._has(c, jarvis_image.WORDS_PS):
+                    self.reply("Photoshop-той холбогдож чадсангүй. Зургийн файлын нэрийг хэлээрэй, жишээ нь "
+                               "\"logo.png-г сайжруул\".")
+                    return
+            if path is None and ps is not None:
+                self.reply("Photoshop дээрх зураг хадгалагдаагүй байна. Эхлээд Ctrl+S-ээр хадгалаад дахин хэлээрэй.")
+                return
+        if path is None:
+            self.reply("Ямар зургийг сайжруулах вэ? Photoshop дээр зургаа нээгээд хадгалсан байх эсвэл файлын нэрийг "
+                       "хэлээрэй, жишээ нь \"logo.png-г сайжруул\".")
+            return
+        if path.lower().endswith(".psd"):
+            self.reply("PSD давхаргатай файлыг би шууд засахгүй. Photoshop-оос PNG болгож хадгалаад (File → Export) "
+                       "дахин хэлээрэй.")
+            return
+        self.reply(f"\"{os.path.basename(path)}\" зургийг сайжруулж байна...")
+        try:
+            out, steps = jarvis_image.enhance(path, logo=logo)
+        except Exception as e:
+            log(f"image enhance: {e!r}")
+            self.reply(f"Зургийг сайжруулж чадсангүй: {e}")
+            return
+        opened = ""
+        if ps is not None:
+            try:
+                self._get_office().call(lambda: ps.Open(out))
+                opened = " Photoshop-д нээлээ."
+            except Exception as e:
+                log(f"photoshop open: {e}")
+        if not opened:
+            try:
+                os.startfile(out)
+            except Exception:
+                pass
+        self.last_found = out
+        self.reply(f"Боллоо: {', '.join(steps)}. Эх зураг хэвээрээ, шинэ хуулбар: {out}.{opened} "
+                   "Лого бол цэвэр вектор болгох, дизайныг өөрчлөх зэргийг би хийж чадахгүй.")
 
     def paint_draw(self, command):
         """'paint deer ... zur': AI хэлбэр/өнгө өгнө → шалгаад PNG → шинэ файлаар Paint-д нээнэ."""
