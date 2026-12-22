@@ -53,22 +53,55 @@ def mn_number(n, attributive=False):
 
 
 _FRACTION = {1: "аравны", 2: "зууны", 3: "мянганы"}
+# Тоо + нэгж: 27.4°C → "хорин долоо аравны дөрвөн цельсийн градус" (нэгжийн өмнө тоо "дөрвөн" хэлбэртэй)
+_UNITS = [
+    (r"°\s?C|℃|º\s?C", "цельсийн градус"), (r"°\s?F|℉", "фаренгейтийн градус"), (r"°|º", "градус"),
+    (r"km/h|км/ц(?:аг)?|км/h", "километр цагт"), (r"m/s|м/с(?:ек)?", "метр секундэд"),
+    (r"мм\.?\s?м\.?у\.?б\.?|mmHg", "мөнгөн усны баганын миллиметр"), (r"hPa|гПа", "гектопаскаль"),
+    (r"%", "хувь"), (r"mm|мм", "миллиметр"), (r"cm|см", "сантиметр"), (r"km|км", "километр"),
+    (r"kg|кг", "килограмм"), (r"ml|мл", "миллилитр"), (r"гр|g", "грамм"), (r"м|m", "метр"),
+    (r"₮|төг\.?", "төгрөг"), (r"\$|USD", "доллар"), (r"€|EUR", "евро"),
+]
+_UNIT_RE = re.compile(r"(?<![\w.,:/])([-−–]|минус\s|хасах\s|\+)?(\d{1,12})(?:[.,](\d{1,3}))?\s?(" +
+                      "|".join(f"(?:{u})" for u, _ in _UNITS) + r")(?![\wа-яёөү])", re.I)
+_PREFIX_MONEY = re.compile(r"(?<![\w])([$€₮])\s?(\d{1,12})(?:[.,](\d{1,2}))?(?![\w.,]*\d)")
 # 19.4 / 19,45 / -3.5 гэх мэт. Хувилбар (v12.2, 1.2.3), огноо (2026.12.22), IP, цаг (19:40)-д хүрэхгүй.
 _DECIMAL = re.compile(r"(?<![\w.,:/\-])(-?)(\d{1,12})([.,])(\d{1,3})(?![\w.,:/]*\d)(?![\w])")
+# Тооны араас эдгээр үг орвол эцсийн хэлбэр (дөрөв байна), бусад нэр үгийн өмнө холбох хэлбэр (дөрвөн оноо)
+_FINAL_NEXT = {"байна", "байв", "байсан", "байгаа", "болно", "болсон", "болох", "болж", "болов", "юм", "вэ", "бэ", "гэж",
+               "гэсэн", "гэдэг", "ба", "болон", "хүртэл", "хүрсэн", "хүрнэ", "орчим", "гаруй", "шахам", "дээр", "доор",
+               "орно", "гарна", "буюу", "нь", "л", "ч", "биш", "хүрэхгүй", "хүртлээ"}
+
+
+def _unit_word(sym):
+    for pattern, word in _UNITS:
+        if re.fullmatch(pattern, sym, re.I):
+            return word
+    return sym
+
+
+def _say_number(sign, whole, frac, attributive):
+    neg = "хасах " if sign and sign.strip() in ("-", "−", "–", "минус", "хасах") else ""
+    if frac is not None and int(frac) != 0:
+        words = mn_number(whole) + " " + _FRACTION[len(frac)] + " " + mn_number(int(frac), attributive)
+    else:
+        words = mn_number(whole, attributive)  # 27.0 → хорин долоон
+    return neg + words
 
 
 def speak_numbers_mn(text):
-    """Аравтын бутархайг монголоор уншигдах үг болгоно (зөвхөн дуунд)."""
-    t = re.sub(r"(\d)\s*%", r"\1 хувь", text)
+    """Тоо, нэгжийг монголоор уншигдах үг болгоно (зөвхөн дуунд)."""
+    t = _PREFIX_MONEY.sub(lambda m: _say_number("", m.group(2), m.group(3), True) + " " + _unit_word(m.group(1)), text)
+    t = _UNIT_RE.sub(lambda m: _say_number(m.group(1), m.group(2), m.group(3), True) + " " + _unit_word(m.group(4)), t)
 
     def repl(m):
         sign, whole, sep, frac = m.groups()
         if sep == "," and len(frac) == 3:
             return m.group(0).replace(",", "")  # 1,000 = мянганы тусгаарлагч
-        words = mn_number(whole) + " " + _FRACTION[len(frac)] + " " + mn_number(int(frac))
-        return ("хасах " if sign else "") + words
+        nxt = re.match(r"\s+([а-яёөүА-ЯЁӨҮ]+)", t[m.end():])
+        attributive = bool(nxt) and nxt.group(1).lower() not in _FINAL_NEXT
+        return _say_number(sign, whole, frac, attributive)
     return _DECIMAL.sub(repl, t)
-
 
 def clean_for_speech(text, teacher=False):
     """Markdown, emoji болон багшийн горимд англи үгийн араас бичсэн кирилл дуудлагыг (хэлоу) хасна."""
