@@ -1,0 +1,4 @@
+# Windows scripts: keep CRLF bytes exactly as committed (cmd.exe misreads LF-only .bat)
+*.bat -text
+*.cmd -text
+*.vbs -text

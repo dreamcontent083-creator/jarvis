@@ -32,7 +32,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "14.4"
+APP_VERSION = "14.5"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -972,7 +972,9 @@ class JarvisApp:
                     conn, _ = srv.accept()
                     with conn:
                         msg = conn.recv(16)
-                        conn.sendall(b"ok")
+                        if self._closing:
+                            return  # хаагдаж байгаа JARVIS "ok" гэж хариулахгүй: шинэ нь өөрөө асна
+                        conn.sendall(f"ok2 {APP_VERSION} {os.getpid()}".encode())
                     if msg.startswith(b"show"):
                         self.ui(self.show_main)
                 except OSError:
@@ -1496,17 +1498,26 @@ class JarvisApp:
             self.reply(f"Шинэчлэлт амжилтгүй боллоо: {e}")
             return
         self.reply(f"v{info['version']} суулаа. JARVIS дахин асна.")
+        startup_log(f"update v{APP_VERSION} -> v{info['version']} installed; restarting")
         time.sleep(3)
-        bat = BASE_DIR / "run_jarvis.bat"
-        try:
-            if bat.exists():
-                os.startfile(str(bat))
-        finally:
-            self.ui(self.quit_app)
+        # Шинэ JARVIS-ийг энэ процесс бүрэн хаагдсаны ДАРАА асаана (__main__ доторх restart_after_exit)
+        self.restart_after_exit = "auto"
+        self.ui(self.quit_app)
 
     def quit_app(self):
+        if getattr(self, "restart_after_exit", None) == "auto":
+            try:
+                self.restart_after_exit = "hidden" if self.root.state() == "withdrawn" else "visible"
+            except tk.TclError:
+                self.restart_after_exit = "visible"
         self._closing = True
         self.dictating = False
+        srv = getattr(self, "instance_srv", None)
+        if srv is not None:
+            try:
+                srv.close()  # портыг шууд чөлөөлнө
+            except OSError:
+                pass
         if self.tray is not None:
             try:
                 self.tray.stop()
@@ -4098,28 +4109,72 @@ def startup_log(message):
 INSTANCE_PORT = 47653
 
 
+def _just_updated():
+    """Шинэчлэлт дөнгөж суугаад (2 минутын дотор) дахин асаж байна уу."""
+    m = DATA_DIR / getattr(jarvis_update, "MARKER", "update_pending.json")
+    try:
+        return m.exists() and time.time() - m.stat().st_mtime < 120
+    except OSError:
+        return False
+
+
+def restart_jarvis(mode):
+    """Шинэчлэлтийн дараа JARVIS-ийг дахин асаана. Launcher энэ процесс дуустал хүлээж, шинэ сан суулгаад асаана."""
+    starter = BASE_DIR / "jarvis_start.pyw"
+    py = Path(sys.executable)
+    pyw = py.with_name("pythonw.exe") if py.name.lower() == "python.exe" else py
+    if not pyw.exists():
+        pyw = py
+    try:
+        if starter.exists() and not getattr(sys, "frozen", False):
+            args = [str(pyw), str(starter), "--wait-pid", str(os.getpid())]
+            if mode == "visible":
+                args.append("--visible")
+            flags = 0x00000008 | 0x00000200 if os.name == "nt" else 0  # DETACHED_PROCESS | NEW_PROCESS_GROUP
+            subprocess.Popen(args, cwd=str(BASE_DIR), creationflags=flags, close_fds=True)
+            startup_log(f"restart launcher started ({mode})")
+            return
+        bat = BASE_DIR / "run_jarvis.bat"
+        if bat.exists():
+            os.startfile(str(bat))
+            startup_log("restart via run_jarvis.bat")
+    except Exception as e:
+        startup_log(f"restart failed: {e!r}")
+
+
 def claim_single_instance(hidden):
     """Анхны JARVIS бол сонсох socket буцаана. Аль хэдийн ажиллаж байвал түүнийг харуулахыг хүсээд None."""
     import socket
-    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        srv.bind(("127.0.0.1", INSTANCE_PORT))
-        srv.listen(2)
-        return srv
-    except OSError:
-        srv.close()
+    after_update = _just_updated()
+    for i in range(20 if after_update else 1):  # шинэчлэлтийн дараа хуучин JARVIS хаагдтал 20 с хүлээнэ
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        if os.name != "nt":
+            srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            # Гараар дахин асаасан бол ажиллаж байгаа JARVIS-ийг үргэлж харуулна (нуугдмал асалт ч гэсэн)
-            with socket.create_connection(("127.0.0.1", INSTANCE_PORT), timeout=3) as c:
-                c.sendall(b"show")
-                c.settimeout(4)
-                ack = c.recv(8)
-            if ack.startswith(b"ok"):
-                return None
+            srv.bind(("127.0.0.1", INSTANCE_PORT))
+            srv.listen(2)
+            if i:
+                startup_log(f"instance port free after {i}s")
+            return srv
+        except OSError:
+            srv.close()
+            if after_update:
+                time.sleep(1)
+    try:
+        # Гараар дахин асаасан бол ажиллаж байгаа JARVIS-ийг үргэлж харуулна (нуугдмал асалт ч гэсэн)
+        with socket.create_connection(("127.0.0.1", INSTANCE_PORT), timeout=3) as c:
+            c.sendall(b"show")
+            c.settimeout(4)
+            ack = c.recv(8)
+        if ack.startswith(b"ok2") or (ack.startswith(b"ok") and not after_update):
+            return None
+        if ack.startswith(b"ok"):
+            startup_log("old JARVIS still holds the port after update; starting anyway")
+        else:
             startup_log("running JARVIS did not answer; starting a new one")
-        except OSError as e:
-            startup_log(f"instance port busy but no answer ({e}); starting a new one")
-        return "unknown"  # хуучин JARVIS гацсан эсвэл порт өөр программынх: ердийнхөөрөө асаана
+    except OSError as e:
+        startup_log(f"instance port busy but no answer ({e}); starting a new one")
+    return "unknown"  # хуучин JARVIS гацсан эсвэл порт өөр программынх: ердийнхөөрөө асаана
 
 
 AUTOSTART_NAME = "JARVIS"
@@ -4226,7 +4281,27 @@ if __name__ == "__main__":
         root.withdraw()  # цонх огт харагдахгүй, шууд tray-д
     app = JarvisApp(root, hidden=HIDDEN)
     if instance != "unknown":
+        app.instance_srv = instance
         app.listen_instances(instance)
+    else:
+        def _reclaim():  # хуучин JARVIS хаагдмагц портыг авч, дараагийн давхар асалтыг энэ цонх руу чиглүүлнэ
+            import socket
+            while not app._closing:
+                time.sleep(5)
+                srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                if os.name != "nt":
+                    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                try:
+                    srv.bind(("127.0.0.1", INSTANCE_PORT))
+                    srv.listen(2)
+                except OSError:
+                    srv.close()
+                    continue
+                app.instance_srv = srv
+                app.listen_instances(srv)
+                startup_log("instance port reclaimed")
+                return
+        threading.Thread(target=_reclaim, daemon=True).start()
     try:  # хуучин (VBScript) бүртгэлийг шинэ, найдвартай тушаалаар өөрөө солино
         reg, _allowed, right = autostart_status()
         if reg and not right:
@@ -4238,4 +4313,15 @@ if __name__ == "__main__":
         root.after(300, app.minimize_to_tray)
         root.after(5000, lambda: startup_log("running in tray" + ("" if app.tray else " (tray icon unavailable)")))
     root.after(3000, lambda: jarvis_update.confirm_started(BASE_DIR))  # шинэчлэлт амжилттай асав
+    if _just_updated():
+        startup_log(f"started v{APP_VERSION} after update ({'hidden' if HIDDEN else 'visible'})")
     root.mainloop()
+    try:
+        getattr(app, "instance_srv", None) and app.instance_srv.close()
+    except Exception:
+        pass
+    mode = getattr(app, "restart_after_exit", None)
+    if mode:
+        restart_jarvis(mode)
+    startup_log(f"v{APP_VERSION} exited" + (f" (restart {mode})" if mode else ""))
+    os._exit(0)  # үлдсэн thread (дуу, микрофон) процессыг барьж үлдэхгүй

@@ -78,6 +78,20 @@ def _find_app_root(extract_dir):
     return None
 
 
+def fix_crlf(path):
+    """Windows-ийн .bat/.vbs файл CRLF мөр төгсгөлгүй бол cmd.exe буруу уншдаг: үргэлж CRLF болгоно."""
+    path = Path(path)
+    if path.suffix.lower() not in (".bat", ".cmd", ".vbs"):
+        return
+    try:
+        raw = path.read_bytes()
+        fixed = raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        if fixed != raw:
+            path.write_bytes(fixed)
+    except OSError:
+        pass
+
+
 def install_zip(zip_url, app_dir, log=print, timeout=120, python=None):
     """Татаж, шалгаж, хуулна. Шинэ хувилбар --selftest-ээ давахгүй бол шууд буцаана.
     Буцаах: (файлын тоо, backup хавтас). Амжилтгүй бол Exception (хуучин хувилбар сэргээгдсэн)."""
@@ -117,6 +131,7 @@ def install_zip(zip_url, app_dir, log=print, timeout=120, python=None):
                 added.append(rel.as_posix())
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
+            fix_crlf(dst)
             count += 1
         (backup / "added_files.json").write_text(json.dumps(added), encoding="utf-8")
         log(f"Update installed: {count} files, backup at {backup}")
