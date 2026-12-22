@@ -31,7 +31,7 @@ from datetime import datetime, timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "14.0"
+APP_VERSION = "14.1"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -636,7 +636,9 @@ def scroll_frame(parent, bg):
 
 
 class JarvisApp:
-    def __init__(self, root):
+    def __init__(self, root, hidden=False):
+        self.hidden_start = hidden
+        self._pending_update = False
         self.root = root
         self.root.title(APP_NAME)
         self.root.geometry("1080x800")
@@ -677,14 +679,15 @@ class JarvisApp:
         self.speaker = jarvis_tts.Speaker(log)
         self._build_ui()
         self._poll_ui_queue()
-        self._speak("Сайн байна уу. JARVIS бэлэн байна.")
+        if not self.hidden_start:  # компьютер асахад чимээгүй асна
+            self._speak("Сайн байна уу. JARVIS бэлэн байна.")
         self._append("JARVIS: Сайн байна уу. Би бэлэн байна. (v" + APP_VERSION + ", Gemini + NVIDIA AI)")
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         if CONFIG.get("wake_word_enabled", True):
             self.root.after(1500, self._ensure_voice_loop)
         if CONFIG.get("auto_update_check", True) and CONFIG.get("update_repo"):
             threading.Thread(target=lambda: (time.sleep(10), self.check_update(False)), daemon=True).start()
-        if CONFIG.get("start_minimized", False):
+        if CONFIG.get("start_minimized", False) and not self.hidden_start:
             self.root.after(800, self.minimize_to_tray)
 
     def _build_ui(self):
@@ -908,6 +911,41 @@ class JarvisApp:
         self.root.deiconify()
         self.root.lift()
         self.root.focus_force()
+        if self._pending_update:  # нуугдмал байхад гарсан шинэчлэлтийг одоо асууна
+            self._pending_update = False
+            threading.Thread(target=self.check_update, args=(False,), daemon=True).start()
+
+    def listen_instances(self, srv):
+        """Хоёр дахь JARVIS асахыг оролдвол энэ цонхыг харуулна."""
+        def loop():
+            while not self._closing:
+                try:
+                    conn, _ = srv.accept()
+                    with conn:
+                        msg = conn.recv(16)
+                    if msg.startswith(b"show"):
+                        self.ui(self.show_main)
+                except OSError:
+                    return
+        threading.Thread(target=loop, daemon=True).start()
+
+    AUTOSTART_WORDS = ["асахад", "ashad", "asahad", "асаахад", "asaahad", "startup", "автоматаар ас", "avtomataar as",
+                       "windows асах", "windows ash"]
+    AUTOSTART_OFF = ["болих", "boli", "битгий", "bitgii", "bitgiy", "унтраа", "untraa", "хас!", "has!", "off", "больё",
+                     "зогсоо", "zogsoo", "хэрэггүй", "heregui", "hereggui"]
+
+    def autostart_command(self, c):
+        off = self._has(c, self.AUTOSTART_OFF)
+        try:
+            set_autostart(not off)
+        except Exception as e:
+            self.reply(f"Автоматаар асах тохиргоог хийж чадсангүй: {e}")
+            return
+        if off:
+            self.reply("За, компьютер асахад JARVIS автоматаар асахгүй болголоо.")
+        else:
+            self.reply("Боллоо. Компьютер асахад JARVIS нуугдмал асаж, цагны хажууд (tray) суугаад \"Жарвис\" гэж "
+                       "дуудахыг сонсоно. Цонхыг нь \"Жарвис нээгд\" гэж хэлэх эсвэл tray-ийн дүрс дээр дарж гаргана.")
 
     def minimize_to_tray(self):
         self._start_tray()
@@ -1350,6 +1388,16 @@ class JarvisApp:
             if info.get("page"):
                 webbrowser.open(info["page"])
             return
+        if self.main_hidden():
+            # Нуугдмал үед харагдахгүй асуулт гаргахгүй: цонхыг нээхэд асууна
+            self._pending_update = True
+            log(f"Update v{info['version']} available; will ask when the window is shown")
+            if self.tray is not None:
+                try:
+                    self.tray.notify(f"JARVIS v{info['version']} гарсан. Цонхыг нээхэд суулгах эсэхийг асууна.", "JARVIS")
+                except Exception:
+                    pass
+            return
         notes = info["notes"] or "(тайлбаргүй)"
         if not self.ask_yes_no("JARVIS шинэчлэлт",
                                f"Шинэ хувилбар v{info['version']} гарсан байна (одоо v{APP_VERSION}).\n\n{notes}\n\n"
@@ -1624,6 +1672,15 @@ class JarvisApp:
             self.reply(f"Ойлголоо, баярлалаа! Одоо \"{wrong}\" биш \"{right}\" гэж хэлнэ." +
                        (" Латинаар бичсэн тул буруу хөрвүүлсэн бол кириллээр дахин зааж өгөөрэй." if latin else ""),
                        speak=f"Ойлголоо, баярлалаа! Одоо {right} гэж хэлнэ.", raw=True)
+            return
+        if re.fullmatch(r"(нээгд|neegd|гараад ир|garaad ir|цонхоо нээ|tsonhoo nee|харагд|haragd|дэлгэцэнд гар|"
+                        r"delgetsend gar|show)(\w*)[.!]?", c):
+            self.ui(self.show_main)
+            self.reply("Энд байна.")
+            return
+        if self._has(c, self.AUTOSTART_WORDS) and self._has(c, ["ас", "as!", "asdag", "асдаг", "асаа", "asaa", "startup",
+                                                                 "bolgo", "болго"] + self.AUTOSTART_OFF):
+            self.autostart_command(c)
             return
         if re.fullmatch(r"(тохиргоо|tohirgoo|tokhirgoo|tohirgoo nee|тохиргоо нээ|тохиргоогоо нээ|tohirgoogoo nee|settings?)[.!]?", c):
             self.ui(self.settings)
@@ -3896,6 +3953,9 @@ Rules:
         tk.Label(row_u, text="Шинэчлэлтийн GitHub репо (owner/name):", fg="#c6e8f3", bg="#0b2030").pack(side="left")
         repo_var = tk.StringVar(value=CONFIG.get("update_repo", ""))
         ttk.Entry(row_u, textvariable=repo_var, width=26).pack(side="left", padx=8)
+        auto_var = tk.BooleanVar(value=get_autostart())
+        ttk.Checkbutton(win, text="Компьютер асахад JARVIS нуугдмал (tray-д) асна", variable=auto_var).pack(
+            anchor="w", padx=18, pady=4)
         min_var = tk.BooleanVar(value=CONFIG.get("start_minimized", False))
         ttk.Checkbutton(win, text="Асахдаа жижигрэж, зөвхөн цагираг гаргах", variable=min_var).pack(anchor="w", padx=18, pady=4)
         fsend_var = tk.BooleanVar(value=CONFIG.get("confirm_file_send", True))
@@ -3921,6 +3981,11 @@ Rules:
             CONFIG["update_repo"] = repo_var.get().strip().strip("/")
             self._refresh_wake_button()
             CONFIG["start_minimized"] = min_var.get()
+            if auto_var.get() != get_autostart():
+                try:
+                    set_autostart(auto_var.get())
+                except Exception as e:
+                    self.reply(f"Автоматаар асах тохиргоог хийж чадсангүй: {e}")
             CONFIG["confirm_file_send"] = fsend_var.get()
             CONFIG["blender_path"] = blender_var.get().strip().strip('"')
             save_config()
@@ -3934,13 +3999,77 @@ Rules:
     def on_close(self):
         self.quit_app()
 
+# ---------- Нэг л JARVIS ажиллана; хоёр дахь асалт байгааг нь харуулна ----------
+INSTANCE_PORT = 47653
+
+
+def claim_single_instance(hidden):
+    """Анхны JARVIS бол сонсох socket буцаана. Аль хэдийн ажиллаж байвал түүнийг харуулахыг хүсээд None."""
+    import socket
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        srv.bind(("127.0.0.1", INSTANCE_PORT))
+        srv.listen(2)
+        return srv
+    except OSError:
+        srv.close()
+        try:
+            with socket.create_connection(("127.0.0.1", INSTANCE_PORT), timeout=2) as c:
+                c.sendall(b"ping" if hidden else b"show")
+        except OSError:
+            return "unknown"  # порт өөр программд эзлэгдсэн байж магадгүй: JARVIS-ийг ердийнхөөрөө асаана
+        return None
+
+
+AUTOSTART_NAME = "JARVIS"
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def autostart_command():
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}" --hidden'
+    return f'wscript.exe "{BASE_DIR / "run_hidden.vbs"}"'
+
+
+def get_autostart():
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            return bool(winreg.QueryValueEx(k, AUTOSTART_NAME)[0])
+    except Exception:
+        return False
+
+
+def set_autostart(on):
+    """Хэрэглэгчийн өөрийн Startup (HKCU\\...\\Run) — админ эрх хэрэггүй."""
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+        if on:
+            winreg.SetValueEx(k, AUTOSTART_NAME, 0, winreg.REG_SZ, autostart_command())
+        else:
+            try:
+                winreg.DeleteValue(k, AUTOSTART_NAME)
+            except FileNotFoundError:
+                pass
+
+
 if __name__ == "__main__":
     if "--selftest" in sys.argv:
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
         assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_code and jarvis_office and jarvis_tts
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
+    HIDDEN = "--hidden" in sys.argv
+    instance = claim_single_instance(HIDDEN)
+    if instance is None:
+        sys.exit(0)  # JARVIS аль хэдийн ажиллаж байна: түүнийг л харууллаа
     root = tk.Tk()
-    app = JarvisApp(root)
+    if HIDDEN:
+        root.withdraw()  # цонх огт харагдахгүй, шууд tray-д
+    app = JarvisApp(root, hidden=HIDDEN)
+    if instance != "unknown":
+        app.listen_instances(instance)
+    if HIDDEN:
+        root.after(300, app.minimize_to_tray)
     root.after(3000, lambda: jarvis_update.confirm_started(BASE_DIR))  # шинэчлэлт амжилттай асав
     root.mainloop()

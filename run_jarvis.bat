@@ -1,13 +1,15 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
+set "JARVIS_HIDDEN="
+if /i "%~1"=="hidden" set "JARVIS_HIDDEN=--hidden"
 if not exist .venv\Scripts\python.exe (
   echo Анх удаа ажиллаж байна. Сангуудыг суулгаж байна...
   call install.bat auto
 )
 if not exist .venv\Scripts\python.exe (
   echo Суулгалт амжилтгүй боллоо.
-  pause
+  if not defined JARVIS_HIDDEN pause
   exit /b 1
 )
 call .venv\Scripts\activate
@@ -24,12 +26,12 @@ if not errorlevel 1 python -c "import hashlib;open('.venv/req.stamp','w').write(
 :run
 rem Шинэчлэлтийн дараа өмнөх асалт унасан бол хуучин хувилбарыг сэргээнэ
 python jarvis_update.py --guard
-python main.py
+python main.py %JARVIS_HIDDEN%
 if errorlevel 1 (
   python jarvis_update.py --guard
   if errorlevel 3 (
     echo Хуучин хувилбараар дахин асааж байна...
-    python main.py
+    python main.py %JARVIS_HIDDEN%
   )
 )
-pause
+if not defined JARVIS_HIDDEN if errorlevel 1 pause
