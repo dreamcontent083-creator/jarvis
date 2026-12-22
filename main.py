@@ -30,7 +30,7 @@ from datetime import datetime, timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "13.8"
+APP_VERSION = "13.9"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -601,6 +601,39 @@ class SkillAPI:
         log(f"[skill] {text}")
 
 
+def scroll_frame(parent, bg):
+    """Дэлгэц намхан (768 px, 125-150% томруулалт) байсан ч доош гүйлгэж хүрэх боломжтой хүрээ."""
+    outer = tk.Frame(parent, bg=bg)
+    canvas = tk.Canvas(outer, bg=bg, highlightthickness=0, borderwidth=0)
+    bar = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+    inner = tk.Frame(canvas, bg=bg)
+    win_id = canvas.create_window(0, 0, anchor="nw", window=inner)
+    canvas.configure(yscrollcommand=bar.set)
+    canvas.pack(side="left", fill="both", expand=True)
+
+    def sync(_=None):
+        canvas.configure(scrollregion=(0, 0, inner.winfo_reqwidth(), inner.winfo_reqheight()))
+        canvas.itemconfigure(win_id, width=canvas.winfo_width())
+        if inner.winfo_reqheight() > canvas.winfo_height() + 2:
+            if not bar.winfo_ismapped():
+                bar.pack(side="right", fill="y", before=canvas)
+        elif bar.winfo_ismapped():
+            bar.pack_forget()
+            canvas.yview_moveto(0)
+    inner.bind("<Configure>", sync)
+    canvas.bind("<Configure>", sync)
+
+    def wheel(e):
+        if bar.winfo_ismapped():
+            canvas.yview_scroll(-1 if (getattr(e, "delta", 0) > 0 or getattr(e, "num", 0) == 4) else 1, "units")
+    for w in (canvas, inner):
+        w.bind("<Enter>", lambda e: (canvas.bind_all("<MouseWheel>", wheel), canvas.bind_all("<Button-4>", wheel),
+                                     canvas.bind_all("<Button-5>", wheel)))
+        w.bind("<Leave>", lambda e: (canvas.unbind_all("<MouseWheel>"), canvas.unbind_all("<Button-4>"),
+                                     canvas.unbind_all("<Button-5>")))
+    return outer, inner
+
+
 class JarvisApp:
     def __init__(self, root):
         self.root = root
@@ -672,8 +705,9 @@ class JarvisApp:
         header.pack(fill="x", padx=22, pady=(18, 8))
         tk.Label(header, text="J.A.R.V.I.S", fg="#54d8ff", bg="#071522",
                  font=("Segoe UI", 26, "bold")).pack(side="left")
+        ttk.Button(header, text="⚙  Тохиргоо", command=self.adult_only(self.settings)).pack(side="right", pady=8)
         tk.Label(header, text="ULTIMATE DESKTOP  |  WINDOWS 10",
-                 fg="#91b9c8", bg="#071522", font=("Segoe UI", 10)).pack(side="right", pady=12)
+                 fg="#91b9c8", bg="#071522", font=("Segoe UI", 10)).pack(side="right", pady=12, padx=14)
 
         status = tk.Frame(self.root, bg="#0d2638", highlightbackground="#14506a", highlightthickness=1)
         status.pack(fill="x", padx=22, pady=8)
@@ -686,12 +720,17 @@ class JarvisApp:
         body = tk.Frame(self.root, bg="#071522")
         body.pack(fill="both", expand=True, padx=22, pady=10)
 
-        left = tk.Frame(body, bg="#0b2030", width=235, highlightbackground="#14506a", highlightthickness=1)
+        ui_scale = max(1.0, float(self.root.tk.call("tk", "scaling")) / (96 / 72))  # Windows 125%/150% томруулалт
+        left = tk.Frame(body, bg="#0b2030", width=int(235 * ui_scale), highlightbackground="#14506a",
+                        highlightthickness=1)
         left.pack(side="left", fill="y", padx=(0, 12))
         left.pack_propagate(False)
         tk.Label(left, text="COMMAND CENTER", fg="#54d8ff", bg="#0b2030",
-                 font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=14, pady=(16, 12))
+                 font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=14, pady=(14, 8))
+        col_outer, col = scroll_frame(left, "#0b2030")  # жижиг дэлгэцэнд товчнууд гүйлгэгдэнэ
+        col_outer.pack(fill="both", expand=True, pady=(0, 8))
         buttons = [
+            ("⚙  Тохиргоо", self.settings),
             ("🎙  Дуугаар команд өгөх", self.start_voice),
             ("📝  Word-д бичүүлэх", self.toggle_dictation),
             ("🔽  Жижигрүүлэх", self.minimize_to_tray),
@@ -703,37 +742,34 @@ class JarvisApp:
             ("📋  Сурсан чадварууд", lambda: threading.Thread(target=self.list_skills, daemon=True).start()),
             ("🗂  Хавтас цэгцлэх", self.organize_folder),
             ("🖥  Программ нээх", self.open_program_dialog),
-            ("⚙  Тохиргоо", self.settings),
         ]
         safe = (self.start_voice, self.minimize_to_tray, self.open_brain)
         for label, command in buttons:
-            ttk.Button(left, text=label, command=command if command in safe else self.adult_only(command)).pack(
-                fill="x", padx=12, pady=5)
-        self.kids_button = ttk.Button(left, text="🧒  Хүүхдийн багш", command=self.toggle_kids)
-        self.kids_button.pack(fill="x", padx=12, pady=5)
-        self.wake_button = ttk.Button(left, text="", command=self.toggle_wake)
-        self.wake_button.pack(fill="x", padx=12, pady=5)
+            ttk.Button(col, text=label, command=command if command in safe else self.adult_only(command)).pack(
+                fill="x", padx=10, pady=3)
+        self.kids_button = ttk.Button(col, text="🧒  Хүүхдийн багш", command=self.toggle_kids)
+        self.kids_button.pack(fill="x", padx=10, pady=3)
+        self.wake_button = ttk.Button(col, text="", command=self.toggle_wake)
+        self.wake_button.pack(fill="x", padx=10, pady=3)
         self._refresh_wake_button()
-        tk.Label(left, text="Аюулгүй байдал:\nФайл устгах, компьютер\nунтраах зэрэг үйлдэлд\nбаталгаажуулалт шаардана.",
-                 fg="#9ab7c5", bg="#0b2030", justify="left",
-                 font=("Segoe UI", 9)).pack(side="bottom", anchor="w", padx=14, pady=16)
 
         right = tk.Frame(body, bg="#0b2030", highlightbackground="#14506a", highlightthickness=1)
         right.pack(side="right", fill="both", expand=True)
         tk.Label(right, text="JARVIS CONSOLE", fg="#54d8ff", bg="#0b2030",
                  font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=14, pady=(14, 8))
         self.hud = None
+        hud_h = int(max(200, min(330, self.root.winfo_screenheight() * 0.3)))  # намхан дэлгэцэнд консол багтана
         if CONFIG.get("brain_hud_v2", True) is True:
             try:
                 from PIL import ImageTk  # noqa: F401  (неон тархи Pillow-оор зурагдана)
                 import jarvis_brain
-                self.hud = jarvis_brain.BrainHud(right, self.skills.all(), height=330, on_open=self.open_brain,
+                self.hud = jarvis_brain.BrainHud(right, self.skills.all(), height=hud_h, on_open=self.open_brain,
                                                  mode=CONFIG.get("brain_style", "3d"))
             except Exception as e:
                 log(f"Brain HUD unavailable, using rings: {e}")
                 self.hud = None
         if self.hud is None:
-            self.hud = HudCanvas(right, height=330)
+            self.hud = HudCanvas(right, height=hud_h)
         self.hud.pack(fill="x", padx=12, pady=(0, 10))
         self.console = tk.Text(right, bg="#06131e", fg="#c6e8f3", insertbackground="white",
                                font=("Consolas", 10), relief="flat", wrap="word",
@@ -1559,6 +1595,10 @@ class JarvisApp:
         c = command.lower().strip()
         if self.persona == "kiti":
             self._kiti_command(command, c)
+            return
+        if re.fullmatch(r"(тохиргоо|tohirgoo|tokhirgoo|tohirgoo nee|тохиргоо нээ|тохиргоогоо нээ|tohirgoogoo nee|settings?)[.!]?", c):
+            self.ui(self.settings)
+            self.reply("Тохиргоог нээлээ.")
             return
         if self._has(c, self.BRAIN_WORDS) and (len(re.findall(r"\w+", c)) <= 2 or self._has(c, self.BRAIN_SHOW)):
             self.open_brain()
@@ -3766,10 +3806,17 @@ Rules:
             log(f"Open render error: {e}")
 
     def settings(self):
-        win = tk.Toplevel(self.root)
-        win.title("JARVIS тохиргоо")
-        win.geometry("680x840")
-        win.configure(bg="#0b2030")
+        top = tk.Toplevel(self.root)
+        top.title("JARVIS тохиргоо")
+        top.configure(bg="#0b2030")
+        h = max(420, min(840, top.winfo_screenheight() - 110))  # 768 px дэлгэц, Windows томруулалтад ч багтана
+        scale = max(1.0, float(top.tk.call("tk", "scaling")) / (96 / 72))
+        w = min(int(680 * scale), top.winfo_screenwidth() - 40)
+        top.geometry(f"{w}x{h}+20+20")
+        bottom = tk.Frame(top, bg="#0d2638")
+        bottom.pack(side="bottom", fill="x")  # "Хадгалах" товч үргэлж харагдана
+        outer, win = scroll_frame(top, "#0b2030")
+        outer.pack(fill="both", expand=True)
         tk.Label(win, text="Үндсэн AI (Gemini монгол хэлэнд хамгийн сайн)", fg="#c6e8f3",
                  bg="#0b2030").pack(anchor="w", padx=18, pady=(18, 5))
         provider_var = tk.StringVar(value=CONFIG.get("ai_provider", "gemini"))
@@ -3847,11 +3894,12 @@ Rules:
             CONFIG["confirm_file_send"] = fsend_var.get()
             CONFIG["blender_path"] = blender_var.get().strip().strip('"')
             save_config()
-            win.destroy()
+            top.destroy()
             self.reply("Тохиргоо хадгаллаа.")
             if CONFIG["wake_word_enabled"]:
                 self._ensure_voice_loop()
-        ttk.Button(win, text="Хадгалах", command=save).pack(pady=12)
+        ttk.Button(bottom, text="Хадгалах", command=save).pack(side="right", padx=14, pady=10)
+        ttk.Button(bottom, text="Хаах", command=top.destroy).pack(side="right", pady=10)
 
     def on_close(self):
         self.quit_app()
