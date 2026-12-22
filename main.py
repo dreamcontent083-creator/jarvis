@@ -25,6 +25,7 @@ import jarvis_gold
 import jarvis_screen
 import jarvis_fileops
 import jarvis_paint
+import jarvis_officeedit
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -36,7 +37,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "15.1"
+APP_VERSION = "15.2"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -191,7 +192,7 @@ ASSISTANT_PROMPT = (
     "Do not use Markdown, lists or emojis in chat replies. "
     "Things JARVIS can do on this PC when the user gives a command (not a question): open Notepad, Calculator, Paint, "
     "File Explorer, Chrome, Blender, AutoCAD, SketchUp, Photoshop; search the web on Google; find and open files and "
-    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
+    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
     "script. If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
@@ -736,6 +737,8 @@ class JarvisApp:
         self.command_deadline = 0.0
         self.speaking = False
         self._closing = False
+        self.office_undo = None
+        self.last_undo_kind = "file"
         self.screen = None
         if os.name == "nt":  # цонх санагчийг эхнээс нь ажиллуулна: бичсэн анхны команд ч зорилтот цонхоо олно
             try:
@@ -1981,6 +1984,12 @@ class JarvisApp:
         if has(self.DICTATE_WORDS):
             self.start_dictation(new_doc=has(self.NEW_WINDOW_WORDS))
             return
+        if has(jarvis_officeedit.EDIT_WORDS) and not has(jarvis_officeedit.NEW_WORDS) and (
+                has(self.WORD_WORDS) or has(self.EXCEL_WORDS)) and os.name == "nt":
+            kind = "excel" if has(self.EXCEL_WORDS) else "word"
+            if jarvis_system.is_running("excel" if kind == "excel" else "winword"):
+                threading.Thread(target=self.office_edit, args=(command, kind), daemon=True).start()
+                return
         if has(self.WORD_WORDS):
             self.office_task(command, "word")
             return
@@ -2606,6 +2615,9 @@ class JarvisApp:
         ops = jarvis_fileops.FileOps(DATA_DIR)
         op = act["op"]
         try:
+            if op == "undo" and getattr(self, "last_undo_kind", "file") == "office" and self.office_undo:
+                self.office_undo_last()
+                return
             if op == "undo":
                 last = ops.last()
                 if not last:
@@ -2694,6 +2706,7 @@ class JarvisApp:
                 self.reply("За, юу ч хийсэнгүй.")
                 return
             done = ops.run(op, plan)
+            self.last_undo_kind = "file"
             verb = {"move": "зөөлөө", "copy": "хууллаа", "rename": "нэрийг нь сольлоо"}[op]
             first = Path(done[0]["dst"])
             self.reply(f"{len(done)} зүйл {verb}." + (f" Шинэ байрлал: {first.parent}" if op != "rename" else
@@ -2704,6 +2717,92 @@ class JarvisApp:
             self.reply(f"Файлын үйлдэл амжилтгүй: {e}")
         finally:
             self.ui(lambda: self.set_hud("idle"))
+
+    def office_edit(self, command, kind):
+        """Нээлттэй Excel/Word-ийг засна: AI үйлдлийн жагсаалт өгнө → харуулж зөвшөөрөл авна → COM-оор гүйцэтгэнэ."""
+        office = self._get_office()
+        label = "Excel" if kind == "excel" else "Word"
+        try:
+            ctx = office.call(jarvis_officeedit.excel_context if kind == "excel" else jarvis_officeedit.word_context)
+        except Exception as e:
+            self.reply(f"Нээлттэй {label} файлыг уншиж чадсангүй: {e}")
+            return
+        name = ctx.get("book") or ctx.get("doc")
+        consent = getattr(self, "_office_consent", set())
+        self._office_consent = consent
+        if name not in consent:
+            what = "эхний 20 мөрийг" if kind == "excel" else "текстийг"
+            if not self.ask_yes_no(f"JARVIS - {label}", f"\"{name}\" файлын {what} AI руу илгээж, засварыг "
+                                   "төлөвлүүлэх үү?\n\nAI зөвхөн юу өөрчлөхийг санал болгоно, та харж байж зөвшөөрнө."):
+                self.reply("За, илгээсэнгүй.")
+                return
+            consent.add(name)
+        self.reply(f"{label} файлыг засах алхмуудыг бодож байна...")
+        self.ui(lambda: self.set_hud("thinking"))
+        if kind == "excel":
+            prompt = (f"User request: {command}\nWorkbook: {ctx['book']}, sheet: {ctx['sheet']}, used range: "
+                      f"{ctx['used']}, selection: {ctx['selection']}, total rows: {ctx['total_rows']}\n"
+                      "Rows (row number: cells, formulas shown as =...):\n" + "\n".join(ctx["rows"]))
+            system, parse = jarvis_officeedit.XL_PROMPT, jarvis_officeedit.parse_excel
+        else:
+            prompt = (f"User request: {command}\nDocument: {ctx['doc']} ({ctx['paragraphs']} paragraphs)\n"
+                      f"Text:\n{ctx['text']}")
+            system, parse = jarvis_officeedit.WORD_PROMPT, jarvis_officeedit.parse_word
+        ops = None
+        for attempt in range(2):
+            ans = self.ask_ai(prompt + ("" if attempt == 0 else "\nReturn only the JSON list."), system=system)
+            if ans.startswith("AI ") or ans.startswith("Энэ "):
+                self.ui(lambda: self.set_hud("idle"))
+                self.reply(ans)
+                return
+            try:
+                ops = parse(ans)
+                break
+            except Exception as e:
+                log(f"office edit parse: {e}")
+        self.ui(lambda: self.set_hud("idle"))
+        if not ops:
+            self.reply("Энэ хүсэлтээр хийх тодорхой өөрчлөлт олдсонгүй. Өөрөөр, илүү тодорхой хэлээд үзээрэй.")
+            return
+        lines = jarvis_officeedit.describe(ops)
+        shown = "\n".join(f"• {x}" for x in lines[:20]) + (f"\n... бас {len(lines) - 20}" if len(lines) > 20 else "")
+        if not self.ask_yes_no(f"JARVIS - {label} засвар", f"\"{name}\" дээр дараах {len(ops)} өөрчлөлт хийх үү?\n\n"
+                               f"{shown}\n\n\"буцаа\" гэвэл буцаана."):
+            self.reply("За, өөрчилсөнгүй.")
+            return
+        try:
+            if kind == "excel":
+                undo = office.call(lambda: jarvis_officeedit.excel_apply(ops, DATA_DIR / "office_backup"))
+            else:
+                undo = office.call(lambda: jarvis_officeedit.word_apply(ops))
+        except Exception as e:
+            log(f"office edit apply: {e!r}")
+            self.reply(f"{label} дээр өөрчлөлт хийхэд алдаа гарлаа: {e}. Хэсэгчлэн хийгдсэн байж магадгүй тул "
+                       "\"буцаа\" гэж хэлж болно.")
+            return
+        self.office_undo = (kind, undo)
+        self.last_undo_kind = "office"
+        extra = f" Нөөц хуулбар: {undo['backup']}" if kind == "excel" and undo.get("backup") else ""
+        self.reply(f"{label} дээр {len(ops)} өөрчлөлт хийлээ. Буцаах бол \"буцаа\" гэж хэлээрэй.{extra}")
+
+    def office_undo_last(self):
+        kind, undo = self.office_undo
+        label = "Excel" if kind == "excel" else "Word"
+        if kind == "word" and not undo.get("custom"):
+            self.reply("Word-ийн энэ хувилбар дээр нэг алхмаар буцааж чадахгүй. Word дээр Ctrl+Z-ээр буцаагаарай.")
+            return
+        if not self.ask_yes_no(f"JARVIS - {label}", f"{label} дээр JARVIS-ийн сүүлд хийсэн өөрчлөлтийг буцаах уу?"):
+            self.reply("За, буцаасангүй.")
+            return
+        office = self._get_office()
+        try:
+            office.call(lambda: (jarvis_officeedit.excel_undo if kind == "excel" else jarvis_officeedit.word_undo)(undo))
+            self.office_undo = None
+            self.last_undo_kind = "file"
+            note = " Формат (өнгө, фонт) буцаагүй бол нөөц хуулбараас сэргээж болно." if kind == "excel" else ""
+            self.reply(f"{label} дээрх өөрчлөлтийг буцаалаа.{note}")
+        except Exception as e:
+            self.reply(f"Буцааж чадсангүй: {e}")
 
     def paint_draw(self, command):
         """'paint deer ... zur': AI хэлбэр/өнгө өгнө → шалгаад PNG → шинэ файлаар Paint-д нээнэ."""
