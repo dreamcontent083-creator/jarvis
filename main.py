@@ -28,10 +28,11 @@ import subprocess
 import webbrowser
 from pathlib import Path
 from datetime import datetime, timedelta
+import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "14.3"
+APP_VERSION = "14.4"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -131,6 +132,37 @@ KITI_PROMPT = (
     "and teach. Never talk about files, programs, settings or the computer; if the child asks for such things, "
     "kindly say a grown-up can do that by calling Jarvis. Never share anything scary or unsuitable for children. "
 ) + HOMEWORK_PROMPT
+def _ssl_context():
+    """Гэрчилгээ шалгалтыг УНТРААХГҮЙ. Windows-ийн сан + certifi-ийн сан хоёуланг ачаална: Windows-д
+    дутуу дунд гэрчилгээтэй сайтууд (CERTIFICATE_VERIFY_FAILED) certifi-гаар баталгаажна."""
+    ctx = ssl.create_default_context()
+    for name in ("certifi", "pip._vendor.certifi"):  # certifi суугаагүй бол pip-ийн доторх хуулбарыг ашиглана
+        try:
+            import importlib
+            ctx.load_verify_locations(cafile=importlib.import_module(name).where())
+            break
+        except Exception:
+            continue
+    return ctx
+
+
+def install_ssl_context():
+    """urllib-ийн бүх HTTPS (сурсан чадвар ч гэсэн) дээрх сантай context ашиглана."""
+    try:
+        ctx = _ssl_context()
+        ssl._create_default_https_context = lambda *a, **k: ctx
+    except Exception as e:
+        print("SSL context:", e)
+
+
+install_ssl_context()
+
+NO_LIVE_DATA_RULE = (
+    " You have NO live internet data. NEVER state current or today's prices, exchange rates, gold/stock/crypto "
+    "quotes, weather, scores or other live figures from memory, and never invent numbers. If the user wants live "
+    "data, say honestly that you cannot see it now and offer to open a web search."
+)
+
 ASSISTANT_PROMPT = (
     "You are JARVIS, the user's personal assistant on their Windows PC: warm, friendly, witty and conversational, "
     "like a helpful friend. Talk naturally, keep replies short (1-4 sentences) because they are read aloud, and "
@@ -148,7 +180,7 @@ ASSISTANT_PROMPT = (
     "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
-    "script. If the user asks whether you can do something, explain how to phrase the command."
+    "script. If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
 )
 FILE_PROMPT = (
     "\n\nThe user's PC file below was read by JARVIS itself (the user asked for it). Answer questions about it "
@@ -555,6 +587,7 @@ class SkillAPI:
         self._app = app
         self.data_dir = DATA_DIR / "skills" / slug / "data"
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.fetch_failed = False
 
     def say(self, text):
         self._app.reply(str(text))
@@ -562,7 +595,12 @@ class SkillAPI:
     reply = say
 
     def ask_ai(self, prompt):
-        return self._app.ask_ai(str(prompt))
+        system = ("You help a JARVIS skill. Answer in the user's language (Cyrillic Mongolian for Mongolian users)."
+                  + NO_LIVE_DATA_RULE)
+        if self.fetch_failed:
+            system += (" The skill FAILED to download live data just now. Do not give any price, rate or number; "
+                       "say the live data could not be fetched.")
+        return self._app.ask_ai(str(prompt), system=system)
 
     def ask_yes_no(self, title, text):
         return self._app.ask_yes_no(str(title), str(text))
@@ -595,8 +633,19 @@ class SkillAPI:
 
     def http_get(self, url, timeout=20):
         req = urllib.request.Request(str(url), headers={"User-Agent": "JARVIS-desktop"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.read().decode("utf-8", errors="replace")
+        last = None
+        for attempt in range(2):
+            try:
+                with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
+                    return resp.read().decode("utf-8", errors="replace")
+            except urllib.error.HTTPError:
+                self.fetch_failed = True
+                raise
+            except Exception as e:
+                last = e
+                time.sleep(1)
+        self.fetch_failed = True
+        raise last
 
     def log(self, text):
         log(f"[skill] {text}")

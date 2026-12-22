@@ -42,6 +42,9 @@ Rules:
   no network uploads of user files. Write only inside jarvis.data_dir (or create NEW files the user asked for
   in Documents with a new name).
 - Handle errors with try/except and tell the user in Mongolian with jarvis.say(...).
+- For live data (prices, rates, weather, news) ALWAYS fetch it with jarvis.http_get from a real source. If the fetch
+  fails, say in Mongolian that the live data could not be fetched right now and STOP. NEVER fall back to
+  jarvis.ask_ai for prices, rates or numbers, and never invent or estimate figures.
 - Keep it short and practical (at most about 150 lines). Talk to the user only through jarvis.say.
 
 First output a JSON block with metadata, then the code:
