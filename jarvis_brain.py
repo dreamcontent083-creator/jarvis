@@ -364,8 +364,38 @@ class Brain3D:
                             "speed": 0.07 if hot else 0.028})
 
     # ---------- хөдөлгөөн ----------
+    def _schedule(self):
+        """Кадрын хурдыг компьютерт тааруулна: хоцорвол аажмаар удаашруулж, хэт удаан бол зогсоно."""
+        now = time.perf_counter()
+        last = getattr(self, "_last_tick", None)
+        base = 80 if (self.compact or self.state == "idle") else 50
+        interval = getattr(self, "_interval", base)
+        if last is not None:
+            lag = (now - last) * 1000 - interval  # зурах, бусад ажил хэр удсан
+            if lag > interval * 0.5:
+                interval = min(400, interval * 1.5)
+            elif lag < interval * 0.15:
+                interval = max(base, interval * 0.95)
+        self._interval = interval
+        self._last_tick = now
+        if interval >= 400:
+            self._slow = getattr(self, "_slow", 0) + 1
+            if self._slow > 8:  # компьютер даахгүй байна: хөдөлгөөнийг зогсоож, хөдөлгөөнгүй зураг үлдээнэ
+                self.alive = False
+                return
+        else:
+            self._slow = 0
+        self.win.after(int(interval), self._tick)
+
     def _tick(self):
         if not self.alive:
+            return
+        try:
+            if not self.cv.winfo_viewable():  # цонх нуугдсан/жижигрүүлсэн үед зурахгүй
+                self._last_tick = None
+                self.win.after(500, self._tick)
+                return
+        except tk.TclError:
             return
         self.t += 1
         if self.t > self._idle_until and not self._drag:
@@ -508,7 +538,7 @@ class Brain3D:
             self.cv.itemconfigure(self.tip_bg, state="hidden")
         self.cv.tag_raise("header")
         # Гол цонхонд хүлээж байх үед кадр цөөн (CPU хэмнэнэ)
-        self.win.after(70 if self.compact and self.state == "idle" else 40, self._tick)
+        self._schedule()
 
     def stop(self):
         self.alive = False
@@ -1023,8 +1053,38 @@ class NeonBrain:
                             "dot": dot, "speed": 0.045, "col": na["color"], "end": b})
 
     # ---------- хөдөлгөөн ----------
+    def _schedule(self):
+        """Кадрын хурдыг компьютерт тааруулна: хоцорвол аажмаар удаашруулж, хэт удаан бол зогсоно."""
+        now = time.perf_counter()
+        last = getattr(self, "_last_tick", None)
+        base = 80 if (self.compact or self.state == "idle") else 50
+        interval = getattr(self, "_interval", base)
+        if last is not None:
+            lag = (now - last) * 1000 - interval  # зурах, бусад ажил хэр удсан
+            if lag > interval * 0.5:
+                interval = min(400, interval * 1.5)
+            elif lag < interval * 0.15:
+                interval = max(base, interval * 0.95)
+        self._interval = interval
+        self._last_tick = now
+        if interval >= 400:
+            self._slow = getattr(self, "_slow", 0) + 1
+            if self._slow > 8:  # компьютер даахгүй байна: хөдөлгөөнийг зогсоож, хөдөлгөөнгүй зураг үлдээнэ
+                self.alive = False
+                return
+        else:
+            self._slow = 0
+        self.win.after(int(interval), self._tick)
+
     def _tick(self):
         if not self.alive:
+            return
+        try:
+            if not self.cv.winfo_viewable():  # цонх нуугдсан/жижигрүүлсэн үед зурахгүй
+                self._last_tick = None
+                self.win.after(500, self._tick)
+                return
+        except tk.TclError:
             return
         self.t += 1
         z = self.zoom
@@ -1136,7 +1196,7 @@ class NeonBrain:
                 self.cv.itemconfigure(n["dot"], fill="#ffffff")
         # Хулгана дээрх цэгийн нэр
         # Гол цонхонд хүлээж байх үед кадр цөөн (CPU хэмнэнэ)
-        self.win.after(70 if self.compact and self.state == "idle" else 40, self._tick)
+        self._schedule()
 
     def stop(self):
         self.alive = False
