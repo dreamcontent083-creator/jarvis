@@ -52,6 +52,25 @@ TASK_RE = re.compile(r"^(?:дэлгэц\s*(?:дээр|ээр|-ээр)?|delgets\s
                      r"\s*[:,]?\s*(?P<task>.{4,})$", re.I)
 
 
+MENU_RE = re.compile(r"^(?P<t>.+?)\s+(?:цэс\w*|tses\w*|menu\w*)\s+(?:нээ|nee|open|дар|dar)\w*\s*$", re.I)
+# Командын эхэнд нэрлэсэн програм: тэр цонхонд ажиллана ("paint file tses nee", "notepad deer ... gej bich")
+PROGRAMS = {
+    "paint": (["mspaint.exe", "paint.exe"], ["paint"]), "пэйнт": (["mspaint.exe", "paint.exe"], ["paint"]),
+    "notepad": (["notepad.exe"], ["notepad", "блокнот"]), "нотпад": (["notepad.exe"], ["notepad"]),
+    "word": (["winword.exe"], ["word"]), "ворд": (["winword.exe"], ["word"]),
+    "excel": (["excel.exe"], ["excel"]), "эксел": (["excel.exe"], ["excel"]),
+    "chrome": (["chrome.exe"], ["chrome"]), "хром": (["chrome.exe"], ["chrome"]), "edge": (["msedge.exe"], ["edge"]),
+    "sketchup": (["sketchup.exe"], ["sketchup"]), "скетчап": (["sketchup.exe"], ["sketchup"]),
+    "blender": (["blender.exe"], ["blender"]), "блендер": (["blender.exe"], ["blender"]),
+    "explorer": (["explorer.exe"], ["file explorer"]), "photoshop": (["photoshop.exe"], ["photoshop"]),
+    "calculator": (["calculatorapp.exe", "calc.exe"], ["calculator", "тооны машин"]),
+    "vscode": (["code.exe"], ["visual studio code"]), "code": (["code.exe"], ["visual studio code"]),
+    "telegram": (["telegram.exe"], ["telegram"]), "zoom": (["zoom.exe"], ["zoom"]),
+}
+PROG_RE = re.compile(r"^(?P<p>" + "|".join(sorted(map(re.escape, PROGRAMS), key=len, reverse=True)) +
+                     r")(?:\s+(?:дээр|deer|дотор|dotor)|-?(?:д|т|d|t)\b|\s+(?:програм|program)\w*)?\s+(?P<rest>.+)$", re.I)
+
+
 def _strip_q(t):
     return t.strip().strip("\"«»“”'").strip()
 
@@ -61,6 +80,17 @@ def parse(command):
     c = " ".join(command.strip().rstrip(".!?").split())
     if not c:
         return None
+    m = PROG_RE.match(c)
+    if m:
+        prog = m.group("p").lower()
+        act = _parse_one(m.group("rest"))
+        if act and not (act["action"] == "type" and prog in ("word", "ворд", "excel", "эксел")):
+            act["program"] = prog
+            return act
+    return _parse_one(c)
+
+
+def _parse_one(c):
     m = SCROLL_RE.match(c) or SCROLL_RE2.match(c)
     if m:
         down = m.group("dir").lower() in ("доош", "doosh", "dooshoo", "down")
@@ -69,6 +99,9 @@ def parse(command):
     if m:
         keys = [k for k in re.split(r"[\s+]+", m.group("k").lower()) if k]
         return {"action": "key", "keys": keys}
+    m = MENU_RE.match(c)
+    if m:
+        return {"action": "click", "target": _strip_q(m.group("t"))}
     m = HOVER_RE.match(c)
     if m:
         return {"action": "hover", "target": _strip_q(m.group("t"))}
@@ -85,7 +118,7 @@ def parse(command):
         return {"action": "type", "text": _strip_q(m.group("t"))}
     m = TASK_RE.match(c)
     if m:
-        inner = parse(m.group("task"))
+        inner = _parse_one(m.group("task"))
         return inner or {"action": "task", "task": m.group("task").strip()}
     return None
 
@@ -153,6 +186,20 @@ def best_match(target, elements):
     return (best, score) if score >= 0.72 else (None, score)
 
 
+# ---------------------------------------------------------------- аль цонх дээр ажиллах вэ
+def choose_target(foreground, is_own, last, zorder):
+    """foreground: одоогийн урд цонх; is_own(h): JARVIS-ийнх эсэх; last: сүүлд санасан (JARVIS биш) цонх;
+    zorder: дээрээс доош эрэмбэлсэн, харагдах энгийн цонхнууд. JARVIS-ийн цонхонд бичиж байсан ч зорилтот цонхыг олно."""
+    if foreground and not is_own(foreground):
+        return foreground
+    if last and last in zorder:
+        return last
+    for h in zorder:
+        if not is_own(h):
+            return h
+    return None
+
+
 # ---------------------------------------------------------------- Windows backend
 class WinBackend:
     """Бүх дуудлага нэг ажлын thread дээр (COM, DPI aware) явна."""
@@ -192,20 +239,106 @@ class WinBackend:
         self.u32.GetWindowTextW(hwnd, buf, 512)
         return buf.value
 
-    def target_window(self):
-        """JARVIS биш, хамгийн сүүлд идэвхтэй байсан цонх; шаардлагатай бол урд нь гаргана."""
-        h = self.u32.GetForegroundWindow()
-        if h and self._pid(h) != self.my_pid:
+    def _is_candidate(self, h):
+        """Харагдах, эзэнгүй, tool биш, нуугдаагүй (cloaked), ширээ/taskbar биш энгийн цонх."""
+        u = self.u32
+        if not u.IsWindowVisible(h) or u.GetWindow(h, 4):  # GW_OWNER
+            return False
+        if u.GetWindowLongW(h, -20) & 0x80:  # WS_EX_TOOLWINDOW
+            return False
+        cls = self.ct.create_unicode_buffer(256)
+        u.GetClassNameW(h, cls, 256)
+        if cls.value in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow"):
+            return False
+        try:
+            cloaked = self.wt.DWORD()
+            self.ct.windll.dwmapi.DwmGetWindowAttribute(h, 14, self.ct.byref(cloaked), 4)  # DWMWA_CLOAKED
+            if cloaked.value:
+                return False
+        except Exception:
+            pass
+        return bool(self.title(h))
+
+    def zorder(self, limit=60):
+        out, h = [], self.u32.GetTopWindow(0)
+        while h and len(out) < limit:
+            if self._is_candidate(h):
+                out.append(h)
+            h = self.u32.GetWindow(h, 2)  # GW_HWNDNEXT
+        return out
+
+    def is_foreground(self, h):
+        return self.u32.GetForegroundWindow() == h
+
+    def activate(self, h):
+        """Цонхыг урд гаргана. Alt дангаар дарахгүй (цэс идэвхжүүлдэг): AttachThreadInput, дараа нь Alt+vkE8."""
+        u = self.u32
+        if u.IsIconic(h):
+            u.ShowWindow(h, 9)  # SW_RESTORE
+        if u.GetForegroundWindow() == h:
+            return True
+        fg = u.GetForegroundWindow()
+        me = self.ct.windll.kernel32.GetCurrentThreadId()
+        other = u.GetWindowThreadProcessId(fg, None) if fg else 0
+        attached = bool(other and other != me and u.AttachThreadInput(me, other, True))
+        try:
+            u.BringWindowToTop(h)
+            u.SetForegroundWindow(h)
+        finally:
+            if attached:
+                u.AttachThreadInput(me, other, False)
+        time.sleep(0.15)
+        if u.GetForegroundWindow() != h:
+            u.keybd_event(0x12, 0, 0, 0)        # Alt down
+            u.keybd_event(0xE8, 0, 0, 0)        # оноогдоогүй товч: Alt-ийг "дангаар" биш болгоно → цэс нээгдэхгүй
+            u.keybd_event(0xE8, 0, 2, 0)
+            u.SetForegroundWindow(h)
+            u.keybd_event(0x12, 0, 2, 0)        # Alt up
+            time.sleep(0.2)
+        return u.GetForegroundWindow() == h
+
+    def window_at(self, x, y):
+        root = self.u32.GetAncestor(self.u32.WindowFromPoint(self.wt.POINT(int(x), int(y))), 2)  # GA_ROOT
+        return root
+
+    def exe_name(self, h):
+        try:
+            k = self.ct.windll.kernel32
+            hp = k.OpenProcess(0x1000, False, self._pid(h))  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not hp:
+                return ""
+            try:
+                buf, n = self.ct.create_unicode_buffer(600), self.wt.DWORD(600)
+                k.QueryFullProcessImageNameW(hp, 0, buf, self.ct.byref(n))
+                return os.path.basename(buf.value).lower()
+            finally:
+                k.CloseHandle(hp)
+        except Exception:
+            return ""
+
+    def program_window(self, program):
+        exes, titles = PROGRAMS.get(program, ([], [program]))
+        for h in self.zorder(120):
+            if self._pid(h) == self.my_pid:
+                continue
+            t = self.title(h).lower()
+            if self.exe_name(h) in exes or any(x in t for x in titles):
+                return h
+        return None
+
+    def target_window(self, program=None):
+        """JARVIS биш зорилтот цонх (JARVIS-д бичиж байсан ч): урд гаргаад буцаана.
+        program өгвөл тэр програмын цонх (өмнө нь аль нь идэвхтэй байснаас үл хамааран)."""
+        if program:
+            h = self.program_window(program)
+            if h:
+                self.activate(h)
             return h
-        h = self.last_hwnd
-        if not h or not self.u32.IsWindow(h):
-            return None
-        if self.u32.IsIconic(h):
-            self.u32.ShowWindow(h, 9)  # SW_RESTORE
-        self.u32.keybd_event(0x12, 0, 0, 0)  # Alt: Windows урд гаргахыг зөвшөөрнө
-        self.u32.keybd_event(0x12, 0, 2, 0)
-        self.u32.SetForegroundWindow(h)
-        time.sleep(0.35)
+        fg = self.u32.GetForegroundWindow()
+        last = self.last_hwnd if self.last_hwnd and self.u32.IsWindow(self.last_hwnd) else None
+        h = choose_target(fg, lambda w: self._pid(w) == self.my_pid, last, self.zorder())
+        if h:
+            self.activate(h)
         return h
 
     def window_rect(self, hwnd):
@@ -407,9 +540,13 @@ class Screen:
     def do(self, act, confirm_each=False):
         a = act.get("action")
 
+        prog = act.get("program")
+
         def target_and_check(b):
-            h = b.target_window()
+            h = b.target_window(prog) if prog else b.target_window()
             if not h:
+                if prog:
+                    return None, f"{prog.capitalize()} нээлттэй цонх олдсонгүй. Эхлээд \"{prog} нээ\" гэж хэлээрэй."
                 return None, "Ямар цонх дээр ажиллахаа олсонгүй. Эхлээд тэр програмаа нээгээрэй."
             title = b.title(h)
             if SENSITIVE.search(title or ""):
@@ -426,6 +563,8 @@ class Screen:
                 if any(e.get("password") for e in els) and any(SENSITIVE.search(e.get("name", "")) for e in els):
                     return None, "Энэ цонхонд нууц үгийн талбар байна. Ийм цонхонд би дарахгүй.", None
                 e, score = best_match(act["target"], els)
+                if e is not None:
+                    e = dict(e, hwnd=h)
                 return e, title, [x["name"] for x in els if x.get("type") in CLICKABLE and x.get("name")][:12]
             e, title, names = self.call(find)
             if e is None:
@@ -452,11 +591,19 @@ class Screen:
                                            "дарах уу?\n\nЭнэ үйлдлийг буцаах боломжгүй байж магадгүй."):
                     return False, "За, дарсангүй."
 
+            hwnd = e.get("hwnd")
+
             def click(b):
                 b.reset_abort()
+                if hwnd:
+                    b.activate(hwnd)  # асуух цонх хаагдсаны дараа зорилтот цонхыг дахин урд гаргана
+                    if b.window_at(cx, cy) != hwnd:
+                        return "Дарах цэг дээр өөр цонх байна (хаагдсан эсвэл далдлагдсан). Дарсангүй."
                 b.click(cx, cy, a)
-                return True
-            self.call(click)
+                return None
+            err = self.call(click)
+            if err:
+                return False, err
             word = {"click": "дарлаа", "double": "давхар дарлаа", "right": "баруун товчоор дарлаа"}[a]
             return True, f"\"{e['name']}\" дээр {word}."
 
@@ -497,6 +644,8 @@ class Screen:
                 h, title = target_and_check(b)
                 if not h:
                     return title
+                if not b.activate(h):
+                    return f"\"{title}\" цонхыг урд гаргаж чадсангүй. Тэр цонхон дээр нэг дараад дахин хэлээрэй."
                 b.keys(vks)
                 return None
             err = self.call(press)
@@ -512,6 +661,8 @@ class Screen:
                 h, title = target_and_check(b)
                 if not h:
                     return title
+                if not b.activate(h):
+                    return f"\"{title}\" цонхыг урд гаргаж чадсангүй. Тэр цонхон дээр нэг дараад дахин хэлээрэй."
                 if b.focused_is_password():
                     return "Курсор нууц үгийн талбарт байна. Нууц үг би бичихгүй."
                 return None if b.type_text(text) else "Зогслоо (Esc эсвэл хулгана хөдөлсөн)."

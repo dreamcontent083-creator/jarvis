@@ -35,7 +35,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "14.8"
+APP_VERSION = "14.9"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -736,6 +736,11 @@ class JarvisApp:
         self.speaking = False
         self._closing = False
         self.screen = None
+        if os.name == "nt":  # цонх санагчийг эхнээс нь ажиллуулна: бичсэн анхны команд ч зорилтот цонхоо олно
+            try:
+                self.screen = jarvis_screen.Screen(self)
+            except Exception as e:
+                log(f"screen init failed: {e}")
         self._voice_thread = None
         self._dictation_new_sentence = True
         self._tts_lock = threading.Lock()
