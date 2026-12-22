@@ -23,11 +23,59 @@ _CYR2LAT = {"а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "ye", "
 
 LATIN_RUN = re.compile(r"[A-Za-z][A-Za-z'’\-]*(?:[\s,!?.:;]+[A-Za-z][A-Za-z'’\-]*)*[.!?]?")
 
+# ---------- Монгол тоо: 19.4 → "арван ес аравны дөрөв" ----------
+_UNIT = ["тэг", "нэг", "хоёр", "гурав", "дөрөв", "тав", "зургаа", "долоо", "найм", "ес"]
+_UNIT_A = ["", "нэгэн", "хоёр", "гурван", "дөрвөн", "таван", "зургаан", "долоон", "найман", "есөн"]
+_TEN = ["", "арав", "хорь", "гуч", "дөч", "тавь", "жар", "дал", "ная", "ер"]
+_TEN_A = ["", "арван", "хорин", "гучин", "дөчин", "тавин", "жаран", "далан", "наян", "ерэн"]
+_SCALES = [(10 ** 9, "тэрбум", "тэрбум"), (10 ** 6, "сая", "сая"), (1000, "мянга", "мянган"), (100, "зуу", "зуун")]
+
+
+def mn_number(n, attributive=False):
+    """Бүхэл тоог монгол үгээр. attributive=True бол араас нь үг орох хэлбэр (гурван, арван, зуун)."""
+    n = int(n)
+    if n == 0:
+        return _UNIT[0]
+    words = []
+    for value, final, attr in _SCALES:
+        if n >= value:
+            count, n = divmod(n, value)
+            last = n == 0
+            if count > 1 or value >= 10 ** 6:
+                words.append(mn_number(count, attributive=True))
+            words.append(attr if (not last or attributive) else final)
+    if n >= 10:
+        tens, n = divmod(n, 10)
+        words.append(_TEN_A[tens] if (n or attributive) else _TEN[tens])
+    if n:
+        words.append(_UNIT_A[n] if attributive and n != 1 else _UNIT[n])
+    return " ".join(words)
+
+
+_FRACTION = {1: "аравны", 2: "зууны", 3: "мянганы"}
+# 19.4 / 19,45 / -3.5 гэх мэт. Хувилбар (v12.2, 1.2.3), огноо (2026.12.22), IP, цаг (19:40)-д хүрэхгүй.
+_DECIMAL = re.compile(r"(?<![\w.,:/\-])(-?)(\d{1,12})([.,])(\d{1,3})(?![\w.,:/]*\d)(?![\w])")
+
+
+def speak_numbers_mn(text):
+    """Аравтын бутархайг монголоор уншигдах үг болгоно (зөвхөн дуунд)."""
+    t = re.sub(r"(\d)\s*%", r"\1 хувь", text)
+
+    def repl(m):
+        sign, whole, sep, frac = m.groups()
+        if sep == "," and len(frac) == 3:
+            return m.group(0).replace(",", "")  # 1,000 = мянганы тусгаарлагч
+        words = mn_number(whole) + " " + _FRACTION[len(frac)] + " " + mn_number(int(frac))
+        return ("хасах " if sign else "") + words
+    return _DECIMAL.sub(repl, t)
+
 
 def clean_for_speech(text, teacher=False):
     """Markdown, emoji болон багшийн горимд англи үгийн араас бичсэн кирилл дуудлагыг (хэлоу) хасна."""
     t = re.sub(r"[*_`#>|]", " ", text)
     t = re.sub(r"https?://\S+", " ", t)
+    if re.search(r"[а-яёөүА-ЯЁӨҮ]", t):
+        t = speak_numbers_mn(t)
     if teacher:
         t = re.sub(r"([A-Za-z][A-Za-z'’\- ]*)\s*\(([^()A-Za-z]*[а-яёөүА-ЯЁӨҮ][^()A-Za-z]*)\)", r"\1", t)
     t = re.sub(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]", " ", t)
