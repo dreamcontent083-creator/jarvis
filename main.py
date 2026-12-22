@@ -21,6 +21,7 @@ import jarvis_files
 import jarvis_skills
 import jarvis_games
 import jarvis_lang
+import jarvis_gold
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -32,7 +33,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "14.5"
+APP_VERSION = "14.6"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -132,10 +133,20 @@ KITI_PROMPT = (
     "and teach. Never talk about files, programs, settings or the computer; if the child asks for such things, "
     "kindly say a grown-up can do that by calling Jarvis. Never share anything scary or unsuitable for children. "
 ) + HOMEWORK_PROMPT
+try:  # Windows-ийн өөрийн гэрчилгээ шалгалт (дутуу дунд гэрчилгээг Windows шиг өөрөө татна). Шалгалт асаалттай.
+    import truststore
+    truststore.inject_into_ssl()
+    TRUSTSTORE = True
+except Exception:
+    TRUSTSTORE = False
+
+
 def _ssl_context():
     """Гэрчилгээ шалгалтыг УНТРААХГҮЙ. Windows-ийн сан + certifi-ийн сан хоёуланг ачаална: Windows-д
     дутуу дунд гэрчилгээтэй сайтууд (CERTIFICATE_VERIFY_FAILED) certifi-гаар баталгаажна."""
     ctx = ssl.create_default_context()
+    if TRUSTSTORE:
+        return ctx
     for name in ("certifi", "pip._vendor.certifi"):  # certifi суугаагүй бол pip-ийн доторх хуулбарыг ашиглана
         try:
             import importlib
@@ -1886,6 +1897,9 @@ class JarvisApp:
             if has(self.LEARN_WORDS) and not self._is_capability_question(c):
                 self.learn_skill(command, None)
                 return
+        if has(jarvis_gold.TRIGGERS) and not has(["google", "хай!", "hai!", "haigaad", "skill", "чадвар", "chadvar"]):
+            threading.Thread(target=self.gold_price, daemon=True).start()
+            return
         if not self._is_capability_question(c):
             sk = self.skills.match(c, self._has)
             if sk:
@@ -2547,7 +2561,18 @@ class JarvisApp:
                    "Туршаад үзье.")
         self.run_skill(meta, command)
 
+    def gold_price(self):
+        """Суурь чадвар: алтны ханш. Татаж чадаагүй бол тоо хэлэхгүй."""
+        self.reply("Алтны ханшийг шалгаж байна...")
+        q = jarvis_gold.fetch(log)
+        log(f"gold: {q}")
+        self.reply(jarvis_gold.describe(q))
+
     def run_skill(self, meta, command):
+        if jarvis_gold.is_gold_skill(meta):  # сурсан алтны чадварыг суурь чадвар орлоно (сурсныг устгахгүй)
+            log(f"gold: built-in used instead of learned skill {meta.get('name')}")
+            threading.Thread(target=self.gold_price, daemon=True).start()
+            return
         slug = meta["slug"]
         if not self.skills.is_approved(slug):
             code = self.skills.code(slug)
@@ -4260,6 +4285,7 @@ def set_autostart(on):
 if __name__ == "__main__":
     if "--selftest" in sys.argv:
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
+        assert jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
         assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_code and jarvis_office and jarvis_tts
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
