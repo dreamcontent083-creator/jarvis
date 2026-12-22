@@ -1,10 +1,10 @@
-JARVIS AI - Ultimate Desktop v12.5 (Windows 10/11)
+JARVIS AI - Ultimate Desktop v12.6 (Windows 10/11)
 
 СУУЛГАХ (run_jarvis.bat дутуу сангуудыг өөрөө суулгадаг болсон):
 1. Python 3.9+ (3.11 эсвэл 3.12 хамгийн тохиромжтой) суулгасан байх. install.bat байгаа Python-ийг өөрөө олно.
 2. ZIP файлыг задлана (хуучин хувилбарын хавтсыг устгах эсвэл нэрийг нь өөрчлөх).
 3. install.bat дээр давхар дарна (шинэ сангууд нэмэгдсэн тул заавал дахин ажиллуулна).
-4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v12.5" гэж гарна.
+4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v12.6" гэж гарна.
 5. ⚙ Тохиргоо хэсэгт Gemini түлхүүрээ оруулна (монгол хэлэнд хамгийн сайн, үнэгүй):
    https://aistudio.google.com/apikey → Google бүртгэлээр нэвтрэх → "Create API key" → AIza... түлхүүрийг хуулна.
    NVIDIA түлхүүр (nvapi-...) нөөц болж ажиллана: Gemini хариулахгүй бол NVIDIA руу автоматаар шилжинэ.
@@ -69,6 +69,17 @@ EXE БОЛГОХ: build_exe.bat → dist\JARVIS.exe
 НЭЭЛТТЭЙ ПРОГРАМ:
 - Chrome, Blender, Word, Excel, Notepad гэх мэт нь аль хэдийн нээлттэй бол шинээр нээхгүй, тэр цонхыг урд гаргана.
   Шинээр нээх бол "shineer" гэж нэмнэ: "notepad shineer nee".
+
+SKETCHUP (v12.6, SketchUp 2017-2024, Pro 2022 дээр зориулсан):
+- "sketchup deer 2 davhar 10x8 metr naluu deevertei baishin zur" → хана, цонх, хаалга, дээвэртэй байшинг шууд зурна.
+  Дээвэр: naluu (хоёр талдаа налуу), maihan (дөрвөн талдаа), havtgai (хавтгай). SketchUp нээлттэй бол "sketchup"
+  гэж хэлэх шаардлагагүй: "3 davhar 12x9 havtgai deevertei baishin zur".
+- Бусад зүйл ("garajtai baishin", "ширээ сандал") → AI Ruby скрипт бичнэ, кодыг харуулж зөвшөөрөл авна.
+- Таны нээлттэй загварт хүрэхгүй: шинэ group дотор, байгаа загварын хажууд зурна, юу ч устгахгүй, хадгалахгүй.
+  Ctrl+Z нэг дарвал JARVIS-ийн зурсныг бүхэлд нь буцаана.
+- Анх удаа: JARVIS SketchUp-ын Plugins хавтсанд jarvis_bridge.rb суулгана. SketchUp нээлттэй байсан бол
+  ажлаа хадгалаад хаахыг хүснэ (нэг л удаа), дараа нь өөрөө дахин нээнэ.
+- Энгийн загварт тохиромжтой. Нарийн архитектурын зураг биш.
 
 BLENDER:
 - "blender deer ulaan booronhii durs zur", "blender deer 3 kub hii" → энгийн дүрсийг шууд үүсгэнэ.

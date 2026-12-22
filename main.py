@@ -20,6 +20,7 @@ import jarvis_update
 import jarvis_files
 import jarvis_skills
 import jarvis_code
+import jarvis_sketchup
 import subprocess
 import webbrowser
 from pathlib import Path
@@ -27,7 +28,7 @@ from datetime import datetime, timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "12.5"
+APP_VERSION = "12.6"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -59,7 +60,8 @@ DEFAULT_CONFIG = {
     "tts_voice": "mn-MN-YesuiNeural",
     "tts_rate": 0,
     "start_minimized": False,
-    "confirm_file_send": True
+    "confirm_file_send": True,
+    "sketchup_path": ""
 }
 
 # NVIDIA загваруудаа үе үе хаадаг. Тохируулсан загвар ажиллахгүй бол эдгээрийг дарааллаар туршина.
@@ -128,7 +130,7 @@ ASSISTANT_PROMPT = (
     "Do not use Markdown, lists or emojis in chat replies. "
     "Things JARVIS can do on this PC when the user gives a command (not a question): open Notepad, Calculator, Paint, "
     "File Explorer, Chrome, Blender, AutoCAD, SketchUp, Photoshop; search the web on Google; find and open files and "
-    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
+    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
     "script. If the user asks whether you can do something, explain how to phrase the command."
@@ -1431,6 +1433,12 @@ class JarvisApp:
         if self._is_question(c):
             self.chat_reply(command)
             return
+        # SketchUp дээр байшин/загвар зурах
+        if (has(self.SKETCHUP_WORDS) and (has(self.BLENDER_ACTION) or has(self.HOUSE_WORDS))) or (
+                self.last_app == "sketchup" and has(self.BLENDER_ACTION) and not has(["blender", "блендер"]) and (
+                has(self.HOUSE_WORDS) or has(["дүрс", "durs", "загвар", "zagvar", "model", "3d", "барилга", "barilga"]))):
+            self.sketchup_task(command)
+            return
         # Blender дээр дүрс зурах/үүсгэх
         if (has(["blender", "блендер", "3d!", "3д!"]) and (has(self.BLENDER_ACTION + self.BLENDER_RENDER_WORDS)
                 or any(self._has(c, kws) for kws, _, _ in self.BLENDER_SHAPES.values()))):
@@ -2331,6 +2339,142 @@ class JarvisApp:
         else:
             self.reply(f"Хөгжлийн тайлан: {len(entries)} тэмдэглэл байна. Тайланг clipboard-д хууллаа. Claude-д paste "
                        "хийж явуулбал дараагийн хувилбарт засуулж болно.")
+
+    # ---------- SketchUp ----------
+    SKETCHUP_WORDS = ["sketchup", "sketch up", "скетчап", "скечап", "skechup", "sketchap", "skechap", "sketchupt"]
+    HOUSE_WORDS = ["байшин", "baishin", "bayshin", "house", "барилга", "barilga", "building", "орон сууц", "oron suuts",
+                   "гэр!", "ger!", "вилла", "villa", "хаус", "haus", "давхар", "davhar"]
+
+    def _house_is_simple(self, c):
+        """Зөвхөн давхар, хэмжээ, дээвэр хэлсэн бол AI-гүй шууд бүтээнэ."""
+        if not self._has(c, self.HOUSE_WORDS):
+            return False
+        extras = [w for w in re.findall(r"[a-zа-яёөү]+(?:tai|tei|toi|тай|тэй|той)\b", c)
+                  if not re.search(r"deever|дээвэр|metr|метр", w)]
+        return not extras and not self._has(c, ["гараж", "garaj", "тагт", "tagt", "балкон", "balkon", "бассейн", "basein",
+                                                  "шат", "shat!", "хашаа", "hashaa", "мод", "mod!", "интерьер", "interior"])
+
+    def _su_ai_body(self, command, previous=None, error=None):
+        prompt = f"Draw this in SketchUp: {command}"
+        if previous and error:
+            prompt += f"\n\nYour previous script failed in SketchUp with: {error}\nPrevious script:\n```ruby\n{previous}\n```\nFix it."
+        answer = self.ask_ai(prompt, system=jarvis_sketchup.SU_PROMPT)
+        m = re.search(r"```(?:ruby|rb)?\s*\n(.*?)```", answer, re.S)
+        body = (m.group(1) if m else answer).strip()
+        problem = jarvis_sketchup.check_code(body)
+        if problem:
+            return None, problem
+        return body, None
+
+    def _launch_sketchup(self, exe, bridge):
+        os.startfile(exe)
+        self.reply("SketchUp-ыг нээж байна. Нээгдмэгц зурна...")
+        for i in range(120):
+            if jarvis_sketchup.bridge_alive(bridge):
+                return True
+            if i == 35:
+                self.reply("SketchUp дээр \"Welcome\" цонх гарсан бол загвар (template) сонгоод нээгээрэй.")
+            time.sleep(1)
+        return False
+
+    def sketchup_task(self, command):
+        self.last_app = "sketchup"
+        c = command.lower()
+        exe = CONFIG.get("sketchup_path") or jarvis_sketchup.find_sketchup()
+        if not exe or not os.path.exists(exe):
+            done, box = threading.Event(), {}
+
+            def ask():
+                box["p"] = filedialog.askopenfilename(title="SketchUp.exe-г сонгоно уу", filetypes=[("SketchUp", "SketchUp.exe")])
+                done.set()
+            self.ui(ask)
+            done.wait()
+            exe = box.get("p")
+            if not exe:
+                self.reply("SketchUp олдсонгүй. Суулгасан эсэхээ шалгаарай.")
+                return
+            CONFIG["sketchup_path"] = exe
+            save_config()
+        version = jarvis_sketchup.version_of(exe) or "2022"
+        bridge = DATA_DIR / "sketchup_bridge"
+        try:
+            jarvis_sketchup.install_bridge(bridge, version)
+        except Exception as e:
+            self.reply(f"SketchUp-д JARVIS холбоос суулгаж чадсангүй: {e}")
+            self.note_gap("crash", f"sketchup bridge install: {e}", command)
+            return
+
+        # 1) Юу зурахаа бэлтгэнэ
+        from_ai = not self._house_is_simple(c)
+        if not from_ai:
+            params = jarvis_sketchup.parse_house(command)
+            body, title = jarvis_sketchup.house_body(params), jarvis_sketchup.describe_house(params) + "ыг"
+        else:
+            self.reply("SketchUp-д зурах загварыг AI-аар бэлтгэж байна...")
+            self.ui(lambda: self.set_hud("thinking"))
+            body, err = self._su_ai_body(command)
+            self.ui(lambda: self.set_hud("idle"))
+            if body is None:
+                self.reply("AI бичсэн скриптэд зөвшөөрөгдөөгүй код байсан тул ажиллуулсангүй: " + err)
+                return
+            title = "таны хүссэн загварыг"
+            if not self.review_code("JARVIS - SketchUp скрипт",
+                                    "AI дараах Ruby скриптийг бичлээ. Таны нээлттэй SketchUp дээр ШИНЭ group дотор, "
+                                    "байгаа загварын хажууд зурна. Юу ч устгахгүй, хадгалахгүй. Ctrl+Z-ээр бүхэлд нь буцаана. "
+                                    "Ажиллуулах уу?", body):
+                self.reply("Цуцаллаа.")
+                return
+
+        # 2) SketchUp бэлэн эсэх
+        if not jarvis_sketchup.bridge_alive(bridge):
+            if jarvis_system.is_running("sketchup"):
+                if not self.ask_yes_no("JARVIS - SketchUp",
+                                       "SketchUp нээлттэй байгаа ч JARVIS-ийн холбоос анх удаа суусан тул ачаалагдаагүй байна.\n\n"
+                                       "Ажлаа ХАДГАЛААД SketchUp-аа хаагаарай. Хаасны дараа OK дарвал би SketchUp-ыг дахин "
+                                       "нээгээд зурна. (Энэ нэг л удаа хэрэгтэй.)"):
+                    self.reply("За, дараа нь дахин хэлээрэй.")
+                    return
+                for _ in range(180):
+                    if not jarvis_system.is_running("sketchup"):
+                        break
+                    time.sleep(1)
+                else:
+                    self.reply("SketchUp хаагдаагүй байна. Хадгалаад хаачихаад дахин хэлээрэй.")
+                    return
+            if not self._launch_sketchup(exe, bridge):
+                self.reply("SketchUp-тай холбогдож чадсангүй. SketchUp нээгдсэн бол Extensions > Extension Manager-ээс "
+                           "\"jarvis_bridge\" идэвхтэй эсэхийг шалгаад дахин хэлээрэй.")
+                self.note_gap("crash", "sketchup bridge not responding", command)
+                return
+        else:
+            jarvis_system.focus_program("sketchup")
+
+        # 3) Зурна (AI скрипт алдаатай бол 2 хүртэл удаа засуулна)
+        self.ui(lambda: self.set_hud("thinking"))
+        for attempt in range(3):
+            result = jarvis_sketchup.send(bridge, jarvis_sketchup.assemble(body, title))
+            if result is None:
+                self.ui(lambda: self.set_hud("idle"))
+                self.reply("SketchUp хариу өгсөнгүй (60 сек). SketchUp дээр нээлттэй цонх, асуулт байгаа эсэхийг шалгаарай.")
+                return
+            if result.get("ok"):
+                self.ui(lambda: self.set_hud("idle"))
+                warn = (" Таны байгаа загварт хүрэхгүй, юу ч устгадаггүй тул хажууд нь зурсан."
+                        if self._has(c, ["устга", "ustga", "арилга", "arilga", "delete", "цэвэрл", "tseverl"]) else "")
+                self.reply(f"SketchUp дээр {title} зурлаа. Тусдаа group болсон тул Ctrl+Z дарвал бүхэлд нь буцна.{warn}")
+                return
+            err = result.get("error", "") + " " + result.get("where", "")
+            log(f"SketchUp script error: {err}")
+            if not from_ai or attempt == 2:
+                break
+            self.reply("SketchUp алдаа өглөө, AI-аар засуулж байна...")
+            new_body, problem = self._su_ai_body(command, body, err)
+            if new_body is None:
+                break
+            body = new_body
+        self.ui(lambda: self.set_hud("idle"))
+        self.note_gap("skill_error", f"sketchup: {err[:300]}", command)
+        self.reply(f"SketchUp дээр зурж чадсангүй: {err[:200]}. Ямар ч өөрчлөлт үлдээгээгүй (буцаасан).")
 
     # ---------- Компьютер даяар нэрээр хайх ----------
     SKIP_DIRS = {"windows", "program files", "program files (x86)", "programdata", "$recycle.bin",
