@@ -17,6 +17,8 @@ LEARNED = "#ffc94d"
 LEARNED_DIM = "#8a6a20"
 LINE = "#0f3a4f"
 LINE_HOT = "#2a8fb8"
+GLOW = "#2bb8ff"
+SULCUS = "#0e3247"
 OUTLINE = "#1d5c78"
 
 # Суурь чадварууд: (түлхүүр, нэр, тайлбар, тархины хэсэг)
@@ -100,6 +102,8 @@ class BrainView:
         self.nodes = {}  # key -> dict
         self.edges = []  # (k1, k2, line_id)
         self.pulses = []
+        self.fading = {}  # шугам -> гэрэл (1..0), аажмаар унтарна
+        self.lit_sulci = {}
         self.effects = []
         self.alive = True
         self.t = 0
@@ -143,9 +147,34 @@ class BrainView:
         sx = lambda v: (0.5 + (v - 0.5) * 0.74)
         self.cv.create_line(sx(0.60) * self.W, sx(0.62) * self.H, sx(0.63) * self.W, sx(0.86) * self.H,
                             fill="#0b3346", width=16, capstyle="round", tags="stem")
+        # Од шиг жижиг гэрлүүд (анивчина)
+        rs = random.Random(11)
+        self.stars = []
+        for _ in range(70):
+            x, y = rs.uniform(0, self.W), rs.uniform(60, self.H - 40)
+            r = rs.choice((0.8, 1.0, 1.4))
+            self.stars.append(self.cv.create_oval(x - r, y - r, x + r, y + r, fill="#14384a", outline="", tags="stars"))
+        # Тархины гадна гэрэлтэх хүрээ (давхар зураас, амьсгалах мэт гэрэлтэнэ)
+        self.glow = []
+        for w, k in ((22, 0.9), (14, 0.8), (8, 0.62), (4, 0.4)):
+            self.glow.append((self.cv.create_polygon(pts, fill="", outline=_mix(GLOW, BG, k), width=w, smooth=True,
+                                                     tags="glow"), k))
         self.shape_id = self.cv.create_polygon(pts, fill="#061a26", outline=OUTLINE, width=2, smooth=True)
+        # HUD маягийн эргэлддэг нумууд
+        cx, cy = self.W * 0.5, self.H * 0.47
+        rx, ry = self.W * 0.36, self.H * 0.40
+        self.arcs = [
+            (self.cv.create_arc(cx - rx, cy - ry, cx + rx, cy + ry, start=0, extent=70, style="arc", outline="#145a78",
+                                width=2, tags="glow"), 0.9),
+            (self.cv.create_arc(cx - rx - 10, cy - ry - 10, cx + rx + 10, cy + ry + 10, start=180, extent=40, style="arc",
+                                outline="#0f4660", width=1, tags="glow"), -1.4),
+            (self.cv.create_arc(cx - rx + 8, cy - ry + 8, cx + rx - 8, cy + ry - 8, start=90, extent=25, style="arc",
+                                outline="#1f7fa6", width=3, tags="glow"), 2.1),
+        ]
+        self.arc_angles = [0, 180, 90]
         # Нугалаас (sulci) — сул зураасууд
         rnd = random.Random(7)
+        self.sulci = []
         for _ in range(48):
             x, y = rnd.uniform(0.18, 0.84) * self.W, rnd.uniform(0.16, 0.8) * self.H
             if not self._inside(x, y):
@@ -160,7 +189,16 @@ class BrainView:
                 line += [x2, y2]
                 x, y = x2, y2
             if len(line) >= 6:
-                self.cv.create_line(line, fill="#0e3247", width=2, smooth=True)
+                self.sulci.append(self.cv.create_line(line, fill=SULCUS, width=2, smooth=True, tags="sulci"))
+
+    def _restack(self):
+        for lid in [e[2] for e in self.edges]:
+            self.cv.tag_lower(lid)
+        for tag in ("sulci",):
+            self.cv.tag_lower(tag)
+        self.cv.tag_lower(self.shape_id)
+        for tag in ("glow", "stem", "stars"):
+            self.cv.tag_lower(tag)
 
     def _place(self, key, region):
         rnd = random.Random(_seed(key))
@@ -187,19 +225,17 @@ class BrainView:
             lid = self.cv.create_line(x, y, n["x"], n["y"], fill=LINE, width=1)
             self.cv.tag_lower(lid)
             self.edges.append((key, n["key"], lid))
-        halo = self.cv.create_oval(x - r * 2.2, y - r * 2.2, x + r * 2.2, y + r * 2.2, outline="", fill=_mix(color, BG, 0.75))
+        aura = self.cv.create_oval(x - r * 3.4, y - r * 3.4, x + r * 3.4, y + r * 3.4, outline="", fill=_mix(color, BG, 0.9))
+        halo = self.cv.create_oval(x - r * 2.2, y - r * 2.2, x + r * 2.2, y + r * 2.2, outline="", fill=_mix(color, BG, 0.72))
         dot = self.cv.create_oval(x - r, y - r, x + r, y + r, fill=color, outline="")
         node = {"key": key, "title": title, "desc": desc, "region": region, "x": x, "y": y, "r": r, "dot": dot,
-                "halo": halo, "color": color, "learned": learned}
+                "halo": halo, "aura": aura, "color": color, "learned": learned, "phase": random.random() * 6.28}
         self.nodes[key] = node
         for item in (dot, halo):
             self.cv.tag_bind(item, "<Enter>", lambda e, k=key: self._hover(k))
             self.cv.tag_bind(item, "<Leave>", lambda e: self._unhover())
             self.cv.tag_bind(item, "<Button-1>", lambda e, k=key: self._click(k))
-        for lid in [e[2] for e in self.edges]:
-            self.cv.tag_lower(lid)
-        self.cv.tag_lower(self.shape_id)
-        self.cv.tag_lower("stem")
+        self._restack()
         if animate:
             self.effects.append({"type": "birth", "key": key, "t": 0,
                                  "ring": self.cv.create_oval(x, y, x, y, outline=LEARNED, width=2)})
@@ -220,20 +256,19 @@ class BrainView:
                 lid = self.cv.create_line(x, y, n["x"], n["y"], fill=LINE, width=1, dash=(3, 3))
                 self.edges.append((key, link, lid))
         ring = self.cv.create_oval(x - 11, y - 11, x + 11, y + 11, outline=PROGRAM_DIM, width=1)
-        halo = self.cv.create_oval(x - 9, y - 9, x + 9, y + 9, outline="", fill=_mix(PROGRAM, BG, 0.75))
+        aura = self.cv.create_oval(x - 16, y - 16, x + 16, y + 16, outline="", fill=_mix(PROGRAM, BG, 0.9))
+        halo = self.cv.create_oval(x - 9, y - 9, x + 9, y + 9, outline="", fill=_mix(PROGRAM, BG, 0.72))
         dot = self.cv.create_oval(x - 5, y - 5, x + 5, y + 5, fill=PROGRAM, outline="")
         anchor = "e" if x < cx else "w"
         self.cv.create_text(x + (-16 if x < cx else 16), y, text=title, anchor=anchor, fill="#a9cfe4", font=("Segoe UI", 8))
         self.nodes[key] = {"key": key, "title": title, "desc": desc, "region": "program", "x": x, "y": y, "r": 5,
-                           "dot": dot, "halo": halo, "ring": ring, "color": PROGRAM, "learned": False, "program": True}
+                           "dot": dot, "halo": halo, "aura": aura, "ring": ring, "color": PROGRAM, "learned": False, "program": True,
+                           "phase": random.random() * 6.28}
         for item in (dot, halo, ring):
             self.cv.tag_bind(item, "<Enter>", lambda e, k=key: self._hover(k))
             self.cv.tag_bind(item, "<Leave>", lambda e: self._unhover())
             self.cv.tag_bind(item, "<Button-1>", lambda e, k=key: self._click(k))
-        for lid in [e[2] for e in self.edges]:
-            self.cv.tag_lower(lid)
-        self.cv.tag_lower(self.shape_id)
-        self.cv.tag_lower("stem")
+        self._restack()
 
     def add_skill(self, meta, animate=True):
         key = "skill:" + meta.get("slug", meta.get("name", "x"))
@@ -248,7 +283,7 @@ class BrainView:
         node = self.nodes.pop(key, None)
         if not node:
             return
-        for item in (node["dot"], node["halo"]):
+        for item in (node["dot"], node["halo"], node["aura"]):
             self.cv.delete(item)
         for e in [e for e in self.edges if key in e[:2]]:
             self.cv.delete(e[2])
@@ -311,28 +346,76 @@ class BrainView:
             return
         if reverse:
             na, nb = nb, na
-        dot = self.cv.create_oval(0, 0, 0, 0, fill="#e8fbff" if hot else "#7fe3ff", outline="")
-        self.pulses.append({"from": na, "to": nb, "t": 0.0, "dot": dot, "lid": lid, "speed": 0.08 if hot else 0.035})
-        self.cv.itemconfigure(lid, fill=LINE_HOT)
+        col = nb["color"] if hot else "#7fe3ff"
+        glow = self.cv.create_oval(0, 0, 0, 0, fill=_mix(col, BG, 0.65), outline="")
+        dot = self.cv.create_oval(0, 0, 0, 0, fill="#ffffff" if hot else "#bff3ff", outline="")
+        self.pulses.append({"from": na, "to": nb, "t": 0.0, "dot": dot, "glow": glow, "lid": lid, "hot": hot,
+                            "speed": 0.07 if hot else 0.03})
+        self.cv.itemconfigure(lid, fill=LINE_HOT, width=2 if hot else 1)
 
     def _tick(self):
         if not self.alive:
             return
         self.t += 1
         # Шинэ импульс (CPU хэмнэхийн тулд нэг зэрэг 6-аас ихгүй)
-        if self.edges and len(self.pulses) < 6 and self.t % 6 == 0:
+        if self.edges and len(self.pulses) < 9 and self.t % 4 == 0:
             a, b, lid = random.choice(self.edges)
             self._pulse(a, b, lid)
         for p in self.pulses[:]:
             p["t"] += p["speed"]
             if p["t"] >= 1:
                 self.cv.delete(p["dot"])
-                self.cv.itemconfigure(p["lid"], fill=LINE)
+                self.cv.delete(p["glow"])
+                self.fading[p["lid"]] = 1.0
                 self.pulses.remove(p)
+                n = p["to"]  # хүрсэн цэг нь түр гялсхийнэ
+                self.cv.itemconfigure(n["dot"], fill="#ffffff")
                 continue
             x = p["from"]["x"] + (p["to"]["x"] - p["from"]["x"]) * p["t"]
             y = p["from"]["y"] + (p["to"]["y"] - p["from"]["y"]) * p["t"]
-            self.cv.coords(p["dot"], x - 2.5, y - 2.5, x + 2.5, y + 2.5)
+            self.cv.coords(p["dot"], x - 2.2, y - 2.2, x + 2.2, y + 2.2)
+            g = 7 if p["hot"] else 5
+            self.cv.coords(p["glow"], x - g, y - g, x + g, y + g)
+        # Шугамууд аажмаар унтарна
+        for lid, k in list(self.fading.items()):
+            k -= 0.12
+            if k <= 0 or any(p["lid"] == lid for p in self.pulses):
+                del self.fading[lid]
+                if not any(p["lid"] == lid for p in self.pulses):
+                    self.cv.itemconfigure(lid, fill=LINE, width=1)
+            else:
+                self.fading[lid] = k
+                self.cv.itemconfigure(lid, fill=_mix(LINE, LINE_HOT, k))
+        # Цэг бүрийн гэрэл амьсгалах мэт томорч жижгэрнэ
+        for n in self.nodes.values():
+            s = 0.5 + 0.5 * math.sin(self.t * 0.12 + n["phase"])
+            ar = n["r"] * (2.6 + 1.4 * s) if not n.get("program") else 12 + 6 * s
+            self.cv.coords(n["aura"], n["x"] - ar, n["y"] - ar, n["x"] + ar, n["y"] + ar)
+            if self.t % 2 == 0:
+                self.cv.itemconfigure(n["aura"], fill=_mix(n["color"], BG, 0.93 - 0.1 * s))
+        # Тархины хүрээ гэрэлтэнэ
+        b = 0.5 + 0.5 * math.sin(self.t * 0.07)
+        if self.t % 2 == 0:
+            for gid, k in self.glow:
+                self.cv.itemconfigure(gid, outline=_mix(GLOW, BG, min(0.97, k + 0.08 - 0.16 * b)))
+        # Эргэлддэг нумууд
+        for i, (aid, speed) in enumerate(self.arcs):
+            self.arc_angles[i] = (self.arc_angles[i] + speed) % 360
+            self.cv.itemconfigure(aid, start=self.arc_angles[i])
+        # Од анивчих, нугалаас гялалзах
+        if self.t % 2 == 0 and self.stars:
+            st = random.choice(self.stars)
+            self.cv.itemconfigure(st, fill=random.choice(("#14384a", "#2b6f8f", "#7fd8ff", "#0d2633")))
+        if self.t % 9 == 0 and self.sulci:
+            self.lit_sulci[random.choice(self.sulci)] = 1.0
+        for sid, k in list(self.lit_sulci.items()):
+            k -= 0.06
+            if k <= 0:
+                del self.lit_sulci[sid]
+                self.cv.itemconfigure(sid, fill=SULCUS)
+            else:
+                self.lit_sulci[sid] = k
+                self.cv.itemconfigure(sid, fill=_mix(SULCUS, "#1f86b3", math.sin(k * math.pi)))
         # Цэгүүд аажуухан анивчина
         if self.t % 3 == 0 and self.nodes:
             n = random.choice(list(self.nodes.values()))

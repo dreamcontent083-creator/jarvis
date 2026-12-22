@@ -19,6 +19,7 @@ import jarvis_tts
 import jarvis_update
 import jarvis_files
 import jarvis_skills
+import jarvis_games
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -29,7 +30,7 @@ from datetime import datetime, timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "13.0"
+APP_VERSION = "13.1"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -114,7 +115,10 @@ HOMEWORK_PROMPT = (
     "Instead teach the METHOD: find out what the task asks, recall the rule or idea needed, give one small hint or "
     "ask one guiding question at a time, let the child try each step, and check their attempt. If the attempt is "
     "wrong, explain the mistake gently and give a smaller hint; if right, praise specifically and move on. Use a "
-    "similar example with different numbers to show the method when the child is stuck. Speak in simple, warm "
+    "similar example with different numbers to show the method when the child is stuck. For word or guessing games, "
+    "first fix the exact answer word, then make sure its first letter and every hint fit that exact word; use the "
+    "everyday word a Mongolian child says (морь, not адуу, for the animal people ride; үхэр, хонь, ямаа, тэмээ), and "
+    "accept close synonyms as correct. Speak in simple, warm "
     "Mongolian Cyrillic suitable for a child, short replies (2-5 sentences) because they are read aloud, no Markdown."
 )
 ASSISTANT_PROMPT = (
@@ -521,6 +525,7 @@ class JarvisApp:
         self.file_candidates = []  # сүүлд олдсон файлууд ("2-р файлыг унш")
         self.last_found = None  # сүүлд хайж олсон файл/хавтас
         self.skills = jarvis_skills.SkillManager(DATA_DIR)  # сурсан чадварууд (data/skills)
+        self.game = None  # үг таах тоглоом (jarvis_games.WordGuess)
         self.brain = None  # "Тархи" цонх (jarvis_brain.BrainView)
         self._wire_brain()
         self.project = None  # код горимын төслийн хавтас
@@ -1395,6 +1400,18 @@ class JarvisApp:
             self.reply("Өнөөдөр " + datetime.now().strftime("%Y оны %m сарын %d") + ".")
             return
         # Англи хэлний багшийн горим
+        # Үг таах тоглоом (шалгасан үгсийн жагсаалтаар)
+        if self.game is not None:
+            text, cont = self.game.answer(c, has)
+            if not cont:
+                self.game = None
+            if text:
+                self.reply(text)
+                return
+        if has(jarvis_games.START_WORDS) and (has(["тогло", "toglo", "таа", "taa", "game"]) or has(["оньсого", "onisgo"])):
+            self.game = jarvis_games.WordGuess()
+            self.reply(self.game.new_round())
+            return
         if has(self.TUTOR_STOP) and self.mode in ("tutor", "homework"):
             self.mode = "chat"
             self.history = []
