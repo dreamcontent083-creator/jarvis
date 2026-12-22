@@ -36,7 +36,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "15.0"
+APP_VERSION = "15.1"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -2708,7 +2708,7 @@ class JarvisApp:
     def paint_draw(self, command):
         """'paint deer ... zur': AI хэлбэр/өнгө өгнө → шалгаад PNG → шинэ файлаар Paint-д нээнэ."""
         topic = re.sub(r"(?i)\b(paint|пэйнт|пейнт|mspaint)\b(\s*(deer|дээр|-д|d))?", " ", command)
-        topic = re.sub(r"(?i)\b(зур|zur|draw|зураад|zuraad|зурж|zurj|зураач|zuraach)\w*", " ", topic)
+        topic = re.sub(r"(?i)\b(зур|zur|draw|зураад|zuraad|зурж|zurj|зураач|zuraach|зураарай|zuraarai)\b", " ", topic)
         topic = " ".join(topic.split()) or "хүүхдэд зориулсан хөгжилтэй зураг"
         self.reply(f"\"{topic}\" зургийг зурж байна...")
         self.ui(lambda: self.set_hud("thinking"))
