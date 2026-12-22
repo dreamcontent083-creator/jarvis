@@ -40,7 +40,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "15.7"
+APP_VERSION = "15.8"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -200,7 +200,7 @@ ASSISTANT_PROMPT = (
     "Do not use Markdown, lists or emojis in chat replies. "
     "Things JARVIS can do on this PC when the user gives a command (not a question): open Notepad, Calculator, Paint, "
     "File Explorer, Chrome, Blender, AutoCAD, SketchUp, Photoshop; search the web on Google; find and open files and "
-    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last house plan in Blender Cycles (preview, then final on request). IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). SKETCHUP MATERIALS + ENSCAPE: 'sketchup deer material og' gives realistic materials (brick, wood, concrete, glass...) to the user's open SketchUp model after showing the list (backup copy, one Ctrl+Z undoes); 'enscape render hii' presses Render Image in the open Enscape window; 'sketchup-iin modeliig blender-eer render hii' renders the open SketchUp model in Blender from the current view. SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
+    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last house plan in Blender Cycles (preview, then final on request). IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). LOOK AT SCREEN: 'delgets har' or 'delgets har ene zurag yu ve' takes ONE screenshot on command and explains it (never watches continuously). SKETCHUP MATERIALS + ENSCAPE: 'sketchup deer material og' gives realistic materials (brick, wood, concrete, glass...) to the user's open SketchUp model after showing the list (backup copy, one Ctrl+Z undoes); 'enscape render hii' presses Render Image in the open Enscape window; 'sketchup-iin modeliig blender-eer render hii' renders the open SketchUp model in Blender from the current view. SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
     "script. If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
@@ -1926,6 +1926,9 @@ class JarvisApp:
             threading.Thread(target=self.python_run, args=(m_py.group("n").strip(), bool(self._has(c, self.PY_FIX))),
                              daemon=True).start()
             return
+        if has(self.LOOK_SCREEN) and has(self.LOOK_VERBS) and not has(["дар!", "dar!", "бич!", "bich!", "гүйлгэ", "guilge"]):
+            threading.Thread(target=self.screen_look, args=(command,), daemon=True).start()
+            return
         file_act = jarvis_fileops.parse(command)
         if file_act and not self._is_capability_question(c):
             threading.Thread(target=self.file_command, args=(file_act,), daemon=True).start()
@@ -2859,6 +2862,103 @@ class JarvisApp:
             self.reply(f"{label} дээрх өөрчлөлтийг буцаалаа.{note}")
         except Exception as e:
             self.reply(f"Буцааж чадсангүй: {e}")
+
+    # ---------- Дэлгэц харах (командаар нэг удаа) ----------
+    LOOK_SCREEN = ["дэлгэц", "delgets", "delgec", "screen", "скрин", "skrin", "дэлгэцэн", "delgetsen"]
+    LOOK_VERBS = ["хар!", "har!", "хараад", "haraad", "харж", "harj", "хараач", "haraach", "үз!", "uz!", "үзээд", "uzeed",
+                  "тайлбарла", "tailbarla", "юу байна", "yu bn", "yu baina", "юу байгаа", "yu baigaa", "уншаад", "unshaad",
+                  "унш!", "unsh!", "look", "see", "гэдэг", "gdg", "gedeg", "зааж", "zaaj", "хэл!", "hel!"]
+
+    def screen_look(self, command):
+        """Хэрэглэгч командаар хэлэхэд л дэлгэцийн зургийг НЭГ удаа авч, Gemini-ээр тайлбарлуулна. Байнга харахгүй."""
+        if self.persona == "kiti":
+            self.reply("Үүнийг томчууд хийдэг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно.")
+            return
+        if sys.platform != "win32":
+            self.reply("Дэлгэц харах нь зөвхөн Windows дээр ажиллана.")
+            return
+        gem = [a for a in self._ai_attempts(False) if a[0] == "gemini"]
+        if not gem:
+            self.reply("Дэлгэцийг харахад зураг ойлгодог Gemini хэрэгтэй. Тохиргоо хэсэгт Gemini API түлхүүрээ "
+                       "(aistudio.google.com-оос үнэгүй) оруулаарай.")
+            return
+        if not CONFIG.get("screen_look_ok"):
+            if not self.ask_yes_no("JARVIS - дэлгэц харах", "\"Дэлгэц хар\" гэж хэлэх БҮРТ би дэлгэцийн зургийг нэг удаа авч "
+                                   "Google Gemini руу илгээж тайлбарлуулна. Байнга харахгүй, зургийг хадгалахгүй. "
+                                   "Нууц үг, банкны цонх нээлттэй үед илгээхгүй.\n\nЗөвшөөрөх үү?"):
+                self.reply("За, дэлгэцийг харсангүй.")
+                return
+            CONFIG["screen_look_ok"] = True
+            save_config()
+        titles = []
+        try:
+            if self.screen is None:
+                self.screen = jarvis_screen.Screen(self)
+                time.sleep(0.6)
+            titles = self.screen.call(lambda b: [b.title(h) for h in b.zorder(15)])
+        except Exception as e:
+            log(f"screen look titles: {e!r}")
+        bad = next((t for t in titles if t and jarvis_screen.SENSITIVE.search(t)), None)
+        if bad:
+            self.reply(f"\"{bad}\" цонх (нууц үг, банк эсвэл төлбөр) нээлттэй байна. Тиймээс дэлгэцийн зургийг "
+                       "илгээсэнгүй. Тэр цонхыг хаагаад дахин хэлээрэй.")
+            return
+        was_shown = {}
+
+        def hide():
+            was_shown["v"] = self.root.state() == "normal"
+            if was_shown["v"]:
+                self.root.iconify()
+        self.ui(hide)
+        time.sleep(0.7)
+        try:
+            from PIL import ImageGrab
+            img = ImageGrab.grab(all_screens=True).convert("RGB")
+        except Exception as e:
+            log(f"screen grab: {e!r}")
+            img = None
+        finally:
+            self.ui(lambda: self.root.deiconify() if was_shown.get("v") else None)
+        if img is None:
+            self.reply("Дэлгэцийн зургийг авч чадсангүй.")
+            return
+        if img.width > 1800:
+            img = img.resize((1800, int(img.height * 1800 / img.width)))
+        import io, base64
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=82)
+        data_url = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+        question = re.sub(r"(?i)\b(jarvis|жарвис|джарвис)\b", "", command).strip()
+        self.reply("📸 Дэлгэцийн зургийг нэг удаа авч харж байна...")
+        system = ("You are JARVIS, a helpful assistant. The user sent you ONE screenshot of their computer screen and a "
+                  "question (in Mongolian, maybe written in Latin letters). Answer the question about what is on the screen: "
+                  "identify pictures, text, programs, errors, buildings, places, objects. If they only say 'look at the "
+                  "screen', briefly describe what is shown, focusing on the main window. Be honest: if something is too "
+                  "small or unclear, say so; never invent details. Do not read out passwords or personal numbers. Answer "
+                  "in clear Mongolian Cyrillic, short.")
+        messages = [{"role": "system", "content": system},
+                    {"role": "user", "content": [{"type": "text", "text": f"Хэрэглэгчийн асуулт: {question}"},
+                                                 {"type": "image_url", "image_url": {"url": data_url}}]}]
+        last = ""
+        for provider, base, key, model in gem:
+            try:
+                text = self._chat_call(provider, base, key, model, messages)
+            except urllib.error.HTTPError as e:
+                last = getattr(e, "jarvis_body", "") or str(e)
+                log(f"screen look {model}: {e.code} {last[:200]}")
+                if e.code in (401, 403):
+                    break
+                continue
+            except Exception as e:
+                last = str(e)
+                log(f"screen look {model}: {e!r}")
+                continue
+            self.history += [{"role": "user", "content": f"[Дэлгэцийн зураг илгээсэн] {question}"},
+                             {"role": "assistant", "content": text}]
+            self.history = self.history[-12:]
+            self.reply(text)
+            return
+        self.reply(f"Дэлгэцийн зургийг тайлбарлуулж чадсангүй. {('Дэлгэрэнгүй: ' + last[:200]) if last else ''}")
 
     # ---------- SketchUp загвар: материал + Enscape / Blender рендер ----------
     ENSCAPE_WORDS = ["enscape", "энскейп", "энскэйп", "enskeip", "enscap", "enskape", "ensceip"]
