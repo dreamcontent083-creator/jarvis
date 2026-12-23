@@ -44,7 +44,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "16.8"
+APP_VERSION = "16.9"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -3041,14 +3041,14 @@ class JarvisApp:
                 if r:
                     self.reply(f"Layout Studio-д \"{last['name']}\" нэрээр хадгаллаа (төсөл #{r.get('id')}). "
                                "Studio-г нээж байна.")
-                    self.open_url(D.URL + "/studio")
+                    webbrowser.open(D.URL + "/studio")
                 return
             if size or has(D.ROOM_WORDS + D.LAYOUT_WORDS):
                 return self._dream_layout(command, size)
             if not self._dream_up():
                 return
             self.reply("DREAM AI ажиллаж байна. Layout Studio-г нээлээ.")
-            self.open_url(D.URL + "/studio")
+            webbrowser.open(D.URL + "/studio")
         except D.DreamError as e:
             self.reply(str(e))
         except Exception as e:
@@ -3075,7 +3075,7 @@ class JarvisApp:
         self.reply(head + "\n" + jarvis_dream.describe_checks(results) + f"\n\nТайлан: {report}",
                    speak=head, raw=True)
         if bad and self.ask_yes_no("DREAM AI шалгалт", "Алдаатай шалгалт байна. Тайланг нээх үү?"):
-            self.open_path(report)
+            os.startfile(str(report))
 
     def _dream_layout(self, command, size):
         D = jarvis_dream
