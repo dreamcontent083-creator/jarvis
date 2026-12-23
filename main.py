@@ -43,7 +43,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "16.6"
+APP_VERSION = "16.7"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -136,6 +136,12 @@ HOMEWORK_PROMPT = (
     "accept close synonyms as correct. Speak in simple, warm "
     "Mongolian Cyrillic suitable for a child, short replies (2-5 sentences) because they are read aloud, no Markdown."
 )
+HISTORY_RULE = (
+    "\nMEMORY: The conversation above includes everything you (JARVIS/Kiti) showed the user, also replies from built-in "
+    "commands, learned skills and checks. Use it to answer follow-up questions about what you just did. If the details "
+    "the user asks about (for example the names of individual checks) are not in the conversation, say plainly that "
+    "you only have what was shown, quote it, and never invent names, numbers or results.")
+
 KITI_PROMPT = (
     "Your name is Kiti (Кити). A child gave you this name and a child is talking to you now. You are the child's "
     "cheerful friend and teacher: playful, kind, encouraging, always simple everyday Mongolian words a small child "
@@ -757,6 +763,8 @@ class JarvisApp:
         self.last_undo_kind = "file"
         self.last_cmd_time = 0.0
         self.coach = jarvis_kidplan.Coach(CONFIG.get("kid"), DATA_DIR / "kid_progress.json")
+        self._turn = None
+        threading.Thread(target=self._check_overwritten, daemon=True).start()
         threading.Thread(target=self._coach_loop, daemon=True).start()
         self.screen = None
         if os.name == "nt":  # цонх санагчийг эхнээс нь ажиллуулна: бичсэн анхны команд ч зорилтот цонхоо олно
@@ -939,6 +947,7 @@ class JarvisApp:
         if corr is not None and not raw:
             text = corr.apply(text)
             speak = corr.apply(speak) if speak else speak
+        self._log_reply(text)
         self._append(("KITI: " if self.persona == "kiti" else "JARVIS: ") + text)
         if self.overlay is not None:
             self.ui(lambda: self.overlay.set_text(text) if self.overlay.visible() else None)
@@ -1535,8 +1544,16 @@ class JarvisApp:
             return
         self.reply("Шинэ хувилбарыг татаж байна...")
         try:
-            _, backup = jarvis_update.install_zip(info["zip_url"], BASE_DIR, log)
+            def confirm(files, saved):
+                return self.ask_yes_no("JARVIS шинэчлэлт", "Та JARVIS-ийн дараах файлуудыг өөрөө өөрчилсөн байна:\n\n" +
+                                       "\n".join("• " + f for f in files[:12]) +
+                                       f"\n\nШинэчлэлт эдгээрийг шинэ хувилбараар солино. Таны хувилбарын хуулбарыг "
+                                       f"{saved} хавтсанд хадгаллаа.\n\nҮргэлжлүүлж шинэчлэх үү?")
+            _, backup = jarvis_update.install_zip(info["zip_url"], BASE_DIR, log, confirm=confirm)
             jarvis_update.mark_pending(BASE_DIR, backup, APP_VERSION, info["version"])
+        except jarvis_update.UpdateCancelled:
+            self.reply("За, шинэчлэлтийг цуцаллаа. Таны өөрчилсөн файлууд хэвээр байна.")
+            return
         except Exception as e:
             self.note_gap("crash", f"update v{info['version']}: {e}", "shinechleh")
             log(f"Update install failed: {e}")
@@ -1772,6 +1789,7 @@ class JarvisApp:
 
     def _handle_command(self, command):
         self.last_cmd_time = time.time()
+        self._turn = {"user": command.strip(), "logged": False, "skip": False}
         command = self.normalize_slang(command.strip())
         # Нэрээр дуудсан бол горимоо солиод нэрийг хасна
         mk, mj = self.KITI_RE.search(command), self.JARVIS_NAME_RE.search(command)
@@ -2219,6 +2237,51 @@ class JarvisApp:
         exts = self._type_filter(c)
         kind = "хавтас" if self._has(c, ["хавтас", "folder", "havtas", "hawtas", "khavtas"]) else "файл"
         self._find_report(command, name, exts, kind)
+
+    def _check_overwritten(self):
+        """Шинэчлэлтийн дараах анхны асалт: хуучин шинэчлэгч хэрэглэгчийн өөрчилсөн файлыг сольсон эсэхийг шалгаж,
+        тийм бол хуулбарыг data/local_changes-д хадгалаад хэлнэ."""
+        try:
+            m = DATA_DIR / jarvis_update.MARKER
+            if not m.exists():
+                return
+            info = json.loads(m.read_text(encoding="utf-8"))
+            backup = Path(info.get("backup", ""))
+            if not backup.is_dir():
+                return
+            files = [p.relative_to(backup).as_posix() for p in backup.rglob("*") if p.is_file()]
+            changed = jarvis_update.user_changed(files, backup, jarvis_update.load_known(BASE_DIR))
+            if not changed:
+                return
+            saved = jarvis_update.save_local_changes(BASE_DIR, backup, changed)
+            log(f"update overwrote user-modified files {changed}; copies in {saved}")
+            time.sleep(8)
+            self.reply("Анхааруулга: шинэчлэлт таны өөрөө өөрчилсөн дараах файлуудыг шинэ хувилбараар сольсон байна: " +
+                       ", ".join(changed[:10]) + f". Таны хувилбарын хуулбар {saved} хавтсанд байна. Буцаах хэрэгтэй "
+                       "бол Claude-д хэлээрэй.", raw=True)
+        except Exception as e:
+            log(f"check_overwritten: {e!r}")
+
+    def _log_reply(self, text):
+        """Дэлгэцэнд гарсан БҮХ хариуг (команд, чадвар, шалгалтынх ч) ярианы түүхэнд оруулна: дараагийн асуулт
+        ("ямар шалгалтууд явсан") өмнөх хариуг харж хариулна."""
+        t = getattr(self, "_turn", None)
+        if not t or not text:
+            return
+        if t.get("skip"):  # AI-ийн хариу ask_ai дотор аль хэдийн бичигдсэн
+            t["skip"] = False
+            return
+        content = text if len(text) <= 1500 else text[:1500] + " …"
+        if not t["logged"]:
+            self.history.append({"role": "user", "content": t["user"]})
+            t["logged"] = True
+            self.history.append({"role": "assistant", "content": content})
+        elif self.history and self.history[-1]["role"] == "assistant":
+            self.history[-1] = {"role": "assistant",
+                                "content": (self.history[-1]["content"] + "\n" + content)[-3000:]}
+        else:
+            self.history.append({"role": "assistant", "content": content})
+        self.history = self.history[-(20 if self.mode == "code" else 16):]
 
     def _remember(self, user_text, result_text):
         """Локал командын үр дүнг ярианы түүхэнд нэмнэ: дараагийн асуултыг AI зөв ойлгоно."""
@@ -4568,6 +4631,8 @@ class JarvisApp:
                 fc = self.file_context
                 note = " (too long, only the beginning is shown)" if fc["truncated"] else ""
                 system += FILE_PROMPT.format(path=fc["path"], note=note, text=fc["text"])
+        if chat:
+            system += HISTORY_RULE
         mongolian = chat and self.mode != "tutor" and self._is_mongolian(prompt)
         messages = [{"role": "system", "content": system or ASSISTANT_PROMPT}]
         user_content = prompt
@@ -4622,8 +4687,12 @@ class JarvisApp:
                 save_config()
                 log(f"Model remembered: {key_name} = {model}")
             if chat:
-                self.history += [{"role": "user", "content": prompt}, {"role": "assistant", "content": text}]
-                self.history = self.history[-(20 if self.mode == "code" else 12):]
+                t = getattr(self, "_turn", None)
+                self.history.append({"role": "user", "content": prompt})
+                self.history.append({"role": "assistant", "content": text})
+                if t:
+                    t["logged"], t["skip"] = True, True
+                self.history = self.history[-(20 if self.mode == "code" else 16):]
             return text
 
         if non_cyrillic_answer:

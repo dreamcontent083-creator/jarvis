@@ -92,7 +92,48 @@ def fix_crlf(path):
         pass
 
 
-def install_zip(zip_url, app_dir, log=print, timeout=120, python=None):
+def _fhash(path):
+    import hashlib
+    return hashlib.sha256(Path(path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()[:20]
+
+
+def load_known(root):
+    try:
+        return json.loads((Path(root) / "known_files.json").read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def user_changed(files, base, known):
+    """base доторх files-аас аль ч албан хувилбартай таарахгүй (хэрэглэгч өөрчилсөн) файлууд."""
+    out = []
+    if not known:
+        return out
+    for rel in files:
+        p = Path(base) / rel
+        if rel in known and p.is_file():
+            try:
+                if _fhash(p) not in known[rel]:
+                    out.append(rel)
+            except OSError:
+                pass
+    return out
+
+
+def save_local_changes(app_dir, base, files):
+    """Хэрэглэгчийн өөрчилсөн файлуудыг data/local_changes/<цаг>/ руу хуулна. Хавтсыг буцаана."""
+    dest = Path(app_dir) / "data" / "local_changes" / datetime.now().strftime("%Y%m%d_%H%M%S")
+    for rel in files:
+        (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(Path(base) / rel, dest / rel)
+    return dest
+
+
+class UpdateCancelled(Exception):
+    pass
+
+
+def install_zip(zip_url, app_dir, log=print, timeout=120, python=None, confirm=None):
     """Татаж, шалгаж, хуулна. Шинэ хувилбар --selftest-ээ давахгүй бол шууд буцаана.
     Буцаах: (файлын тоо, backup хавтас). Амжилтгүй бол Exception (хуучин хувилбар сэргээгдсэн)."""
     app_dir = Path(app_dir)
@@ -112,6 +153,14 @@ def install_zip(zip_url, app_dir, log=print, timeout=120, python=None):
         root = _find_app_root(extract)
         if root is None:
             raise ValueError("Шинэ хувилбарын zip дотор main.py олдсонгүй")
+        # Хэрэглэгч JARVIS-ийн файлыг өөрөө өөрчилсөн бол: хуулбарыг хадгалаад, солихоос өмнө асууна
+        incoming = [p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()]
+        changed = user_changed(incoming, app_dir, load_known(root))
+        if changed:
+            saved = save_local_changes(app_dir, app_dir, changed)
+            log(f"User-modified files before update: {changed} (copied to {saved})")
+            if confirm is not None and not confirm(changed, saved):
+                raise UpdateCancelled("Хэрэглэгч өөрчилсөн файлтай тул шинэчлэлтийг цуцаллаа")
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         backup, n = app_dir / "backup" / stamp, 1
         while backup.exists():  # нэг секундэд хоёр удаа шинэчилсэн ч backup дарагдахгүй
