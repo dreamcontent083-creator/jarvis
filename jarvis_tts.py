@@ -109,18 +109,32 @@ def _suffix_case(sfx):
     return None
 
 
+_OP_WORDS = {"×": "үржих", "*": "үржих", "x": "үржих", "х": "үржих", "÷": "хуваах", "/": "хуваах", ":": "хуваах",
+             "+": "нэмэх", "−": "хасах", "–": "хасах", "-": "хасах"}
+_MATH_EXPR = re.compile(r"(?<![\w.,/])(\d+(?:[.,]\d+)?)((?:\s*(?:×|\*|÷|/|:|\+|−|–|-|x|х)\s*\d+(?:[.,]\d+)?)+)"
+                        r"(\s*=\s*(?:(\d+(?:[.,]\d+)?)|\?|_+|…|\.{3})?)?(?![\w])")
+
+
 def _math_ops(t):
-    """'78 × 9 = 702' → '78 үржих нь 9 тэнцүү 702'. Зөвхөн '=' тэмдэгтэй илэрхийлэлд (10×8 метр гэх мэт хэмжээнд хүрэхгүй)."""
-    expr = re.compile(r"[-−]?\d[\d.,]*(?:\s*(?:×|\*|x|х|÷|/|:|\+|−|–|-)\s*[-−]?\d[\d.,]*)+\s*=\s*[-−]?\d[\d.,]*")
+    """'11 − 5 = ?' → 'арван нэг хасах тав хэд вэ', '78 × 9 = 702' → '... үржих есөн тэнцүү ...'.
+    '=' байхгүй бол зөвхөн ×, ÷, +, − тэмдэгтэйг уншина (10-20 муж, 10x8 метр, 19:40 цагт хүрэхгүй)."""
+    def num(n):
+        if re.fullmatch(r"\d+", n):
+            return mn_number(n)
+        whole, frac = re.split(r"[.,]", n)
+        return _say_number("", whole, frac, False)
 
     def fix(m):
-        e = m.group(0)
-        e = re.sub(r"(?<=\d)\s*(?:×|\*|x|х)\s*(?=[-−]?\d)", " үржих нь ", e)
-        e = re.sub(r"(?<=\d)\s*(?:÷|/|:)\s*(?=[-−]?\d)", " хуваах нь ", e)
-        e = re.sub(r"(?<=\d)\s*\+\s*(?=[-−]?\d)", " нэмэх нь ", e)
-        e = re.sub(r"(?<=\d)\s*(?:−|–|-)\s*(?=\d)", " хасах нь ", e)
-        return re.sub(r"\s*=\s*", " тэнцүү ", e)
-    return expr.sub(fix, t)
+        first, rest, eq, result = m.group(1), m.group(2), m.group(3), m.group(4)
+        ops = re.findall(r"(×|\*|÷|/|:|\+|−|–|-|x|х)\s*(\d+(?:[.,]\d+)?)", rest)
+        if not eq and any(op in ("-", "–", "x", "х", "/", ":") for op, _ in ops):
+            return m.group(0)
+        words = [num(first)] + [f"{_OP_WORDS[op]} {num(n)}" for op, n in ops]
+        tail = ""
+        if eq:
+            tail = f" тэнцүү {num(result)}" if result else " хэд вэ"
+        return " ".join(words) + tail
+    return _MATH_EXPR.sub(fix, t)
 
 _FRACTION = {1: "аравны", 2: "зууны", 3: "мянганы"}
 # Тоо + нэгж: 27.4°C → "хорин долоо аравны дөрвөн цельсийн градус" (нэгжийн өмнө тоо "дөрвөн" хэлбэртэй)
@@ -173,7 +187,6 @@ def speak_numbers_mn(text):
             return words + ("ний" if front else "ны")
         return inflect_number(words, case) if case else m.group(0)
     t = _NUM_SUFFIX.sub(case_repl, t)
-    t = _math_ops(t)
     t = _PREFIX_MONEY.sub(lambda m: _say_number("", m.group(2), m.group(3), True) + " " + _unit_word(m.group(1)), t)
     t = _UNIT_RE.sub(lambda m: _say_number(m.group(1), m.group(2), m.group(3), True) + " " + _unit_word(m.group(4)), t)
 
@@ -219,6 +232,7 @@ def clean_for_speech(text, teacher=False):
     """Markdown, emoji болон багшийн горимд англи үгийн араас бичсэн кирилл дуудлагыг (хэлоу) хасна."""
     t = re.sub(r"[*_`#>|]", " ", text)
     t = re.sub(r"https?://\S+", " ", t)
+    t = _math_ops(t)  # бодлогын тэмдгийг (−, +, ×, ÷, = ?) үргэлж монголоор
     if re.search(r"[а-яёөүА-ЯЁӨҮ]", t):
         t = speak_numbers_mn(speak_letters_mn(t))
     if teacher:
