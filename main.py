@@ -36,6 +36,7 @@ import jarvis_dream
 import jarvis_acad
 import jarvis_acadpro
 import jarvis_dxf
+import jarvis_struct
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -47,7 +48,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "17.5"
+APP_VERSION = "17.6"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -2021,7 +2022,7 @@ class JarvisApp:
             return
         if has(jarvis_acad.WORDS) and not self._is_capability_question(c) and (
                 has(jarvis_acad.DRAW_WORDS + jarvis_acad.DIM_WORDS + jarvis_acad.LAYER_WORDS + jarvis_acad.DREAM_WORDS +
-                    jarvis_acad.DIAG_WORDS)
+                    jarvis_acad.DIAG_WORDS + jarvis_struct.COLUMN_WORDS)
                 or jarvis_acad.parse_room(c)):
             threading.Thread(target=self.acad_command, args=(command,), daemon=True).start()
             return
@@ -4298,6 +4299,8 @@ class JarvisApp:
                 self._acad_layer(command)
             elif has(jarvis_acad.DREAM_WORDS):
                 self._acad_dream()
+            elif has(jarvis_struct.COLUMN_WORDS) and not has(jarvis_acad.HOUSE_WORDS) and not jarvis_acad.parse_room(c):
+                self._acad_column(command)
             elif has(jarvis_acad.HOUSE_WORDS) or not jarvis_acad.parse_room(c):
                 self._acad_house(command)
             else:
@@ -4316,10 +4319,43 @@ class JarvisApp:
         d.mkdir(parents=True, exist_ok=True)
         return d
 
-    def _acad_pro(self, plan, what, project):
+    def _acad_columns(self, command, storey_mm=None):
+        """Командад багана дурдсан бол {'spec', 'example'}, үгүй бол None."""
+        if not self._has(command.lower(), jarvis_struct.COLUMN_WORDS):
+            return None
+        return jarvis_struct.parse(command, storey_mm)
+
+    def _acad_column_ok(self, cols):
+        """Өгөөгүй утгыг жишээгээр бөглөх тухай хэрэглэгчээс асууна."""
+        if not cols or not cols["example"]:
+            return True
+        sp = cols["spec"]
+        return self.ask_yes_no(
+            "JARVIS - Төмөр бетон багана",
+            f"Дараах утгыг өгөөгүй тул ЖИШЭЭ утгаар бөглөж, зураг дээр \"ЖИШЭЭ\" гэж тэмдэглэнэ:\n"
+            + "\n".join(f"• {jarvis_struct.NAMES[k]}: {sp[k]}" for k in cols["example"])
+            + "\n\nЖинхэнэ утгыг ингэж хэлж болно: \"400x400 8d16 hamut d8 200 hamgaalalt 30 B25\".\n"
+            "Конструкцийн тооцоог JARVIS хийхгүй, инженер батална.\n\nЖишээ утгаар үргэлжлүүлэх үү?")
+
+    def _acad_column(self, command):
+        cols = jarvis_struct.parse(command)
+        if not self._acad_column_ok(cols):
+            self.reply("За, зурсангүй. Баганын хэмжээ, арматураа хэлээд дахин оролдоорой.")
+            return
+        sp = cols["spec"]
+        res = jarvis_acadpro.build_columns_only(sp, cols["example"])
+        if not self.ask_yes_no("JARVIS - AutoCAD", f"AutoCAD-д шинэ зураг нээгээд {jarvis_struct.label(sp)} баганын "
+                               "огтлол, арматурын хүснэгтийг зурах уу?"):
+            self.reply("За, зурсангүй.")
+            return
+        self._acad_run(res, "К-1 баганын зураг")
+
+    def _acad_pro(self, plan, what, project, columns=None):
         """Мэргэжлийн план: шинэ зураг → загвар → A3 хуудас, штамп → PDF, DWG → шалгалт.
         AutoCAD-тай COM-оор холбогдож чадахгүй бол DXF файл гаргаж AutoCAD-д нээнэ."""
-        res = jarvis_acadpro.build(plan, project=project)
+        self._acad_run(jarvis_acadpro.build(plan, project=project, columns=columns), what)
+
+    def _acad_run(self, res, what):
         out_dir = self._acad_out_dir()
         checks = f"Шалгалт ({sum(c[0] == 'pass' for c in res['checks'])}/{len(res['checks'])} тэнцсэн):\n" + \
             jarvis_acadpro.checks_text(res["checks"])
@@ -4339,15 +4375,18 @@ class JarvisApp:
         try:
             sheets = jarvis_acad.make_sheets(app, doc, res, out_dir)
         except jarvis_acad.AcadError as e:
-            sheets = {"layouts": [], "pdf": [], "dwg": None, "errors": [str(e)]}
+            sheets = {"layouts": [], "pdf": [], "dwg": None, "errors": [str(e)], "facts": []}
         issues += jarvis_acad.ISSUES
         lines = [f"AutoCAD-д {what} зурлаа: {jarvis_acadpro.describe(res)}."]
         if sheets["layouts"]:
             lines.append("Хуудас: " + ", ".join(sheets["layouts"]))
         if sheets["pdf"] or sheets["dwg"]:
             lines.append(f"PDF, DWG: {out_dir}")
-        for e in sheets["errors"][:3]:
+        for e in sheets["errors"][:6]:
             lines.append("⚠️ " + e)
+        if sheets.get("facts"):
+            lines.append("Хуудасны баримт (алдаа гарвал энэ хэсгийг хуулж явуулаарай):")
+            lines += ["  " + f for f in sheets["facts"]]
         if issues:
             lines.append(f"⚠️ {len(issues)} жижиг тохиргоо амжсангүй, эхнийх нь: {issues[0][:200]}")
         lines.append(checks)
@@ -4385,27 +4424,40 @@ class JarvisApp:
     def _acad_room(self, command):
         w, d = jarvis_acad.parse_room(command.lower())
         plan = jarvis_acad.room_plan(w, d)
+        cols = self._acad_columns(command, plan["storey"] * 1000)
+        if cols and not self._acad_column_ok(cols):
+            self.reply("За, зурсангүй.")
+            return
         if not self.ask_yes_no("JARVIS - AutoCAD",
                                f"AutoCAD-д шинэ зураг нээгээд {w:g} x {d:g} м (гадна хэмжээ) өрөөний план зурах уу?\n"
                                "Гадна хана 380 мм штрихтэй, хаалга, цонх, тэнхлэг, хэмжээс, хүснэгт, A3 хуудас, PDF.\n"
                                "Таны нээлттэй зурагт хүрэхгүй."):
             self.reply("За, зурсангүй.")
             return
-        self._acad_pro(plan, f"{w:g}x{d:g} м өрөөний план", f"Өрөө {w:g}x{d:g} м")
+        self._acad_pro(plan, f"{w:g}x{d:g} м өрөөний план", f"Өрөө {w:g}x{d:g} м", columns=cols)
 
     def _acad_house(self, command):
         if jarvis_acad.lt_only():
             raise jarvis_acad.AcadError(jarvis_acad.LT_MSG)
 
+        cols = self._acad_columns(command, 3000)
+        if cols and not self._acad_column_ok(cols):
+            self.reply("За, зурсангүй.")
+            return
+
         def render(plan, path):
-            return jarvis_acadpro.preview(jarvis_acadpro.build(plan), path, px=3)
+            return jarvis_acadpro.preview(jarvis_acadpro.build(plan, columns=cols), path, px=3)
         got = self._plan_loop(command, draw_label="📐 AutoCAD-д зурах", render=render)
         if not got:
             return
         plan, text, job = got
         self._remember(command, "Байшингийн план: " + text.splitlines()[0])
         floors = len(plan["levels"])
-        self._acad_pro(plan, "байшингийн план", f"{floors} давхар орон сууцны байшин" if floors > 1 else "Орон сууцны байшин")
+        if cols and "height" in cols["example"]:
+            cols["spec"]["height"] = int(plan["storey"] * 1000)
+            cols["example"].remove("height")
+        self._acad_pro(plan, "байшингийн план", f"{floors} давхар орон сууцны байшин" if floors > 1 else "Орон сууцны байшин",
+                       columns=cols)
 
     def _acad_dims(self):
         app, _ = jarvis_acad.connect(start=False)

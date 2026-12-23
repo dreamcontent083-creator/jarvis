@@ -478,6 +478,26 @@ def diagnose():
         step("Давхаргууд (Layers)", lambda: f"{get(get(doc, 'Layers'), 'Count')} давхарга")
         step("Загварын орон зай (ModelSpace)", lambda: f"{get(get(doc, 'ModelSpace'), 'Count')} объект")
         step("Хэмжих нэгж (INSUNITS)", lambda: call(doc, "GetVariable", "INSUNITS"))
+        step("Одоогийн орон зай (CVPORT, 1 = цаас)", lambda: call(doc, "GetVariable", "CVPORT"))
+        try:
+            lays = get(doc, "Layouts")
+            for i in range(get(lays, "Count")):
+                lay = call(lays, "Item", i)
+                lname = get(lay, "Name")
+                if lname == "Model":
+                    continue
+                step(f"Хуудас \"{lname}\"", lambda lay=lay: (
+                    f"хэвлэгч {get(lay, 'ConfigName')}, цаас {get(lay, 'CanonicalMediaName')}, "
+                    f"нэгж {get(lay, 'PaperUnits')} (1 = мм)"))
+                blk = get(lay, "Block")
+                for j in range(get(blk, "Count")):
+                    ent = call(blk, "Item", j)
+                    if get(ent, "ObjectName") == "AcDbViewport":
+                        step(f"  харах цонх {j}", lambda ent=ent: (
+                            f"төв {tuple(round(v) for v in get(ent, 'Center'))[:2]}, "
+                            f"{get(ent, 'Width'):.0f}x{get(ent, 'Height'):.0f}, масштаб {get(ent, 'CustomScale'):.5f}"))
+        except AcadError as e:
+            out.append((False, "Хуудаснууд", str(e)))
     return out
 
 
@@ -643,6 +663,8 @@ def _after(ms, ent, kind, op):
                 # ANSI31-ийн масштаб/ISO тохиргооноос хамаарахгүй.
                 h = call(ms, "AddHatch", 0, "_USER", True)  # acHatchPatternTypeUserDefined
                 put(h, "PatternAngle", math.pi / 4, quiet=True)
+                if pattern == "_USER_X":
+                    put(h, "PatternDouble", True, quiet=True)  # торон (хоёр чиглэлтэй) штрих
                 put(h, "PatternSpace", 3.175 * float(scale), quiet=True)
                 call(h, "AppendOuterLoop", _objects([ent]))
                 put(h, "PatternAngle", math.pi / 4, quiet=True)
@@ -839,51 +861,121 @@ def _view_state(doc):
     return (float(c[0]), float(c[1])), float(h)
 
 
-def _frame_viewport(app, doc, vp, center, sc, w, h):
-    """Харах цонхыг загварын center цэг дээр 1:sc масштабтай болгоно, дараа нь уншиж шалгана.
-    Асуудалгүй бол None, үгүй бол тайлбар."""
-    want_h = h * sc
-    put(doc, "MSpace", True)
-    put_ref(doc, "ActivePViewport", vp)
-    wait_idle(app, 10)
+def _cvport(doc):
+    try:
+        return int(call(doc, "GetVariable", "CVPORT"))
+    except Exception:
+        return -1
 
-    def ok():
+
+def _cmd(app, doc, text):
+    """AutoCAD-ийн командын мөр рүү команд илгээгээд дуустал хүлээнэ."""
+    call(doc, "SendCommand", text + "\n")
+    wait_idle(app, 15)
+
+
+def _frame_viewport(app, doc, vp, center, sc, w, h):
+    """Харах цонхыг загварын center цэг дээр 1:sc болгоно. (асуудал эсвэл None, баримт текст).
+    Шалгалтыг зөвхөн харах цонх дотор (CVPORT > 1) байхад уншина: цаасан орон зайн харагдацыг андуурахгүй."""
+    want_h = h * sc
+    lo = (center[0] - w * sc / 2, center[1] - want_h / 2)
+    hi = (center[0] + w * sc / 2, center[1] + want_h / 2)
+
+    def state():
+        cv = _cvport(doc)
         try:
             (cx, cy), vh = _view_state(doc)
             scale = float(get(vp, "CustomScale"))
         except Exception as e:
-            return False, str(e) if isinstance(e, AcadError) else err_text(e)
-        good = (abs(cx - center[0]) < want_h * 0.02 and abs(cy - center[1]) < want_h * 0.02
-                and abs(vh - want_h) < want_h * 0.02 and abs(scale * sc - 1) < 0.02)
-        return good, f"төв ({cx:.0f}, {cy:.0f}), өндөр {vh:.0f}, масштаб 1:{1 / scale if scale else 0:.0f}"
-    detail = ""
-    # 1-р арга: загварын цонхоор томруулаад масштабыг тогтооно
+            return False, f"CVPORT {cv}, уншиж чадсангүй: {e}"
+        good = (cv > 1 and abs(cx - center[0]) < want_h * 0.02 and abs(cy - center[1]) < want_h * 0.02
+                and abs(vh - want_h) < want_h * 0.03 and abs(scale * sc - 1) < 0.02)
+        return good, (f"CVPORT {cv}, төв ({cx:.0f}, {cy:.0f}) / хүссэн ({center[0]:.0f}, {center[1]:.0f}), "
+                      f"өндөр {vh:.0f} / {want_h:.0f}, масштаб 1:{(1 / scale) if scale else 0:.0f}")
+    facts = []
+    # 1-р арга: COM (MSpace + ActivePViewport + ZoomWindow + CustomScale)
     try:
-        _zoom_window(app, (center[0] - w * sc / 2, center[1] - want_h / 2),
-                     (center[0] + w * sc / 2, center[1] + want_h / 2))
-        put(vp, "CustomScale", 1.0 / sc)
-        good, detail = ok()
+        put(doc, "MSpace", True)
+        put_ref(doc, "ActivePViewport", vp)
+        wait_idle(app, 10)
+        if _cvport(doc) > 1:
+            _zoom_window(app, lo, hi)
+            put(vp, "CustomScale", 1.0 / sc)
+            good, f = state()
+        else:
+            good, f = False, f"харах цонх идэвхжсэнгүй (CVPORT {_cvport(doc)})"
     except AcadError as e:
-        good, detail = False, str(e)
+        good, f = False, str(e)
+    facts.append("COM: " + f)
     if not good:
-        # 2-р арга: AutoCAD-ийн ZOOM командаар (Center, дараа нь XP масштаб)
+        # 2-р арга: AutoCAD-ийн командууд (MSPACE, ZOOM W, ZOOM XP)
         try:
-            call(doc, "SendCommand", f"_.ZOOM _C {center[0]:.3f},{center[1]:.3f} {want_h:.3f}\n")
-            wait_idle(app, 10)
-            call(doc, "SendCommand", f"_.ZOOM {1.0 / sc:.6f}XP\n")
-            wait_idle(app, 10)
-            good, detail = ok()
+            try:
+                put(doc, "MSpace", False, quiet=True)
+            except AcadError:
+                pass
+            _cmd(app, doc, "_.MSPACE")
+            _cmd(app, doc, f"_.ZOOM _W {lo[0]:.2f},{lo[1]:.2f} {hi[0]:.2f},{hi[1]:.2f}")
+            _cmd(app, doc, f"_.ZOOM {1.0 / sc:.6f}XP")
+            good, f = state()
         except AcadError as e:
-            good, detail = False, str(e)
-    put(doc, "MSpace", False)
-    return None if good else f"харах цонхыг тааруулж чадсангүй ({detail})"
+            good, f = False, str(e)
+        facts.append("Команд: " + f)
+    try:
+        put(doc, "MSpace", False)
+    except AcadError:
+        try:
+            _cmd(app, doc, "_.PSPACE")
+        except AcadError:
+            pass
+    return (None if good else "харах цонхыг тааруулж чадсангүй"), "; ".join(facts)
+
+
+def _page_setup(app, doc, lay):
+    """A3, мм, DWG To PDF, 1:1, monochrome. Дараа нь уншиж шалгана. (асуудлын жагсаалт, баримт текст)."""
+    probs = []
+    put(lay, "ConfigName", "DWG To PDF.pc3", quiet=True)
+    try:
+        call(lay, "RefreshPlotDeviceInfo")
+    except AcadError as e:
+        probs.append(str(e))
+    media = _pick_media(lay)
+    if media:
+        put(lay, "CanonicalMediaName", media, quiet=True)
+    else:
+        probs.append("A3 цаасны нэр олдсонгүй")
+    put(lay, "PaperUnits", 1, quiet=True)        # acMillimeters
+    put(lay, "PlotRotation", 0, quiet=True)
+    put(lay, "PlotType", 5, quiet=True)          # acLayout
+    put(lay, "UseStandardScale", True, quiet=True)
+    put(lay, "StandardScale", 16, quiet=True)    # ac1_1
+    put(lay, "StyleSheet", "monochrome.ctb", quiet=True)
+    put(lay, "ShowPlotStyles", True, quiet=True)
+    try:
+        call(doc, "Regen", 1)
+    except AcadError:
+        pass
+    got = {}
+    for k in ("ConfigName", "CanonicalMediaName", "PaperUnits"):
+        try:
+            got[k] = get(lay, k)
+        except AcadError as e:
+            got[k] = f"? ({e})"
+    if "pdf" not in str(got["ConfigName"]).lower():
+        probs.append(f"хэвлэгч {got['ConfigName']}")
+    if "a3" not in str(got["CanonicalMediaName"]).lower():
+        probs.append(f"цаас {got['CanonicalMediaName']}")
+    if got["PaperUnits"] != 1:
+        probs.append(f"цаасны нэгж {got['PaperUnits']} (1 = мм)")
+    facts = f"хэвлэгч {got['ConfigName']}, цаас {got['CanonicalMediaName']}, нэгж {got['PaperUnits']}"
+    return probs, facts
 
 
 def make_sheets(app, doc, res, out_dir=None):
     """Хуудас бүрт A3 layout: хүрээ, штамп, 1:N харах цонх. out_dir өгвөл DWG ба PDF хадгална.
     {'layouts': [...], 'pdf': [...], 'dwg': path, 'errors': [...]}"""
     import jarvis_acadpro as PR
-    out = {"layouts": [], "pdf": [], "dwg": None, "errors": []}
+    out = {"layouts": [], "pdf": [], "dwg": None, "errors": [], "facts": []}
     _setvars(doc, {"DIMTXSTY": "JARVIS", "LWDISPLAY": 1, "PSLTSCALE": 0, "LTSCALE": 1.0, "MSLTSCALE": 0, "BACKGROUNDPLOT": 0,
                    "LAYOUTCREATEVIEWPORT": 0})
     _add_layer(doc, "A-ANNO-VPRT", 8, "Харах цонхны хүрээ (хэвлэгдэхгүй)")
@@ -902,6 +994,10 @@ def make_sheets(app, doc, res, out_dir=None):
                 lay = call(layouts, "Add", name)
             put_ref(doc, "ActiveLayout", lay)
             wait_idle(app)
+            probs, pfacts = _page_setup(app, doc, lay)   # эхлээд цаас (A3, мм), дараа нь зураг
+            out["facts"].append(f"{name}: {pfacts}")
+            for pr in probs:
+                out["errors"].append(f"{name}: {pr}")
             ps = get(doc, "PaperSpace")
             # шинэ layout-д автоматаар үүссэн харах цонхыг устгана (хуудасны өөрийнхийг биш)
             try:
@@ -917,26 +1013,15 @@ def make_sheets(app, doc, res, out_dir=None):
             put(vp, "Layer", "A-ANNO-VPRT", quiet=True)
             call(vp, "Display", True)
             put(vp, "ViewportOn", True, quiet=True)
-            problem = _frame_viewport(app, doc, vp, sh["center"], sh["sc"], vx1 - vx0, vy1 - vy0)
+            try:
+                call(doc, "Regen", 1)
+            except AcadError:
+                pass
+            problem, vfacts = _frame_viewport(app, doc, vp, sh["center"], sh["sc"], vx1 - vx0, vy1 - vy0)
+            out["facts"].append(f"{name}: {vfacts}")
             if problem:
                 out["errors"].append(f"{name}: {problem}")
             put(vp, "DisplayLocked", True, quiet=True)
-            # хэвлэх тохиргоо: DWG To PDF, A3, 1:1
-            put(lay, "ConfigName", "DWG To PDF.pc3", quiet=True)
-            try:
-                call(lay, "RefreshPlotDeviceInfo")
-            except AcadError:
-                pass
-            media = _pick_media(lay)
-            if media:
-                put(lay, "CanonicalMediaName", media, quiet=True)
-            put(lay, "PaperUnits", 1, quiet=True)       # мм
-            put(lay, "PlotRotation", 0, quiet=True)
-            put(lay, "PlotType", 5, quiet=True)         # acLayout
-            put(lay, "UseStandardScale", True, quiet=True)
-            put(lay, "StandardScale", 16, quiet=True)   # 1:1
-            put(lay, "StyleSheet", "monochrome.ctb", quiet=True)  # PDF-д бүх шугам, бичиг хар
-            put(lay, "ShowPlotStyles", True, quiet=True)
             _zoom_window(app, (-5, -5), (PR.A3[0] + 5, PR.A3[1] + 5))  # хуудас бүтнээрээ харагдана
             out["layouts"].append(name)
             if out_dir:

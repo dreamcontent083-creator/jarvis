@@ -13,9 +13,11 @@
   ("dim", layer, p1, p2, textpos)
 """
 import math
+import re
 from datetime import date
 
 import jarvis_plan
+import jarvis_struct as ST
 
 EXT_WALL = 380.0   # гадна тоосгон хана
 INT_WALL = 120.0   # дотор хаалт хана
@@ -38,6 +40,9 @@ LAYERS = {  # нэр: (өнгө, шугамын зузаан 1/100 мм, шуг�
     "A-ANNO-SYMB": (7, 25, "Continuous", "Түвшин, хойд зүг, тэмдэг"),
     "A-ANNO-TABL": (7, 25, "Continuous", "Хүснэгт"),
     "A-ANNO-TTLB": (7, 50, "Continuous", "Хүрээ, штамп"),
+    "S-COLS": (7, 50, "Continuous", "Төмөр бетон багана"),
+    "S-CONC-HATCH": (8, 9, "Continuous", "Бетоны штрих"),
+    "S-REIN": (1, 35, "Continuous", "Арматур"),
 }
 AXIS_LETTERS = "АБВГДЕЖИКЛМНПРСТУФ"   # Ё, З, Й, О, Х, Ц, Ч, Ш... -г тэнхлэгт хэрэглэдэггүй
 SCALES = (50, 100, 200)
@@ -65,6 +70,7 @@ class Builder:
         self.doorz = []   # хаалганы нээгдэх талбай (шалгалтад)
         self.furn = []    # тавилгын хүрээ (шалгалтад)
         self.chains = []  # (тал, эгнээ, [цэгүүд]) хэмжээсийн гинж (шалгалтад)
+        self.col_count = 0
 
     def h(self, mm):
         """Хуудасны мм → загварын мм."""
@@ -338,7 +344,7 @@ def net_rect(r, plan):
 
 
 # ---------- Нэг давхар ----------
-def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None):
+def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None):
     B = Builder(sc)
     lv = plan["levels"][li]
     W, D, T, TI = plan["w"] * 1000, plan["d"] * 1000, EXT_WALL, INT_WALL
@@ -395,6 +401,20 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None):
             z = _door(B, P(c - TI / 2, a), (0, 1), (1, 0), b - a, TI)
             B.tag(tag, P(c - TI / 2 - B.h(3), (a + b) / 2), 2.0)
         door_zones.append(z)
+    xs = _axes([T / 2, W - T / 2] + [c * 1000 for o, c, a, b in walls if o == "v" and (b - a) * 1000 > D * 0.3])
+    ys = _axes([T / 2, D - T / 2] + [c * 1000 for o, c, a, b in walls if o == "h" and (b - a) * 1000 > W * 0.3])
+    # Төмөр бетон багана: тэнхлэгүүдийн огтлолцол бүрт
+    B.col_count = 0
+    if cols:
+        cb, ch = cols["b"], cols["h"]
+        for x in xs:
+            for y in ys:
+                q = _rect(x - cb / 2, y - ch / 2, x + cb / 2, y + ch / 2)
+                B.pl("S-COLS", [P(*p) for p in q], hatch=("S-CONC-HATCH", "_USER_X", 0.25 * sc))
+                B.boxes.append((ox + x - cb / 2 - 100, oy + y - ch / 2 - 100, ox + x + cb / 2 + 100, oy + y + ch / 2 + 100))
+                B.col_count += 1
+        # тэмдэг: зөвхөн зүүн доод баганад, бусад нь адил төрөл гэж хүснэгтэд
+        B.tag("К-1", P(xs[0] + cb / 2 + B.h(4), ys[0] + ch / 2 + B.h(2.5)), 2.5)
     # Өрөө: тавилга, нэр, талбай
     rooms = []
     for n, r in enumerate(lv["rooms"]):
@@ -409,8 +429,6 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None):
             _place_items(B, rect, _furniture_for(r["name"]), door_zones)
         _room_label(B, rect, num, r["name"], area, door_zones)
     # Тэнхлэг
-    xs = _axes([T / 2, W - T / 2] + [c * 1000 for o, c, a, b in walls if o == "v" and (b - a) * 1000 > D * 0.3])
-    ys = _axes([T / 2, D - T / 2] + [c * 1000 for o, c, a, b in walls if o == "h" and (b - a) * 1000 > W * 0.3])
     ext = B.h(36)
     gap0, gap1 = B.h(6), B.h(12.5)   # 1-р эгнээний хэмжээсийн бичиг дээгүүр тэнхлэг гаргахгүй
     for k, x in enumerate(xs):
@@ -479,8 +497,12 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None):
         if key in counts:
             hgt = WIN_H if key[0] == "window" else DOOR_H
             rows.append((tag, "Цонх" if key[0] == "window" else "Хаалга", f"{key[1]}x{hgt}", str(counts[key])))
-    _table(B, tx, ty - B.h(10), "Цонх, хаалганы жагсаалт",
-           [("Тэмдэг", 16), ("Төрөл", 22), ("Хэмжээ, мм", 28), ("Тоо", 16)], rows)
+    ty = _table(B, tx, ty - B.h(10), "Цонх, хаалганы жагсаалт",
+                [("Тэмдэг", 16), ("Төрөл", 22), ("Хэмжээ, мм", 28), ("Тоо", 16)], rows)
+    if cols:
+        _table(B, tx, ty - B.h(10), "Баганын жагсаалт", [("Тэмдэг", 16), ("Хэмжээ, мм", 22), ("Арматур", 30), ("Тоо", 14)],
+               [("К-1", f"{cols['b']}x{cols['h']}", f"{cols['n']}Ø{cols['d']}, Ø{cols['ds']}/{cols['s']}",
+                 str(B.col_count))])
     return B, rooms
 
 
@@ -693,7 +715,96 @@ def title_block(info):
     return ops
 
 
-def build(plan, project="Орон сууцны байшин", sc=None, author="JARVIS"):
+def _wrap(text, width):
+    out, line = [], ""
+    for w in text.split():
+        if len(line) + len(w) + 1 > width:
+            out.append(line)
+            line = w
+        else:
+            line = (line + " " + w).strip()
+    if line:
+        out.append(line)
+    return out
+
+
+def column_detail(cs, example, count, ox=0.0, oy=0.0, sc=10):
+    """К-1 баганын огтлол (1:sc), арматурын хүснэгт, тэмдэглэл. Builder буцаана."""
+    B = Builder(sc)
+    b, h, c, ds, d = cs["b"], cs["h"], cs["cover"], cs["ds"], cs["d"]
+
+    def P(x, y):
+        return (ox + x, oy + y)
+    B.pl("S-COLS", [P(*p) for p in _rect(-b / 2, -h / 2, b / 2, h / 2)])
+    # хамут (гадна, дотор ирмэг) + 135° дэгээ
+    for off in (c, c + ds):
+        B.pl("S-REIN", [P(*p) for p in _rect(-b / 2 + off, -h / 2 + off, b / 2 - off, h / 2 - off)])
+    hx, hy = -b / 2 + c + ds / 2, h / 2 - c - ds / 2
+    L = 10 * ds
+    B.line("S-REIN", P(hx, hy), P(hx + L * 0.707, hy - L * 0.707))
+    B.line("S-REIN", P(hx + ds * 0.7, hy), P(hx + ds * 0.7 + L * 0.707, hy - L * 0.707))
+    # үндсэн арматур (дүүргэсэн дугуй)
+    for (x, y) in ST.bar_positions(cs):
+        r = d / 2
+        B.pl("S-REIN", [P(x + r * math.cos(k * math.pi / 8), y + r * math.sin(k * math.pi / 8)) for k in range(16)],
+             hatch=("S-REIN", "SOLID", 1))
+    # тэмдэглэгээ (заагч шугам)
+    bx, by = ST.bar_positions(cs)[2]
+    lx = b / 2 + B.h(12)
+    B.line("A-ANNO-TEXT", P(bx, by), P(lx, h / 2 + B.h(6)))
+    B.line("A-ANNO-TEXT", P(lx, h / 2 + B.h(6)), P(lx + B.h(42), h / 2 + B.h(6)))
+    B.text("A-ANNO-TEXT", f"1  {cs['n']}Ø{d} {cs['steel']}", P(lx + B.h(1), h / 2 + B.h(8)), 3.0, align="l")
+    sy = -h / 2 + c + ds / 2
+    B.line("A-ANNO-TEXT", P(b / 2 - c - ds / 2, sy + (h - 2 * c - ds) * 0.3), P(lx, -h / 2 - B.h(4)))
+    B.line("A-ANNO-TEXT", P(lx, -h / 2 - B.h(4)), P(lx + B.h(42), -h / 2 - B.h(4)))
+    B.text("A-ANNO-TEXT", f"2  Ø{ds} {cs['stirrup_steel']}, алхам {cs['s']}", P(lx + B.h(1), -h / 2 - B.h(2)), 3.0,
+           align="l")
+    # хэмжээс
+    for k, pts in enumerate(([-b / 2, -b / 2 + c, b / 2 - c, b / 2], [-b / 2, b / 2])):
+        for a, e in zip(pts, pts[1:]):
+            B.dim(P(a, -h / 2), P(e, -h / 2), P((a + e) / 2, -h / 2 - B.h(8 + 7 * k)))
+    for k, pts in enumerate(([-h / 2, -h / 2 + c, h / 2 - c, h / 2], [-h / 2, h / 2])):
+        for a, e in zip(pts, pts[1:]):
+            B.dim(P(-b / 2, a), P(-b / 2, e), P(-b / 2 - B.h(8 + 7 * k), (a + e) / 2))
+    B.text("A-ANNO-TEXT", f"1-1 огтлол (К-1)  М 1:{sc}", P(0, -h / 2 - B.h(30)), 5.0)
+    # арматурын хүснэгт
+    rows, total = ST.schedule(cs, count)
+    tx, ty = ox + b / 2 + B.h(62), oy + h / 2 + B.h(20)
+    ty = _table(B, tx, ty, f"Арматурын хүснэгт ({count} багана)",
+                [("Поз", 10), ("Арматур", 26), ("Урт, мм", 18), ("Ш/1 баг.", 16), ("Нийт, м", 18), ("Жин, кг", 18)],
+                [(str(p), lab, str(L), str(n), f"{tm:.1f}", f"{kg:.1f}") for p, lab, L, n, tm, kg in rows] +
+                [("", "Нийт", "", "", "", f"{total:.1f}")])
+    notes = [f"Бетон {cs['concrete']}. Хамгаалах үе {c} мм. Баганын өндөр {cs['height']} мм.",
+             "Үндсэн арматурын урт = баганын өндөр (нийлэлт, анкер ороогүй).",
+             f"Хамутын урт = төв шугамын периметр + 2 дэгээ (2x10d). Хамутын тоо = (өндөр - 100)/{cs['s']} + 1."]
+    if example:
+        notes.append("ЖИШЭЭ утга (хэрэглэгч өгөөгүй): " + ST.missing_text(example) + ".")
+    notes.append(ST.ENGINEER_NOTE)
+    y = ty - B.h(8)
+    for n in notes:
+        big = n == ST.ENGINEER_NOTE
+        for line in _wrap(n, 52 if big else 62):
+            B.text("A-ANNO-TEXT", line, (tx, y), 3.0 if big else 2.5, align="l")
+            y -= B.h(5.2 if big else 4.5)
+    return B
+
+
+def build_columns_only(cs, example, project="Төмөр бетон багана", count=1, author="JARVIS"):
+    vw, vh = VIEW[2] - VIEW[0] - 10, VIEW[3] - VIEW[1] - 10
+    for sc in (5, 10, 20):  # багтах хамгийн том масштаб
+        B = column_detail(cs, example, count, sc=sc)
+        bb = _bbox(B.ops)
+        if (bb[2] - bb[0]) / sc <= vw and (bb[3] - bb[1]) / sc <= vh:
+            break
+    info = {"project": project, "sheet_title": "Багана К-1, огтлол, арматур", "scale": f"1:{sc}", "sheet": "1/1",
+            "date": date.today().strftime("%Y.%m.%d"), "author": author, "stage": "Эскиз"}
+    sheet = {"name": "К-1 багана", "center": ((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2), "sc": sc,
+             "paper": title_block(info), "bbox": bb}
+    chk = [("warn", "Конструкцийн тооцоо", "хийгээгүй, инженер тооцоолж батална")] + ST.detail_checks(cs)
+    return {"model": B.ops, "sheets": [sheet], "sc": sc, "types": {}, "checks": chk}
+
+
+def build(plan, project="Орон сууцны байшин", sc=None, author="JARVIS", columns=None):
     """Бүх давхрын загварын үйлдэл, хуудаснууд. {'model', 'sheets':[{'name','center','sc','paper'}], 'sc'}"""
     types = opening_types(plan)
     vw, vh = VIEW[2] - VIEW[0] - 10, VIEW[3] - VIEW[1] - 10
@@ -701,7 +812,7 @@ def build(plan, project="Орон сууцны байшин", sc=None, author="J
         floors, ok = [], True
         ox = 0.0
         for i in range(len(plan["levels"])):
-            B, rooms = floor_ops(plan, i, s, types, ox=ox)
+            B, rooms = floor_ops(plan, i, s, types, ox=ox, cols=columns["spec"] if columns else None)
             bb = _bbox(B.ops)
             floors.append((B, rooms, bb))
             if (bb[2] - bb[0]) / s > vw or (bb[3] - bb[1]) / s > vh:
@@ -718,8 +829,50 @@ def build(plan, project="Орон сууцны байшин", sc=None, author="J
                 "date": date.today().strftime("%Y.%m.%d"), "author": author}
         sheets.append({"name": f"{i + 1:02d} {name}"[:30], "center": ((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2),
                        "sc": s, "paper": title_block(info), "bbox": bb})
-    return {"model": model, "sheets": sheets, "sc": s, "types": types,
-            "checks": checks(plan, [(B, rooms) for B, rooms, _ in floors])}
+    chk = checks(plan, [(B, rooms) for B, rooms, _ in floors])
+    if columns:
+        cs = dict(columns["spec"])
+        cs["height"] = cs.get("height") or int(plan["storey"] * 1000)
+        count = sum(B.col_count for B, _, _ in floors)
+        det = build_columns_only(cs, columns["example"], project=project, count=count, author=author)
+        dx = floors[-1][2][2] + 15000 - det["sheets"][0]["bbox"][0]
+        moved = _shift(det["model"], dx)
+        model += moved
+        sh = det["sheets"][0]
+        bb = sh["bbox"]
+        sh["bbox"] = (bb[0] + dx, bb[1], bb[2] + dx, bb[3])
+        sh["center"] = (sh["center"][0] + dx, sh["center"][1])
+        sh["name"] = f"{len(sheets) + 1:02d} К-1 багана"
+        sheets.append(sh)
+        n = len(sheets)
+        for k, s_ in enumerate(sheets):  # хуудасны дугаарыг шинэчилнэ
+            for i, op in enumerate(s_["paper"]):
+                if op[0] == "text" and re.fullmatch(r"\d+/\d+", str(op[2])):
+                    s_["paper"][i] = op[:2] + (f"{k + 1}/{n}",) + op[3:]
+        chk += det["checks"]
+    return {"model": model, "sheets": sheets, "sc": s, "types": types, "checks": chk}
+
+
+def _shift(ops, dx):
+    """Үйлдлүүдийг x тэнхлэгээр dx-ээр шилжүүлнэ."""
+    def mv(p):
+        return (p[0] + dx, p[1])
+    out = []
+    for o in ops:
+        k = o[0]
+        if k == "pline":
+            out.append(o[:2] + ([mv(p) for p in o[2]],) + o[3:])
+        elif k in ("line",):
+            out.append(o[:2] + (mv(o[2]), mv(o[3])) + o[4:])
+        elif k in ("arc", "circle", "ellipse"):
+            out.append(o[:2] + (mv(o[2]),) + o[3:])
+        elif k == "text":
+            out.append(o[:3] + (mv(o[3]),) + o[4:])
+        elif k == "dim":
+            out.append(o[:2] + (mv(o[2]), mv(o[3]), mv(o[4])) + o[5:])
+        else:
+            out.append(o)
+    return out
 
 
 def describe(res):
@@ -901,6 +1054,8 @@ def preview(res, path, px=4):
                     step = max(3, int(px * 0.9))
                     for k in range(-(y1 - y0), x1 - x0 + step, step):
                         td.line([(k, y1 - y0), (k + (y1 - y0), 0)], fill=(110, 110, 110), width=1)
+                        if o[4][1] == "_USER_X":
+                            td.line([(k, 0), (k + (y1 - y0), y1 - y0)], fill=(110, 110, 110), width=1)
                     mask = Image.new("L", tile.size, 0)
                     ImageDraw.Draw(mask).polygon([(p[0] - x0, p[1] - y0) for p in pts], fill=255)
                     im.paste(tile, (x0, y0), mask)

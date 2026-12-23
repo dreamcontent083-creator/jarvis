@@ -110,6 +110,15 @@ def _emit(w, ops, sc, T=None, hscale=1.0):
                 hl, pattern, scale = o[4]
                 if pattern != "SOLID":
                     _hatch_poly(w, hl, pts, 3.175 * scale * hscale)
+                if pattern == "_USER_X":
+                    mirrored = [(-x, y) for x, y in pts]
+                    sub = _W()
+                    _hatch_poly(sub, hl, mirrored, 3.175 * scale * hscale)
+                    for i in range(0, len(sub.lines), 2):  # толин тусгалыг буцааж x-ийг эсрэг болгоно
+                        code, val = sub.lines[i], sub.lines[i + 1]
+                        if code in ("10", "11"):
+                            val = f"{-float(val):.4f}"
+                        w.lines += [code, val]
         elif k == "line":
             w.line(o[1], T(o[2]), T(o[3]))
         elif k == "arc":
