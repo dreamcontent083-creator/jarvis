@@ -643,7 +643,12 @@ def _make(ms, op, ctx=None):
         return None
     if ctx.get("layer") != op[1]:
         put(ent, "Layer", op[1])
-    return _after(ms, ent, kind, op)
+    if ctx.get("track"):
+        try:
+            CREATED.append(str(get(ent, "Handle")))
+        except AcadError:
+            pass
+    return _after(ms, ent, kind, op, ctx)
 
 
 def _dim_overrides(ent, op):
@@ -655,7 +660,7 @@ def _dim_overrides(ent, op):
     put(ent, "TextStyle", "JARVIS", quiet=True)
 
 
-def _after(ms, ent, kind, op):
+def _after(ms, ent, kind, op, ctx=None):
     if kind == "line" and len(op) > 4 and op[4]:
         put(ent, "LinetypeScale", float(op[4]), quiet=True)
     if kind == "pline" and len(op) > 4 and op[4]:
@@ -677,6 +682,11 @@ def _after(ms, ent, kind, op):
                 put(h, "PatternSpace", 3.175 * float(scale), quiet=True)
             call(h, "Evaluate")
             put(h, "Layer", hl, quiet=True)
+            if ctx and ctx.get("track"):
+                try:
+                    CREATED.append(str(get(h, "Handle")))
+                except AcadError:
+                    pass
         except AcadError as e:
             _issue(f"штрих: {e}")  # штрихгүй үлдэнэ
     return ent
@@ -701,9 +711,16 @@ def _dimstyle(doc, scale):
         return False
 
 
-def draw(doc, ops, zoom=True, space=None, layers=None):
-    """Үйлдлүүдийг нэг Undo mark дотор зурна. Зурсан объектын тоо буцаана. Жижиг алдаанууд ISSUES-д."""
+REPLACED = [0]  # сүүлийн draw(replace=...) хэдэн объект устгасан
+CREATED = []  # draw(track=True) үед JARVIS-ийн үүсгэсэн объектуудын Handle (дараа нь засахад)
+
+
+def draw(doc, ops, zoom=True, space=None, layers=None, track=False, replace=()):
+    """Үйлдлүүдийг нэг Undo mark дотор зурна. Зурсан объектын тоо буцаана. Жижиг алдаанууд ISSUES-д.
+    track: үүсгэсэн объектын Handle-ийг CREATED-д хадгална. replace: эхлээд эдгээр Handle-тэй (JARVIS-ийн өмнө
+    зурсан) объектуудыг устгана — хэрэглэгчийн өөрөө зурсан зүйлд хүрэхгүй, бүгд нэг Undo."""
     del ISSUES[:]
+    del CREATED[:]
     _setup(doc, layers)
     ms = space if space is not None else get(doc, "ModelSpace")
     count = 0
@@ -720,6 +737,15 @@ def draw(doc, ops, zoom=True, space=None, layers=None):
     call(doc, "StartUndoMark")
     failed = 0
     try:
+        gone = 0
+        for hnd in replace:
+            try:
+                call(call(doc, "HandleToObject", hnd), "Delete")
+                gone += 1
+            except AcadError:
+                pass  # хэрэглэгч аль хэдийн устгасан
+        REPLACED[0] = gone
+        ctx["track"] = track
         for op in ops:
             if op[1] != ctx["layer"] and space is None:
                 try:
@@ -1110,11 +1136,99 @@ def make_sheets(app, doc, res, out_dir=None):
     if out_dir:
         try:
             dwg = os.path.join(str(out_dir), "plan.dwg")
-            call(doc, "SaveAs", dwg)
+            try:
+                same = os.path.normcase(str(get(doc, "FullName"))) == os.path.normcase(dwg)
+            except AcadError:
+                same = False
+            call(doc, "Save") if same else call(doc, "SaveAs", dwg)
             out["dwg"] = dwg
         except AcadError as e:
             out["errors"].append(f"DWG хадгалах: {e}")
     return out
+
+
+def find_document(app, path):
+    """Нээлттэй зургуудаас path-тай тохирохыг олно (эсвэл None)."""
+    want = os.path.normcase(os.path.abspath(str(path)))
+    try:
+        docs = get(app, "Documents")
+        for i in range(int(get(docs, "Count"))):
+            d = call(docs, "Item", i)
+            try:
+                if os.path.normcase(os.path.abspath(str(get(d, "FullName")))) == want:
+                    return d
+            except AcadError:
+                continue
+    except AcadError:
+        pass
+    return None
+
+
+def save_plan_info(doc, info, dwg_path=None):
+    """Планыг зургийн дотор (Drawing Properties → Custom: JARVIS_PLAN) ба DWG-ийн хажууд .jarvis.json-д хадгална.
+    Дараа нь JARVIS дахин асаасан ч энэ зургийг таньж засна."""
+    import base64
+    import json
+    import zlib
+    raw = json.dumps(info, ensure_ascii=False).encode("utf-8")
+    if dwg_path:
+        try:
+            with open(os.path.splitext(str(dwg_path))[0] + ".jarvis.json", "wb") as f:
+                f.write(raw)
+        except OSError:
+            pass
+    if doc is None:
+        return True
+    blob = base64.b64encode(zlib.compress(raw, 9)).decode("ascii")
+    try:
+        si = get(doc, "SummaryInfo")
+        try:
+            call(si, "SetCustomByKey", "JARVIS_PLAN", blob)
+        except AcadError:
+            call(si, "AddCustomInfo", "JARVIS_PLAN", blob)
+        return True
+    except AcadError as e:
+        _issue(f"план хадгалах: {e}")
+        return False
+
+
+def load_plan_info(doc):
+    """save_plan_info-оор хадгалсан мэдээлэл (эсвэл None)."""
+    import base64
+    import json
+    import zlib
+    try:
+        blob = call(get(doc, "SummaryInfo"), "GetCustomByKey", "JARVIS_PLAN")
+        if isinstance(blob, (tuple, list)):
+            blob = blob[-1]
+        if blob:
+            return json.loads(zlib.decompress(base64.b64decode(str(blob))).decode("utf-8"))
+    except Exception:
+        pass
+    try:
+        path = os.path.splitext(str(get(doc, "FullName")))[0] + ".jarvis.json"
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def remove_layouts(doc, names):
+    """JARVIS-ийн өмнө үүсгэсэн хуудсуудыг устгана (шинээр гаргахын өмнө)."""
+    try:
+        put(doc, "ActiveSpace", 1)
+    except AcadError:
+        pass
+    layouts = get(doc, "Layouts")
+    try:  # идэвхтэй layout-ыг устгаж болохгүй тул Model руу шилжүүлнэ
+        put_ref(doc, "ActiveLayout", call(layouts, "Item", "Model"))
+    except AcadError:
+        pass
+    for n in names:
+        try:
+            call(call(layouts, "Item", n), "Delete")
+        except AcadError:
+            pass
 
 
 def open_file(app, path):

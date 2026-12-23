@@ -12,8 +12,10 @@ import re
 PLAN_PROMPT = """You are an architect. Design a FLOOR PLAN for a house and output ONLY JSON (no text), in METERS.
 Schema:
 {"w": width_x, "d": depth_y, "floors": N, "storey": 3.0, "wall": 0.25, "roof": "gable" | "hip" | "flat",
+ "purpose": "house" | "dormitory" | "office", "structure": "masonry" | "steel_sandwich", "occupants": 0,
+ "notes": ["Mongolian: any part of the request this JSON cannot show"],
  "levels": [  // one entry per floor, ground floor first
-   {"rooms": [{"name": "Mongolian Cyrillic room name", "x": 0, "y": 0, "w": 4, "d": 3}, ...],
+   {"rooms": [{"name": "Mongolian Cyrillic room name", "x": 0, "y": 0, "w": 4, "d": 3, "beds": 0}, ...],
     "openings": [{"type": "window" | "door", "side": "front" | "back" | "left" | "right", "pos": 1.5, "width": 1.2}, ...]}
  ]}
 Rules:
@@ -26,6 +28,16 @@ Rules:
   left end (front/back walls: measured along x; left/right walls: measured along y); window width 1.0-1.8.
 - Use Mongolian names: Зочны өрөө, Гал тогоо, Унтлагын өрөө, Хүүхдийн өрөө, Угаалгын өрөө, Ариун цэврийн өрөө,
   Үүдний танхим, Коридор, Шат, Хадгалах өрөө, Ажлын өрөө, Хоолны өрөө, Гараж.
+- Doors between rooms are added automatically: EVERY room gets exactly ONE door, to a corridor/hall/stairs it touches.
+  So every non-circulation room MUST share a wall (>=1.2 m) with a corridor ("Коридор"), hall ("Үүдний танхим")
+  or another room it is entered from. Do not put bedrooms in a row without a corridor along them.
+- structure "steel_sandwich" when the user asks for a metal/steel frame (метал рам, каркас) or sandwich panels (сэндвич).
+- Worker dormitory / camp (ажилчдын байр, кэмп, N ажилтан): purpose "dormitory", occupants = N. Bedrooms 2-4 beds,
+  at least 6 m2 per bed, put "beds" on each bedroom and the bed count in its name, e.g. "Унтлагын өрөө (2 ор)";
+  total beds >= occupants. Sanitary per floor: showers ("Шүршүүр") 1 per 8-10 people and toilets ("Ариун цэврийн өрөө")
+  1 per 10 people, as separate rooms; plus kitchen/dining ("Гал тогоо, хоолны танхим") sized ~1 m2 per person,
+  and any rooms the user listed (meeting room "Хурлын өрөө", laundry "Угаалга", etc.).
+- notes: list (in Mongolian) anything the user asked that the plan cannot show (e.g. foundation, heating, roof details).
 Respect every size and room the user asked for."""
 
 MODIFY_PROMPT = """Here is the current floor plan JSON:
@@ -58,6 +70,10 @@ def normalize(plan):
     p["storey"] = _num(plan.get("storey"), 3.0, 2.4, 6.0)
     p["wall"] = _num(plan.get("wall"), 0.25, 0.15, 0.6)
     p["roof"] = plan.get("roof") if plan.get("roof") in ("gable", "hip", "flat") else "gable"
+    p["structure"] = plan.get("structure") if plan.get("structure") in ("masonry", "steel_sandwich") else "masonry"
+    p["purpose"] = plan.get("purpose") if plan.get("purpose") in ("house", "dormitory", "office") else "house"
+    p["occupants"] = int(_num(plan.get("occupants"), 0, 0, 2000))
+    p["notes"] = [str(n)[:200] for n in (plan.get("notes") or []) if str(n).strip()][:6]
     levels = list(plan.get("levels") or [])
     out = []
     for i in range(p["floors"]):
@@ -69,8 +85,15 @@ def normalize(plan):
             w = _num(r.get("w"), 1, 0.5, p["w"] - x)
             d = _num(r.get("d"), 1, 0.5, p["d"] - y)
             if w >= 0.5 and d >= 0.5:
-                rooms.append({"name": str(r.get("name") or "Өрөө")[:30], "x": round(x, 2), "y": round(y, 2),
-                              "w": round(w, 2), "d": round(d, 2)})
+                room = {"name": str(r.get("name") or "Өрөө")[:30], "x": round(x, 2), "y": round(y, 2),
+                        "w": round(w, 2), "d": round(d, 2)}
+                beds = int(_num(r.get("beds"), 0, 0, 20))
+                if not beds:
+                    m = re.search(r"(\d+)\s*ор\b", room["name"])
+                    beds = int(m.group(1)) if m else 0
+                if beds:
+                    room["beds"] = beds
+                rooms.append(room)
         if not rooms:
             rooms = [{"name": "Өрөө", "x": 0, "y": 0, "w": p["w"], "d": p["d"]}]
         ops = []
@@ -172,15 +195,76 @@ def interior_walls(level, w, d, door=0.9):
                 merged.append([a, b])
         for a, b in merged:
             walls.append([o, c, a, b])
-    # Хоёр өрөөний дундах хана бүрт нэг хаалга (давхцал 1.2 м-ээс урт бол)
-    gaps = []
-    for i, r1 in enumerate(rooms):
-        for r2 in rooms[i + 1:]:
-            for o, c, a, b in _shared(r1, r2, eps):
-                if b - a >= door + 0.3:
-                    mid = (a + b) / 2
-                    gaps.append((o, round(c, 2), mid - door / 2, mid + door / 2))
+    gaps = [g for _, _, g in door_links(level, w, d, door)]
     return walls, gaps
+
+
+CIRCULATION = ("коридор", "корридор", "үүдний", "хонгил", "шат", "холл", "hall", "corridor", "koridor", "uudnii", "shat",
+               "лобби", "фойе", "тамбур")
+
+
+def is_circulation(name):
+    n = str(name).lower().replace("ө", "о").replace("ү", "у")
+    return any(k.replace("ө", "о").replace("ү", "у") in n for k in CIRCULATION)
+
+
+def door_links(level, w, d, door=0.9):
+    """Өрөө хоорондын хаалганууд: [(i, j, (orient, c, a, b))]. Өрөө бүр НЭГ хаалгатай: коридор/танхимтай
+    хиллэдэг бол түүн рүү, үгүй бол аль хэдийн холбогдсон хөрш рүү (модон бүтэц). Коридор, танхим, шат
+    хоорондоо холбогдоно. Ингэснээр унтлагын өрөө хооронд хаалга гарахгүй."""
+    eps = 0.05
+    rooms = level["rooms"]
+    n = len(rooms)
+    shared = {}
+    for i in range(n):
+        for j in range(i + 1, n):
+            best = None
+            for o, c, a, b in _shared(rooms[i], rooms[j], eps):
+                if b - a >= door + 0.3 and (best is None or b - a > best[3] - best[2]):
+                    best = (o, c, a, b)
+            if best:
+                shared[(i, j)] = shared[(j, i)] = best
+
+    def gap(i, j):
+        o, c, a, b = shared[(i, j)]
+        mid = (a + b) / 2
+        return (o, round(c, 2), mid - door / 2, mid + door / 2)
+    circ = [i for i in range(n) if is_circulation(rooms[i]["name"])]
+    links, done = [], set()
+    if circ:
+        done.update(circ)
+        for k, i in enumerate(circ):
+            for j in circ[k + 1:]:
+                if (i, j) in shared:
+                    links.append((i, j, gap(i, j)))
+    else:
+        root = None
+        for o in level.get("openings", []):
+            if o["type"] == "door":
+                for i, r in enumerate(rooms):
+                    if o["side"] in [s for s, a, b in _outer_sides(r, w, d) if a <= o["pos"] + o["width"] / 2 <= b]:
+                        root = i
+        if root is None and rooms:
+            root = max(range(n), key=lambda i: rooms[i]["w"] * rooms[i]["d"])
+        if root is not None:
+            done.add(root)
+    # Өрөөнүүдийг нэг нэгээр холбоно: эхлээд коридор/танхимтай хиллэдэг, дараа нь бусад
+    while True:
+        cand = []
+        for i in range(n):
+            if i in done:
+                continue
+            for j in done:
+                if (i, j) in shared:
+                    sc = (0 if j in circ else 1, -(rooms[j]["w"] * rooms[j]["d"]))
+                    cand.append((sc, i, j))
+        if not cand:
+            break
+        cand.sort()
+        _, i, j = cand[0]
+        links.append((i, j, gap(i, j)))
+        done.add(i)
+    return links
 
 
 def _shared(r1, r2, eps):
@@ -283,11 +367,19 @@ def render_plan(plan, path, px_per_m=None):
 def summary(plan):
     roof = {"gable": "хоёр талдаа налуу", "hip": "дөрвөн талдаа налуу", "flat": "хавтгай"}[plan["roof"]]
     lines = [f"{plan['floors']} давхар, {plan['w']:g}×{plan['d']:g} м ({plan['w'] * plan['d']:.0f} м²/давхар), {roof} дээвэр"]
+    if plan.get("structure") == "steel_sandwich":
+        lines[0] += ", метал рам + сэндвич хавтан хана"
+    beds = sum(r.get("beds", 0) for lv in plan["levels"] for r in lv["rooms"])
+    if beds or plan.get("occupants"):
+        need = plan.get("occupants") or 0
+        lines[0] += f", нийт {beds} ор" + (f" ({need} хүнд)" if need else "")
     for i, lv in enumerate(plan["levels"]):
         rooms = ", ".join(f"{r['name']} {r['w'] * r['d']:.0f}м²" for r in lv["rooms"])
         wins = sum(1 for o in lv["openings"] if o["type"] == "window")
         doors = sum(1 for o in lv["openings"] if o["type"] == "door")
         lines.append(f"{i + 1}-р давхар: {rooms}. Цонх {wins}" + (f", гадна хаалга {doors}" if doors else ""))
+    if plan.get("notes"):
+        lines.append("Планд тусгаагүй: " + "; ".join(plan["notes"]))
     return "\n".join(lines)
 
 

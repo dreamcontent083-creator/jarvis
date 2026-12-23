@@ -21,6 +21,19 @@ import jarvis_struct as ST
 
 EXT_WALL = 380.0   # гадна тоосгон хана
 INT_WALL = 120.0   # дотор хаалт хана
+SANDWICH_EXT = 150.0   # метал рам: гадна сэндвич хавтан
+SANDWICH_INT = 100.0   # дотор сэндвич/гипсэн хаалт
+STEEL_COL = 200.0      # метал баганын хэмжээ (тэмдэглэгээ; бодит хэмжээг инженер тогтооно)
+STEEL_SPAN = 6000.0    # баганын хамгийн их алхам
+
+
+def is_steel(plan):
+    return plan.get("structure") == "steel_sandwich"
+
+
+def wall_t(plan):
+    """(гадна, дотор) хананы зузаан, мм."""
+    return (SANDWICH_EXT, SANDWICH_INT) if is_steel(plan) else (EXT_WALL, INT_WALL)
 WIN_H = 1500       # цонхны өндөр (жагсаалтад)
 DOOR_H = 2100
 
@@ -215,8 +228,16 @@ FURNITURE = [
 SMALL_BATH = (_shower, 900, 900, "A-FLOR-SANT", True)
 
 
-def _furniture_for(name):
+def _furniture_for(name, beds=0):
     n = _fold(name)
+    if beds:  # ажилчдын байр: ганц ор x тоо + хувцасны шүүгээ
+        return [(_bed, 900, 2000, "A-FURN", True)] * beds + [(_wardrobe, 900, 600, "A-FURN", True)]
+    if any(k in n for k in ("шуршуур", "shurshuur", "душ", "dush")):
+        return [(_shower, 900, 900, "A-FLOR-SANT", True)] * 3 + [(_basin, 600, 450, "A-FLOR-SANT", True)]
+    if any(k in n for k in ("ариун цэвр", "бие засах", "жорлон", "jorlon", "wc")):
+        return [(_toilet, 450, 700, "A-FLOR-SANT", True)] * 3 + [(_basin, 600, 450, "A-FLOR-SANT", True)]
+    if any(k in n for k in ("хурл", "hurl", "уулзал")):
+        return [(_dining, 2400, 1900, "A-FURN", False)]
     for keys, items in FURNITURE:
         if any(_fold(k) in n for k in keys):
             return items
@@ -343,18 +364,27 @@ def net_rect(r, plan):
     x0, y0 = r["x"] * 1000, r["y"] * 1000
     x1, y1 = x0 + r["w"] * 1000, y0 + r["d"] * 1000
     e = 30
+    T, TI = wall_t(plan)
 
     def cut(v, edge_lo, edge_hi, lo_side):
         if lo_side:
-            return v + (EXT_WALL if v < e else INT_WALL / 2)
-        return v - (EXT_WALL if v > edge_hi - e else INT_WALL / 2)
+            return v + (T if v < e else TI / 2)
+        return v - (T if v > edge_hi - e else TI / 2)
     return (cut(x0, 0, W, True), cut(y0, 0, D, True), cut(x1, 0, W, False), cut(y1, 0, D, False))
 
 
 # ---------- Нэг давхар ----------
 def shared_axes(plan):
     """Бүх давхарт нийтлэг тэнхлэг: гадна хана + бүх давхарт байгаа урт (≥40%) дотор хана. 1.5 м-ээс ойрыг нэгтгэнэ."""
-    W, D, T = plan["w"] * 1000, plan["d"] * 1000, EXT_WALL
+    W, D, T = plan["w"] * 1000, plan["d"] * 1000, wall_t(plan)[0]
+    if is_steel(plan):
+        # Метал рам: багана тэнцүү алхамтай (≤6 м), хөндлөн чиглэлд зөвхөн гадна (портал рам)
+        c = T + STEEL_COL / 2
+        n = max(1, int(math.ceil((W - 2 * c) / STEEL_SPAN - 1e-6)))
+        xs = [round(c + (W - 2 * c) * k / n, 1) for k in range(n + 1)]
+        m = max(1, int(math.ceil((D - 2 * c) / 12000 - 1e-6)))
+        ys = [round(c + (D - 2 * c) * k / m, 1) for k in range(m + 1)]
+        return xs, ys
     per = []
     for lv in plan["levels"]:
         walls, _ = jarvis_plan.interior_walls(lv, plan["w"], plan["d"])
@@ -374,8 +404,9 @@ def shared_axes(plan):
 def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=None, tables_below=False):
     B = Builder(sc)
     lv = plan["levels"][li]
-    W, D, T, TI = plan["w"] * 1000, plan["d"] * 1000, EXT_WALL, INT_WALL
-    hatch_ext = ("A-WALL-HATCH", "ANSI31", 0.45 * sc)  # хуудсан дээр ~1.4 мм алхам
+    W, D = plan["w"] * 1000, plan["d"] * 1000
+    T, TI = wall_t(plan)
+    hatch_ext = ("A-WALL-HATCH", "ANSI31", (0.3 if is_steel(plan) else 0.45) * sc)  # хуудсан дээр ~1.4 мм алхам
     hatch_int = ("A-WALL-HATCH", "ANSI31", 0.3 * sc)
 
     def P(x, y):
@@ -453,7 +484,18 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
     xs, ys = grid or shared_axes(plan)
     # Төмөр бетон багана: тэнхлэгүүдийн огтлолцол бүрт
     B.col_count = 0
-    if cols:
+    if is_steel(plan):  # метал багана (H хэлбэр), зөвхөн тэнхлэгийн огтлолцол дээр
+        a_ = STEEL_COL / 2
+        tf, tw = 12, 8
+        for x in xs:
+            for y in ys:
+                hs = [(-a_, -a_), (a_, -a_), (a_, -a_ + tf), (tw / 2, -a_ + tf), (tw / 2, a_ - tf), (a_, a_ - tf), (a_, a_),
+                      (-a_, a_), (-a_, a_ - tf), (-tw / 2, a_ - tf), (-tw / 2, -a_ + tf), (-a_, -a_ + tf)]
+                B.pl("S-COLS", [P(x + u, y + v) for u, v in hs], hatch=("S-COLS", "SOLID", 1))
+                B.boxes.append((ox + x - a_ - 100, oy + y - a_ - 100, ox + x + a_ + 100, oy + y + a_ + 100))
+                B.col_count += 1
+        B.tag("МК-1", P(xs[0] + a_ + B.h(5), ys[0] + a_ + B.h(3)), 2.5)
+    if cols and not is_steel(plan):
         cb, ch = cols["b"], cols["h"]
         for x in xs:
             for y in ys:
@@ -474,7 +516,7 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
         if "шат" in _fold(r["name"]) or "shat" in _fold(r["name"]):
             _stairs(B, rect, plan["storey"] * 1000)
         else:
-            _place_items(B, rect, _furniture_for(r["name"]), door_zones + list(B.boxes))
+            _place_items(B, rect, _furniture_for(r["name"], r.get("beds", 0)), door_zones + list(B.boxes))
         _room_label(B, rect, num, r["name"], area, door_zones)
     # Тэнхлэг
     ext = B.h(36)
@@ -547,7 +589,13 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
             rows.append((tag, "Цонх" if key[0] == "window" else "Хаалга", f"{key[1]}x{hgt}", str(counts[key])))
     ty = _table(B, tx, ty - B.h(10), "Цонх, хаалганы жагсаалт",
                 [("Тэмдэг", 16), ("Төрөл", 22), ("Хэмжээ, мм", 28), ("Тоо", 16)], rows)
-    if cols:
+    if is_steel(plan):
+        ty = _table(B, tx, ty - B.h(10), "Метал рам, хана", [("Тэмдэг", 16), ("Нэр", 38), ("Хэмжээ", 28)],
+                    [("МК-1", "Метал багана", "инженер тогтооно"), ("СХ-1", "Гадна сэндвич хавтан", f"{SANDWICH_EXT:.0f} мм"),
+                     ("СХ-2", "Дотор хаалт", f"{SANDWICH_INT:.0f} мм")])
+        B.text("A-ANNO-TABL", f"Багана: {B.col_count} ш. Хэмжээ, холбоосыг инженер тооцоогоор батална.",
+               (tx, ty - B.h(5)), 2.5, align="l")
+    if cols and not is_steel(plan):
         _table(B, tx, ty - B.h(10), "Баганын жагсаалт", [("Тэмдэг", 16), ("Хэмжээ, мм", 22), ("Арматур", 30), ("Тоо", 14)],
                [("К-1", f"{cols['b']}x{cols['h']}", f"{cols['n']}Ø{cols['d']}, Ø{cols['ds']}/{cols['s']}",
                  str(B.col_count))])
@@ -1071,7 +1119,7 @@ def checks(plan, floors):
                 if b0 < a1 + 0.3:
                     bad.append(f"{i + 1}-р давхар {side}: нүхнүүд хэт ойр")
             for a0, a1 in ops:
-                if a0 < EXT_WALL / 1000 + 0.1 or a1 > length - EXT_WALL / 1000 - 0.1:
+                if a0 < wall_t(plan)[0] / 1000 + 0.1 or a1 > length - wall_t(plan)[0] / 1000 - 0.1:
                     bad.append(f"{i + 1}-р давхар {side}: булангийн ханатай давхцсан")
     add(not bad, "Цонх, хаалга давхцалгүй, булангаас зайтай", "; ".join(bad[:3]) or "зөв", warn=True)
     # 5. Амьдрах өрөө бүр цонхтой
@@ -1120,7 +1168,23 @@ def checks(plan, floors):
         net = sum(a for _, _, a in rooms)
         gross = plan["w"] * plan["d"]
         add(0 < net < gross, f"{i + 1}-р давхрын талбайн нийлбэр", f"цэвэр {net:.1f} м², барилгын {gross:.1f} м²")
-    # 10. Бичгүүд (тэмдэг, дугаар, хэмжээсийн тоо, тэнхлэгийн тэмдэг) хоорондоо давхцаагүй
+    # 10. Өрөө бүр нэг хаалгатай (коридор, танхимаас бусад), бүх өрөөнд орж болно
+    bad = []
+    for i, lv in enumerate(plan["levels"]):
+        links = jarvis_plan.door_links(lv, plan["w"], plan["d"])
+        cnt = {}
+        for a_, b_, _ in links:
+            cnt[a_] = cnt.get(a_, 0) + 1
+            cnt[b_] = cnt.get(b_, 0) + 1
+        for k, r in enumerate(lv["rooms"]):
+            if jarvis_plan.is_circulation(r["name"]):
+                continue
+            if cnt.get(k, 0) == 0 and not (i == 0 and any(o["type"] == "door" for o in lv["openings"]) and len(lv["rooms"]) == 1):
+                bad.append(f"{i + 1}-р давхрын {r['name']} руу орох хаалга алга")
+            elif cnt.get(k, 0) > 2:
+                bad.append(f"{i + 1}-р давхрын {r['name']} {cnt[k]} хаалгатай")
+    add(not bad, "Өрөө бүр нэг хаалгатай, бүх өрөөнд орж болно", "; ".join(bad[:4]) or "тийм")
+    # 11. Бичгүүд (тэмдэг, дугаар, хэмжээсийн тоо, тэнхлэгийн тэмдэг) хоорондоо давхцаагүй
     hits = []
     for i, (B, rooms) in enumerate(floors):
         n = text_overlaps(B.ops)
