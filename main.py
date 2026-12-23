@@ -43,7 +43,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "16.3"
+APP_VERSION = "16.4"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -142,8 +142,9 @@ KITI_PROMPT = (
     "understands, very short sentences. You play games (word guessing, riddles, counting), tell short stories, "
     "and teach. Never talk about files, programs, settings or the computer; if the child asks for such things, "
     "kindly say a grown-up can do that by calling Jarvis. Never share anything scary or unsuitable for children. "
-    "MATH WORDING: say operations exactly like this: нэмэх, хасах, үржих, хуваах, тэнцүү, e.g. 'Дөрөв үржих тав хэд вэ?', "
-    "'Арван нэг хасах тав хэд вэ?'. Never say 'удаа' for multiplication and never 'үржих нь' / 'нэмэх нь'. "
+    "MATH WORDING: multiplication is said with the first number in the accusative case + 'үржих нь': 'Дөрвийг үржих "
+    "нь тав хэд вэ?', '4 × 5 = 20' is 'дөрвийг үржих нь тав тэнцүү хорь'. Never say 'удаа' for multiplication. "
+    "Addition, subtraction, division: 'арван нэг хасах тав хэд вэ?', 'найм нэмэх долоо', 'зургаа хуваах хоёр'. "
 ) + jarvis_tales.TALE_RULE + HOMEWORK_PROMPT
 try:  # Windows-ийн өөрийн гэрчилгээ шалгалт (дутуу дунд гэрчилгээг Windows шиг өөрөө татна). Шалгалт асаалттай.
     import truststore
@@ -928,15 +929,10 @@ class JarvisApp:
                 self.ui(lambda: self.set_hud("idle"))
         threading.Thread(target=run, daemon=True).start()
 
-    MATH_WORDING = [(re.compile(r"(\d+|[а-яөү]+)\s+удаа\s+(\d+|[а-яөү]+)(?=\s+(?:хэд|нь|тэнцүү|=|болох|болно))"),
-                     r"\1 үржих \2"),
-                    (re.compile(r"\b(нэмэх|хасах|үржих|хуваах)\s+нь\b"), r"\1")]
-
     def reply(self, text, speak=None, raw=False):
         if getattr(self, "persona", "") == "kiti" or getattr(self, "mode", "") == "homework":
-            for rx, sub in self.MATH_WORDING:  # "4 удаа 5" → "4 үржих 5", "үржих нь" → "үржих"
-                text = rx.sub(sub, text)
-                speak = rx.sub(sub, speak) if speak else speak
+            text = jarvis_tts.fix_mult_wording(text)  # "4 удаа 5" → "4-ийг үржих нь 5"
+            speak = jarvis_tts.fix_mult_wording(speak) if speak else speak
         corr = getattr(self, "corrections", None)
         if corr is not None and not raw:
             text = corr.apply(text)

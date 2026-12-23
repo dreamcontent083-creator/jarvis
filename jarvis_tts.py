@@ -129,12 +129,58 @@ def _math_ops(t):
         ops = re.findall(r"(×|\*|÷|/|:|\+|−|–|-|x|х)\s*(\d+(?:[.,]\d+)?)", rest)
         if not eq and any(op in ("-", "–", "x", "х", "/", ":") for op, _ in ops):
             return m.group(0)
-        words = [num(first)] + [f"{_OP_WORDS[op]} {num(n)}" for op, n in ops]
+        nums = [first] + [n for _op, n in ops]
+        words = []
+        for i, n in enumerate(nums):
+            w = num(n)
+            nxt = _OP_WORDS[ops[i][0]] if i < len(ops) else None
+            if nxt == "үржих":  # 4 × 5 → "дөрвийг үржих нь тав"
+                w = inflect_number(w, "acc") + " үржих нь"
+            elif nxt:
+                w += " " + nxt
+            words.append(w)
         tail = ""
         if eq:
             tail = f" тэнцүү {num(result)}" if result else " хэд вэ"
         return " ".join(words) + tail
     return _MATH_EXPR.sub(fix, t)
+
+def _num_words():
+    out = {}
+    for n in range(0, 1001):
+        out.setdefault(mn_number(n), n)
+    return out
+
+
+_WORD2NUM = None
+
+
+def fix_mult_wording(text):
+    """Бичсэн текстэд: "4 удаа 5", "дөрөв үржих тав" → "4-ийг үржих нь 5", "дөрвийг үржих нь тав"."""
+    global _WORD2NUM
+    if _WORD2NUM is None:
+        _WORD2NUM = _num_words()
+    vocab = sorted({w for k in _WORD2NUM for w in k.split()} | {mn_number(n, True).split()[-1] for n in range(1, 1001)},
+                   key=len, reverse=True)
+    word = "(?:" + "|".join(map(re.escape, vocab)) + ")"
+    rx = re.compile(r"(?i)(?<![\w-])(\d+|" + word + r"(?:\s+" + word + r")*)\s+(?:удаа|үржих(?:\s+нь)?)(?=\s+(?:\d|" +
+                    word + r"))")
+
+    def repl(m):
+        tok = m.group(1)
+        if tok.isdigit():
+            acc = inflect_number(mn_number(tok), "acc")
+            sfx = "ийг" if acc.endswith("ийг") else "ыг" if acc.endswith("ыг") else "г"
+            return f"{tok}-{sfx} үржих нь"
+        low = tok.lower()
+        if low not in _WORD2NUM and low.split()[-1] not in _CASES:
+            return m.group(0)
+        acc = inflect_number(low, "acc")
+        if tok[0].isupper():
+            acc = acc[0].upper() + acc[1:]
+        return acc + " үржих нь"
+    return rx.sub(repl, text)
+
 
 _FRACTION = {1: "аравны", 2: "зууны", 3: "мянганы"}
 # Тоо + нэгж: 27.4°C → "хорин долоо аравны дөрвөн цельсийн градус" (нэгжийн өмнө тоо "дөрвөн" хэлбэртэй)
@@ -230,9 +276,9 @@ def speak_letters_mn(text):
 
 def clean_for_speech(text, teacher=False):
     """Markdown, emoji болон багшийн горимд англи үгийн араас бичсэн кирилл дуудлагыг (хэлоу) хасна."""
-    t = re.sub(r"[*_`#>|]", " ", text)
+    t = _math_ops(text)  # бодлогын тэмдгийг (−, +, ×, *, ÷, = ?) үргэлж монголоор (* тэмдэг арилахаас өмнө)
+    t = re.sub(r"[*_`#>|]", " ", t)
     t = re.sub(r"https?://\S+", " ", t)
-    t = _math_ops(t)  # бодлогын тэмдгийг (−, +, ×, ÷, = ?) үргэлж монголоор
     if re.search(r"[а-яёөүА-ЯЁӨҮ]", t):
         t = speak_numbers_mn(speak_letters_mn(t))
     if teacher:
