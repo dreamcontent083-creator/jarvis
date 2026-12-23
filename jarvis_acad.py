@@ -1020,7 +1020,7 @@ def _page_setup(app, doc, lay):
     return probs, facts
 
 
-def make_sheets(app, doc, res, out_dir=None):
+def make_sheets(app, doc, res, out_dir=None, pdf=False):
     """Хуудас бүрт A3 layout: хүрээ, штамп, 1:N харах цонх. out_dir өгвөл DWG ба PDF хадгална.
     {'layouts': [...], 'pdf': [...], 'dwg': path, 'errors': [...]}"""
     import jarvis_acadpro as PR
@@ -1110,12 +1110,12 @@ def make_sheets(app, doc, res, out_dir=None):
                 put(vp, "DisplayLocked", True, quiet=True)
             _zoom_window(app, (-5, -5), (PR.A3[0] + 5, PR.A3[1] + 5))  # хуудас бүтнээрээ харагдана
             out["layouts"].append(name)
-            if out_dir:
-                pdf = os.path.join(str(out_dir), re.sub(r"[^\w\-. ]", "_", name) + ".pdf")
+            if out_dir and pdf:
+                f = os.path.join(str(out_dir), re.sub(r"[^\w\-. ]", "_", name) + ".pdf")
                 try:
-                    call(get(doc, "Plot"), "PlotToFile", pdf)
+                    call(get(doc, "Plot"), "PlotToFile", f)
                     wait_idle(app, 60)
-                    out["pdf"].append(pdf)
+                    out["pdf"].append(f)
                 except AcadError as e:
                     out["errors"].append(f"{name} PDF: {e}")
         except Exception as e:
@@ -1145,6 +1145,32 @@ def make_sheets(app, doc, res, out_dir=None):
         except AcadError as e:
             out["errors"].append(f"DWG хадгалах: {e}")
     return out
+
+
+def export_pdfs(app, doc, out_dir, names=None):
+    """Зургийн хуудсуудыг (names эсвэл Model-оос бусад бүгд) PDF болгоно. (файлууд, алдаа)."""
+    files, errs = [], []
+    layouts = get(doc, "Layouts")
+    if not names:
+        names = []
+        for i in range(int(get(layouts, "Count"))):
+            lay = call(layouts, "Item", i)
+            n = str(get(lay, "Name"))
+            if n != "Model":
+                names.append((int(get(lay, "TabOrder")), n))
+        names = [n for _, n in sorted(names)]
+    os.makedirs(str(out_dir), exist_ok=True)
+    for name in names:
+        try:
+            put_ref(doc, "ActiveLayout", call(layouts, "Item", name))
+            wait_idle(app)
+            f = os.path.join(str(out_dir), re.sub(r"[^\w\-. ]", "_", name) + ".pdf")
+            call(get(doc, "Plot"), "PlotToFile", f)
+            wait_idle(app, 60)
+            files.append(f)
+        except AcadError as e:
+            errs.append(f"{name}: {e}")
+    return files, errs
 
 
 def find_document(app, path):
