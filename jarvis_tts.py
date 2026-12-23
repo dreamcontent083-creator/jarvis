@@ -115,6 +115,15 @@ _MATH_EXPR = re.compile(r"(?<![\w.,/])(\d+(?:[.,]\d+)?)((?:\s*(?:×|\*|÷|/|:|\+
                         r"(\s*=\s*(?:(\d+(?:[.,]\d+)?)|\?|_+|…|\.{3})?)?(?![\w])")
 
 
+def _op_phrase(words, op):
+    """Тооны үг + үйлдэл: 'дөрөв','үржих' → 'дөрвийг үржих нь'."""
+    if op in ("үржих", "хуваах"):
+        return inflect_number(words, "acc") + f" {op} нь"
+    if op == "хасах":
+        return inflect_number(words, "abl") + " хасах нь"
+    return words + " дээр нэмэх нь"
+
+
 def _math_ops(t):
     """'11 − 5 = ?' → 'арван нэг хасах тав хэд вэ', '78 × 9 = 702' → '... үржих есөн тэнцүү ...'.
     '=' байхгүй бол зөвхөн ×, ÷, +, − тэмдэгтэйг уншина (10-20 муж, 10x8 метр, 19:40 цагт хүрэхгүй)."""
@@ -134,10 +143,8 @@ def _math_ops(t):
         for i, n in enumerate(nums):
             w = num(n)
             nxt = _OP_WORDS[ops[i][0]] if i < len(ops) else None
-            if nxt == "үржих":  # 4 × 5 → "дөрвийг үржих нь тав"
-                w = inflect_number(w, "acc") + " үржих нь"
-            elif nxt:
-                w += " " + nxt
+            if nxt:
+                w = _op_phrase(w, nxt)  # дөрвийг үржих нь, хорийг хуваах нь, дөрвөөс хасах нь, дөрөв дээр нэмэх нь
             words.append(w)
         tail = ""
         if eq:
@@ -155,31 +162,41 @@ def _num_words():
 _WORD2NUM = None
 
 
+_OP_RX = None
+
+
 def fix_mult_wording(text):
-    """Бичсэн текстэд: "4 удаа 5", "дөрөв үржих тав" → "4-ийг үржих нь 5", "дөрвийг үржих нь тав"."""
-    global _WORD2NUM
+    """Бичсэн текстэд үйлдлийг хэлэх хэлбэрт оруулна:
+    "4 удаа 5", "дөрөв үржих тав" → "4-ийг үржих нь 5", "дөрвийг үржих нь тав";
+    "хорь хуваах дөрөв" → "хорийг хуваах нь дөрөв"; "4 хасах 3" → "4-өөс хасах нь 3"; "дөрөв нэмэх гурав" →
+    "дөрөв дээр нэмэх нь гурав"."""
+    global _WORD2NUM, _OP_RX
     if _WORD2NUM is None:
         _WORD2NUM = _num_words()
-    vocab = sorted({w for k in _WORD2NUM for w in k.split()} | {mn_number(n, True).split()[-1] for n in range(1, 1001)},
-                   key=len, reverse=True)
-    word = "(?:" + "|".join(map(re.escape, vocab)) + ")"
-    rx = re.compile(r"(?i)(?<![\w-])(\d+|" + word + r"(?:\s+" + word + r")*)\s+(?:удаа|үржих(?:\s+нь)?)(?=\s+(?:\d|" +
-                    word + r"))")
+        vocab = sorted({w for k in _WORD2NUM for w in k.split()} |
+                       {mn_number(n, True).split()[-1] for n in range(1, 1001)}, key=len, reverse=True)
+        word = "(?:" + "|".join(map(re.escape, vocab)) + ")"
+        _OP_RX = re.compile(r"(?i)(?<![\w-])(\d+|" + word + r"(?:\s+" + word + r")*)\s+(?:дээр\s+)?"
+                            r"(удаа|үржих|хуваах|хасах|нэмэх)(?:\s+нь)?(?=\s+(?:\d|" + word + r"))")
 
     def repl(m):
-        tok = m.group(1)
+        tok, op = m.group(1), m.group(2).lower()
+        op = "үржих" if op == "удаа" else op
         if tok.isdigit():
-            acc = inflect_number(mn_number(tok), "acc")
-            sfx = "ийг" if acc.endswith("ийг") else "ыг" if acc.endswith("ыг") else "г"
-            return f"{tok}-{sfx} үржих нь"
+            if op == "нэмэх":
+                return f"{tok} дээр нэмэх нь"
+            form = inflect_number(mn_number(tok), "acc" if op in ("үржих", "хуваах") else "abl")
+            if op == "хасах":
+                sfx = form[-3:]
+            else:
+                sfx = "ийг" if form.endswith("ийг") else "ыг" if form.endswith("ыг") else "г"
+            return f"{tok}-{sfx} {op} нь"
         low = tok.lower()
         if low not in _WORD2NUM and low.split()[-1] not in _CASES:
             return m.group(0)
-        acc = inflect_number(low, "acc")
-        if tok[0].isupper():
-            acc = acc[0].upper() + acc[1:]
-        return acc + " үржих нь"
-    return rx.sub(repl, text)
+        out = _op_phrase(low, op)
+        return out[0].upper() + out[1:] if tok[0].isupper() else out
+    return _OP_RX.sub(repl, text)
 
 
 _FRACTION = {1: "аравны", 2: "зууны", 3: "мянганы"}

@@ -43,7 +43,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "16.4"
+APP_VERSION = "16.5"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -144,7 +144,9 @@ KITI_PROMPT = (
     "kindly say a grown-up can do that by calling Jarvis. Never share anything scary or unsuitable for children. "
     "MATH WORDING: multiplication is said with the first number in the accusative case + 'үржих нь': 'Дөрвийг үржих "
     "нь тав хэд вэ?', '4 × 5 = 20' is 'дөрвийг үржих нь тав тэнцүү хорь'. Never say 'удаа' for multiplication. "
-    "Addition, subtraction, division: 'арван нэг хасах тав хэд вэ?', 'найм нэмэх долоо', 'зургаа хуваах хоёр'. "
+    "Division the same way: 'хорийг хуваах нь дөрөв'. Subtraction with the ablative case: 'дөрвөөс хасах нь гурав хэд "
+    "вэ?', 'арван нэгээс хасах нь тав'. Addition with 'дээр': 'дөрөв дээр нэмэх нь гурав хэд вэ?'. A result is said "
+    "with 'тэнцүү': 'дөрөв дээр нэмэх нь гурав тэнцүү долоо'. "
 ) + jarvis_tales.TALE_RULE + HOMEWORK_PROMPT
 try:  # Windows-ийн өөрийн гэрчилгээ шалгалт (дутуу дунд гэрчилгээг Windows шиг өөрөө татна). Шалгалт асаалттай.
     import truststore
