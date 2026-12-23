@@ -226,19 +226,89 @@ LT_MSG = ("Таны компьютерт AutoCAD LT л байна. LT хувил
 
 
 # ---------- COM ----------
-_REJECTED = (-2147418111, -2147417846)  # RPC_E_CALL_REJECTED, RPC_E_SERVERCALL_RETRYLATER
+# AutoCAD-ийн COM объектууд арга (method) ба шинж чанарыг (property) зөв ялгаж хэлдэггүй тул win32com
+# "doc.Layers.Add" гэх мэтийг аргументгүйгээр шууд дуудаад алдаа гаргадаг. Тиймээс бүх аргыг call() -оор,
+# шинж чанарыг get()/put() -оор, "завгүй байна" гэсэн хариуд дахин оролдож дуудна.
+_REJECTED = (-2147418111, -2147417846, -2147417848)  # CALL_REJECTED, RETRYLATER, DISCONNECTED биш бол дахин
+_BUSY_TEXT = ("rejected", "busy", "татгалз", "retrylater")
 
 
-def _retry(fn, *a, tries=40):
+def err_text(e):
+    """COM алдааны жинхэнэ тайлбар (AutoCAD-ийн өөрийн бичвэр)."""
+    try:
+        args = getattr(e, "args", ()) or ()
+        if len(args) >= 3 and isinstance(args[2], tuple) and len(args[2]) > 2 and args[2][2]:
+            return f"{args[2][2]} ({args[1]}, {args[0]})"
+        if len(args) >= 2 and isinstance(args[1], str):
+            return f"{args[1]} ({args[0]})"
+    except Exception:
+        pass
+    return f"{type(e).__name__}: {e}"
+
+
+def _busy(e):
+    code = getattr(e, "hresult", None)
+    if code is None and getattr(e, "args", None):
+        code = e.args[0]
+    if code in _REJECTED[:2]:
+        return True
+    return any(w in str(e).lower() for w in _BUSY_TEXT)
+
+
+def _retry(fn, *a, tries=60):
     for k in range(tries):
         try:
             return fn(*a)
         except Exception as e:
-            code = getattr(e, "hresult", None) or (e.args[0] if getattr(e, "args", None) else None)
-            if code in _REJECTED and k < tries - 1:
+            if _busy(e) and k < tries - 1:
                 time.sleep(0.25)
                 continue
             raise
+
+
+def call(obj, name, *args):
+    """obj.name(*args) -ийг арга гэж тэмдэглээд дуудна."""
+    try:
+        obj._FlagAsMethod(name)
+    except Exception:
+        pass
+    try:
+        return _retry(lambda: getattr(obj, name)(*args))
+    except AcadError:
+        raise
+    except Exception as e:
+        raise AcadError(f"AutoCAD {name} командыг гүйцэтгэсэнгүй: {err_text(e)}")
+
+
+def get(obj, name):
+    try:
+        return _retry(lambda: getattr(obj, name))
+    except Exception as e:
+        raise AcadError(f"AutoCAD-ээс {name}-г уншиж чадсангүй: {err_text(e)}")
+
+
+def put(obj, name, value, quiet=False):
+    try:
+        _retry(lambda: setattr(obj, name, value))
+        return True
+    except Exception as e:
+        if quiet:
+            return False
+        raise AcadError(f"AutoCAD-д {name} тохируулж чадсангүй: {err_text(e)}")
+
+
+def wait_idle(app, seconds=30):
+    """AutoCAD завгүй (файл нээж, команд гүйцэтгэж) байх үед хүлээнэ."""
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            st = call(app, "GetAcadState")
+            if get(st, "IsQuiescent"):
+                return True
+        except Exception:
+            pass
+        time.sleep(0.3)
+    return False
 
 
 def connect(start=True):
@@ -246,31 +316,36 @@ def connect(start=True):
     try:
         import pythoncom
         import win32com.client
+        import win32com.client.dynamic
     except ImportError:
         raise AcadError("pywin32 сан алга. JARVIS-ийн суулгацыг шинэчилнэ үү (pip install pywin32).")
     pythoncom.CoInitialize()
+    app = None
     try:
-        return win32com.client.GetActiveObject("AutoCAD.Application"), False
+        active = win32com.client.GetActiveObject("AutoCAD.Application")
+        app = win32com.client.dynamic.Dispatch(getattr(active, "_oleobj_", active))
+        started = False
     except Exception:
-        pass
-    if lt_only():
-        raise AcadError(LT_MSG)
-    if not start:
-        raise AcadError("AutoCAD нээлттэй биш байна.")
-    try:
-        app = win32com.client.Dispatch("AutoCAD.Application")
-    except Exception as e:
         if lt_only():
             raise AcadError(LT_MSG)
-        raise AcadError(f"AutoCAD-ийг асааж чадсангүй ({e}). Бүтэн AutoCAD суусан эсэхийг шалгана уу.")
-    for _ in range(120):  # асаж дуустал хүлээнэ
+        if not start:
+            raise AcadError("AutoCAD нээлттэй биш байна.")
         try:
-            app.Visible = True
-            _ = app.Documents.Count
+            app = win32com.client.dynamic.Dispatch("AutoCAD.Application")
+        except Exception as e:
+            if lt_only():
+                raise AcadError(LT_MSG)
+            raise AcadError(f"AutoCAD-ийг асааж чадсангүй ({err_text(e)}). Бүтэн AutoCAD суусан эсэхийг шалгана уу.")
+        started = True
+    for _ in range(240):  # асаж дуустал хүлээнэ
+        try:
+            put(app, "Visible", True)
+            get(get(app, "Documents"), "Count")
             break
         except Exception:
             time.sleep(0.5)
-    return app, True
+    wait_idle(app, 60)
+    return app, started
 
 
 def _variant(vals):
@@ -279,98 +354,170 @@ def _variant(vals):
     return win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, [float(v) for v in vals])
 
 
+def _objects(objs):
+    import pythoncom
+    import win32com.client
+    return win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, list(objs))
+
+
 def _p3(p):
     return _variant((p[0], p[1], 0.0))
 
 
-def _setup(doc):
-    for name, (color, desc) in LAYERS.items():
-        lay = _retry(doc.Layers.Add, name)
-        try:
-            lay.color = color
-            lay.Description = desc
-        except Exception:
-            pass
+def _add_layer(doc, name, color=None, desc=None, lineweight=None, linetype=None):
+    layers = get(doc, "Layers")
     try:
-        st = _retry(doc.TextStyles.Add, "JARVIS")
-        st.fontFile = "arial.ttf"  # кирилл үсэг зөв гарна
-    except Exception:
+        lay = call(layers, "Item", name)
+    except AcadError:
+        lay = call(layers, "Add", name)
+    if color is not None:
+        put(lay, "color", color, quiet=True)
+    if desc:
+        put(lay, "Description", desc, quiet=True)
+    if lineweight is not None:
+        put(lay, "Lineweight", lineweight, quiet=True)
+    if linetype and linetype != "Continuous":
+        lts = get(doc, "Linetypes")
+        try:
+            call(lts, "Item", linetype)
+        except AcadError:
+            for f in ("acadiso.lin", "acad.lin"):
+                try:
+                    call(lts, "Load", linetype, f)
+                    break
+                except AcadError:
+                    continue
+        put(lay, "Linetype", linetype, quiet=True)
+    return lay
+
+
+def _setup(doc, layers=None):
+    for name, spec in (layers or LAYERS).items():
+        if len(spec) == 2:
+            _add_layer(doc, name, spec[0], spec[1])
+        else:
+            _add_layer(doc, name, spec[0], spec[3], spec[1], spec[2])
+    try:
+        styles = get(doc, "TextStyles")
+        try:
+            st = call(styles, "Item", "JARVIS")
+        except AcadError:
+            st = call(styles, "Add", "JARVIS")
+        put(st, "fontFile", "arial.ttf", quiet=True)  # кирилл үсэг зөв гарна
+    except AcadError:
         pass
 
 
 def new_document(app):
-    doc = _retry(app.Documents.Add)
+    docs = get(app, "Documents")
+    doc = call(docs, "Add")
+    wait_idle(app)
     try:
-        doc.SetVariable("INSUNITS", 4)  # мм
-    except Exception:
+        call(doc, "Activate")
+    except AcadError:
+        pass
+    try:
+        call(doc, "SetVariable", "INSUNITS", 4)  # мм
+    except AcadError:
         pass
     return doc
 
 
-def draw(doc, ops, zoom=True):
+def active_document(app):
+    doc = get(app, "ActiveDocument")
+    if doc is None:
+        raise AcadError("AutoCAD-д нээлттэй зураг алга.")
+    return doc
+
+
+def _make(ms, op):
+    kind = op[0]
+    if kind == "pline":
+        flat = [c for pt in op[2] for c in pt]
+        ent = call(ms, "AddLightWeightPolyline", _variant(flat))
+        put(ent, "Closed", bool(op[3]))
+    elif kind == "line":
+        ent = call(ms, "AddLine", _p3(op[2]), _p3(op[3]))
+    elif kind == "arc":
+        ent = call(ms, "AddArc", _p3(op[2]), float(op[3]), op[4] % (2 * math.pi), op[5] % (2 * math.pi))
+    elif kind == "circle":
+        ent = call(ms, "AddCircle", _p3(op[2]), float(op[3]))
+    elif kind == "ellipse":
+        ent = call(ms, "AddEllipse", _p3(op[2]), _p3(op[3]), float(op[4]))
+    elif kind == "text":
+        ent = call(ms, "AddText", op[2], _p3(op[3]), float(op[4]))
+        put(ent, "StyleName", "JARVIS", quiet=True)
+        align = op[5] if len(op) > 5 else "c"
+        if put(ent, "Alignment", 9 if align == "l" else 10, quiet=True):  # MiddleLeft / MiddleCenter
+            put(ent, "TextAlignmentPoint", _p3(op[3]), quiet=True)
+    elif kind == "dim":
+        ent = call(ms, "AddDimAligned", _p3(op[2]), _p3(op[3]), _p3(op[4]))
+        put(ent, "ScaleFactor", float(op[5]) if len(op) > 5 else DIM_SCALE, quiet=True)
+        put(ent, "Arrowhead1Type", 4, quiet=True)  # архитектурын зураас
+        put(ent, "Arrowhead2Type", 4, quiet=True)
+        put(ent, "PrimaryUnitsPrecision", 0, quiet=True)
+        put(ent, "TextStyle", "JARVIS", quiet=True)
+    else:
+        return None
+    put(ent, "Layer", op[1])
+    if kind == "line" and len(op) > 4 and op[4]:
+        put(ent, "LinetypeScale", float(op[4]), quiet=True)
+    if kind == "pline" and len(op) > 4 and op[4]:
+        hl, pattern, scale = op[4]
+        try:
+            h = call(ms, "AddHatch", 1, pattern, True)  # acHatchPatternTypePreDefined
+            call(h, "AppendOuterLoop", _objects([ent]))
+            if pattern != "SOLID":
+                put(h, "PatternScale", float(scale), quiet=True)
+            call(h, "Evaluate")
+            put(h, "Layer", hl)
+        except AcadError:
+            pass  # штрихгүй үлдэнэ
+    return ent
+
+
+def draw(doc, ops, zoom=True, space=None, layers=None):
     """Үйлдлүүдийг нэг Undo mark дотор зурна. Зурсан объектын тоо буцаана."""
-    _setup(doc)
-    ms = doc.ModelSpace
+    _setup(doc, layers)
+    ms = space if space is not None else get(doc, "ModelSpace")
     count = 0
-    _retry(doc.StartUndoMark)
+    call(doc, "StartUndoMark")
     try:
         for op in ops:
-            kind, layer = op[0], op[1]
-            if kind == "pline":
-                flat = [c for pt in op[2] for c in pt]
-                ent = _retry(ms.AddLightWeightPolyline, _variant(flat))
-                ent.Closed = bool(op[3])
-            elif kind == "line":
-                ent = _retry(ms.AddLine, _p3(op[2]), _p3(op[3]))
-            elif kind == "arc":
-                ent = _retry(ms.AddArc, _p3(op[2]), op[3], op[4] % (2 * math.pi), op[5] % (2 * math.pi))
-            elif kind == "text":
-                ent = _retry(ms.AddText, op[2], _p3(op[3]), op[4])
-                try:
-                    ent.StyleName = "JARVIS"
-                    ent.Alignment = 10  # acAlignmentMiddleCenter
-                    ent.TextAlignmentPoint = _p3(op[3])
-                except Exception:
-                    pass
-            elif kind == "dim":
-                ent = _retry(ms.AddDimAligned, _p3(op[2]), _p3(op[3]), _p3(op[4]))
-                try:
-                    ent.ScaleFactor = DIM_SCALE
-                except Exception:
-                    pass
-            else:
-                continue
-            ent.Layer = layer
-            count += 1
+            if _make(ms, op) is not None:
+                count += 1
     finally:
-        _retry(doc.EndUndoMark)
+        try:
+            call(doc, "EndUndoMark")
+        except AcadError:
+            pass
     if zoom:
         try:
-            doc.Application.ZoomExtents()
-        except Exception:
+            call(get(doc, "Application"), "ZoomExtents")
+        except AcadError:
             pass
     return count
 
 
 def _selection(doc):
     try:
-        ss = doc.PickfirstSelectionSet
-        return [ss.Item(i) for i in range(ss.Count)]
+        ss = get(doc, "PickfirstSelectionSet")
+        return [call(ss, "Item", i) for i in range(get(ss, "Count"))]
     except Exception:
         return []
 
 
 def _segments(ent):
     """Шугам / полилинийн хэрчмүүд [(p0, p1)]."""
-    name = getattr(ent, "ObjectName", "")
+    name = get(ent, "ObjectName")
     if name == "AcDbLine":
-        s, e = ent.StartPoint, ent.EndPoint
+        s, e = get(ent, "StartPoint"), get(ent, "EndPoint")
         return [((s[0], s[1]), (e[0], e[1]))]
     if name == "AcDbPolyline":
-        c = list(ent.Coordinates)
+        c = list(get(ent, "Coordinates"))
         pts = list(zip(c[0::2], c[1::2]))
         segs = list(zip(pts, pts[1:]))
-        if ent.Closed and len(pts) > 2:
+        if get(ent, "Closed") and len(pts) > 2:
             segs.append((pts[-1], pts[0]))
         return segs
     return []
@@ -391,7 +538,7 @@ def dims_plan(doc):
                 mid = ((p0[0] + p1[0]) / 2 + nx * off, (p0[1] + p1[1]) / 2 + ny * off)
                 ops.append(("dim", "A-ANNO-DIMS", p0, p1, mid))
         return ops, f"сонгосон {len(sel)} объектын {len(ops)} хэрчимд"
-    lo, hi = doc.GetVariable("EXTMIN"), doc.GetVariable("EXTMAX")
+    lo, hi = call(doc, "GetVariable", "EXTMIN"), call(doc, "GetVariable", "EXTMAX")
     x0, y0, x1, y1 = lo[0], lo[1], hi[0], hi[1]
     if x1 <= x0 or y1 <= y0 or abs(x1) > 1e19:
         return [], "зураг хоосон байна"
@@ -409,10 +556,10 @@ def layer_targets(doc, walls_only):
     if not walls_only:
         return [], "юу ч сонгоогүй байна"
     found, layers = [], set()
-    ms = doc.ModelSpace
-    for i in range(ms.Count):
-        ent = ms.Item(i)
-        lay = str(ent.Layer)
+    ms = get(doc, "ModelSpace")
+    for i in range(get(ms, "Count")):
+        ent = call(ms, "Item", i)
+        lay = str(get(ent, "Layer"))
         if any(h in lay.lower() for h in WALL_LAYER_HINTS):
             found.append(ent)
             layers.add(lay)
@@ -422,20 +569,22 @@ def layer_targets(doc, walls_only):
 
 def move_layer(doc, ents, layer):
     _setup(doc)
-    try:
-        _retry(doc.Layers.Add, layer)
-    except Exception:
-        pass
-    _retry(doc.StartUndoMark)
+    _add_layer(doc, layer)
+    call(doc, "StartUndoMark")
     try:
         n = 0
         for ent in ents:
-            ent.Layer = layer
+            put(ent, "Layer", layer)
             n += 1
     finally:
-        _retry(doc.EndUndoMark)
+        try:
+            call(doc, "EndUndoMark")
+        except AcadError:
+            pass
     return n
 
 
 def open_file(app, path):
-    return _retry(app.Documents.Open, str(path))
+    doc = call(get(app, "Documents"), "Open", str(path))
+    wait_idle(app)
+    return doc

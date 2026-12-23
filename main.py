@@ -45,7 +45,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "17.0"
+APP_VERSION = "17.1"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -4297,7 +4297,7 @@ class JarvisApp:
         except Exception as e:
             log(f"acad error: {e}")
             self.note_gap("skill_error", f"autocad: {str(e)[:300]}", command)
-            self.reply(f"AutoCAD-тай ажиллахад алдаа гарлаа: {str(e)[:200]}. Зурсан хэсгийг AutoCAD-д Ctrl+Z-ээр нэг дор буцааж болно.")
+            self.reply(f"AutoCAD-тай ажиллахад алдаа гарлаа: {jarvis_acad.err_text(e)[:250]}. Зурсан хэсгийг AutoCAD-д Ctrl+Z-ээр нэг дор буцааж болно.")
         finally:
             self.ui(lambda: self.set_hud("idle"))
 
@@ -4338,12 +4338,12 @@ class JarvisApp:
 
     def _acad_dims(self):
         app, _ = jarvis_acad.connect(start=False)
-        doc = app.ActiveDocument
+        doc = jarvis_acad.active_document(app)
         ops, what = jarvis_acad.dims_plan(doc)
         if not ops:
             self.reply(f"Хэмжээс тавих юм олдсонгүй: {what}. Шугам эсвэл полилин сонгоод дахин хэлээрэй.")
             return
-        if not self.ask_yes_no("JARVIS - AutoCAD", f"\"{doc.Name}\" зураг дээр {what} {len(ops)} хэмжээс тавих уу?\n"
+        if not self.ask_yes_no("JARVIS - AutoCAD", f"\"{jarvis_acad.get(doc, 'Name')}\" зураг дээр {what} {len(ops)} хэмжээс тавих уу?\n"
                                "A-ANNO-DIMS давхаргад орно, Ctrl+Z-ээр нэг дор буцна."):
             self.reply("За, тавьсангүй.")
             return
@@ -4352,7 +4352,7 @@ class JarvisApp:
 
     def _acad_layer(self, command):
         app, _ = jarvis_acad.connect(start=False)
-        doc = app.ActiveDocument
+        doc = jarvis_acad.active_document(app)
         walls = self._has(command.lower(), jarvis_acad.WALL_WORDS)
         layer = jarvis_acad.target_layer(command)
         ents, what = jarvis_acad.layer_targets(doc, walls)
@@ -4360,7 +4360,7 @@ class JarvisApp:
             self.reply(f"Давхарга солих объект олдсонгүй: {what}. AutoCAD-д объектуудаа сонгоод "
                        f"\"autocad songoson zuilsiig {layer} layer bolgo\" гэж хэлээрэй.")
             return
-        if not self.ask_yes_no("JARVIS - AutoCAD", f"\"{doc.Name}\" зураг дээр {what}-ийг {layer} давхарга руу шилжүүлэх үү?\n"
+        if not self.ask_yes_no("JARVIS - AutoCAD", f"\"{jarvis_acad.get(doc, 'Name')}\" зураг дээр {what}-ийг {layer} давхарга руу шилжүүлэх үү?\n"
                                "Ctrl+Z-ээр нэг дор буцна."):
             self.reply("За, өөрчилсөнгүй.")
             return
