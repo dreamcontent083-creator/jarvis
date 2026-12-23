@@ -30,7 +30,6 @@ import jarvis_image
 import jarvis_tales
 import jarvis_sumat
 import jarvis_story
-import jarvis_camera
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -42,7 +41,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "16.0"
+APP_VERSION = "15.9"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -202,7 +201,7 @@ ASSISTANT_PROMPT = (
     "Do not use Markdown, lists or emojis in chat replies. "
     "Things JARVIS can do on this PC when the user gives a command (not a question): open Notepad, Calculator, Paint, "
     "File Explorer, Chrome, Blender, AutoCAD, SketchUp, Photoshop; search the web on Google; find and open files and "
-    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last house plan in Blender Cycles (preview, then final on request). IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). CAMERA: 'kameraar har' or 'kameraar haraad bi yu barij baina' takes ONE webcam photo and understands it LOCALLY on this PC (Ollama), the photo never leaves the PC. LOOK AT SCREEN: 'delgets har' or 'delgets har ene zurag yu ve' takes ONE screenshot on command and explains it (never watches continuously). SKETCHUP MATERIALS + ENSCAPE: 'sketchup deer material og' gives realistic materials (brick, wood, concrete, glass...) to the user's open SketchUp model after showing the list (backup copy, one Ctrl+Z undoes); 'enscape render hii' presses Render Image in the open Enscape window; 'sketchup-iin modeliig blender-eer render hii' renders the open SketchUp model in Blender from the current view. SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
+    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last house plan in Blender Cycles (preview, then final on request). IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). LOOK AT SCREEN: 'delgets har' or 'delgets har ene zurag yu ve' takes ONE screenshot on command and explains it (never watches continuously). SKETCHUP MATERIALS + ENSCAPE: 'sketchup deer material og' gives realistic materials (brick, wood, concrete, glass...) to the user's open SketchUp model after showing the list (backup copy, one Ctrl+Z undoes); 'enscape render hii' presses Render Image in the open Enscape window; 'sketchup-iin modeliig blender-eer render hii' renders the open SketchUp model in Blender from the current view. SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
     "script. If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
@@ -1939,9 +1938,6 @@ class JarvisApp:
             else:
                 threading.Thread(target=self.story_read, args=(command,), daemon=True).start()
             return
-        if has(jarvis_camera.WORDS_CAM) and has(jarvis_camera.WORDS_LOOK) and not self._is_capability_question(c):
-            threading.Thread(target=self.camera_look, args=(command,), daemon=True).start()
-            return
         if has(self.LOOK_SCREEN) and has(self.LOOK_VERBS) and not has(["дар!", "dar!", "бич!", "bich!", "гүйлгэ", "guilge"]):
             threading.Thread(target=self.screen_look, args=(command,), daemon=True).start()
             return
@@ -2926,100 +2922,6 @@ class JarvisApp:
         part = self.story_rest.pop(0)
         tail = "\n\n(Үргэлжлэлийг сонсох бол \"цааш нь\" гэж хэлээрэй.)" if self.story_rest else "\n\nТөгсөв."
         self.reply(part + tail, speak=part + ("" if self.story_rest else " Төгсөв."), raw=True)
-
-    # ---------- Камераар харах: зөвхөн энэ компьютер дээр (Ollama), зураг гадагш гарахгүй ----------
-    def _ollama_start(self):
-        """Суулгасан Ollama-г асаана. Суулгаагүй бол False."""
-        local = os.environ.get("LOCALAPPDATA", "")
-        for exe in (Path(local) / "Programs" / "Ollama" / "ollama.exe", Path(os.environ.get("ProgramFiles", "")) /
-                    "Ollama" / "ollama.exe"):
-            if exe.exists():
-                try:
-                    subprocess.Popen([str(exe), "serve"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                except OSError as e:
-                    log(f"ollama start: {e!r}")
-                    return False
-                for _ in range(20):
-                    time.sleep(1)
-                    if jarvis_camera.ollama_running() is not None:
-                        return True
-                return False
-        return False
-
-    def camera_look(self, command):
-        if self.persona == "kiti":
-            self.reply("Үүнийг томчууд хийдэг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно.")
-            return
-        if sys.platform != "win32":
-            self.reply("Камераар харах нь зөвхөн Windows дээр ажиллана.")
-            return
-        if not CONFIG.get("camera_ok"):
-            if not self.ask_yes_no("JARVIS - камер", "\"Камераар хар\" гэж хэлэх БҮРТ л би камерыг асааж НЭГ зураг аваад "
-                                   "шууд унтраана. Зургийг зөвхөн энэ компьютер дээр (интернэтгүй) ойлгоно. Интернэт рүү "
-                                   "илгээхгүй, хадгалахгүй.\n\nЗөвшөөрөх үү?"):
-                self.reply("За, камерыг ашигласангүй.")
-                return
-            CONFIG["camera_ok"] = True
-            save_config()
-        installed = jarvis_camera.ollama_running()
-        if installed is None:
-            self.reply("Зураг ойлгох дотоод програмыг (Ollama) асааж байна...")
-            if not self._ollama_start():
-                self.reply("Камерын зургийг компьютер дээрээ ойлгохын тулд үнэгүй Ollama програм хэрэгтэй (нэг удаа "
-                           "суулгана). ollama.com/download хуудсыг нээлээ: Windows хувилбарыг татаж суулгаад, дахин "
-                           "\"kameraar har\" гэж хэлээрэй.")
-                webbrowser.open("https://ollama.com/download/windows")
-                return
-            installed = jarvis_camera.ollama_running() or []
-        model = jarvis_camera.pick_model(installed)
-        if not model:
-            if not self.ask_yes_no("JARVIS - камер", f"Зураг ойлгодог жижиг загварыг ({jarvis_camera.MODEL}, ~4 ГБ) нэг "
-                                   "удаа татах уу? Таны RTX 2060 дээр ажиллана. Татсаны дараа интернэтгүй ажиллана."):
-                self.reply("За, татсангүй.")
-                return
-            self.reply(f"{jarvis_camera.MODEL} загварыг татаж байна (~4 ГБ). Интернэтийн хурдаас хамаарч хэдэн минут болно.")
-            try:
-                jarvis_camera.pull(jarvis_camera.MODEL, lambda p: self.ui(
-                    lambda: self.set_status(f"Загвар татаж байна: {p}%") if hasattr(self, "set_status") else None)
-                    if (p % 25 or p == 0) else self.reply(f"Татаж байна: {p}%"))
-            except Exception as e:
-                log(f"ollama pull: {e!r}")
-                self.reply(f"Загварыг татаж чадсангүй: {e}")
-                return
-            model = jarvis_camera.MODEL
-        try:
-            jpeg = jarvis_camera.capture(int(CONFIG.get("camera_index", 0) or 0))
-        except ImportError:
-            self.reply("Камерын сан (opencv) суугаагүй байна. JARVIS-ийг \"shinechle\" гэж шинэчлээд дахин асаагаарай.")
-            return
-        except Exception as e:
-            log(f"camera capture: {e!r}")
-            jpeg = None
-        if not jpeg:
-            self.reply("Камер олдсонгүй эсвэл өөр програм ашиглаж байна. Камераа залгасан эсэх, Windows-ийн "
-                       "Privacy > Camera тохиргоонд зөвшөөрсөн эсэхийг шалгаарай.")
-            return
-        question = re.sub(r"(?i)\b(jarvis|жарвис)\b", "", command).strip()
-        self.reply("📷 Нэг зураг авлаа (камер унтарсан). Энэ компьютер дээрээ харж байна...")
-        try:
-            text = jarvis_camera.describe(jpeg, question, model)
-        except Exception as e:
-            log(f"camera describe: {e!r}")
-            self.reply(f"Зургийг ойлгуулж чадсангүй: {e}")
-            return
-        del jpeg
-        if text and not self._is_cyrillic_reply(text, 0.5):
-            if CONFIG.get("camera_translate") is None:
-                CONFIG["camera_translate"] = bool(self._ai_attempts(False)) and self.ask_yes_no(
-                    "JARVIS - орчуулга", "Дотоод загвар монголоор сайн бичиж чадсангүй. Хариултын ТЕКСТИЙГ л (зураг биш) "
-                    "Gemini-ээр монгол руу орчуулуулах уу? Үгүй гэвэл англиар нь харуулна.")
-                save_config()
-            if CONFIG.get("camera_translate"):
-                tr = self.ask_ai("Translate into natural Mongolian Cyrillic. Output only the translation:\n\n" + text)
-                if tr and not tr.startswith("AI алдаа"):
-                    text = tr
-        self.reply(text or "Зурагнаас юу ч ойлгосонгүй.")
 
     # ---------- Дэлгэц харах (командаар нэг удаа) ----------
     LOOK_SCREEN = ["дэлгэц", "delgets", "delgec", "screen", "скрин", "skrin", "дэлгэцэн", "delgetsen"]
