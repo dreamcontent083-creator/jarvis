@@ -33,6 +33,7 @@ import jarvis_story
 import jarvis_kidplan
 import jarvis_keys
 import jarvis_dream
+import jarvis_acad
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -44,7 +45,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "16.9"
+APP_VERSION = "17.0"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -2015,6 +2016,11 @@ class JarvisApp:
                 return
         if has(jarvis_gold.TRIGGERS) and not has(["google", "хай!", "hai!", "haigaad", "skill", "чадвар", "chadvar"]):
             threading.Thread(target=self.gold_price, daemon=True).start()
+            return
+        if has(jarvis_acad.WORDS) and not self._is_capability_question(c) and (
+                has(jarvis_acad.DRAW_WORDS + jarvis_acad.DIM_WORDS + jarvis_acad.LAYER_WORDS + jarvis_acad.DREAM_WORDS)
+                or jarvis_acad.parse_room(c)):
+            threading.Thread(target=self.acad_command, args=(command,), daemon=True).start()
             return
         if has(jarvis_dream.WORDS) and not self._is_capability_question(c) and (
                 has(jarvis_dream.CHECK_WORDS + jarvis_dream.START_WORDS + jarvis_dream.ROOM_WORDS +
@@ -4218,7 +4224,7 @@ class JarvisApp:
             last = plan
         return last  # жижиг давхцал/цоорхойтой ч хэрэглэгч харж засаж болно
 
-    def plan_review(self, plan, image_path, text):
+    def plan_review(self, plan, image_path, text, draw_label="🏗 SketchUp-д зурах"):
         """Планыг цонхонд харуулна. ('draw', None) / ('change', 'текст') / ('cancel', None)."""
         done, result = threading.Event(), {"v": ("cancel", None)}
 
@@ -4251,7 +4257,7 @@ class JarvisApp:
                     result["v"] = v
                     win.destroy()
                     done.set()
-                ttk.Button(row, text="🏗 SketchUp-д зурах", command=lambda: close(("draw", None))).pack(side="right", padx=6)
+                ttk.Button(row, text=draw_label, command=lambda: close(("draw", None))).pack(side="right", padx=6)
                 ttk.Button(row, text="✏ Өөрчлөх", command=lambda: close(("change", entry.get().strip()) if entry.get().strip()
                                                                        else ("noop", None))).pack(side="right", padx=6)
                 ttk.Button(row, text="✖ Цуцлах", command=lambda: close(("cancel", None))).pack(side="right")
@@ -4260,16 +4266,120 @@ class JarvisApp:
                 win.focus_force()
             except Exception as e:
                 log(f"plan_review error: {e}")
-                ok = messagebox.askyesno("JARVIS - План", text + f"\n\nПланы зураг: {image_path}\n\nSketchUp-д зурах уу?")
+                ok = messagebox.askyesno("JARVIS - План", text + f"\n\nПланы зураг: {image_path}\n\n{draw_label.split(' ', 1)[-1]} үү?")
                 result["v"] = ("draw", None) if ok else ("cancel", None)
                 done.set()
         self.ui(show)
         done.wait()
         return result["v"]
 
-    def house_plan_task(self, command):
-        """1) План гаргана → 2) харуулж засуулна → 3) SketchUp-д суурнаас нь эхэлж үе шаттай зурна."""
-        self.last_app = "sketchup"
+    # ---------- AutoCAD ----------
+    def acad_command(self, command):
+        if self.persona == "kiti":
+            self.reply("Үүнийг томчууд хийдэг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно.")
+            return
+        self.last_app = "autocad"
+        c = command.lower()
+        has = lambda ws: self._has(c, ws)
+        try:
+            if has(jarvis_acad.DIM_WORDS):
+                self._acad_dims()
+            elif has(jarvis_acad.LAYER_WORDS):
+                self._acad_layer(command)
+            elif has(jarvis_acad.DREAM_WORDS):
+                self._acad_dream()
+            elif has(jarvis_acad.HOUSE_WORDS) or not jarvis_acad.parse_room(c):
+                self._acad_house(command)
+            else:
+                self._acad_room(command)
+        except jarvis_acad.AcadError as e:
+            self.reply(str(e))
+        except Exception as e:
+            log(f"acad error: {e}")
+            self.note_gap("skill_error", f"autocad: {str(e)[:300]}", command)
+            self.reply(f"AutoCAD-тай ажиллахад алдаа гарлаа: {str(e)[:200]}. Зурсан хэсгийг AutoCAD-д Ctrl+Z-ээр нэг дор буцааж болно.")
+        finally:
+            self.ui(lambda: self.set_hud("idle"))
+
+    def _acad_draw_new(self, ops, what):
+        """Шинэ зураг (Drawing) нээж зурна. Таны нээлттэй файлд хүрэхгүй."""
+        self.reply("AutoCAD-д холбогдож байна...")
+        self.ui(lambda: self.set_hud("thinking"))
+        app, started = jarvis_acad.connect()
+        doc = jarvis_acad.new_document(app)
+        n = jarvis_acad.draw(doc, ops)
+        self.reply(f"AutoCAD-д шинэ зураг дээр {what} зурлаа ({n} объект: {jarvis_acad.describe(ops)}). "
+                   "Хана A-WALL, хаалга A-DOOR, цонх A-GLAZ, бичиг A-ANNO-TEXT, хэмжээс A-ANNO-DIMS давхаргад орсон. "
+                   "Буцаах бол AutoCAD-д нэг удаа Ctrl+Z дарахад бүгд арилна.",
+                   speak=f"AutoCAD-д {what} зурлаа.")
+        self._remember("autocad", f"AutoCAD-д {what} зурсан")
+
+    def _acad_room(self, command):
+        w, d = jarvis_acad.parse_room(command.lower())
+        plan = jarvis_acad.room_plan(w, d)
+        ops = jarvis_acad.plan_shapes(plan)
+        if not self.ask_yes_no("JARVIS - AutoCAD",
+                               f"AutoCAD-д шинэ зураг нээгээд {w:g} x {d:g} м (гадна хэмжээ) өрөө зурах уу?\n"
+                               f"Хана 250 мм, урд талд хаалга, ар талд цонх, хэмжээстэй.\n"
+                               f"Таны нээлттэй зурагт хүрэхгүй."):
+            self.reply("За, зурсангүй.")
+            return
+        self._acad_draw_new(ops, f"{w:g}x{d:g} м өрөө")
+
+    def _acad_house(self, command):
+        if jarvis_acad.lt_only():
+            raise jarvis_acad.AcadError(jarvis_acad.LT_MSG)
+        got = self._plan_loop(command, draw_label="📐 AutoCAD-д зурах")
+        if not got:
+            return
+        plan, text, job = got
+        self._remember(command, "Байшингийн план: " + text.splitlines()[0])
+        self._acad_draw_new(jarvis_acad.plan_shapes(plan), "байшингийн план")
+
+    def _acad_dims(self):
+        app, _ = jarvis_acad.connect(start=False)
+        doc = app.ActiveDocument
+        ops, what = jarvis_acad.dims_plan(doc)
+        if not ops:
+            self.reply(f"Хэмжээс тавих юм олдсонгүй: {what}. Шугам эсвэл полилин сонгоод дахин хэлээрэй.")
+            return
+        if not self.ask_yes_no("JARVIS - AutoCAD", f"\"{doc.Name}\" зураг дээр {what} {len(ops)} хэмжээс тавих уу?\n"
+                               "A-ANNO-DIMS давхаргад орно, Ctrl+Z-ээр нэг дор буцна."):
+            self.reply("За, тавьсангүй.")
+            return
+        n = jarvis_acad.draw(doc, ops, zoom=False)
+        self.reply(f"{n} хэмжээс тавилаа ({what}).")
+
+    def _acad_layer(self, command):
+        app, _ = jarvis_acad.connect(start=False)
+        doc = app.ActiveDocument
+        walls = self._has(command.lower(), jarvis_acad.WALL_WORDS)
+        layer = jarvis_acad.target_layer(command)
+        ents, what = jarvis_acad.layer_targets(doc, walls)
+        if not ents:
+            self.reply(f"Давхарга солих объект олдсонгүй: {what}. AutoCAD-д объектуудаа сонгоод "
+                       f"\"autocad songoson zuilsiig {layer} layer bolgo\" гэж хэлээрэй.")
+            return
+        if not self.ask_yes_no("JARVIS - AutoCAD", f"\"{doc.Name}\" зураг дээр {what}-ийг {layer} давхарга руу шилжүүлэх үү?\n"
+                               "Ctrl+Z-ээр нэг дор буцна."):
+            self.reply("За, өөрчилсөнгүй.")
+            return
+        n = jarvis_acad.move_layer(doc, ents, layer)
+        self.reply(f"{n} объектыг {layer} давхарга руу шилжүүллээ.")
+
+    def _acad_dream(self):
+        last = getattr(self, "dream_last", None)
+        dxf = last.get("dxf") if last else None
+        if not dxf or not Path(dxf).exists():
+            self.reply("Эхлээд DREAM-ээр layout гаргаарай, жишээ нь \"dream deer 12x8 restoran layout garga\". "
+                       "Дараа нь \"dream layout-iig autocad-d nee\" гэвэл энд нээнэ.")
+            return
+        app, _ = jarvis_acad.connect()
+        jarvis_acad.open_file(app, dxf)
+        self.reply(f"DREAM-ийн \"{last.get('name', 'layout')}\" layout-ыг AutoCAD-д нээлээ: {dxf}")
+
+    def _plan_loop(self, command, draw_label="🏗 SketchUp-д зурах"):
+        """План гаргаж, хэрэглэгчээр харуулж засуулна. (plan, text, job) эсвэл цуцалбал None."""
         has_ai = bool(self._ai_attempts(False))
         self.reply("Эхлээд байшингийн планыг гаргаж байна...")
         self.ui(lambda: self.set_hud("thinking"))
@@ -4290,10 +4400,10 @@ class JarvisApp:
             self._append("📐 " + text.replace("\n", "\n   "))
             self.reply("План бэлэн боллоо. Цонхонд харж, засах зүйл байвал бичээрэй, эсвэл SketchUp-д зурахыг дараарай.",
                        speak="План бэлэн боллоо. Харж байгаад зөвшөөрнө үү.")
-            action, change = self.plan_review(plan, str(img), text)
+            action, change = self.plan_review(plan, str(img), text, draw_label)
             if action == "cancel":
                 self.reply(f"За, зурсангүй. План {pdir / (job + '.png')} хавтсанд хадгалагдсан.")
-                return
+                return None
             if action == "noop":
                 continue
             if action == "change":
@@ -4309,6 +4419,15 @@ class JarvisApp:
                     plan = new
                 continue
             break
+        return plan, text, job
+
+    def house_plan_task(self, command):
+        """1) План гаргана → 2) харуулж засуулна → 3) SketchUp-д суурнаас нь эхэлж үе шаттай зурна."""
+        self.last_app = "sketchup"
+        got = self._plan_loop(command)
+        if not got:
+            return
+        plan, text, job = got
         self._remember(command, "Байшингийн план: " + text.splitlines()[0])
         setup = self._sketchup_setup(command)
         if not setup:
