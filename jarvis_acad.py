@@ -822,6 +822,57 @@ def _pick_media(lay):
     return None
 
 
+def _zoom_window(app, lo, hi):
+    call(app, "ZoomWindow", _p3(lo), _p3(hi))
+
+
+def _view_state(doc):
+    """Идэвхтэй харах цонхны төв (VIEWCTR) ба өндөр (VIEWSIZE), загварын нэгжээр."""
+    c = call(doc, "GetVariable", "VIEWCTR")
+    h = call(doc, "GetVariable", "VIEWSIZE")
+    return (float(c[0]), float(c[1])), float(h)
+
+
+def _frame_viewport(app, doc, vp, center, sc, w, h):
+    """Харах цонхыг загварын center цэг дээр 1:sc масштабтай болгоно, дараа нь уншиж шалгана.
+    Асуудалгүй бол None, үгүй бол тайлбар."""
+    want_h = h * sc
+    put(doc, "MSpace", True)
+    put_ref(doc, "ActivePViewport", vp)
+    wait_idle(app, 10)
+
+    def ok():
+        try:
+            (cx, cy), vh = _view_state(doc)
+            scale = float(get(vp, "CustomScale"))
+        except Exception as e:
+            return False, str(e) if isinstance(e, AcadError) else err_text(e)
+        good = (abs(cx - center[0]) < want_h * 0.02 and abs(cy - center[1]) < want_h * 0.02
+                and abs(vh - want_h) < want_h * 0.02 and abs(scale * sc - 1) < 0.02)
+        return good, f"төв ({cx:.0f}, {cy:.0f}), өндөр {vh:.0f}, масштаб 1:{1 / scale if scale else 0:.0f}"
+    detail = ""
+    # 1-р арга: загварын цонхоор томруулаад масштабыг тогтооно
+    try:
+        _zoom_window(app, (center[0] - w * sc / 2, center[1] - want_h / 2),
+                     (center[0] + w * sc / 2, center[1] + want_h / 2))
+        put(vp, "CustomScale", 1.0 / sc)
+        good, detail = ok()
+    except AcadError as e:
+        good, detail = False, str(e)
+    if not good:
+        # 2-р арга: AutoCAD-ийн ZOOM командаар (Center, дараа нь XP масштаб)
+        try:
+            call(doc, "SendCommand", f"_.ZOOM _C {center[0]:.3f},{center[1]:.3f} {want_h:.3f}\n")
+            wait_idle(app, 10)
+            call(doc, "SendCommand", f"_.ZOOM {1.0 / sc:.6f}XP\n")
+            wait_idle(app, 10)
+            good, detail = ok()
+        except AcadError as e:
+            good, detail = False, str(e)
+    put(doc, "MSpace", False)
+    return None if good else f"харах цонхыг тааруулж чадсангүй ({detail})"
+
+
 def make_sheets(app, doc, res, out_dir=None):
     """Хуудас бүрт A3 layout: хүрээ, штамп, 1:N харах цонх. out_dir өгвөл DWG ба PDF хадгална.
     {'layouts': [...], 'pdf': [...], 'dwg': path, 'errors': [...]}"""
@@ -859,11 +910,10 @@ def make_sheets(app, doc, res, out_dir=None):
             vp = call(ps, "AddPViewport", _p3(((vx0 + vx1) / 2, (vy0 + vy1) / 2)), vx1 - vx0, vy1 - vy0)
             put(vp, "Layer", "A-ANNO-VPRT", quiet=True)
             call(vp, "Display", True)
-            put(doc, "MSpace", True)
-            put_ref(doc, "ActivePViewport", vp)
-            call(app, "ZoomCenter", _p3(sh["center"]), (vy1 - vy0) * sh["sc"])
-            put(vp, "CustomScale", 1.0 / sh["sc"])
-            put(doc, "MSpace", False)
+            put(vp, "ViewportOn", True, quiet=True)
+            problem = _frame_viewport(app, doc, vp, sh["center"], sh["sc"], vx1 - vx0, vy1 - vy0)
+            if problem:
+                out["errors"].append(f"{name}: {problem}")
             put(vp, "DisplayLocked", True, quiet=True)
             # хэвлэх тохиргоо: DWG To PDF, A3, 1:1
             put(lay, "ConfigName", "DWG To PDF.pc3", quiet=True)
@@ -879,7 +929,7 @@ def make_sheets(app, doc, res, out_dir=None):
             put(lay, "PlotType", 5, quiet=True)         # acLayout
             put(lay, "UseStandardScale", True, quiet=True)
             put(lay, "StandardScale", 16, quiet=True)   # 1:1
-            call(app, "ZoomExtents")
+            _zoom_window(app, (-5, -5), (PR.A3[0] + 5, PR.A3[1] + 5))  # хуудас бүтнээрээ харагдана
             out["layouts"].append(name)
             if out_dir:
                 pdf = os.path.join(str(out_dir), re.sub(r"[^\w\-. ]", "_", name) + ".pdf")
@@ -891,6 +941,12 @@ def make_sheets(app, doc, res, out_dir=None):
                     out["errors"].append(f"{name} PDF: {e}")
         except Exception as e:
             out["errors"].append(f"{name}: {err_text(e) if not isinstance(e, AcadError) else e}")
+    # Эцэст нь Model таб руу буцаж бүх зургийг харуулна
+    try:
+        put(doc, "ActiveSpace", 1)  # acModelSpace
+        call(app, "ZoomExtents")
+    except AcadError as e:
+        _issue(f"Model таб: {e}")
     if out_dir:
         try:
             dwg = os.path.join(str(out_dir), "plan.dwg")
