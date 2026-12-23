@@ -31,6 +31,7 @@ import jarvis_tales
 import jarvis_sumat
 import jarvis_story
 import jarvis_kidplan
+import jarvis_keys
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -42,7 +43,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "16.2"
+APP_VERSION = "16.3"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -141,6 +142,8 @@ KITI_PROMPT = (
     "understands, very short sentences. You play games (word guessing, riddles, counting), tell short stories, "
     "and teach. Never talk about files, programs, settings or the computer; if the child asks for such things, "
     "kindly say a grown-up can do that by calling Jarvis. Never share anything scary or unsuitable for children. "
+    "MATH WORDING: say operations exactly like this: нэмэх, хасах, үржих, хуваах, тэнцүү, e.g. 'Дөрөв үржих тав хэд вэ?', "
+    "'Арван нэг хасах тав хэд вэ?'. Never say 'удаа' for multiplication and never 'үржих нь' / 'нэмэх нь'. "
 ) + jarvis_tales.TALE_RULE + HOMEWORK_PROMPT
 try:  # Windows-ийн өөрийн гэрчилгээ шалгалт (дутуу дунд гэрчилгээг Windows шиг өөрөө татна). Шалгалт асаалттай.
     import truststore
@@ -925,7 +928,15 @@ class JarvisApp:
                 self.ui(lambda: self.set_hud("idle"))
         threading.Thread(target=run, daemon=True).start()
 
+    MATH_WORDING = [(re.compile(r"(\d+|[а-яөү]+)\s+удаа\s+(\d+|[а-яөү]+)(?=\s+(?:хэд|нь|тэнцүү|=|болох|болно))"),
+                     r"\1 үржих \2"),
+                    (re.compile(r"\b(нэмэх|хасах|үржих|хуваах)\s+нь\b"), r"\1")]
+
     def reply(self, text, speak=None, raw=False):
+        if getattr(self, "persona", "") == "kiti" or getattr(self, "mode", "") == "homework":
+            for rx, sub in self.MATH_WORDING:  # "4 удаа 5" → "4 үржих 5", "үржих нь" → "үржих"
+                text = rx.sub(sub, text)
+                speak = rx.sub(sub, speak) if speak else speak
         corr = getattr(self, "corrections", None)
         if corr is not None and not raw:
             text = corr.apply(text)
@@ -1564,10 +1575,12 @@ class JarvisApp:
     # ---------- Команд таних (кирилл + латин монгол + англи) ----------
     @staticmethod
     def _has(text, keywords):
-        """Үгийн эхлэлээр тааруулна: 'hai' нь 'haidaa', 'haigaad'-д таарна, 'chair'-т таарахгүй."""
+        """Үгийн эхлэлээр тааруулна: 'hai' нь 'haidaa', 'haigaad'-д таарна, 'chair'-т таарахгүй.
+        ө/о, ү/у, ё/е-г адилтгана (орос гартай үед ө, ү-г о, у гэж бичдэг; дуу таниулагч ч заримдаа солино)."""
+        text = text.translate(JarvisApp._FOLD)
         for kw in keywords:
             whole = kw.endswith("!")  # "!" төгсгөлтэй бол бүтэн үгээр тааруулна
-            kw = kw.rstrip("!")
+            kw = kw.rstrip("!").translate(JarvisApp._FOLD)
             pattern = r"(?<![\w])" + re.escape(kw) + (r"(?![\w])" if whole else "")
             if re.search(pattern, text):
                 return True
@@ -4408,7 +4421,8 @@ class JarvisApp:
         "dotor", "hamt", "odoo", "margaash", "unuudur", "uchigdur", "tsag", "ajil", "ger", "nom", "hun", "huuhed",
         "tuslah", "tusal", "tuslaach", "saihan", "muu", "sonin", "hesegtee", "hereg", "heregtei", "uzeh", "uzii",
     }
-    _L2C = [("shch", "щ"), ("kh", "х"), ("sh", "ш"), ("ch", "ч"), ("ts", "ц"), ("ya", "я"), ("yu", "ю"),
+    _FOLD = str.maketrans({"ө": "о", "ү": "у", "ё": "е", "Ө": "О", "Ү": "У", "Ё": "Е", "ö": "о", "ü": "у"})
+    _L2C = [("ö", "ө"), ("ü", "ү"), ("ø", "ө"), ("shch", "щ"), ("kh", "х"), ("sh", "ш"), ("ch", "ч"), ("ts", "ц"), ("ya", "я"), ("yu", "ю"),
             ("ye", "е"), ("yo", "ё"), ("ai", "ай"), ("ii", "ий"), ("ei", "эй"), ("oi", "ой"), ("ui", "уй"),
             ("a", "а"), ("b", "б"), ("v", "в"), ("w", "в"), ("g", "г"), ("d", "д"), ("e", "э"), ("j", "ж"),
             ("z", "з"), ("i", "и"), ("k", "к"), ("l", "л"), ("m", "м"), ("n", "н"), ("o", "о"), ("p", "п"),
@@ -5390,6 +5404,7 @@ if __name__ == "__main__":
             startup_log("another JARVIS is already running; exit")
         sys.exit(0)  # JARVIS аль хэдийн ажиллаж байна: түүнийг л харууллаа
     root = tk.Tk()
+    jarvis_keys.install(root)  # монгол гарын ө, ү "?" болохоос сэргийлнэ
     if HIDDEN:
         root.withdraw()  # цонх огт харагдахгүй, шууд tray-д
     app = JarvisApp(root, hidden=HIDDEN)

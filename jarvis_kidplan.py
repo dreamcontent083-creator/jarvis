@@ -169,6 +169,7 @@ def parse_ai_task(answer, subject):
             "questions": qs[:6]}
 
 
+_FOLD = str.maketrans({"ө": "о", "ү": "у", "ё": "е", "Ө": "О", "Ү": "У", "Ё": "Е", "ö": "о", "ü": "у"})
 MN_NUM = {"тэг": 0, "нэг": 1, "хоёр": 2, "гурав": 3, "дөрөв": 4, "тав": 5, "зургаа": 6, "долоо": 7, "найм": 8, "ес": 9,
           "арав": 10, "neg": 1, "hoyor": 2, "gurav": 3, "durvu": 4, "dorov": 4, "tav": 5, "zurgaa": 6, "doloo": 7,
           "naim": 8, "yes": 9, "arav": 10}
@@ -178,7 +179,7 @@ def norm(s):
     s = s.lower().strip()
     s = re.sub(r"[\"'«».,!?:;()\-]", " ", s)
     s = re.sub(r"\s+", " ", s).strip()
-    return s.replace("ё", "е")
+    return s.translate(_FOLD)  # ө=о, ү=у, ё=е (орос гартай үед)
 
 
 def number_in(s):

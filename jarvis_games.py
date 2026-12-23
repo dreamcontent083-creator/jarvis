@@ -77,8 +77,12 @@ YES_WORDS = ["тийм", "tiim", "за!", "za!", "тэгье", "tegye", "tegii",
 _FIRST = {"ө": "ө", "ү": "ү"}
 
 
+_FOLD = str.maketrans({"ө": "о", "ү": "у", "ё": "е", "Ө": "О", "Ү": "У", "Ё": "Е", "ö": "о", "ü": "у"})
+
+
 def _norm(text):
-    return re.sub(r"[^\wөүё]+", " ", text.lower()).strip()
+    """Орос гартай компьютер дээр ө, ү-г о, у гэж бичдэг тул тэднийг адилтгана."""
+    return re.sub(r"[^\wөүё]+", " ", text.lower()).strip().translate(_FOLD)
 
 
 def _first_letter(word):

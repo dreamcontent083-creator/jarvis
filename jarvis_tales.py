@@ -95,9 +95,10 @@ TALE_WORDS = ["үлгэр", "ulger", "ülger", "olger", "үлгэрийг", "ulg
 
 
 def find(text):
-    t = " ".join(re.sub(r"[^\w\s]", " ", text.lower()).split())
+    fold = str.maketrans({"ө": "о", "ү": "у", "ё": "е", "Ө": "О", "Ү": "У", "Ё": "Е", "ö": "о", "ü": "у"})
+    t = " ".join(re.sub(r"[^\w\s]", " ", text.lower()).split()).translate(fold)
     for tale in TALES:
-        if any(k in t for k in tale["keys"]):
+        if any(k.translate(fold) in t for k in tale["keys"]):
             return tale
     return None
 
