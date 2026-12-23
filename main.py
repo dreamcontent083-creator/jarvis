@@ -29,6 +29,7 @@ import jarvis_officeedit
 import jarvis_image
 import jarvis_tales
 import jarvis_sumat
+import jarvis_story
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -40,7 +41,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "15.8"
+APP_VERSION = "15.9"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -1926,6 +1927,17 @@ class JarvisApp:
             threading.Thread(target=self.python_run, args=(m_py.group("n").strip(), bool(self._has(c, self.PY_FIX))),
                              daemon=True).start()
             return
+        if self.story_rest and has(jarvis_story.CONTINUE_WORDS) and len(c.split()) <= 4:
+            threading.Thread(target=self.story_continue, daemon=True).start()
+            return
+        if has(jarvis_story.STORY_WORDS) and has(jarvis_story.READ_WORDS) and not re.search(r"\.\w{2,4}\b", c) and \
+                not has(["файл", "file", "fail", "folder", "хавтас"]) and not self._is_capability_question(c):
+            tale = jarvis_tales.find(c)
+            if tale:
+                self.reply(tale["text"], raw=True)
+            else:
+                threading.Thread(target=self.story_read, args=(command,), daemon=True).start()
+            return
         if has(self.LOOK_SCREEN) and has(self.LOOK_VERBS) and not has(["дар!", "dar!", "бич!", "bich!", "гүйлгэ", "guilge"]):
             threading.Thread(target=self.screen_look, args=(command,), daemon=True).start()
             return
@@ -2267,13 +2279,20 @@ class JarvisApp:
             self.game = jarvis_games.WordGuess()
             self.reply(self.game.new_round())
             return
-        if has(jarvis_tales.TALE_WORDS):
+        if self.story_rest and has(jarvis_story.CONTINUE_WORDS):
+            self.story_continue()
+            return
+        if has(jarvis_tales.TALE_WORDS + jarvis_story.STORY_WORDS):
             tale = jarvis_tales.find(c)
             if tale:
-                self.reply(tale["text"])
+                self.reply(tale["text"], raw=True)
                 return
             if has(["ямар", "yamar", "мэдэх", "medeh", "мэднэ", "medne"]) and not has(["тухай", "tuhai"]):
-                self.reply("Би эдгээр үлгэрийг цээжээр мэднэ: " + jarvis_tales.titles() + ". Алийг нь ярих вэ?")
+                self.reply("Би эдгээр үлгэрийг цээжээр мэднэ: " + jarvis_tales.titles() + ". Бусад үлгэрийг нэрийг нь "
+                           "хэлбэл интернэтээс хайж олоод яг бичсэнээр нь уншиж өгнө.")
+                return
+            if not has(["зохио", "zohio", "өөрөө", "uuruu", "ooroo"]):
+                threading.Thread(target=self.story_read, args=(command,), daemon=True).start()
                 return
         if has(["цаг хэд", "tsag hed", "tsag heden"]):
             now = datetime.now()
@@ -2862,6 +2881,47 @@ class JarvisApp:
             self.reply(f"{label} дээрх өөрчлөлтийг буцаалаа.{note}")
         except Exception as e:
             self.reply(f"Буцааж чадсангүй: {e}")
+
+    # ---------- Үлгэр, өгүүллэг: интернэтээс олж ЭХ ТЕКСТЭЭР нь унших (AI өөрчлөхгүй) ----------
+    story_rest = []
+
+    def story_read(self, command):
+        c = command.lower()
+        title = jarvis_story.title_from_command(command)
+        kind = "шүлэг" if self._has(c, ["шүлэг", "shuleg", "шүлг", "shulg"]) else \
+            "өгүүллэг" if self._has(c, ["өгүүллэг", "uguulleg", "oguulleg", "ugulleg"]) else "үлгэр"
+        if not title:
+            import random
+            tale = random.choice(jarvis_tales.TALES)
+            self.reply(tale["text"], raw=True)
+            return
+        title_cyr = title if re.search(r"[а-яёөү]", title.lower()) else self._latin_to_cyr(title)
+        kiti = self.persona == "kiti"
+        self.reply(f"\"{title_cyr}\" {kind}ийг интернэтээс хайж байна..." if kiti else
+                   f"\"{title_cyr}\" {kind}ийг интернэтээс хайж, эх текстээр нь уншина...")
+        found = None
+        try:
+            found = jarvis_story.find_story(title_cyr, kind, context=_ssl_context(), log=log)
+            if found is None and title_cyr != title:
+                found = jarvis_story.find_story(title, kind, context=_ssl_context(), log=log)
+        except Exception as e:
+            log(f"story error: {e!r}")
+        if not found:
+            self.reply(f"Интернэтээс \"{title_cyr}\" {kind}ийг олж чадсангүй. Нэрийг нь өөрөөр бичээд үзэх үү? "
+                       f"Эсвэл би шинэ {kind} зохиож ярих уу? Тэгвэл \"зохиож ярь\" гэж хэлээрэй.")
+            return
+        parts = jarvis_story.chunks(found["text"])
+        self.story_rest = parts[1:]
+        log(f"story from {found['url']} ({len(found['text'])} chars, {len(parts)} parts)")
+        self.reply(f"«{found['title'] or title_cyr}» (эх сурвалж: {found['site']})",
+                   speak=f"{found['title'] or title_cyr}.", raw=True)
+        tail = "\n\n(Үргэлжлэлийг сонсох бол \"цааш нь\" гэж хэлээрэй.)" if self.story_rest else ""
+        self.reply(parts[0] + tail, speak=parts[0], raw=True)
+
+    def story_continue(self):
+        part = self.story_rest.pop(0)
+        tail = "\n\n(Үргэлжлэлийг сонсох бол \"цааш нь\" гэж хэлээрэй.)" if self.story_rest else "\n\nТөгсөв."
+        self.reply(part + tail, speak=part + ("" if self.story_rest else " Төгсөв."), raw=True)
 
     # ---------- Дэлгэц харах (командаар нэг удаа) ----------
     LOOK_SCREEN = ["дэлгэц", "delgets", "delgec", "screen", "скрин", "skrin", "дэлгэцэн", "delgetsen"]

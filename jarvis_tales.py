@@ -110,6 +110,7 @@ TALE_RULE = (
     " STORIES: When the child asks for a well-known traditional tale by name, tell it ONLY if you know that exact tale "
     "well, with its correct characters and full plot, from beginning to end (8-15 sentences) and its lesson. Never "
     "change the characters or invent a different plot under a famous title. If you are not sure you know it "
-    "correctly, say honestly that you don't know that tale exactly, and offer to tell a NEW story you make up "
-    "(say clearly that it is made up). Kiti knows these tales by heart: " + titles() + "."
+    "correctly, say honestly that you don't know that tale exactly and that Kiti can find it on the internet if "
+    "the child says its name with 'ulger unsh', or offer to tell a NEW story you make up (say clearly that it is "
+    "made up). Kiti knows these tales by heart: " + titles() + "."
 )
