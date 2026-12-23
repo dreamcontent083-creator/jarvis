@@ -35,6 +35,7 @@ import jarvis_keys
 import jarvis_dream
 import jarvis_acad
 import jarvis_acadpro
+import jarvis_dxf
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -46,7 +47,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "17.2"
+APP_VERSION = "17.3"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -2019,7 +2020,8 @@ class JarvisApp:
             threading.Thread(target=self.gold_price, daemon=True).start()
             return
         if has(jarvis_acad.WORDS) and not self._is_capability_question(c) and (
-                has(jarvis_acad.DRAW_WORDS + jarvis_acad.DIM_WORDS + jarvis_acad.LAYER_WORDS + jarvis_acad.DREAM_WORDS)
+                has(jarvis_acad.DRAW_WORDS + jarvis_acad.DIM_WORDS + jarvis_acad.LAYER_WORDS + jarvis_acad.DREAM_WORDS +
+                    jarvis_acad.DIAG_WORDS)
                 or jarvis_acad.parse_room(c)):
             threading.Thread(target=self.acad_command, args=(command,), daemon=True).start()
             return
@@ -4283,7 +4285,14 @@ class JarvisApp:
         c = command.lower()
         has = lambda ws: self._has(c, ws)
         try:
-            if has(jarvis_acad.DIM_WORDS):
+            if has(jarvis_acad.DIAG_WORDS) and not has(jarvis_acad.DRAW_WORDS):
+                self.reply("AutoCAD-тай холбогдох алхам бүрийг шалгаж байна (юу ч өөрчлөхгүй)...")
+                rows = jarvis_acad.diagnose()
+                bad = [r for r in rows if not r[0]]
+                self.reply("AutoCAD шалгалт:\n" + jarvis_acad.diagnose_text(rows) +
+                           ("\nБүх алхам амжилттай." if not bad else f"\nЭхний асуудал: {bad[0][1]}."),
+                           speak="Бүх алхам амжилттай." if not bad else f"{len(bad)} алхам амжсангүй.")
+            elif has(jarvis_acad.DIM_WORDS):
                 self._acad_dims()
             elif has(jarvis_acad.LAYER_WORDS):
                 self._acad_layer(command)
@@ -4308,27 +4317,42 @@ class JarvisApp:
         return d
 
     def _acad_pro(self, plan, what, project):
-        """Мэргэжлийн план: шинэ зураг → загвар → A3 хуудас, штамп → PDF, DWG → шалгалт."""
+        """Мэргэжлийн план: шинэ зураг → загвар → A3 хуудас, штамп → PDF, DWG → шалгалт.
+        AutoCAD-тай COM-оор холбогдож чадахгүй бол DXF файл гаргаж AutoCAD-д нээнэ."""
         res = jarvis_acadpro.build(plan, project=project)
         out_dir = self._acad_out_dir()
+        checks = f"Шалгалт ({sum(c[0] == 'pass' for c in res['checks'])}/{len(res['checks'])} тэнцсэн):\n" + \
+            jarvis_acadpro.checks_text(res["checks"])
         self.reply("AutoCAD-д холбогдож байна...")
         self.ui(lambda: self.set_hud("thinking"))
-        app, _ = jarvis_acad.connect()
-        doc = jarvis_acad.new_document(app)
-        n = jarvis_acad.draw(doc, res["model"], layers=jarvis_acadpro.LAYERS)
+        try:
+            app, _ = jarvis_acad.connect()
+            doc = jarvis_acad.new_document(app)
+            n = jarvis_acad.draw(doc, res["model"], layers=jarvis_acadpro.LAYERS)
+            issues = list(jarvis_acad.ISSUES)
+        except jarvis_acad.AcadError as e:
+            if str(e) == jarvis_acad.LT_MSG:
+                raise
+            self._acad_dxf_fallback(res, out_dir, what, str(e), checks)
+            return
         self.reply(f"Загвар зурагдлаа ({n} объект). A3 хуудас, штамп, PDF бэлдэж байна...")
-        sheets = jarvis_acad.make_sheets(app, doc, res, out_dir)
-        bad = [c for c in res["checks"] if c[0] != "pass"]
+        try:
+            sheets = jarvis_acad.make_sheets(app, doc, res, out_dir)
+        except jarvis_acad.AcadError as e:
+            sheets = {"layouts": [], "pdf": [], "dwg": None, "errors": [str(e)]}
+        issues += jarvis_acad.ISSUES
         lines = [f"AutoCAD-д {what} зурлаа: {jarvis_acadpro.describe(res)}."]
         if sheets["layouts"]:
             lines.append("Хуудас: " + ", ".join(sheets["layouts"]))
-        if sheets["pdf"]:
+        if sheets["pdf"] or sheets["dwg"]:
             lines.append(f"PDF, DWG: {out_dir}")
         for e in sheets["errors"][:3]:
             lines.append("⚠️ " + e)
-        lines.append(f"Шалгалт ({len(res['checks']) - len(bad)}/{len(res['checks'])} тэнцсэн):")
-        lines.append(jarvis_acadpro.checks_text(res["checks"]))
+        if issues:
+            lines.append(f"⚠️ {len(issues)} жижиг тохиргоо амжсангүй, эхнийх нь: {issues[0][:200]}")
+        lines.append(checks)
         lines.append("Загвар (Model) бүхэлдээ нэг Undo-д орсон, Ctrl+Z нэг дарахад арилна.")
+        bad = [c for c in res["checks"] if c[0] != "pass"]
         self.reply("\n".join(lines), speak=f"AutoCAD-д {what} зурлаа. {len(bad)} анхааруулга байна." if bad
                    else f"AutoCAD-д {what} зурлаа. Бүх шалгалт тэнцлээ.")
         self._remember("autocad", f"AutoCAD-д {what} зурсан ({out_dir})")
@@ -4337,6 +4361,26 @@ class JarvisApp:
                 os.startfile(str(out_dir))
             except Exception:
                 pass
+
+    def _acad_dxf_fallback(self, res, out_dir, what, error, checks):
+        """COM бүтэлгүйтвэл: бүх зургийг DXF болгож AutoCAD-аар нээнэ."""
+        dxf = out_dir / "plan.dxf"
+        jarvis_dxf.write(res, str(dxf))
+        opened = False
+        exe = (jarvis_acad.installs()["full"] or [None])[0]
+        try:
+            if exe:
+                subprocess.Popen([exe, str(dxf)])
+            else:
+                os.startfile(str(dxf))
+            opened = True
+        except Exception as e:
+            log(f"dxf open: {e}")
+        self.reply(f"AutoCAD-ийг шууд удирдаж чадсангүй ({error[:200]}).\n"
+                   f"Оронд нь {what}-ыг DXF файлаар гаргалаа: {dxf}" + (" , AutoCAD-д нээж байна." if opened else ".") +
+                   "\nDXF-д хуудасны хүрээ, штамп загвар дээрээ масштабаараа байгаа. Хэвлэхдээ Window-оор сонгоно.\n"
+                   + checks + "\n\"autocad shalga\" гэвэл холболтын аль алхам дээр зогссоныг хэлнэ.")
+        self._remember("autocad", f"AutoCAD DXF {what} ({dxf})")
 
     def _acad_room(self, command):
         w, d = jarvis_acad.parse_room(command.lower())

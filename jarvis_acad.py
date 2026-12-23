@@ -22,6 +22,7 @@ DREAM_WORDS = ["dream", "дрийм", "дрим"]
 HOUSE_WORDS = ["байшин", "baishin", "байр!", "bair!", "орон сууц", "oron suuts", "унтлагын", "untlag", "давхар",
                "davhar", "план", "plan", "зочны", "zochn", "гал тогоо", "gal togoo"]
 WALL_WORDS = ["хана", "hana", "wall"]
+DIAG_WORDS = ["шалга", "shalga", "check", "test!", "onosh", "оношл"]
 
 LAYERS = {  # нэр: (өнгө, тайлбар)
     "A-WALL": (7, "Хана"),
@@ -226,11 +227,15 @@ LT_MSG = ("Таны компьютерт AutoCAD LT л байна. LT хувил
 
 
 # ---------- COM ----------
-# AutoCAD-ийн COM объектууд арга (method) ба шинж чанарыг (property) зөв ялгаж хэлдэггүй тул win32com
-# "doc.Layers.Add" гэх мэтийг аргументгүйгээр шууд дуудаад алдаа гаргадаг. Тиймээс бүх аргыг call() -оор,
-# шинж чанарыг get()/put() -оор, "завгүй байна" гэсэн хариуд дахин оролдож дуудна.
-_REJECTED = (-2147418111, -2147417846, -2147417848)  # CALL_REJECTED, RETRYLATER, DISCONNECTED биш бол дахин
-_BUSY_TEXT = ("rejected", "busy", "татгалз", "retrylater")
+# pywin32-ийн "dynamic" давхаргыг огт ашиглахгүй: AutoCAD завгүй үед тэр нь COM-ийн жинхэнэ алдааг
+# "AttributeError: <unknown>.Layers" болгож нуудаг. Оронд нь IDispatch-ийг шууд (GetIDsOfNames + Invoke)
+# дуудаж, завгүй/танигдаагүй нэр гэсэн хариуд хүлээж дахин оролдоно, бүтэлгүйтвэл AutoCAD-ийн өөрийн алдааг хэлнэ.
+_METHOD, _GET, _PUT, _PUTREF = 1, 2, 4, 8
+_BUSY = (-2147418111, -2147417846)  # RPC_E_CALL_REJECTED, RPC_E_SERVERCALL_RETRYLATER
+_UNKNOWN_NAME = -2147352570  # DISP_E_UNKNOWNNAME
+_BUSY_TEXT = ("rejected", "busy", "retrylater", "татгалз")
+RETRY_SECONDS = 30.0
+UNKNOWN_SECONDS = 8.0
 
 
 def err_text(e):
@@ -239,112 +244,182 @@ def err_text(e):
         args = getattr(e, "args", ()) or ()
         if len(args) >= 3 and isinstance(args[2], tuple) and len(args[2]) > 2 and args[2][2]:
             return f"{args[2][2]} ({args[1]}, {args[0]})"
-        if len(args) >= 2 and isinstance(args[1], str):
+        if len(args) >= 2 and isinstance(args[0], int) and isinstance(args[1], str):
             return f"{args[1]} ({args[0]})"
     except Exception:
         pass
     return f"{type(e).__name__}: {e}"
 
 
-def _busy(e):
+def _hr(e):
     code = getattr(e, "hresult", None)
-    if code is None and getattr(e, "args", None):
+    if code is None and getattr(e, "args", None) and isinstance(e.args[0], int):
         code = e.args[0]
-    if code in _REJECTED[:2]:
-        return True
-    return any(w in str(e).lower() for w in _BUSY_TEXT)
+    return code
 
 
-def _retry(fn, *a, tries=60):
-    for k in range(tries):
+def _busy(e):
+    return _hr(e) in _BUSY or any(w in str(e).lower() for w in _BUSY_TEXT)
+
+
+def _retry(fn, *a, seconds=None):
+    """Завгүй гэсэн хариуд seconds хүртэл, танигдаагүй нэр гэсэн хариуд UNKNOWN_SECONDS хүртэл дахин оролдоно."""
+    start = time.time()
+    limit = RETRY_SECONDS if seconds is None else seconds
+    while True:
         try:
             return fn(*a)
         except Exception as e:
-            if _busy(e) and k < tries - 1:
+            waited = time.time() - start
+            if (_busy(e) and waited < limit) or (_hr(e) == _UNKNOWN_NAME and waited < min(limit, UNKNOWN_SECONDS)):
                 time.sleep(0.25)
                 continue
             raise
 
 
+ISSUES = []  # сүүлийн зурлагад гарсан жижиг алдаанууд (тайланд)
+
+
+def _issue(text):
+    if len(ISSUES) < 200:
+        ISSUES.append(text)
+
+
+class Obj:
+    """AutoCAD-ийн COM объект (IDispatch) -ийн нимгэн бүрхүүл."""
+    __slots__ = ("_ole", "_name", "_ids")
+
+    def __init__(self, ole, name="AutoCAD"):
+        self._ole = ole
+        self._name = name
+        self._ids = {}
+
+    def _dispid(self, name):
+        if name not in self._ids:
+            self._ids[name] = self._ole.GetIDsOfNames(name)
+        return self._ids[name]
+
+    def __repr__(self):
+        return self._name
+
+    def _invoke(self, name, flags, want, args):
+        return self._ole.Invoke(self._dispid(name), 0, flags, want, *args)
+
+
+def _wrap(r, name):
+    if r is not None and hasattr(r, "GetIDsOfNames") and hasattr(r, "Invoke"):
+        return Obj(r, name)
+    return r
+
+
+def _arg(a):
+    return a._ole if isinstance(a, Obj) else a
+
+
 def call(obj, name, *args):
-    """obj.name(*args) -ийг арга гэж тэмдэглээд дуудна."""
+    """obj.name(*args) (арга эсвэл параметртэй шинж чанар)."""
     try:
-        obj._FlagAsMethod(name)
-    except Exception:
-        pass
-    try:
-        return _retry(lambda: getattr(obj, name)(*args))
-    except AcadError:
-        raise
+        r = _retry(lambda: obj._invoke(name, _METHOD | _GET, 1, [_arg(a) for a in args]))
     except Exception as e:
-        raise AcadError(f"AutoCAD {name} командыг гүйцэтгэсэнгүй: {err_text(e)}")
+        raise AcadError(f"AutoCAD {obj._name}.{name} гүйцэтгэсэнгүй: {err_text(e)}")
+    return _wrap(r, name)
 
 
 def get(obj, name):
     try:
-        return _retry(lambda: getattr(obj, name))
+        r = _retry(lambda: obj._invoke(name, _GET | _METHOD, 1, []))
     except Exception as e:
-        raise AcadError(f"AutoCAD-ээс {name}-г уншиж чадсангүй: {err_text(e)}")
+        raise AcadError(f"AutoCAD {obj._name}.{name} уншиж чадсангүй: {err_text(e)}")
+    return _wrap(r, name)
 
 
 def put(obj, name, value, quiet=False):
     try:
-        _retry(lambda: setattr(obj, name, value))
+        _retry(lambda: obj._invoke(name, _PUT, 0, [_arg(value)]))
         return True
     except Exception as e:
         if quiet:
+            _issue(f"{obj._name}.{name}: {err_text(e)}")
             return False
-        raise AcadError(f"AutoCAD-д {name} тохируулж чадсангүй: {err_text(e)}")
+        raise AcadError(f"AutoCAD {obj._name}.{name} тохируулж чадсангүй: {err_text(e)}")
+
+
+def put_ref(obj, name, value):
+    """Объект төрлийн шинж чанар (ActiveLayout, ActivePViewport)."""
+    if put(obj, name, value, quiet=True):
+        return True
+    try:
+        _retry(lambda: obj._invoke(name, _PUTREF, 0, [_arg(value)]))
+        return True
+    except Exception as e:
+        raise AcadError(f"AutoCAD {obj._name}.{name} тохируулж чадсангүй: {err_text(e)}")
 
 
 def wait_idle(app, seconds=30):
-    """AutoCAD завгүй (файл нээж, команд гүйцэтгэж) байх үед хүлээнэ."""
+    """AutoCAD завгүй (файл нээж, команд гүйцэтгэж, цонх нээлттэй) байх үед хүлээнэ. Чөлөөлөгдвөл True."""
     end = time.time() + seconds
     while time.time() < end:
         try:
             st = call(app, "GetAcadState")
             if get(st, "IsQuiescent"):
                 return True
-        except Exception:
+        except AcadError:
             pass
         time.sleep(0.3)
     return False
 
 
+def _dispatch(progid, active):
+    import pythoncom
+    import win32com.client
+    pythoncom.CoInitialize()
+    o = win32com.client.GetActiveObject(progid) if active else win32com.client.Dispatch(progid)
+    ole = getattr(o, "_oleobj_", o)
+    try:
+        ole = ole.QueryInterface(pythoncom.IID_IDispatch)
+    except Exception:
+        pass
+    return Obj(ole, "Application")
+
+
 def connect(start=True):
     """Нээлттэй AutoCAD-д холбогдоно, байхгүй бол асаана. (app, шинээр асаасан эсэх)."""
     try:
-        import pythoncom
-        import win32com.client
-        import win32com.client.dynamic
+        import pythoncom  # noqa: F401
+        import win32com.client  # noqa: F401
     except ImportError:
         raise AcadError("pywin32 сан алга. JARVIS-ийн суулгацыг шинэчилнэ үү (pip install pywin32).")
-    pythoncom.CoInitialize()
-    app = None
+    started = False
     try:
-        active = win32com.client.GetActiveObject("AutoCAD.Application")
-        app = win32com.client.dynamic.Dispatch(getattr(active, "_oleobj_", active))
-        started = False
+        app = _dispatch("AutoCAD.Application", True)
     except Exception:
         if lt_only():
             raise AcadError(LT_MSG)
         if not start:
             raise AcadError("AutoCAD нээлттэй биш байна.")
         try:
-            app = win32com.client.dynamic.Dispatch("AutoCAD.Application")
+            app = _dispatch("AutoCAD.Application", False)
         except Exception as e:
             if lt_only():
                 raise AcadError(LT_MSG)
             raise AcadError(f"AutoCAD-ийг асааж чадсангүй ({err_text(e)}). Бүтэн AutoCAD суусан эсэхийг шалгана уу.")
         started = True
-    for _ in range(240):  # асаж дуустал хүлээнэ
+    end = time.time() + (120 if started else 20)
+    last = None
+    while time.time() < end:  # асаж дуустал хүлээнэ
         try:
-            put(app, "Visible", True)
+            put(app, "Visible", True, quiet=True)
             get(get(app, "Documents"), "Count")
+            last = None
             break
-        except Exception:
+        except AcadError as e:
+            last = e
             time.sleep(0.5)
-    wait_idle(app, 60)
+    if last:
+        raise last
+    if not wait_idle(app, 30):
+        raise AcadError("AutoCAD завгүй байна (команд ажиллаж эсвэл цонх нээлттэй байж магадгүй). "
+                        "AutoCAD дээр Esc дараад дахин оролдоорой.")
     return app, started
 
 
@@ -357,11 +432,57 @@ def _variant(vals):
 def _objects(objs):
     import pythoncom
     import win32com.client
-    return win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, list(objs))
+    return win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, [_arg(o) for o in objs])
 
 
 def _p3(p):
     return _variant((p[0], p[1], 0.0))
+
+
+def diagnose():
+    """'autocad shalga': холболтын алхам бүрийг шалгаж [(ok, алхам, тайлбар)] буцаана. Юу ч өөрчлөхгүй."""
+    out = []
+
+    def step(name, fn):
+        try:
+            v = fn()
+            out.append((True, name, "" if v is None else str(v)[:150]))
+            return v
+        except Exception as e:
+            out.append((False, name, str(e) if isinstance(e, AcadError) else err_text(e)))
+            return None
+    inst = installs()
+    out.append((bool(inst["full"]), "Бүтэн AutoCAD суусан",
+                ", ".join(inst["full"]) or ("зөвхөн LT: " + ", ".join(inst["lt"]) if inst["lt"] else "олдсонгүй")))
+
+    def libs():
+        import pythoncom  # noqa: F401
+        import win32com.client  # noqa: F401
+        return "pywin32 бэлэн"
+    if not step("pywin32 сан", libs):
+        return out
+    app = step("Нээлттэй AutoCAD-д холбогдох", lambda: _dispatch("AutoCAD.Application", True))
+    if not app:
+        return out
+    out[-1] = (True, out[-1][1], "холбогдлоо")
+    step("AutoCAD хувилбар", lambda: get(app, "Version"))
+    step("AutoCAD чөлөөтэй (команд, цонх нээлттэй биш)",
+         lambda: "чөлөөтэй" if wait_idle(app, 5) else (_ for _ in ()).throw(AcadError("завгүй, Esc дарна уу")))
+    docs = step("Зургийн жагсаалт", lambda: get(app, "Documents"))
+    if docs:
+        step("Нээлттэй зургийн тоо", lambda: get(docs, "Count"))
+    doc = step("Идэвхтэй зураг", lambda: get(app, "ActiveDocument"))
+    if doc:
+        out.pop()
+        step("Идэвхтэй зураг", lambda: get(doc, "Name"))
+        step("Давхаргууд (Layers)", lambda: f"{get(get(doc, 'Layers'), 'Count')} давхарга")
+        step("Загварын орон зай (ModelSpace)", lambda: f"{get(get(doc, 'ModelSpace'), 'Count')} объект")
+        step("Хэмжих нэгж (INSUNITS)", lambda: call(doc, "GetVariable", "INSUNITS"))
+    return out
+
+
+def diagnose_text(rows):
+    return "\n".join(f"{'✅' if ok else '❌'} {name}" + (f": {d}" if d else "") for ok, name, d in rows)
 
 
 def _add_layer(doc, name, color=None, desc=None, lineweight=None, linetype=None):
@@ -397,25 +518,61 @@ def _setup(doc, layers=None):
             _add_layer(doc, name, spec[0], spec[1])
         else:
             _add_layer(doc, name, spec[0], spec[3], spec[1], spec[2])
+    _text_styles(doc)
+
+
+def _text_styles(doc):
+    """JARVIS ба Standard хэв маягийг Arial (TrueType) болгоно: ө, ү, м² зөв харагдана."""
     try:
         styles = get(doc, "TextStyles")
+    except AcadError as e:
+        _issue(str(e))
+        return
+    for name in ("JARVIS", "Standard"):
         try:
-            st = call(styles, "Item", "JARVIS")
-        except AcadError:
-            st = call(styles, "Add", "JARVIS")
-        put(st, "fontFile", "arial.ttf", quiet=True)  # кирилл үсэг зөв гарна
-    except AcadError:
-        pass
+            try:
+                st = call(styles, "Item", name)
+            except AcadError:
+                st = call(styles, "Add", name)
+            ok = False
+            try:
+                call(st, "SetFont", "Arial", False, False, 0, 34)
+                ok = True
+            except AcadError as e:
+                _issue(str(e))
+            if not ok:
+                ok = put(st, "fontFile", "arial.ttf", quiet=True) or \
+                    put(st, "fontFile", r"C:\Windows\Fonts\arial.ttf", quiet=True)
+            put(st, "Height", 0.0, quiet=True)
+            if name == "JARVIS":
+                try:
+                    put_ref(doc, "ActiveTextStyle", st)
+                except AcadError as e:
+                    _issue(str(e))
+        except AcadError as e:
+            _issue(str(e))
 
 
 def new_document(app):
+    """Шинэ зураг нээгээд, AutoCAD чөлөөлөгдтөл хүлээж, ActiveDocument-ийг дахин авна."""
     docs = get(app, "Documents")
-    doc = call(docs, "Add")
-    wait_idle(app)
-    try:
-        call(doc, "Activate")
-    except AcadError:
-        pass
+    before = get(docs, "Count")
+    call(docs, "Add")
+    wait_idle(app, 60)
+    doc, last = None, None
+    end = time.time() + 30
+    while time.time() < end:
+        try:
+            doc = get(app, "ActiveDocument")
+            get(doc, "Name")
+            get(doc, "Layers")
+            if get(docs, "Count") > before:
+                break
+        except AcadError as e:
+            last = e
+        time.sleep(0.5)
+    if doc is None:
+        raise last or AcadError("Шинэ зураг нээгдсэнгүй.")
     try:
         call(doc, "SetVariable", "INSUNITS", 4)  # мм
     except AcadError:
@@ -430,7 +587,9 @@ def active_document(app):
     return doc
 
 
-def _make(ms, op):
+def _make(ms, op, ctx=None):
+    """ctx: {"layer": идэвхтэй давхарга, "dimstyle": bool}. Объект идэвхтэй давхаргад үүснэ."""
+    ctx = ctx or {}
     kind = op[0]
     if kind == "pline":
         flat = [c for pt in op[2] for c in pt]
@@ -452,40 +611,99 @@ def _make(ms, op):
             put(ent, "TextAlignmentPoint", _p3(op[3]), quiet=True)
     elif kind == "dim":
         ent = call(ms, "AddDimAligned", _p3(op[2]), _p3(op[3]), _p3(op[4]))
-        put(ent, "ScaleFactor", float(op[5]) if len(op) > 5 else DIM_SCALE, quiet=True)
-        put(ent, "Arrowhead1Type", 4, quiet=True)  # архитектурын зураас
-        put(ent, "Arrowhead2Type", 4, quiet=True)
-        put(ent, "PrimaryUnitsPrecision", 0, quiet=True)
-        put(ent, "TextStyle", "JARVIS", quiet=True)
+        if not ctx.get("dimstyle"):
+            _dim_overrides(ent, op)
     else:
         return None
-    put(ent, "Layer", op[1])
+    if ctx.get("layer") != op[1]:
+        put(ent, "Layer", op[1])
+    return _after(ms, ent, kind, op)
+
+
+def _dim_overrides(ent, op):
+    """Хэмжээсийн хэв маяг үүсээгүй үед объект бүр дээр тохируулна."""
+    put(ent, "ScaleFactor", float(op[5]) if len(op) > 5 else DIM_SCALE, quiet=True)
+    put(ent, "Arrowhead1Type", 4, quiet=True)  # архитектурын зураас
+    put(ent, "Arrowhead2Type", 4, quiet=True)
+    put(ent, "PrimaryUnitsPrecision", 0, quiet=True)
+    put(ent, "TextStyle", "JARVIS", quiet=True)
+
+
+def _after(ms, ent, kind, op):
     if kind == "line" and len(op) > 4 and op[4]:
         put(ent, "LinetypeScale", float(op[4]), quiet=True)
     if kind == "pline" and len(op) > 4 and op[4]:
         hl, pattern, scale = op[4]
         try:
             h = call(ms, "AddHatch", 1, pattern, True)  # acHatchPatternTypePreDefined
+            if pattern != "SOLID":
+                put(h, "PatternScale", float(scale), quiet=True)
             call(h, "AppendOuterLoop", _objects([ent]))
             if pattern != "SOLID":
                 put(h, "PatternScale", float(scale), quiet=True)
             call(h, "Evaluate")
-            put(h, "Layer", hl)
-        except AcadError:
-            pass  # штрихгүй үлдэнэ
+            put(h, "Layer", hl, quiet=True)
+        except AcadError as e:
+            _issue(f"штрих: {e}")  # штрихгүй үлдэнэ
     return ent
 
 
+def _dimstyle(doc, scale):
+    """JARVIS хэмжээсийн хэв маяг: архитектурын зураас, бүхэл мм, Arial, масштаб. Амжилттай бол True."""
+    _setvars(doc, {"DIMSCALE": float(scale), "DIMBLK": "_ARCHTICK", "DIMDEC": 0, "DIMTXSTY": "JARVIS",
+                   "DIMTXT": 2.5, "DIMEXE": 2.0, "DIMEXO": 2.0, "DIMGAP": 1.0, "DIMTAD": 1, "DIMTIH": 0, "DIMTOH": 0,
+                   "DIMZIN": 8, "DIMLUNIT": 2})
+    try:
+        styles = get(doc, "DimStyles")
+        try:
+            ds = call(styles, "Item", "JARVIS")
+        except AcadError:
+            ds = call(styles, "Add", "JARVIS")
+        call(ds, "CopyFrom", doc)
+        put_ref(doc, "ActiveDimStyle", ds)
+        return True
+    except AcadError as e:
+        _issue(f"хэмжээсийн хэв маяг: {e}")
+        return False
+
+
 def draw(doc, ops, zoom=True, space=None, layers=None):
-    """Үйлдлүүдийг нэг Undo mark дотор зурна. Зурсан объектын тоо буцаана."""
+    """Үйлдлүүдийг нэг Undo mark дотор зурна. Зурсан объектын тоо буцаана. Жижиг алдаанууд ISSUES-д."""
+    del ISSUES[:]
     _setup(doc, layers)
     ms = space if space is not None else get(doc, "ModelSpace")
     count = 0
+    ctx = {"layer": None, "dimstyle": False}
+    dims = [o for o in ops if o[0] == "dim"]
+    if dims:
+        ctx["dimstyle"] = _dimstyle(doc, float(dims[0][5]) if len(dims[0]) > 5 else DIM_SCALE)
+    lay_objs = {}
+    # давхаргаар нь бүлэглэвэл "идэвхтэй давхарга" -г цөөн удаа солино (COM дуудлага цөөрнө)
+    order = {}
+    for o in ops:
+        order.setdefault(o[1], len(order))
+    ops = sorted(ops, key=lambda o: order[o[1]])
     call(doc, "StartUndoMark")
+    failed = 0
     try:
         for op in ops:
-            if _make(ms, op) is not None:
-                count += 1
+            if op[1] != ctx["layer"] and space is None:
+                try:
+                    if op[1] not in lay_objs:
+                        lay_objs[op[1]] = call(get(doc, "Layers"), "Item", op[1])
+                    put_ref(doc, "ActiveLayer", lay_objs[op[1]])
+                    ctx["layer"] = op[1]
+                except AcadError as e:
+                    _issue(f"ActiveLayer {op[1]}: {e}")
+                    ctx["layer"] = None
+            try:
+                if _make(ms, op, ctx) is not None:
+                    count += 1
+            except AcadError as e:
+                failed += 1
+                _issue(f"{op[0]} ({op[1]}): {e}")
+                if failed > 25 and failed > count:  # бараг бүгд бүтэлгүйтвэл зогсооно
+                    raise
     finally:
         try:
             call(doc, "EndUndoMark")
@@ -584,18 +802,6 @@ def move_layer(doc, ents, layer):
     return n
 
 
-def put_ref(obj, name, value):
-    """Объект төрлийн шинж чанар (ActiveLayout, ActivePViewport) тохируулна."""
-    try:
-        return put(obj, name, value)
-    except AcadError:
-        import pythoncom
-        ole = obj._oleobj_
-        dispid = ole.GetIDsOfNames(name)
-        _retry(lambda: ole.Invoke(dispid, 0, pythoncom.DISPATCH_PROPERTYPUTREF, 0, value._oleobj_))
-        return True
-
-
 def _setvars(doc, values):
     for k, v in values.items():
         try:
@@ -621,7 +827,7 @@ def make_sheets(app, doc, res, out_dir=None):
     {'layouts': [...], 'pdf': [...], 'dwg': path, 'errors': [...]}"""
     import jarvis_acadpro as PR
     out = {"layouts": [], "pdf": [], "dwg": None, "errors": []}
-    _setvars(doc, {"LWDISPLAY": 1, "PSLTSCALE": 0, "LTSCALE": 1.0, "MSLTSCALE": 0, "BACKGROUNDPLOT": 0,
+    _setvars(doc, {"DIMTXSTY": "JARVIS", "LWDISPLAY": 1, "PSLTSCALE": 0, "LTSCALE": 1.0, "MSLTSCALE": 0, "BACKGROUNDPLOT": 0,
                    "LAYOUTCREATEVIEWPORT": 0})
     _add_layer(doc, "A-ANNO-VPRT", 8, "Харах цонхны хүрээ (хэвлэгдэхгүй)")
     try:
