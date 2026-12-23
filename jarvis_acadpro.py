@@ -33,9 +33,9 @@ LAYERS = {  # нэр: (өнгө, шугамын зузаан 1/100 мм, шуг�
     "A-FURN": (8, 13, "Continuous", "Тавилга"),
     "A-FLOR-SANT": (8, 13, "Continuous", "Ариун цэврийн хэрэгсэл"),
     "A-FLOR-STRS": (7, 25, "Continuous", "Шат"),
-    "A-ANNO-TEXT": (2, 25, "Continuous", "Өрөөний нэр, талбай"),
+    "A-ANNO-TEXT": (7, 25, "Continuous", "Өрөөний нэр, талбай"),
     "A-ANNO-DIMS": (3, 18, "Continuous", "Хэмжээс"),
-    "A-ANNO-SYMB": (2, 25, "Continuous", "Түвшин, хойд зүг, тэмдэг"),
+    "A-ANNO-SYMB": (7, 25, "Continuous", "Түвшин, хойд зүг, тэмдэг"),
     "A-ANNO-TABL": (7, 25, "Continuous", "Хүснэгт"),
     "A-ANNO-TTLB": (7, 50, "Continuous", "Хүрээ, штамп"),
 }
@@ -351,14 +351,10 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None):
     side_geo = {"front": ((0, 0), (1, 0), W, (0, 1)), "back": ((0, D), (1, 0), W, (0, -1)),
                 "left": ((0, 0), (0, 1), D, (1, 0)), "right": ((W, 0), (0, 1), D, (-1, 0))}
     open_pts = {s: [] for s in side_geo}
-    # Гадна хана
+    # Гадна хана: булангуудаар тасралтгүй, нүх хоорондын хэсэг бүр нэг контур
+    for pts in exterior_pieces(W, D, T, lv["openings"]):
+        B.pl("A-WALL-EXT", [P(*p) for p in pts], hatch=hatch_ext)
     for side, ((sx, sy), (dx, dy), length, (nx, ny)) in side_geo.items():
-        holes = sorted((o["pos"] * 1000, (o["pos"] + o["width"]) * 1000) for o in lv["openings"] if o["side"] == side)
-        a0, a1 = (T, length - T) if side in ("left", "right") else (0.0, length)
-        for a, b in jarvis_plan._subtract(a0, a1, holes):
-            p0, p1 = (sx + dx * a, sy + dy * a), (sx + dx * b, sy + dy * b)
-            B.pl("A-WALL-EXT", [P(*p0), P(*p1), P(p1[0] + nx * T, p1[1] + ny * T), P(p0[0] + nx * T, p0[1] + ny * T)],
-                 hatch=hatch_ext)
         for o in lv["openings"]:
             if o["side"] != side:
                 continue
@@ -416,12 +412,15 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None):
     xs = _axes([T / 2, W - T / 2] + [c * 1000 for o, c, a, b in walls if o == "v" and (b - a) * 1000 > D * 0.3])
     ys = _axes([T / 2, D - T / 2] + [c * 1000 for o, c, a, b in walls if o == "h" and (b - a) * 1000 > W * 0.3])
     ext = B.h(36)
+    gap0, gap1 = B.h(6), B.h(12.5)   # 1-р эгнээний хэмжээсийн бичиг дээгүүр тэнхлэг гаргахгүй
     for k, x in enumerate(xs):
-        B.line("A-GRID", P(x, -ext + B.h(4)), P(x, D + ext - B.h(4)))
+        for a, b in ((-ext + B.h(4), -gap1), (-gap0, D + gap0), (D + gap1, D + ext - B.h(4))):
+            B.line("A-GRID", P(x, a), P(x, b))
         for y in (-ext, D + ext):
             _bubble(B, P(x, y), str(k + 1))
     for k, y in enumerate(ys):
-        B.line("A-GRID", P(-ext + B.h(4), y), P(W + ext - B.h(4), y))
+        for a, b in ((-ext + B.h(4), -gap1), (-gap0, W + gap0), (W + gap1, W + ext - B.h(4))):
+            B.line("A-GRID", P(a, y), P(b, y))
         for x in (-ext, W + ext):
             _bubble(B, P(x, y), AXIS_LETTERS[k % len(AXIS_LETTERS)])
     # Хэмжээс: 3 эгнээ (нүх, тэнхлэг, нийт) 4 талд
@@ -432,7 +431,7 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None):
         sign = -1 if side in ("front", "left") else 1
         row1 = sorted({0.0, length} | set(open_pts[side]))
         axes = xs if horiz else ys
-        rows = [row1, axes] + ([[axes[0], axes[-1]]] if len(axes) > 2 else [])
+        rows = ([row1] if len(row1) > 2 else []) + [axes, [0.0, length]]
         B.chains.append((side, length, rows))
         for k, pts in enumerate(rows):
             off = base + sign * B.h(11 + 7 * k)
@@ -483,6 +482,47 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None):
     _table(B, tx, ty - B.h(10), "Цонх, хаалганы жагсаалт",
            [("Тэмдэг", 16), ("Төрөл", 22), ("Хэмжээ, мм", 28), ("Тоо", 16)], rows)
     return B, rooms
+
+
+def exterior_pieces(W, D, T, openings):
+    """Гадна ханыг периметрийн дагуу (урд → баруун → ар → зүүн) нүхнүүдээр тасалж, хэсэг бүрийн
+    гадна ба дотор контурыг нэг олон өнцөгт болгоно. Булангууд заадасгүй."""
+    P_ = 2 * (W + D)
+
+    def s_of(o):
+        a, b = o["pos"] * 1000, (o["pos"] + o["width"]) * 1000
+        return {"front": (a, b), "right": (W + a, W + b), "back": (W + D + (W - b), W + D + (W - a)),
+                "left": (2 * W + D + (D - b), 2 * W + D + (D - a))}[o["side"]]
+
+    def outer(s):
+        s %= P_
+        if s <= W:
+            return (s, 0.0)
+        if s <= W + D:
+            return (W, s - W)
+        if s <= 2 * W + D:
+            return (W - (s - W - D), D)
+        return (0.0, D - (s - 2 * W - D))
+
+    def inner(s):
+        x, y = outer(s)
+        return (min(max(x, T), W - T), min(max(y, T), D - T))
+    corners = [W, W + D, 2 * W + D, P_]
+    holes = sorted(s_of(o) for o in openings)
+    if not holes:
+        pieces = [(0.0, P_)]
+    else:
+        pieces = []
+        for (a0, a1), (b0, b1) in zip(holes, holes[1:] + [(holes[0][0] + P_, holes[0][1] + P_)]):
+            if b0 - a1 > 1:
+                pieces.append((a1, b0))
+    out = []
+    for s0, s1 in pieces:
+        cs = sorted(c + k * P_ for k in (0, 1) for c in corners if s0 < c + k * P_ < s1)
+        o_pts = [outer(s0)] + [outer(c) for c in cs] + [outer(s1)]
+        i_pts = [inner(s0)] + [inner(c) for c in cs] + [inner(s1)]
+        out.append(o_pts + i_pts[::-1])
+    return out
 
 
 def _door(B, p0, along, normal, width, t):
@@ -723,12 +763,12 @@ def checks(plan, floors):
     bad = []
     for i, (B, _) in enumerate(floors):
         for side, length, rows in B.chains:
-            total = sum(b - a for a, b in zip(rows[0], rows[0][1:]))
-            if abs(total - length) > 1:
+            first = rows[0]
+            total = sum(b - a for a, b in zip(first, first[1:]))
+            if first[0] == 0.0 and abs(total - length) > 1:
                 bad.append(f"{i + 1}-р давхар {side}: {total:.0f} ≠ {length:.0f}")
-            ax = sum(b - a for a, b in zip(rows[1], rows[1][1:]))
-            if abs(ax - (rows[-1][-1] - rows[-1][0])) > 1:
-                bad.append(f"{i + 1}-р давхар {side} тэнхлэг")
+            if abs(rows[-1][-1] - rows[-1][0] - length) > 1:
+                bad.append(f"{i + 1}-р давхар {side}: нийт хэмжээ буруу")
     add(not bad, "Хэмжээсийн гинж нийт хэмжээтэй тэнцүү", "; ".join(bad[:3]) or "бүх тал тохирсон")
     # 3. Хаалганы нээгдэх талбай хоорондоо болон тавилгатай давхцахгүй
     hits = 0

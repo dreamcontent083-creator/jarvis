@@ -635,12 +635,18 @@ def _after(ms, ent, kind, op):
     if kind == "pline" and len(op) > 4 and op[4]:
         hl, pattern, scale = op[4]
         try:
-            h = call(ms, "AddHatch", 1, pattern, True)  # acHatchPatternTypePreDefined
-            if pattern != "SOLID":
-                put(h, "PatternScale", float(scale), quiet=True)
-            call(h, "AppendOuterLoop", _objects([ent]))
-            if pattern != "SOLID":
-                put(h, "PatternScale", float(scale), quiet=True)
+            if pattern == "SOLID":
+                h = call(ms, "AddHatch", 1, "SOLID", True)  # acHatchPatternTypePreDefined
+                call(h, "AppendOuterLoop", _objects([ent]))
+            else:
+                # Хэрэглэгчийн тодорхойлсон (User defined) ташуу штрих: алхмыг мм-ээр шууд өгнө,
+                # ANSI31-ийн масштаб/ISO тохиргооноос хамаарахгүй.
+                h = call(ms, "AddHatch", 0, "_USER", True)  # acHatchPatternTypeUserDefined
+                put(h, "PatternAngle", math.pi / 4, quiet=True)
+                put(h, "PatternSpace", 3.175 * float(scale), quiet=True)
+                call(h, "AppendOuterLoop", _objects([ent]))
+                put(h, "PatternAngle", math.pi / 4, quiet=True)
+                put(h, "PatternSpace", 3.175 * float(scale), quiet=True)
             call(h, "Evaluate")
             put(h, "Layer", hl, quiet=True)
         except AcadError as e:
@@ -651,7 +657,7 @@ def _after(ms, ent, kind, op):
 def _dimstyle(doc, scale):
     """JARVIS хэмжээсийн хэв маяг: архитектурын зураас, бүхэл мм, Arial, масштаб. Амжилттай бол True."""
     _setvars(doc, {"DIMSCALE": float(scale), "DIMBLK": "_ARCHTICK", "DIMDEC": 0, "DIMTXSTY": "JARVIS",
-                   "DIMTXT": 2.5, "DIMEXE": 2.0, "DIMEXO": 2.0, "DIMGAP": 1.0, "DIMTAD": 1, "DIMTIH": 0, "DIMTOH": 0,
+                   "DIMTXT": 2.5, "DIMTSZ": 1.5, "DIMDLE": 1.5, "DIMEXE": 2.0, "DIMEXO": 2.0, "DIMGAP": 1.0, "DIMTAD": 1, "DIMTIH": 0, "DIMTOH": 0,
                    "DIMZIN": 8, "DIMLUNIT": 2})
     try:
         styles = get(doc, "DimStyles")
@@ -929,6 +935,8 @@ def make_sheets(app, doc, res, out_dir=None):
             put(lay, "PlotType", 5, quiet=True)         # acLayout
             put(lay, "UseStandardScale", True, quiet=True)
             put(lay, "StandardScale", 16, quiet=True)   # 1:1
+            put(lay, "StyleSheet", "monochrome.ctb", quiet=True)  # PDF-д бүх шугам, бичиг хар
+            put(lay, "ShowPlotStyles", True, quiet=True)
             _zoom_window(app, (-5, -5), (PR.A3[0] + 5, PR.A3[1] + 5))  # хуудас бүтнээрээ харагдана
             out["layouts"].append(name)
             if out_dir:
@@ -941,6 +949,13 @@ def make_sheets(app, doc, res, out_dir=None):
                     out["errors"].append(f"{name} PDF: {e}")
         except Exception as e:
             out["errors"].append(f"{name}: {err_text(e) if not isinstance(e, AcadError) else e}")
+    # AutoCAD-ийн хоосон Layout1, Layout2-ыг устгана (буруу хуудас нээхгүйн тулд)
+    if out["layouts"]:
+        for name in ("Layout1", "Layout2"):
+            try:
+                call(call(layouts, "Item", name), "Delete")
+            except AcadError:
+                pass
     # Эцэст нь Model таб руу буцаж бүх зургийг харуулна
     try:
         put(doc, "ActiveSpace", 1)  # acModelSpace

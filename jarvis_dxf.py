@@ -53,18 +53,28 @@ class _W:
         self.g(73, 2)
 
 
-def _hatch_rect(w, layer, pts, spacing):
-    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
-    if spacing <= 0 or x1 - x0 < 1 or y1 - y0 < 1:
+def _hatch_poly(w, layer, pts, spacing):
+    """45° ташуу штрих: шугам бүрийг олон өнцөгттэй огтлолцуулж, дотор талын хэсгийг зурна."""
+    if spacing <= 0 or len(pts) < 3:
         return
-    c = math.floor((y0 - x1) / spacing) * spacing
-    while c <= y1 - x0:
-        # y = x + c, тэгш өнцөгтөөр хайчилна
-        ax, bx = max(x0, y0 - c), min(x1, y1 - c)
-        if bx > ax:
-            w.line(layer, (ax, ax + c), (bx, bx + c))
-        c += spacing
+    # u = y - x тогтмол шугамууд; v = x + y дагуу параметр
+    us = [p[1] - p[0] for p in pts]
+    u = math.floor(min(us) / spacing) * spacing + spacing / 2
+    n = len(pts)
+    while u < max(us):
+        hits = []
+        for i in range(n):
+            (x0, y0), (x1, y1) = pts[i], pts[(i + 1) % n]
+            u0, u1 = y0 - x0, y1 - x1
+            if (u0 - u) * (u1 - u) < 0:
+                t = (u - u0) / (u1 - u0)
+                x = x0 + (x1 - x0) * t
+                hits.append(x)
+        hits.sort()
+        for xa, xb in zip(hits[0::2], hits[1::2]):
+            if xb - xa > 0.5:
+                w.line(layer, (xa, xa + u), (xb, xb + u))
+        u += spacing
 
 
 def _dim(w, op, sc):
@@ -98,8 +108,8 @@ def _emit(w, ops, sc, T=None, hscale=1.0):
             w.pline(o[1], pts, o[3])
             if len(o) > 4 and o[4]:
                 hl, pattern, scale = o[4]
-                if pattern != "SOLID" and len(pts) == 4:
-                    _hatch_rect(w, hl, pts, 3.175 * scale * hscale)
+                if pattern != "SOLID":
+                    _hatch_poly(w, hl, pts, 3.175 * scale * hscale)
         elif k == "line":
             w.line(o[1], T(o[2]), T(o[3]))
         elif k == "arc":
