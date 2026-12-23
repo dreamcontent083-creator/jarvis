@@ -32,6 +32,7 @@ import jarvis_sumat
 import jarvis_story
 import jarvis_kidplan
 import jarvis_keys
+import jarvis_dream
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -43,7 +44,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "16.7"
+APP_VERSION = "16.8"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -214,7 +215,7 @@ ASSISTANT_PROMPT = (
     "Do not use Markdown, lists or emojis in chat replies. "
     "Things JARVIS can do on this PC when the user gives a command (not a question): open Notepad, Calculator, Paint, "
     "File Explorer, Chrome, Blender, AutoCAD, SketchUp, Photoshop; search the web on Google; find and open files and "
-    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last house plan in Blender Cycles (preview, then final on request). IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). KIDS COACH: 'huuhdiin tohirgoo' opens the parent settings (grade, school return time, bedtime, study and play minutes); Kiti then plans the child's day, gives homework, checks it and adapts the level; 'huuhdiin tailan' shows today's results. LOOK AT SCREEN: 'delgets har' or 'delgets har ene zurag yu ve' takes ONE screenshot on command and explains it (never watches continuously). SKETCHUP MATERIALS + ENSCAPE: 'sketchup deer material og' gives realistic materials (brick, wood, concrete, glass...) to the user's open SketchUp model after showing the list (backup copy, one Ctrl+Z undoes); 'enscape render hii' presses Render Image in the open Enscape window; 'sketchup-iin modeliig blender-eer render hii' renders the open SketchUp model in Blender from the current view. SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
+    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last house plan in Blender Cycles (preview, then final on request). IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). DREAM AI (the user's own design AI on this PC): 'dream asaa' starts it and opens Layout Studio; 'dream shalga' runs its auto checks and lists every check by name; 'dream deer 12x8 restoran layout garga, 8 bar 4 booth 3 shiree' makes a room shell and a restaurant layout draft (SVG + DXF); 'dream studio-d hadgal' saves it to Layout Studio. KIDS COACH: 'huuhdiin tohirgoo' opens the parent settings (grade, school return time, bedtime, study and play minutes); Kiti then plans the child's day, gives homework, checks it and adapts the level; 'huuhdiin tailan' shows today's results. LOOK AT SCREEN: 'delgets har' or 'delgets har ene zurag yu ve' takes ONE screenshot on command and explains it (never watches continuously). SKETCHUP MATERIALS + ENSCAPE: 'sketchup deer material og' gives realistic materials (brick, wood, concrete, glass...) to the user's open SketchUp model after showing the list (backup copy, one Ctrl+Z undoes); 'enscape render hii' presses Render Image in the open Enscape window; 'sketchup-iin modeliig blender-eer render hii' renders the open SketchUp model in Blender from the current view. SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
     "script. If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
@@ -2015,6 +2016,11 @@ class JarvisApp:
         if has(jarvis_gold.TRIGGERS) and not has(["google", "хай!", "hai!", "haigaad", "skill", "чадвар", "chadvar"]):
             threading.Thread(target=self.gold_price, daemon=True).start()
             return
+        if has(jarvis_dream.WORDS) and not self._is_capability_question(c) and (
+                has(jarvis_dream.CHECK_WORDS + jarvis_dream.START_WORDS + jarvis_dream.ROOM_WORDS +
+                    jarvis_dream.LAYOUT_WORDS + jarvis_dream.SAVE_WORDS) or jarvis_dream.parse_size(c)):
+            threading.Thread(target=self.dream_command, args=(command,), daemon=True).start()
+            return
         if not self._is_capability_question(c):
             sk = self.skills.match(c, self._has)
             if sk:
@@ -2977,6 +2983,144 @@ class JarvisApp:
             self.reply(f"{label} дээрх өөрчлөлтийг буцаалаа.{note}")
         except Exception as e:
             self.reply(f"Буцааж чадсангүй: {e}")
+
+    # ---------- DREAM AI (хэрэглэгчийн дизайны AI) ----------
+    dream_last = None
+
+    def _dream_dir(self):
+        d = CONFIG.get("dream_dir") or jarvis_dream.DEFAULT_DIR
+        if (Path(d) / "run_dashboard.bat").exists():
+            return d
+        box = {}
+
+        def ask():
+            box["p"] = filedialog.askdirectory(title="DREAM AI хавтсыг сонгоно уу (run_dashboard.bat байгаа)")
+        self.ui(ask)
+        for _ in range(600):
+            if "p" in box:
+                break
+            time.sleep(0.2)
+        p = box.get("p")
+        if p and (Path(p) / "run_dashboard.bat").exists():
+            CONFIG["dream_dir"] = p
+            save_config()
+            return p
+        self.reply("DREAM AI-ийн хавтас (run_dashboard.bat байгаа) олдсонгүй.")
+        return None
+
+    def _dream_up(self):
+        if jarvis_dream.is_up():
+            return True
+        d = self._dream_dir()
+        if not d:
+            return False
+        self.reply("DREAM AI-г асааж байна (шинэ цонхонд). Анх удаа бол 2-5 минут болж магадгүй...")
+        try:
+            if jarvis_dream.start(d, wait=300):
+                return True
+        except jarvis_dream.DreamError as e:
+            self.reply(str(e))
+            return False
+        self.reply("DREAM AI асахгүй байна. Нээгдсэн хар цонхны алдааг харна уу.")
+        return False
+
+    def dream_command(self, command):
+        if self.persona == "kiti":
+            self.reply("Үүнийг томчууд хийдэг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно.")
+            return
+        c = command.lower()
+        has = lambda kws: self._has(c, kws)
+        D = jarvis_dream
+        try:
+            if has(D.CHECK_WORDS):
+                return self._dream_check()
+            size = D.parse_size(c)
+            if has(D.SAVE_WORDS) and self.dream_last and not size:
+                last = self.dream_last
+                r = D.save_studio(last["name"], last["space"], last["layout"]) if self._dream_up() else None
+                if r:
+                    self.reply(f"Layout Studio-д \"{last['name']}\" нэрээр хадгаллаа (төсөл #{r.get('id')}). "
+                               "Studio-г нээж байна.")
+                    self.open_url(D.URL + "/studio")
+                return
+            if size or has(D.ROOM_WORDS + D.LAYOUT_WORDS):
+                return self._dream_layout(command, size)
+            if not self._dream_up():
+                return
+            self.reply("DREAM AI ажиллаж байна. Layout Studio-г нээлээ.")
+            self.open_url(D.URL + "/studio")
+        except D.DreamError as e:
+            self.reply(str(e))
+        except Exception as e:
+            log(f"dream error: {e!r}")
+            self.reply(f"DREAM AI-тэй ажиллахад алдаа гарлаа: {e}")
+
+    def _dream_check(self):
+        d = self._dream_dir()
+        if not d:
+            return
+        if not self.ask_yes_no("DREAM AI шалгалт", "DREAM AI-ийн автомат шалгалтыг (auto_check) ажиллуулах уу?\n\n"
+                               "1-2 минут. Түр порт 8765 ашиглана, dream_ai.db-д хүрэхгүй, API түлхүүр ашиглахгүй."):
+            self.reply("Ажиллуулсангүй.")
+            return
+        self.reply("DREAM AI-г шалгаж байна. Түр хүлээнэ үү.")
+        try:
+            code, results, report = jarvis_dream.run_check(d)
+        except subprocess.TimeoutExpired:
+            self.reply("Шалгалт 15 минутад дууссангүй. Зогсоолоо.")
+            return
+        bad = [r for r in results if not r[0]]
+        head = (f"DREAM AI шалгалт амжилттай: {len(results)} шалгалт бүгд тэнцлээ." if not bad and code == 0 else
+                f"DREAM AI шалгалт: {len(results)}-аас {len(bad)} нь алдаатай.")
+        self.reply(head + "\n" + jarvis_dream.describe_checks(results) + f"\n\nТайлан: {report}",
+                   speak=head, raw=True)
+        if bad and self.ask_yes_no("DREAM AI шалгалт", "Алдаатай шалгалт байна. Тайланг нээх үү?"):
+            self.open_path(report)
+
+    def _dream_layout(self, command, size):
+        D = jarvis_dream
+        c = command.lower()
+        if not size and self.dream_last:
+            size = self.dream_last["size"]
+        if not size:
+            self.reply("Өрөөний хэмжээг хэлээрэй, жишээ нь \"dream deer 12x8 restoran layout garga\".")
+            return
+        if not self._dream_up():
+            return
+        L, W = size
+        glazing = not self._has(c, ["цонхгүй", "tsonhgui", "шилгүй", "no window"])
+        room = D.make_space(L, W, name=f"JARVIS {L:g}x{W:g} м", glazing_front=glazing)
+        sp = room["space_model"]
+        out_dir = Path.home() / "Pictures" / "JARVIS" / "dream"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        want_layout = self._has(c, D.LAYOUT_WORDS) or bool(D.parse_brief(c))
+        if not want_layout:
+            svg = out_dir / f"room_{stamp}.svg"
+            svg.write_text(room["svg"], encoding="utf-8")
+            self.dream_last = {"name": sp["name"], "space": sp, "layout": None, "size": size}
+            self.reply(f"DREAM AI-д {L:g}×{W:g} м өрөөний хүрээ үүсгэлээ ({sp.get('area_m2')} м²"
+                       f"{', урд тал нь шилэн' if glazing else ''}). Зураг: {svg}\n"
+                       "Тавилгын байрлал гаргах бол \"dream layout garga\" гэж хэлээрэй.")
+            if os.name == "nt":
+                os.startfile(str(svg))
+            return
+        brief = D.parse_brief(c)
+        self.reply("DREAM AI layout ноорог гаргаж байна...")
+        res = D.make_layout(sp, brief)
+        lay = res["layout"]
+        svg = out_dir / f"layout_{stamp}.svg"
+        svg.write_text(res["svg"], encoding="utf-8")
+        dxf = out_dir / f"layout_{stamp}.dxf"
+        if res.get("dxf"):
+            dxf.write_text(res["dxf"], encoding="utf-8")
+        name = f"JARVIS {L:g}x{W:g} ресторан {datetime.now():%m-%d %H:%M}"
+        self.dream_last = {"name": name, "space": sp, "layout": lay, "size": size, "svg": str(svg), "dxf": str(dxf)}
+        self.reply("DREAM AI layout ноорог бэлэн (батлагдаагүй ноорог):\n" + D.layout_summary(lay) +
+                   f"\n\nSVG: {svg}\nDXF: {dxf}\nLayout Studio-д засах бол \"dream studio-d hadgal\" гэж хэлээрэй.",
+                   speak=f"Layout бэлэн. Нийт {lay.get('seats', {}).get('total', 0)} суудал.", raw=True)
+        if os.name == "nt":
+            os.startfile(str(svg))
 
     # ---------- Кити багш: хуваарь, даалгавар, шалгалт ----------
     def _coach_judge(self, question, correct, given):
