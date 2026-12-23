@@ -870,13 +870,29 @@ def _cvport(doc):
 
 def _cmd(app, doc, text):
     """AutoCAD-ийн командын мөр рүү команд илгээгээд дуустал хүлээнэ."""
+    wait_idle(app, 15)
     call(doc, "SendCommand", text + "\n")
     wait_idle(app, 15)
 
 
+def _find_viewport(doc, w, h):
+    """Цаасан орон зай дахь w x h хэмжээтэй харах цонх (сүүлийнх)."""
+    ps = get(doc, "PaperSpace")
+    found = None
+    for i in range(get(ps, "Count")):
+        ent = call(ps, "Item", i)
+        if get(ent, "ObjectName") == "AcDbViewport":
+            try:
+                if abs(float(get(ent, "Width")) - w) < 1 and abs(float(get(ent, "Height")) - h) < 1:
+                    found = ent
+            except AcadError:
+                pass
+    return found
+
+
 def _frame_viewport(app, doc, vp, center, sc, w, h):
     """Харах цонхыг загварын center цэг дээр 1:sc болгоно. (асуудал эсвэл None, баримт текст).
-    Шалгалтыг зөвхөн харах цонх дотор (CVPORT > 1) байхад уншина: цаасан орон зайн харагдацыг андуурахгүй."""
+    AutoCAD-ийн өөрийн командуудаар (MSPACE, ZOOM W, ZOOM XP, PSPACE) хийж, харах цонх дотор байхад нь уншиж шалгана."""
     want_h = h * sc
     lo = (center[0] - w * sc / 2, center[1] - want_h / 2)
     hi = (center[0] + w * sc / 2, center[1] + want_h / 2)
@@ -893,41 +909,29 @@ def _frame_viewport(app, doc, vp, center, sc, w, h):
         return good, (f"CVPORT {cv}, төв ({cx:.0f}, {cy:.0f}) / хүссэн ({center[0]:.0f}, {center[1]:.0f}), "
                       f"өндөр {vh:.0f} / {want_h:.0f}, масштаб 1:{(1 / scale) if scale else 0:.0f}")
     facts = []
-    # 1-р арга: COM (MSpace + ActivePViewport + ZoomWindow + CustomScale)
+    good = False
     try:
-        put(doc, "MSpace", True)
-        put_ref(doc, "ActivePViewport", vp)
-        wait_idle(app, 10)
-        if _cvport(doc) > 1:
+        _cmd(app, doc, "_.MSPACE")
+        _cmd(app, doc, f"_.ZOOM _W {lo[0]:.2f},{lo[1]:.2f} {hi[0]:.2f},{hi[1]:.2f}")
+        _cmd(app, doc, f"_.ZOOM {1.0 / sc:.6f}XP")
+        good, f = state()
+    except AcadError as e:
+        f = str(e)
+    facts.append("Команд: " + f)
+    if not good:
+        try:  # нөөц: COM
+            put_ref(doc, "ActivePViewport", vp)
+            put(doc, "MSpace", True)
             _zoom_window(app, lo, hi)
             put(vp, "CustomScale", 1.0 / sc)
             good, f = state()
-        else:
-            good, f = False, f"харах цонх идэвхжсэнгүй (CVPORT {_cvport(doc)})"
-    except AcadError as e:
-        good, f = False, str(e)
-    facts.append("COM: " + f)
-    if not good:
-        # 2-р арга: AutoCAD-ийн командууд (MSPACE, ZOOM W, ZOOM XP)
-        try:
-            try:
-                put(doc, "MSpace", False, quiet=True)
-            except AcadError:
-                pass
-            _cmd(app, doc, "_.MSPACE")
-            _cmd(app, doc, f"_.ZOOM _W {lo[0]:.2f},{lo[1]:.2f} {hi[0]:.2f},{hi[1]:.2f}")
-            _cmd(app, doc, f"_.ZOOM {1.0 / sc:.6f}XP")
-            good, f = state()
         except AcadError as e:
-            good, f = False, str(e)
-        facts.append("Команд: " + f)
+            f = str(e)
+        facts.append("COM: " + f)
     try:
-        put(doc, "MSpace", False)
+        _cmd(app, doc, "_.PSPACE")
     except AcadError:
-        try:
-            _cmd(app, doc, "_.PSPACE")
-        except AcadError:
-            pass
+        pass
     return (None if good else "харах цонхыг тааруулж чадсангүй"), "; ".join(facts)
 
 
@@ -986,14 +990,27 @@ def make_sheets(app, doc, res, out_dir=None):
     layouts = get(doc, "Layouts")
     vx0, vy0, vx1, vy1 = PR.VIEW
     for sh in res["sheets"]:
-        name = sh["name"]
+        name = re.sub(r"\s+", "_", sh["name"])  # командын мөрөнд хоосон зай асуудалгүй
         try:
             try:
                 lay = call(layouts, "Item", name)
             except AcadError:
                 lay = call(layouts, "Add", name)
-            put_ref(doc, "ActiveLayout", lay)
+            # Layout-ыг командаар идэвхжүүлбэл AutoCAD түүнийг бүрэн эхлүүлнэ (харах цонх асах боломжтой болно)
+            try:
+                _cmd(app, doc, "\x03\x03_.LAYOUT _S " + name)
+            except AcadError:
+                pass
+            try:
+                if get(get(doc, "ActiveLayout"), "Name") != name:
+                    put_ref(doc, "ActiveLayout", lay)
+            except AcadError:
+                put_ref(doc, "ActiveLayout", lay)
             wait_idle(app)
+            try:
+                _cmd(app, doc, "_.PSPACE")
+            except AcadError:
+                pass
             probs, pfacts = _page_setup(app, doc, lay)   # эхлээд цаас (A3, мм), дараа нь зураг
             out["facts"].append(f"{name}: {pfacts}")
             for pr in probs:
@@ -1009,14 +1026,18 @@ def make_sheets(app, doc, res, out_dir=None):
                 pass
             for op in sh["paper"]:
                 _make(ps, op)
-            vp = call(ps, "AddPViewport", _p3(((vx0 + vx1) / 2, (vy0 + vy1) / 2)), vx1 - vx0, vy1 - vy0)
-            put(vp, "Layer", "A-ANNO-VPRT", quiet=True)
-            call(vp, "Display", True)
-            put(vp, "ViewportOn", True, quiet=True)
+            # Харах цонхыг MVIEW командаар үүсгэвэл AutoCAD өөрөө асаана
+            vp = None
             try:
-                call(doc, "Regen", 1)
-            except AcadError:
-                pass
+                _cmd(app, doc, f"_.MVIEW {vx0:.1f},{vy0:.1f} {vx1:.1f},{vy1:.1f}")
+                vp = _find_viewport(doc, vx1 - vx0, vy1 - vy0)
+            except AcadError as e:
+                _issue(f"MVIEW: {e}")
+            if vp is None:
+                vp = call(ps, "AddPViewport", _p3(((vx0 + vx1) / 2, (vy0 + vy1) / 2)), vx1 - vx0, vy1 - vy0)
+                call(vp, "Display", True)
+            put(vp, "Layer", "A-ANNO-VPRT", quiet=True)
+            put(vp, "ViewportOn", True, quiet=True)
             problem, vfacts = _frame_viewport(app, doc, vp, sh["center"], sh["sc"], vx1 - vx0, vy1 - vy0)
             out["facts"].append(f"{name}: {vfacts}")
             if problem:

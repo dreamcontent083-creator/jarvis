@@ -48,7 +48,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "17.6"
+APP_VERSION = "17.7"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -4516,9 +4516,18 @@ class JarvisApp:
         pdir = DATA_DIR / "sketchup_plans"
         pdir.mkdir(exist_ok=True)
         while True:
+            try:  # шат, сул зай, цонхгүй өрөөг зурахаас өмнө автоматаар засна
+                plan, fixes, unresolved = jarvis_plan.repair(plan)
+            except Exception as e:
+                log(f"plan repair: {e}")
+                fixes, unresolved = [], []
             img = (render or jarvis_plan.render_plan)(plan, pdir / f"{job}.png")
             (pdir / f"{job}.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
             text = jarvis_plan.summary(plan)
+            if fixes:
+                text += "\nJARVIS автоматаар зассан: " + "; ".join(fixes) + "."
+            if unresolved:
+                text += "\n⚠️ Засаж чадаагүй (та өөрчлөх хэсэгт бичээрэй): " + "; ".join(unresolved) + "."
             self.ui(lambda: self.set_hud("idle"))
             self._append("📐 " + text.replace("\n", "\n   "))
             self.reply("План бэлэн боллоо. Цонхонд харж, засах зүйл байвал бичээрэй, эсвэл SketchUp-д зурахыг дараарай.",

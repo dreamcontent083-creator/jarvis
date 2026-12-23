@@ -396,3 +396,168 @@ def stage_bodies(plan):
                 f"{':x' if w >= d else ':y'}, wall)")
     stages.append(("Дээвэр", MATS + body))
     return stages
+
+
+# ---------- Зурахаас өмнө планыг автоматаар засах ----------
+_HABITABLE = ("зочн", "унтлаг", "хүүхд", "гал тогоо", "ажлын", "хоолн")
+
+
+def _f(s):
+    return str(s).lower().replace("ө", "о").replace("ү", "у").replace("ё", "е")
+
+
+def _ov(a, b, eps=0.01):
+    return (min(a["x"] + a["w"], b["x"] + b["w"]) - max(a["x"], b["x"]) > eps and
+            min(a["y"] + a["d"], b["y"] + b["d"]) - max(a["y"], b["y"]) > eps)
+
+
+def _cut(r, s):
+    """r тэгш өнцөгтөөс s-г хасна → үлдсэн тэгш өнцөгтүүд (1 м-ээс нарийныг хаяна)."""
+    if not _ov(r, s):
+        return [r]
+    x0, y0, x1, y1 = r["x"], r["y"], r["x"] + r["w"], r["y"] + r["d"]
+    sx0, sy0, sx1, sy1 = max(x0, s["x"]), max(y0, s["y"]), min(x1, s["x"] + s["w"]), min(y1, s["y"] + s["d"])
+    parts = [(x0, y0, sx0, y1), (sx1, y0, x1, y1), (sx0, y0, sx1, sy0), (sx0, sy1, sx1, y1)]
+    out = []
+    for a, b, c, d in parts:
+        if c - a >= 1.0 and d - b >= 1.0:
+            out.append({"name": r["name"], "x": round(a, 2), "y": round(b, 2), "w": round(c - a, 2), "d": round(d - b, 2)})
+    return out
+
+
+def _free_extend(rooms, i, W, D):
+    """i-р өрөөг сул (өрөөгүй) зай руу тал бүрээр нь сунгана. Сунгасан эсэх."""
+    r = rooms[i]
+    others = [o for k, o in enumerate(rooms) if k != i]
+    grown = False
+    for side in ("left", "right", "down", "up"):
+        if side == "left":
+            limit = max([0.0] + [o["x"] + o["w"] for o in others
+                                 if o["x"] + o["w"] <= r["x"] + 0.01 and
+                                 min(o["y"] + o["d"], r["y"] + r["d"]) - max(o["y"], r["y"]) > 0.01])
+            if r["x"] - limit > 0.04:
+                r["w"] = round(r["w"] + r["x"] - limit, 2)
+                r["x"] = round(limit, 2)
+                grown = True
+        elif side == "right":
+            limit = min([W] + [o["x"] for o in others
+                               if o["x"] >= r["x"] + r["w"] - 0.01 and
+                               min(o["y"] + o["d"], r["y"] + r["d"]) - max(o["y"], r["y"]) > 0.01])
+            if limit - (r["x"] + r["w"]) > 0.04:
+                r["w"] = round(limit - r["x"], 2)
+                grown = True
+        elif side == "down":
+            limit = max([0.0] + [o["y"] + o["d"] for o in others
+                                 if o["y"] + o["d"] <= r["y"] + 0.01 and
+                                 min(o["x"] + o["w"], r["x"] + r["w"]) - max(o["x"], r["x"]) > 0.01])
+            if r["y"] - limit > 0.04:
+                r["d"] = round(r["d"] + r["y"] - limit, 2)
+                r["y"] = round(limit, 2)
+                grown = True
+        else:
+            limit = min([D] + [o["y"] for o in others
+                               if o["y"] >= r["y"] + r["d"] - 0.01 and
+                               min(o["x"] + o["w"], r["x"] + r["w"]) - max(o["x"], r["x"]) > 0.01])
+            if limit - (r["y"] + r["d"]) > 0.04:
+                r["d"] = round(limit - r["y"], 2)
+                grown = True
+    return grown
+
+
+def _gap_area(lv, W, D):
+    total = sum(r["w"] * r["d"] for r in lv["rooms"])
+    over = 0.0
+    rs = lv["rooms"]
+    for k, a in enumerate(rs):
+        for b in rs[k + 1:]:
+            ox = min(a["x"] + a["w"], b["x"] + b["w"]) - max(a["x"], b["x"])
+            oy = min(a["y"] + a["d"], b["y"] + b["d"]) - max(a["y"], b["y"])
+            if ox > 0 and oy > 0:
+                over += ox * oy
+    return W * D - (total - over), over
+
+
+def _outer_sides(r, W, D):
+    """Өрөөний гадна ханатай хүрэлцэх талууд: [(тал, эхлэл, төгсгөл)] (тухайн хананы дагуух координатаар)."""
+    out = []
+    if r["y"] < 0.01:
+        out.append(("front", r["x"], r["x"] + r["w"]))
+    if r["y"] + r["d"] > D - 0.01:
+        out.append(("back", r["x"], r["x"] + r["w"]))
+    if r["x"] < 0.01:
+        out.append(("left", r["y"], r["y"] + r["d"]))
+    if r["x"] + r["w"] > W - 0.01:
+        out.append(("right", r["y"], r["y"] + r["d"]))
+    return out
+
+
+def repair(plan):
+    """Шат, сул зай, цонхгүй өрөөг засна. (засварласан план, засварын тэмдэглэл, үлдсэн асуудал)."""
+    import copy
+    p = copy.deepcopy(plan)
+    W, D = p["w"], p["d"]
+    notes, left = [], []
+    # 1) Шат: бүх давхарт 1-р давхрынхтай ижил байрлал
+    if len(p["levels"]) > 1:
+        st0 = next((r for r in p["levels"][0]["rooms"] if "шат" in _f(r["name"])), None)
+        if st0:
+            S = {k: st0[k] for k in ("x", "y", "w", "d")}
+            for li, lv in enumerate(p["levels"][1:], start=2):
+                cur = next((r for r in lv["rooms"] if "шат" in _f(r["name"])), None)
+                if cur and all(abs(cur[k] - S[k]) < 0.05 for k in S):
+                    continue
+                rooms = []
+                for r in lv["rooms"]:
+                    if r is cur:
+                        r = dict(r, name="Хадгалах өрөө")
+                    rooms += _cut(r, S)
+                rooms.append(dict(S, name="Шат"))
+                lv["rooms"] = rooms
+                notes.append(f"{li}-р давхрын шатыг 1-р давхрынхтай нэг байрлалд шилжүүллээ")
+    # 2) Сул зай: хөрш өрөөнүүдийг сунгаж хаана
+    for li, lv in enumerate(p["levels"], start=1):
+        gap, _ = _gap_area(lv, W, D)
+        if gap > 0.05:
+            for _ in range(4):
+                changed = False
+                for i in sorted(range(len(lv["rooms"])), key=lambda k: lv["rooms"][k]["w"] * lv["rooms"][k]["d"]):
+                    if "шат" in _f(lv["rooms"][i]["name"]):
+                        continue
+                    changed |= _free_extend(lv["rooms"], i, W, D)
+                if not changed:
+                    break
+            new_gap, over = _gap_area(lv, W, D)
+            if new_gap < gap - 0.01:
+                notes.append(f"{li}-р давхрын {gap:.1f} м² сул зайг хөрш өрөөнүүдэд нэмлээ")
+            if new_gap > 0.05:
+                left.append(f"{li}-р давхарт {new_gap:.1f} м² өрөөгүй хэсэг үлдлээ")
+            if over > 0.05:
+                left.append(f"{li}-р давхарт өрөөнүүд {over:.1f} м² давхцсан")
+    # 3) Амьдрах өрөө бүрт цонх
+    for li, lv in enumerate(p["levels"], start=1):
+        for r in lv["rooms"]:
+            if not any(_f(h) in _f(r["name"]) for h in _HABITABLE):
+                continue
+            sides = _outer_sides(r, W, D)
+            lit = any(o["type"] == "window" and o["side"] == s and o["pos"] < b and o["pos"] + o["width"] > a
+                      for o in lv["openings"] for s, a, b in sides)
+            if lit:
+                continue
+            placed = False
+            for s, a, b in sorted(sides, key=lambda t: -(t[2] - t[1])):
+                length = W if s in ("front", "back") else D
+                a2, b2 = max(a, 0.5 + 0.1), min(b, length - 0.6)
+                wdt = min(1.5, b2 - a2 - 0.4)
+                if wdt < 0.8:
+                    continue
+                pos = round((a2 + b2) / 2 - wdt / 2, 2)
+                busy = [(o["pos"], o["pos"] + o["width"]) for o in lv["openings"] if o["side"] == s]
+                if any(pos < e + 0.3 and pos + wdt > q - 0.3 for q, e in busy):
+                    continue
+                lv["openings"].append({"type": "window", "side": s, "pos": pos, "width": round(wdt, 2)})
+                notes.append(f"{li}-р давхрын {r['name']}-д цонх нэмлээ")
+                placed = True
+                break
+            if not placed:
+                left.append(f"{li}-р давхрын {r['name']} гадна ханагүй эсвэл цонх багтахгүй")
+    return normalize(p), notes, left
