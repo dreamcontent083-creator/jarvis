@@ -30,6 +30,7 @@ import jarvis_image
 import jarvis_tales
 import jarvis_sumat
 import jarvis_story
+import jarvis_kidplan
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -41,7 +42,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "15.9"
+APP_VERSION = "16.1"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -201,7 +202,7 @@ ASSISTANT_PROMPT = (
     "Do not use Markdown, lists or emojis in chat replies. "
     "Things JARVIS can do on this PC when the user gives a command (not a question): open Notepad, Calculator, Paint, "
     "File Explorer, Chrome, Blender, AutoCAD, SketchUp, Photoshop; search the web on Google; find and open files and "
-    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last house plan in Blender Cycles (preview, then final on request). IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). LOOK AT SCREEN: 'delgets har' or 'delgets har ene zurag yu ve' takes ONE screenshot on command and explains it (never watches continuously). SKETCHUP MATERIALS + ENSCAPE: 'sketchup deer material og' gives realistic materials (brick, wood, concrete, glass...) to the user's open SketchUp model after showing the list (backup copy, one Ctrl+Z undoes); 'enscape render hii' presses Render Image in the open Enscape window; 'sketchup-iin modeliig blender-eer render hii' renders the open SketchUp model in Blender from the current view. SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
+    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last house plan in Blender Cycles (preview, then final on request). IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). KIDS COACH: 'huuhdiin tohirgoo' opens the parent settings (grade, school return time, bedtime, study and play minutes); Kiti then plans the child's day, gives homework, checks it and adapts the level; 'huuhdiin tailan' shows today's results. LOOK AT SCREEN: 'delgets har' or 'delgets har ene zurag yu ve' takes ONE screenshot on command and explains it (never watches continuously). SKETCHUP MATERIALS + ENSCAPE: 'sketchup deer material og' gives realistic materials (brick, wood, concrete, glass...) to the user's open SketchUp model after showing the list (backup copy, one Ctrl+Z undoes); 'enscape render hii' presses Render Image in the open Enscape window; 'sketchup-iin modeliig blender-eer render hii' renders the open SketchUp model in Blender from the current view. SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
     "script. If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
@@ -748,6 +749,9 @@ class JarvisApp:
         self._closing = False
         self.office_undo = None
         self.last_undo_kind = "file"
+        self.last_cmd_time = 0.0
+        self.coach = jarvis_kidplan.Coach(CONFIG.get("kid"), DATA_DIR / "kid_progress.json")
+        threading.Thread(target=self._coach_loop, daemon=True).start()
         self.screen = None
         if os.name == "nt":  # цонх санагчийг эхнээс нь ажиллуулна: бичсэн анхны команд ч зорилтот цонхоо олно
             try:
@@ -1756,6 +1760,7 @@ class JarvisApp:
         return wrapped
 
     def _handle_command(self, command):
+        self.last_cmd_time = time.time()
         command = self.normalize_slang(command.strip())
         # Нэрээр дуудсан бол горимоо солиод нэрийг хасна
         mk, mj = self.KITI_RE.search(command), self.JARVIS_NAME_RE.search(command)
@@ -1926,6 +1931,15 @@ class JarvisApp:
         if m_py and not self._is_capability_question(c):
             threading.Thread(target=self.python_run, args=(m_py.group("n").strip(), bool(self._has(c, self.PY_FIX))),
                              daemon=True).start()
+            return
+        if has(["хүүхдийн", "huuhdiin", "хүүхэд", "huuhed"]) and has(["тохиргоо", "tohirgoo", "хуваарь",
+                                                                                   "huvaari", "цаг тохируул",
+                                                                                   "tsag tohiruul"]):
+            self.ui(self.kid_settings_dialog)
+            self.reply("Хүүхдийн тохиргооны цонхыг нээлээ.")
+            return
+        if has(["хүүхдийн", "huuhdiin"]) and has(["тайлан", "tailan", "дүн", "dun!", "ахиц", "ahits"]):
+            self.reply(self.coach.report(), raw=True)
             return
         if self.story_rest and has(jarvis_story.CONTINUE_WORDS) and len(c.split()) <= 4:
             threading.Thread(target=self.story_continue, daemon=True).start()
@@ -2268,7 +2282,10 @@ class JarvisApp:
     def _kiti_command(self, command, c):
         """Хүүхэд: зөвхөн тоглоом, цаг, ярилцах, хичээл. Файл, программ, чадвар сурах, код, тохиргоо байхгүй."""
         has = lambda kws: self._has(c, kws)
+        if self._kiti_coach(command, c, has):
+            return
         if self.game is not None:
+            self.coach.count_play()
             text, cont = self.game.answer(c, has)
             if not cont:
                 self.game = None
@@ -2276,6 +2293,11 @@ class JarvisApp:
                 self.reply(text)
                 return
         if has(jarvis_games.START_WORDS):
+            allowed, why = self.coach.play_allowed()
+            if not allowed:
+                self.reply(why)
+                return
+            self.coach.count_play()
             self.game = jarvis_games.WordGuess()
             self.reply(self.game.new_round())
             return
@@ -2881,6 +2903,132 @@ class JarvisApp:
             self.reply(f"{label} дээрх өөрчлөлтийг буцаалаа.{note}")
         except Exception as e:
             self.reply(f"Буцааж чадсангүй: {e}")
+
+    # ---------- Кити багш: хуваарь, даалгавар, шалгалт ----------
+    def _coach_judge(self, question, correct, given):
+        if not self._ai_attempts(False):
+            return False
+        ans = self.ask_ai(f"Question for a child: {question}\nCorrect answer: {correct}\nChild's answer: {given}\n"
+                          "Is the child's answer correct (same meaning; small spelling mistakes or Latin letters instead "
+                          "of Cyrillic are OK)? Reply only YES or NO.", system="You are a fair, kind teacher. Reply YES or NO.")
+        return ans.strip().upper().startswith("YES")
+
+    def _coach_ai(self, prompt):
+        if not self._ai_attempts(False):
+            raise RuntimeError("no ai")
+        return self.ask_ai(prompt, system="You output only valid JSON.")
+
+    def _coach_subject(self, has):
+        if has(["англи", "angli", "english", "англ"]):
+            return "english"
+        if has(["монгол хэл", "mongol hel", "үсэг", "useg", "бичиг", "bichig"]):
+            return "mongol"
+        if has(["матем", "matem", "math", "бодлого", "bodlogo", "тоо", "too!"]):
+            return "math"
+        blk = jarvis_kidplan.current_block(self.coach.settings)
+        return blk[4] if blk and blk[4] else "math"
+
+    def _kiti_coach(self, command, c, has):
+        """Кити хичээлийг өөрөө удирдана. Хариулсан бол True."""
+        co = self.coach
+        if co.task and co.task.get("checking"):
+            if has(["зогс", "zogs", "боль", "boli", "дараа шалга", "daraa shalga"]):
+                co.task["checking"] = False
+                self.reply("За, дараа нь үргэлжлүүлж шалгая. Бэлэн болохоороо \"бэлэн\" гэж хэлээрэй.")
+                return True
+            self.reply(co.answer(command, judge=self._coach_judge, translit=self._latin_to_cyr))
+            return True
+        if co.task and has(jarvis_kidplan.READY_WORDS):
+            self.reply(co.start_check())
+            return True
+        if has(jarvis_kidplan.PLAN_WORDS):
+            self.reply(jarvis_kidplan.plan_text(co.settings))
+            return True
+        homework_help = has(["яаж", "yaj", "yaaj", "тусл", "tusl", "ойлгохгүй", "oilgohgui", "тайлбарла", "tailbarla"]) \
+            or re.search(r"\d", c)
+        if has(jarvis_kidplan.LESSON_WORDS) and not homework_help and \
+                not has(jarvis_tales.TALE_WORDS + jarvis_story.STORY_WORDS):
+            if has(["дуусга", "duusga", "дууслаа", "duuslaa"]) and not co.task:
+                return False
+            if co.task:
+                self.reply("Чамд хийх даалгавар байгаа шүү:\n" + co.task_text())
+                return True
+            subject = self._coach_subject(has)
+            self.reply(f"За, {jarvis_kidplan.SUBJECT_GEN[subject].lower()} даалгавар бэлдэж байна...")
+            self.reply(co.new_task(subject, ai=self._coach_ai if subject != "math" else None))
+            return True
+        return False
+
+    def _coach_loop(self):
+        """30 секунд тутам хуваарийг шалгаж, цаг нь болоход Кити өөрөө хэлнэ."""
+        time.sleep(20)
+        while not self._closing:
+            try:
+                for kind, text, subject in self.coach.due_events():
+                    if self.persona != "kiti":
+                        if time.time() - self.last_cmd_time < 300:
+                            log(f"coach: skipped {kind} (adult is using JARVIS)")
+                            continue
+                        self.set_persona("kiti")
+                    if kind == "check":
+                        self.reply(text + " " + self.coach.start_check())
+                    elif kind == "study":
+                        self.reply(text)
+                        if not self.coach.task:
+                            self.reply(self.coach.new_task(subject or "math",
+                                                           ai=self._coach_ai if subject != "math" else None))
+                    else:
+                        self.reply(text)
+            except Exception as e:
+                log(f"coach loop: {e!r}")
+            time.sleep(30)
+
+    def kid_settings_dialog(self):
+        """Эцэг эх: хүүхдийн анги, цагийн хуваарь, тоглох хязгаар."""
+        s = dict(jarvis_kidplan.DEFAULTS, **(CONFIG.get("kid") or {}))
+        win = tk.Toplevel(self.root)
+        win.title("Хүүхдийн тохиргоо (Кити багш)")
+        win.configure(bg="#0b1020")
+        win.attributes("-topmost", True)
+        fields = [("name", "Хүүхдийн нэр"), ("grade", "Анги (1-12)"), ("school_return", "Сургуулиас ирэх цаг (ЦЦ:ММ)"),
+                  ("bedtime", "Унтах цаг (ЦЦ:ММ)"), ("weekend_study", "Амралтын өдөр хичээл эхлэх цаг"),
+                  ("study_min", "Нэг хичээлийн хугацаа (мин)"), ("break_min", "Завсарлага (мин)"),
+                  ("play_limit_min", "Өдөрт тоглох хязгаар (мин)")]
+        vars_ = {}
+        for i, (k, label) in enumerate(fields):
+            tk.Label(win, text=label, bg="#0b1020", fg="#cfe8ff").grid(row=i, column=0, sticky="w", padx=12, pady=4)
+            v = tk.StringVar(value=str(s[k]))
+            tk.Entry(win, textvariable=v, width=16).grid(row=i, column=1, padx=12, pady=4)
+            vars_[k] = v
+        en = tk.BooleanVar(value=bool(s.get("enabled")))
+        tk.Checkbutton(win, text="Кити хуваарийн дагуу өөрөө удирдана (сануулна, даалгавар өгнө)", variable=en,
+                       bg="#0b1020", fg="#cfe8ff", selectcolor="#1b2440", activebackground="#0b1020").grid(
+            row=len(fields), column=0, columnspan=2, sticky="w", padx=12, pady=6)
+
+        def save():
+            new = {"enabled": en.get()}
+            try:
+                for k, _l in fields:
+                    val = vars_[k].get().strip()
+                    if k in ("school_return", "bedtime", "weekend_study"):
+                        h, m = (int(x) for x in re.findall(r"\d+", val)[:2])
+                        assert 0 <= h < 24 and 0 <= m < 60
+                        val = f"{h:02d}:{m:02d}"
+                    elif k == "grade":
+                        val = max(1, min(12, int(val)))
+                    elif k != "name":
+                        val = max(5, min(240, int(val)))
+                    new[k] = val
+            except (ValueError, AssertionError, TypeError):
+                messagebox.showerror("Хүүхдийн тохиргоо", "Цагийг 13:30 гэх мэтээр, тоог тоогоор оруулна уу.", parent=win)
+                return
+            CONFIG["kid"] = new
+            save_config()
+            self.coach.settings = dict(jarvis_kidplan.DEFAULTS, **new)
+            win.destroy()
+            self.reply("Хүүхдийн тохиргоо хадгалагдлаа.\n" + jarvis_kidplan.plan_text(self.coach.settings), raw=True)
+        tk.Button(win, text="Хадгалах", command=save, bg="#1f6feb", fg="white").grid(
+            row=len(fields) + 1, column=0, columnspan=2, pady=10)
 
     # ---------- Үлгэр, өгүүллэг: интернэтээс олж ЭХ ТЕКСТЭЭР нь унших (AI өөрчлөхгүй) ----------
     story_rest = []
