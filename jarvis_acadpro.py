@@ -98,14 +98,22 @@ class Builder:
     def text(self, layer, s, p, hmm, align="c"):
         self.ops.append(("text", layer, s, _r(p), round(self.h(hmm), 1), align))
 
-    def tag(self, s, p, hmm):
-        """Хаалга/цонхны тэмдэг: бусад бичиг түүн дээр давхцахгүйн тулд хүрээг нь тэмдэглэнэ."""
-        self.text("A-ANNO-TEXT", s, p, hmm)
+    def tag(self, s, p, hmm, alts=(), avoid=()):
+        """Хаалга/цонхны тэмдэг. Бусад бичиг, тавилгатай давхцвал өөр байрлал (alts) туршина; бүгд давхцвал
+        тэмдгийг орхино (хүснэгтэд тоо нь байгаа). Тавьсан эсэх."""
         w, h = self.h(len(s) * hmm * 0.65), self.h(hmm * 1.3)
-        self.boxes.append((p[0] - w / 2, p[1] - h / 2, p[0] + w / 2, p[1] + h / 2))
+        for q in (p,) + tuple(alts):
+            box = (q[0] - w / 2, q[1] - h / 2, q[0] + w / 2, q[1] + h / 2)
+            if not any(_overlap(box, b) for b in list(self.boxes) + list(avoid)):
+                self.text("A-ANNO-TEXT", s, q, hmm)
+                self.boxes.append(box)
+                return True
+        return False
 
-    def dim(self, a, b, tp):
-        self.ops.append(("dim", "A-ANNO-DIMS", _r(a), _r(b), _r(tp), float(self.sc)))
+    def dim(self, a, b, tp, txt=None):
+        """txt: бичгийн төв (богино хэсэгт гадна талд гаргасан үед)."""
+        op = ("dim", "A-ANNO-DIMS", _r(a), _r(b), _r(tp), float(self.sc))
+        self.ops.append(op + (_r(txt),) if txt else op)
 
 
 # ---------- Тавилгын сан (дотоод координат: ханын дагуу u ∈ [0,L], ханаас v ∈ [0,D]) ----------
@@ -344,7 +352,26 @@ def net_rect(r, plan):
 
 
 # ---------- Нэг давхар ----------
-def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None):
+def shared_axes(plan):
+    """Бүх давхарт нийтлэг тэнхлэг: гадна хана + бүх давхарт байгаа урт (≥40%) дотор хана. 1.5 м-ээс ойрыг нэгтгэнэ."""
+    W, D, T = plan["w"] * 1000, plan["d"] * 1000, EXT_WALL
+    per = []
+    for lv in plan["levels"]:
+        walls, _ = jarvis_plan.interior_walls(lv, plan["w"], plan["d"])
+        per.append(walls)
+
+    def common(orient, span):
+        sets = []
+        for walls in per:
+            sets.append({round(c * 1000) for o, c, a, b in walls if o == orient and (b - a) * 1000 >= span * 0.4})
+        base = sets[0]
+        return [v for v in base if all(any(abs(v - u) < 60 for u in st) for st in sets[1:])]
+    xs = _axes([T / 2, W - T / 2] + common("v", D), 1500)
+    ys = _axes([T / 2, D - T / 2] + common("h", W), 1500)
+    return xs, ys
+
+
+def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=None, tables_below=False):
     B = Builder(sc)
     lv = plan["levels"][li]
     W, D, T, TI = plan["w"] * 1000, plan["d"] * 1000, EXT_WALL, INT_WALL
@@ -391,18 +418,39 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None):
         for pa, pb in jarvis_plan._subtract(a, b, holes):
             r = _rect(pa, c - TI / 2, pb, c + TI / 2) if o == "h" else _rect(c - TI / 2, pa, c + TI / 2, pb)
             B.pl("A-WALL-INT", [P(*p) for p in r], hatch=hatch_int)
+    door_tags = []
     for o, c, a, b in gaps:
         c, a, b = c * 1000, a * 1000, b * 1000
         tag = types.get(("door", int(round(b - a))), "")
+        width = b - a
         if o == "h":
-            z = _door(B, P(a, c - TI / 2), (1, 0), (0, 1), b - a, TI)
-            B.tag(tag, P((a + b) / 2, c - TI / 2 - B.h(2.5)), 2.0)
+            face, along, n = (a, c - TI / 2), (1, 0), (0, 1)
         else:
-            z = _door(B, P(c - TI / 2, a), (0, 1), (1, 0), b - a, TI)
-            B.tag(tag, P(c - TI / 2 - B.h(3), (a + b) / 2), 2.0)
+            face, along, n = (c - TI / 2, a), (0, 1), (1, 0)
+        # 4 хувилбар: нээгдэх тал (2) x нугас (2) — бусад хаалгатай мөргөлдөхгүйг сонгоно
+        opts = []
+        for sgn in (1, -1):
+            base = face if sgn == 1 else (face[0] + n[0] * TI, face[1] + n[1] * TI)
+            nn = (n[0] * sgn, n[1] * sgn)
+            opts.append((base, along, nn))
+            opts.append(((base[0] + along[0] * width, base[1] + along[1] * width), (-along[0], -along[1]), nn))
+        choice = opts[0]
+        for op_ in opts:
+            z = _door_zone(P(*op_[0]), op_[1], op_[2], width, TI)
+            if not any(_overlap((z[0] + 30, z[1] + 30, z[2] - 30, z[3] - 30), d) for d in B.doorz):
+                choice = op_
+                break
+        z = _door(B, P(*choice[0]), choice[1], choice[2], width, TI)
         door_zones.append(z)
-    xs = _axes([T / 2, W - T / 2] + [c * 1000 for o, c, a, b in walls if o == "v" and (b - a) * 1000 > D * 0.3])
-    ys = _axes([T / 2, D - T / 2] + [c * 1000 for o, c, a, b in walls if o == "h" and (b - a) * 1000 > W * 0.3])
+        mid = ((a + b) / 2, c) if o == "h" else (c, (a + b) / 2)
+        off = TI / 2 + B.h(2.5)
+        if o == "h":
+            door_tags.append((tag, [P(mid[0], mid[1] - off), P(mid[0], mid[1] + off)]))
+        else:
+            door_tags.append((tag, [P(mid[0] - off - B.h(1), mid[1]), P(mid[0] + off + B.h(1), mid[1])]))
+    for tag, cands in door_tags:
+        B.tag(tag, cands[0], 2.0, alts=cands[1:], avoid=door_zones)
+    xs, ys = grid or shared_axes(plan)
     # Төмөр бетон багана: тэнхлэгүүдийн огтлолцол бүрт
     B.col_count = 0
     if cols:
@@ -426,21 +474,20 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None):
         if "шат" in _fold(r["name"]) or "shat" in _fold(r["name"]):
             _stairs(B, rect, plan["storey"] * 1000)
         else:
-            _place_items(B, rect, _furniture_for(r["name"]), door_zones)
+            _place_items(B, rect, _furniture_for(r["name"]), door_zones + list(B.boxes))
         _room_label(B, rect, num, r["name"], area, door_zones)
     # Тэнхлэг
     ext = B.h(36)
     gap0, gap1 = B.h(6), B.h(12.5)   # 1-р эгнээний хэмжээсийн бичиг дээгүүр тэнхлэг гаргахгүй
+    # Тэмдэглэгээ (дугуй) доод ба зүүн талд; дээд, баруун талд шугам хэмжээсийн гадна эгнээнд дуусна (зай хэмнэнэ)
     for k, x in enumerate(xs):
-        for a, b in ((-ext + B.h(4), -gap1), (-gap0, D + gap0), (D + gap1, D + ext - B.h(4))):
+        for a, b in ((-ext + B.h(4), -gap1), (-gap0, D + gap0), (D + gap1, D + B.h(27))):
             B.line("A-GRID", P(x, a), P(x, b))
-        for y in (-ext, D + ext):
-            _bubble(B, P(x, y), str(k + 1))
+        _bubble(B, P(x, -ext), str(k + 1))
     for k, y in enumerate(ys):
-        for a, b in ((-ext + B.h(4), -gap1), (-gap0, W + gap0), (W + gap1, W + ext - B.h(4))):
+        for a, b in ((-ext + B.h(4), -gap1), (-gap0, W + gap0), (W + gap1, W + B.h(27))):
             B.line("A-GRID", P(a, y), P(b, y))
-        for x in (-ext, W + ext):
-            _bubble(B, P(x, y), AXIS_LETTERS[k % len(AXIS_LETTERS)])
+        _bubble(B, P(-ext, y), AXIS_LETTERS[k % len(AXIS_LETTERS)])
     # Хэмжээс: 3 эгнээ (нүх, тэнхлэг, нийт) 4 талд
     for side in ("front", "back", "left", "right"):
         horiz = side in ("front", "back")
@@ -453,13 +500,14 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None):
         B.chains.append((side, length, rows))
         for k, pts in enumerate(rows):
             off = base + sign * B.h(11 + 7 * k)
-            for a, b in zip(pts, pts[1:]):
-                if b - a < 10:
-                    continue
+            segs = [(a, b) for a, b in zip(pts, pts[1:]) if b - a >= 10]
+            where = _dim_text_slots(B, segs)
+            for (a, b), u in zip(segs, where):
+                moved = abs(u - (a + b) / 2) > 1
                 if horiz:
-                    B.dim(P(a, base), P(b, base), P((a + b) / 2, off))
+                    B.dim(P(a, base), P(b, base), P((a + b) / 2, off), P(u, off + B.h(2.3)) if moved else None)
                 else:
-                    B.dim(P(base, a), P(base, b), P(off, (a + b) / 2))
+                    B.dim(P(base, a), P(base, b), P(off, (a + b) / 2), P(off - B.h(2.3), u) if moved else None)
     # Түвшний тэмдэг, хойд зүг, гарчиг
     lvl = li * plan["storey"]
     spots = []
@@ -475,13 +523,13 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None):
             break
     _level(B, P(*spot), "±0.000" if lvl == 0 else f"+{lvl:.3f}")
     B.boxes.append((ox + spot[0], oy + spot[1], ox + spot[0] + B.h(14), oy + spot[1] + B.h(5)))
-    _north(B, P(W + B.h(56), D + B.h(24)))
     name = title or (f"{li + 1}-р давхрын план" if len(plan["levels"]) > 1 else "План")
     tp = P(W / 2, -B.h(52))
     B.text("A-ANNO-TEXT", f"{name}  М 1:{sc}", tp, 5.0)
     B.line("A-ANNO-TEXT", (tp[0] - B.h(40), tp[1] - B.h(4)), (tp[0] + B.h(40), tp[1] - B.h(4)))
-    # Хүснэгтүүд баруун талд
-    tx = ox + W + B.h(48)
+    _north(B, P(-B.h(30), -B.h(48)))
+    # Хүснэгтүүд баруун талд: хэмжээсийн хамгийн гадна эгнээнээс 8 мм зайтай (хуудсанд багтаахын тулд)
+    tx = _bbox(B.ops)[2] + B.h(8)
     ty = oy + D + B.h(5)
     ty = _table(B, tx, ty, "Өрөөний экспликаци", [("№", 12), ("Өрөөний нэр", 48), ("Талбай, м²", 22)],
                 [(n, nm, f"{a:.1f}") for n, nm, a in rooms] + [("", "Нийт", f"{sum(a for _, _, a in rooms):.1f}")])
@@ -547,6 +595,14 @@ def exterior_pieces(W, D, T, openings):
     return out
 
 
+def _door_zone(p0, along, normal, width, t):
+    ax, ay = along
+    nx, ny = normal
+    hinge = (p0[0] + nx * t, p0[1] + ny * t)
+    far = (hinge[0] + ax * width + nx * width, hinge[1] + ay * width + ny * width)
+    return (min(p0[0], far[0]), min(p0[1], far[1]), max(p0[0], far[0]), max(p0[1], far[1]))
+
+
 def _door(B, p0, along, normal, width, t):
     ax, ay = along
     nx, ny = normal
@@ -563,11 +619,18 @@ def _door(B, p0, along, normal, width, t):
     return (min(p0[0], far[0]), min(p0[1], far[1]), max(p0[0], far[0]), max(p0[1], far[1]))
 
 
-def _axes(vals):
-    out = []
-    for v in sorted(vals):
-        if not out or v - out[-1] > 300:
+def _axes(vals, min_gap=300):
+    """Ойрхон тэнхлэгүүдийг нэгтгэнэ. Гадна (эхний, сүүлийн) тэнхлэг үргэлж үлдэнэ."""
+    vals = sorted(vals)
+    if not vals:
+        return []
+    lo, hi = vals[0], vals[-1]
+    out = [lo]
+    for v in vals[1:-1]:
+        if v - out[-1] >= min_gap and hi - v >= min_gap:
             out.append(v)
+    if hi - out[-1] > 1:
+        out.append(hi)
     return out
 
 
@@ -576,14 +639,42 @@ def _bubble(B, c, label):
     B.text("A-GRID-IDEN", label, c, 3.5)
 
 
+def _dim_text_width(B, length):
+    return B.h(len(f"{length:.0f}") * 2.5 * 0.72 + 1.0)
+
+
+def _dim_text_slots(B, segs):
+    """Эгнээн дэх хэмжээс бүрийн бичгийн төв (тэнхлэгийн дагуух координат). Багтахгүй богино хэсгийн
+    бичгийг гадна тал руу (баруун, дараа нь зүүн, цааш) гаргаж, бие биетэйгээ давхцуулахгүй."""
+    out = [None] * len(segs)
+    taken = []
+    for i, (a, b) in enumerate(segs):
+        w = _dim_text_width(B, b - a)
+        if b - a >= w + B.h(1):
+            out[i] = (a + b) / 2
+            taken.append(((a + b) / 2 - w / 2, (a + b) / 2 + w / 2))
+    for i, (a, b) in enumerate(segs):
+        if out[i] is not None:
+            continue
+        w = _dim_text_width(B, b - a)
+        g = B.h(1.2)
+        cands = [b + g + w / 2, a - g - w / 2]
+        for k in range(1, 4):
+            cands += [b + g + w / 2 + k * (w + g), a - g - w / 2 - k * (w + g)]
+        out[i] = cands[0]
+        for u in cands:
+            if not any(u + w / 2 > t0 - g / 2 and u - w / 2 < t1 + g / 2 for t0, t1 in taken):
+                out[i] = u
+                break
+        taken.append((out[i] - w / 2, out[i] + w / 2))
+    return out
+
+
 def _room_label(B, rect, num, name, area, avoid=()):
+    """Өрөөний дугаар дугуй дотор (нэр, талбай нь экспликацийн хүснэгтэд)."""
     x0, y0, x1, y1 = rect
-    label = f"{num}. {name}"
-    th = 2.5
-    while th > 1.8 and B.h(len(label) * th * 0.62) > (x1 - x0) - 100:
-        th -= 0.25
-    w = B.h(len(label) * th * 0.62)
-    hh = B.h(9)
+    r = B.h(max(3.2, len(num) * 1.0 + 1.2))
+    w = hh = 2 * r + B.h(1)
     cands = [((x0 + x1) / 2, (y0 + y1) / 2)]
     for fx in (0.5, 0.3, 0.7):
         for fy in (0.5, 0.3, 0.7, 0.2, 0.8):
@@ -596,9 +687,8 @@ def _room_label(B, rect, num, name, area, avoid=()):
             break
     cx, cy = pos
     B.boxes.append((cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2))
-    B.text("A-ANNO-TEXT", label, (cx, cy + B.h(2)), th)
-    B.text("A-ANNO-TEXT", f"{area:.1f}", (cx, cy - B.h(2.5)), 2.5)
-    B.line("A-ANNO-TEXT", (cx - B.h(4), cy - B.h(4.6)), (cx + B.h(4), cy - B.h(4.6)))
+    B.circle("A-ANNO-TEXT", (cx, cy), r)
+    B.text("A-ANNO-TEXT", num, (cx, cy), 2.5)
 
 
 def _level(B, p, label):
@@ -828,7 +918,7 @@ def build(plan, project="Орон сууцны байшин", sc=None, author="J
         info = {"project": project, "sheet_title": name, "scale": f"1:{s}", "sheet": f"{i + 1}/{n}",
                 "date": date.today().strftime("%Y.%m.%d"), "author": author}
         sheets.append({"name": f"{i + 1:02d} {name}"[:30], "center": ((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2),
-                       "sc": s, "paper": title_block(info), "bbox": bb})
+                       "sc": s, "paper": title_block(info), "bbox": bb, "ops": B.ops})
     chk = checks(plan, [(B, rooms) for B, rooms, _ in floors])
     if columns:
         cs = dict(columns["spec"])
@@ -843,6 +933,7 @@ def build(plan, project="Орон сууцны байшин", sc=None, author="J
         sh["bbox"] = (bb[0] + dx, bb[1], bb[2] + dx, bb[3])
         sh["center"] = (sh["center"][0] + dx, sh["center"][1])
         sh["name"] = f"{len(sheets) + 1:02d} К-1 багана"
+        sh["ops"] = moved
         sheets.append(sh)
         n = len(sheets)
         for k, s_ in enumerate(sheets):  # хуудасны дугаарыг шинэчилнэ
@@ -851,6 +942,41 @@ def build(plan, project="Орон сууцны байшин", sc=None, author="J
                     s_["paper"][i] = op[:2] + (f"{k + 1}/{n}",) + op[3:]
         chk += det["checks"]
     return {"model": model, "sheets": sheets, "sc": s, "types": types, "checks": chk}
+
+
+def to_paper(ops, center, sc, view=VIEW):
+    """Загварын үйлдлүүдийг хуудсан дээр (мм) яг 1:sc масштабаар буулгана. Харах цонх ажиллахгүй үед
+    хуудсыг найдвартай гаргах зам: масштаб нь тооцоогоор баталгаатай. Хэмжээс бодит урт (DIMLFAC=sc) харуулна."""
+    vc = ((view[0] + view[2]) / 2, (view[1] + view[3]) / 2)
+
+    def t(p):
+        return (round((p[0] - center[0]) / sc + vc[0], 3), round((p[1] - center[1]) / sc + vc[1], 3))
+    out = []
+    for o in ops:
+        k = o[0]
+        if k == "pline":
+            op = o[:2] + ([t(p) for p in o[2]], o[3])
+            if len(o) > 4 and o[4]:
+                hl, pat, hs = o[4]
+                op += ((hl, pat, hs / sc),)
+            out.append(op)
+        elif k == "line":
+            op = o[:2] + (t(o[2]), t(o[3]))
+            if len(o) > 4 and o[4]:
+                op += (round(o[4] / sc, 3),)
+            out.append(op)
+        elif k == "arc":
+            out.append(o[:2] + (t(o[2]), o[3] / sc) + o[4:])
+        elif k == "circle":
+            out.append(o[:2] + (t(o[2]), o[3] / sc))
+        elif k == "ellipse":
+            out.append(o[:2] + (t(o[2]), (o[3][0] / sc, o[3][1] / sc), o[4]))
+        elif k == "text":
+            out.append(o[:3] + (t(o[3]), round(o[4] / sc, 3)) + o[5:])
+        elif k == "dim":
+            tp = t(o[6]) if len(o) > 6 and o[6] else None
+            out.append(("dim", o[1], t(o[2]), t(o[3]), t(o[4]), 1.0, tp, float(sc)))
+    return out
 
 
 def _shift(ops, dx):
@@ -869,7 +995,7 @@ def _shift(ops, dx):
         elif k == "text":
             out.append(o[:3] + (mv(o[3]),) + o[4:])
         elif k == "dim":
-            out.append(o[:2] + (mv(o[2]), mv(o[3]), mv(o[4])) + o[5:])
+            out.append(o[:2] + (mv(o[2]), mv(o[3]), mv(o[4])) + o[5:6] + ((mv(o[6]),) if len(o) > 6 and o[6] else ()))
         else:
             out.append(o)
     return out
@@ -994,7 +1120,56 @@ def checks(plan, floors):
         net = sum(a for _, _, a in rooms)
         gross = plan["w"] * plan["d"]
         add(0 < net < gross, f"{i + 1}-р давхрын талбайн нийлбэр", f"цэвэр {net:.1f} м², барилгын {gross:.1f} м²")
+    # 10. Бичгүүд (тэмдэг, дугаар, хэмжээсийн тоо, тэнхлэгийн тэмдэг) хоорондоо давхцаагүй
+    hits = []
+    for i, (B, rooms) in enumerate(floors):
+        n = text_overlaps(B.ops)
+        if n:
+            hits.append(f"{i + 1}-р давхар: {len(n)} газар ({', '.join(n[:3])})")
+    add(not hits, "Бичиг, тоо хоорондоо давхцаагүй", "; ".join(hits) or "давхцал алга", warn=True)
     return out
+
+
+def text_boxes(ops):
+    """Бичиг бүрийн ойролцоо хүрээ (загварын мм): [(бичиг, (x0, y0, x1, y1))]. Хүснэгт, штамп орохгүй."""
+    out = []
+    for o in ops:
+        if o[0] == "text" and o[1] in ("A-ANNO-TEXT", "A-ANNO-SYMB", "A-GRID-IDEN"):
+            s, (x, y), h = str(o[2]), o[3], o[4]
+            w = len(s) * h * 0.62
+            x0 = x if (len(o) > 5 and o[5] == "l") else x - w / 2
+            out.append((s, (x0, y - h / 2, x0 + w, y + h / 2)))
+        elif o[0] == "dim":
+            p1, p2, tp = o[2], o[3], o[4]
+            sc = o[5] if len(o) > 5 else 100
+            s = f"{math.dist(p1, p2):.0f}"
+            h, w = 2.5 * sc, len(s) * 2.5 * 0.62 * sc
+            horiz = abs(p1[1] - p2[1]) < 1
+            if len(o) > 6 and o[6]:
+                c = o[6]
+            elif horiz:
+                c = ((p1[0] + p2[0]) / 2, tp[1] + 2.3 * sc)
+            else:
+                c = (tp[0] - 2.3 * sc, (p1[1] + p2[1]) / 2)
+            if horiz:
+                out.append((s, (c[0] - w / 2, c[1] - h / 2, c[0] + w / 2, c[1] + h / 2)))
+            else:
+                out.append((s, (c[0] - h / 2, c[1] - w / 2, c[0] + h / 2, c[1] + w / 2)))
+    return out
+
+
+def text_overlaps(ops):
+    """Давхцсан бичгийн хосууд ("a/b")."""
+    bx = text_boxes(ops)
+    bad = []
+    for i in range(len(bx)):
+        for j in range(i + 1, len(bx)):
+            a, b = bx[i][1], bx[j][1]
+            ix = min(a[2], b[2]) - max(a[0], b[0])
+            iy = min(a[3], b[3]) - max(a[1], b[1])
+            if ix > 0 and iy > 0 and ix * iy > 0.15 * min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])):
+                bad.append(f"{bx[i][0]}/{bx[j][0]}")
+    return bad
 
 
 def checks_text(res):
@@ -1113,13 +1288,14 @@ def preview(res, path, px=4):
                         d.line([T((q[0] - tk, q[1] - tk)), T((q[0] + tk, q[1] + tk))], fill=c, width=max(1, int(px * 0.5)))
                     f = _font(2.5 * px * 1.25)
                     label = f"{math.dist(p1, p2):.0f}"
+                    tc = o[6] if len(o) > 6 and o[6] else None
                     if horiz:
-                        d.text(T(((q1[0] + q2[0]) / 2, q1[1] + 1.6 * scale)), label, fill=c, font=f, anchor="mm")
+                        d.text(T(tc or ((q1[0] + q2[0]) / 2, q1[1] + 1.6 * scale)), label, fill=c, font=f, anchor="mm")
                     else:
                         t = Image.new("RGBA", (int(px * 20), int(px * 5)), (0, 0, 0, 0))
                         ImageDraw.Draw(t).text((t.width / 2, t.height / 2), label, fill=c, font=f, anchor="mm")
                         t = t.rotate(90, expand=True)
-                        pp = T((q1[0] - 1.6 * scale, (q1[1] + q2[1]) / 2))
+                        pp = T(tc or (q1[0] - 1.6 * scale, (q1[1] + q2[1]) / 2))
                         im.paste(t, (int(pp[0] - t.width / 2), int(pp[1] - t.height / 2)), t)
         paint(res["model"], Tm, sc)
         a, b = Tp((VIEW[0], VIEW[3])), Tp((VIEW[2], VIEW[1]))

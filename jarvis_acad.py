@@ -633,6 +633,12 @@ def _make(ms, op, ctx=None):
         ent = call(ms, "AddDimAligned", _p3(op[2]), _p3(op[3]), _p3(op[4]))
         if not ctx.get("dimstyle"):
             _dim_overrides(ent, op)
+        if len(op) > 7 and op[7]:  # хуудсан дээр 1:N-ээр зурсан: бодит урт = хэмжсэн x N
+            put(ent, "ScaleFactor", 1.0, quiet=True)
+            put(ent, "LinearScaleFactor", float(op[7]), quiet=True)
+        if len(op) > 6 and op[6]:  # давхцахгүйн тулд бичгийг тусад нь байрлуулна
+            put(ent, "TextMovement", 2, quiet=True)  # acMoveTextNoLeader
+            put(ent, "TextPosition", _p3(op[6]), quiet=True)
     else:
         return None
     if ctx.get("layer") != op[1]:
@@ -679,7 +685,7 @@ def _after(ms, ent, kind, op):
 def _dimstyle(doc, scale):
     """JARVIS хэмжээсийн хэв маяг: архитектурын зураас, бүхэл мм, Arial, масштаб. Амжилттай бол True."""
     _setvars(doc, {"DIMSCALE": float(scale), "DIMBLK": "_ARCHTICK", "DIMDEC": 0, "DIMTXSTY": "JARVIS",
-                   "DIMTXT": 2.5, "DIMTSZ": 1.5, "DIMDLE": 1.5, "DIMEXE": 2.0, "DIMEXO": 2.0, "DIMGAP": 1.0, "DIMTAD": 1, "DIMTIH": 0, "DIMTOH": 0,
+                   "DIMTXT": 2.5, "DIMTMOVE": 2, "DIMTSZ": 1.5, "DIMDLE": 1.5, "DIMEXE": 2.0, "DIMEXO": 2.0, "DIMGAP": 1.0, "DIMTAD": 1, "DIMTIH": 0, "DIMTOH": 0,
                    "DIMZIN": 8, "DIMLUNIT": 2})
     try:
         styles = get(doc, "DimStyles")
@@ -910,14 +916,25 @@ def _frame_viewport(app, doc, vp, center, sc, w, h):
                       f"өндөр {vh:.0f} / {want_h:.0f}, масштаб 1:{(1 / scale) if scale else 0:.0f}")
     facts = []
     good = False
+    osmode = None
+    try:  # бичсэн координат объект руу "наалдахгүй"
+        osmode = call(doc, "GetVariable", "OSMODE")
+        _setvars(doc, {"OSMODE": 0, "OSNAPCOORD": 1})
+    except AcadError:
+        pass
     try:
         _cmd(app, doc, "_.MSPACE")
-        _cmd(app, doc, f"_.ZOOM _W {lo[0]:.2f},{lo[1]:.2f} {hi[0]:.2f},{hi[1]:.2f}")
-        _cmd(app, doc, f"_.ZOOM {1.0 / sc:.6f}XP")
+        # ZOOM Center: төв цэг ба масштабыг (nXP) нэг командаар
+        _cmd(app, doc, f"_.ZOOM _C {center[0]:.2f},{center[1]:.2f} {1.0 / sc:.6f}XP")
         good, f = state()
+        facts.append("ZOOM C: " + f)
+        if not good:
+            _cmd(app, doc, f"_.ZOOM _W {lo[0]:.2f},{lo[1]:.2f} {hi[0]:.2f},{hi[1]:.2f}")
+            _cmd(app, doc, f"_.ZOOM {1.0 / sc:.6f}XP")
+            good, f = state()
+            facts.append("ZOOM W: " + f)
     except AcadError as e:
-        f = str(e)
-    facts.append("Команд: " + f)
+        facts.append("Команд: " + str(e))
     if not good:
         try:  # нөөц: COM
             put_ref(doc, "ActivePViewport", vp)
@@ -932,6 +949,8 @@ def _frame_viewport(app, doc, vp, center, sc, w, h):
         _cmd(app, doc, "_.PSPACE")
     except AcadError:
         pass
+    if osmode is not None:
+        _setvars(doc, {"OSMODE": osmode})
     return (None if good else "харах цонхыг тааруулж чадсангүй"), "; ".join(facts)
 
 
@@ -1040,9 +1059,29 @@ def make_sheets(app, doc, res, out_dir=None):
             put(vp, "ViewportOn", True, quiet=True)
             problem, vfacts = _frame_viewport(app, doc, vp, sh["center"], sh["sc"], vx1 - vx0, vy1 - vy0)
             out["facts"].append(f"{name}: {vfacts}")
-            if problem:
-                out["errors"].append(f"{name}: {problem}")
-            put(vp, "DisplayLocked", True, quiet=True)
+            if problem and sh.get("ops"):
+                # Харах цонх баталгаажаагүй: буруу масштабтай PDF гаргахгүйн тулд цонхыг устгаж,
+                # тухайн давхрын зургийг хуудсан дээр яг 1:N-ээр шууд зурна (масштаб тооцоогоор баталгаатай).
+                try:
+                    call(vp, "Delete")
+                except AcadError:
+                    pass
+                vp = None
+                paper_ops = PR.to_paper(sh["ops"], sh["center"], sh["sc"])
+                errs = []
+                for op in paper_ops:  # хэмжээсийн хэв маягийг (загварынх) өөрчлөхгүй, объект бүр дээр тохируулна
+                    try:
+                        _make(ps, op, {"layer": None, "dimstyle": False})
+                    except AcadError as e:
+                        errs.append(str(e))
+                out["facts"].append(f"{name}: харах цонх баталгаажаагүй тул зургийг хуудсан дээр 1:{sh['sc']}-ээр "
+                                    f"шууд зурлаа ({len(paper_ops)} объект, {len(errs)} алдаа). Масштаб зөв.")
+                out.setdefault("paper_direct", []).append(name)
+            elif problem:
+                out["errors"].append(f"{name}: {problem}. Энэ хуудасны масштаб штампныхаас зөрж магадгүй, PDF-ийг бүү ашигла.")
+                out.setdefault("bad_scale", []).append(name)
+            if vp is not None:
+                put(vp, "DisplayLocked", True, quiet=True)
             _zoom_window(app, (-5, -5), (PR.A3[0] + 5, PR.A3[1] + 5))  # хуудас бүтнээрээ харагдана
             out["layouts"].append(name)
             if out_dir:

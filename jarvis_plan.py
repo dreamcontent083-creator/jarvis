@@ -560,4 +560,31 @@ def repair(plan):
                 break
             if not placed:
                 left.append(f"{li}-р давхрын {r['name']} гадна ханагүй эсвэл цонх багтахгүй")
+    # 4) Цонх, хаалгыг булангаас (≥0.6 м) ба дотор хананаас (≥0.15 м) зайтай болгож, өөрийн өрөөний дотор шилжүүлнэ
+    for li, lv in enumerate(p["levels"], start=1):
+        for o in lv["openings"]:
+            s = o["side"]
+            length = W if s in ("front", "back") else D
+            mid = o["pos"] + o["width"] / 2
+            lo, hi = 0.6, length - 0.6
+            for r in lv["rooms"]:
+                for s2, a, b in _outer_sides(r, W, D):
+                    if s2 == s and a <= mid <= b:
+                        lo, hi = max(lo, a + (0.15 if a > 0.01 else 0)), min(hi, b - (0.15 if b < length - 0.01 else 0))
+            if o["pos"] >= lo - 1e-6 and o["pos"] + o["width"] <= hi + 1e-6:
+                continue
+            old = dict(o)
+            wdt = min(o["width"], max(hi - lo, 0))
+            if wdt < (0.8 if o["type"] == "door" else 0.6):
+                left.append(f"{li}-р давхрын {s} талын {'хаалга' if o['type'] == 'door' else 'цонх'} булангийн ойролцоо, багтахгүй")
+                continue
+            pos = min(max(o["pos"], lo), hi - wdt)
+            others = [(q["pos"], q["pos"] + q["width"]) for q in lv["openings"] if q is not o and q["side"] == s]
+            if any(pos < e + 0.3 and pos + wdt > b0 - 0.3 for b0, e in others):
+                left.append(f"{li}-р давхрын {s} талын нүхийг булангаас холдуулах зай алга")
+                continue
+            o["pos"], o["width"] = round(pos, 2), round(wdt, 2)
+            what = "хаалга" if o["type"] == "door" else "цонх"
+            notes.append(f"{li}-р давхрын {s} талын {what}-ыг булан/хананаас холдуулж {old['pos']:.2f}→{o['pos']:.2f} м болголоо"
+                         + (f", өргөн {old['width']:.2f}→{o['width']:.2f}" if abs(wdt - old['width']) > 0.005 else ""))
     return normalize(p), notes, left

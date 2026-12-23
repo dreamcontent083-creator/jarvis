@@ -93,10 +93,11 @@ def _dim(w, op, sc):
     for q in (q1, q2):
         w.line(layer, (q[0] - tk, q[1] - tk), (q[0] + tk, q[1] + tk))
     label = f"{math.dist(p1, p2):.0f}"
+    tc = op[6] if len(op) > 6 and op[6] else None
     if horiz:
-        w.text(layer, label, ((q1[0] + q2[0]) / 2, q1[1] + 1.6 * sc), 2.5 * sc)
+        w.text(layer, label, tc or ((q1[0] + q2[0]) / 2, q1[1] + 1.6 * sc), 2.5 * sc)
     else:
-        w.text(layer, label, (q1[0] - 1.6 * sc, (q1[1] + q2[1]) / 2), 2.5 * sc, rot=90)
+        w.text(layer, label, tc or (q1[0] - 1.6 * sc, (q1[1] + q2[1]) / 2), 2.5 * sc, rot=90)
 
 
 def _emit(w, ops, sc, T=None, hscale=1.0):
