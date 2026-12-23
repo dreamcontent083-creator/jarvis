@@ -584,6 +584,117 @@ def move_layer(doc, ents, layer):
     return n
 
 
+def put_ref(obj, name, value):
+    """Объект төрлийн шинж чанар (ActiveLayout, ActivePViewport) тохируулна."""
+    try:
+        return put(obj, name, value)
+    except AcadError:
+        import pythoncom
+        ole = obj._oleobj_
+        dispid = ole.GetIDsOfNames(name)
+        _retry(lambda: ole.Invoke(dispid, 0, pythoncom.DISPATCH_PROPERTYPUTREF, 0, value._oleobj_))
+        return True
+
+
+def _setvars(doc, values):
+    for k, v in values.items():
+        try:
+            call(doc, "SetVariable", k, v)
+        except AcadError:
+            pass
+
+
+def _pick_media(lay):
+    try:
+        names = list(call(lay, "GetCanonicalMediaNames"))
+    except AcadError:
+        return None
+    for want in (("A3", "full_bleed", "420"), ("A3", "420"), ("A3",)):
+        for n in names:
+            if all(w.lower() in n.lower() for w in want):
+                return n
+    return None
+
+
+def make_sheets(app, doc, res, out_dir=None):
+    """Хуудас бүрт A3 layout: хүрээ, штамп, 1:N харах цонх. out_dir өгвөл DWG ба PDF хадгална.
+    {'layouts': [...], 'pdf': [...], 'dwg': path, 'errors': [...]}"""
+    import jarvis_acadpro as PR
+    out = {"layouts": [], "pdf": [], "dwg": None, "errors": []}
+    _setvars(doc, {"LWDISPLAY": 1, "PSLTSCALE": 0, "LTSCALE": 1.0, "MSLTSCALE": 0, "BACKGROUNDPLOT": 0,
+                   "LAYOUTCREATEVIEWPORT": 0})
+    _add_layer(doc, "A-ANNO-VPRT", 8, "Харах цонхны хүрээ (хэвлэгдэхгүй)")
+    try:
+        put(call(get(doc, "Layers"), "Item", "A-ANNO-VPRT"), "Plottable", False, quiet=True)
+    except AcadError:
+        pass
+    layouts = get(doc, "Layouts")
+    vx0, vy0, vx1, vy1 = PR.VIEW
+    for sh in res["sheets"]:
+        name = sh["name"]
+        try:
+            try:
+                lay = call(layouts, "Item", name)
+            except AcadError:
+                lay = call(layouts, "Add", name)
+            put_ref(doc, "ActiveLayout", lay)
+            wait_idle(app)
+            ps = get(doc, "PaperSpace")
+            # шинэ layout-д автоматаар үүссэн харах цонхыг устгана (хуудасны өөрийнхийг биш)
+            try:
+                for i in range(get(ps, "Count") - 1, -1, -1):
+                    ent = call(ps, "Item", i)
+                    if get(ent, "ObjectName") == "AcDbViewport" and i > 0:
+                        call(ent, "Delete")
+            except AcadError:
+                pass
+            for op in sh["paper"]:
+                _make(ps, op)
+            vp = call(ps, "AddPViewport", _p3(((vx0 + vx1) / 2, (vy0 + vy1) / 2)), vx1 - vx0, vy1 - vy0)
+            put(vp, "Layer", "A-ANNO-VPRT", quiet=True)
+            call(vp, "Display", True)
+            put(doc, "MSpace", True)
+            put_ref(doc, "ActivePViewport", vp)
+            call(app, "ZoomCenter", _p3(sh["center"]), (vy1 - vy0) * sh["sc"])
+            put(vp, "CustomScale", 1.0 / sh["sc"])
+            put(doc, "MSpace", False)
+            put(vp, "DisplayLocked", True, quiet=True)
+            # хэвлэх тохиргоо: DWG To PDF, A3, 1:1
+            put(lay, "ConfigName", "DWG To PDF.pc3", quiet=True)
+            try:
+                call(lay, "RefreshPlotDeviceInfo")
+            except AcadError:
+                pass
+            media = _pick_media(lay)
+            if media:
+                put(lay, "CanonicalMediaName", media, quiet=True)
+            put(lay, "PaperUnits", 1, quiet=True)       # мм
+            put(lay, "PlotRotation", 0, quiet=True)
+            put(lay, "PlotType", 5, quiet=True)         # acLayout
+            put(lay, "UseStandardScale", True, quiet=True)
+            put(lay, "StandardScale", 16, quiet=True)   # 1:1
+            call(app, "ZoomExtents")
+            out["layouts"].append(name)
+            if out_dir:
+                pdf = os.path.join(str(out_dir), re.sub(r"[^\w\-. ]", "_", name) + ".pdf")
+                try:
+                    call(get(doc, "Plot"), "PlotToFile", pdf)
+                    wait_idle(app, 60)
+                    out["pdf"].append(pdf)
+                except AcadError as e:
+                    out["errors"].append(f"{name} PDF: {e}")
+        except Exception as e:
+            out["errors"].append(f"{name}: {err_text(e) if not isinstance(e, AcadError) else e}")
+    if out_dir:
+        try:
+            dwg = os.path.join(str(out_dir), "plan.dwg")
+            call(doc, "SaveAs", dwg)
+            out["dwg"] = dwg
+        except AcadError as e:
+            out["errors"].append(f"DWG хадгалах: {e}")
+    return out
+
+
 def open_file(app, path):
     doc = call(get(app, "Documents"), "Open", str(path))
     wait_idle(app)

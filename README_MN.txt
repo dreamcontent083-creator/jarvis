@@ -1,10 +1,10 @@
-JARVIS AI - Ultimate Desktop v17.1 (Windows 10/11)
+JARVIS AI - Ultimate Desktop v17.2 (Windows 10/11)
 
 СУУЛГАХ (run_jarvis.bat дутуу сангуудыг өөрөө суулгадаг болсон):
 1. Python 3.9+ (3.11 эсвэл 3.12 хамгийн тохиромжтой) суулгасан байх. install.bat байгаа Python-ийг өөрөө олно.
 2. ZIP файлыг задлана (хуучин хувилбарын хавтсыг устгах эсвэл нэрийг нь өөрчлөх).
 3. install.bat дээр давхар дарна (шинэ сангууд нэмэгдсэн тул заавал дахин ажиллуулна).
-4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v17.1" гэж гарна.
+4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v17.2" гэж гарна.
 5. ⚙ Тохиргоо хэсэгт Gemini түлхүүрээ оруулна (монгол хэлэнд хамгийн сайн, үнэгүй):
    https://aistudio.google.com/apikey → Google бүртгэлээр нэвтрэх → "Create API key" → AIza... түлхүүрийг хуулна.
    NVIDIA түлхүүр (nvapi-...) нөөц болж ажиллана: Gemini хариулахгүй бол NVIDIA руу автоматаар шилжинэ.
@@ -153,8 +153,8 @@ WORD / EXCEL (Microsoft Office шаардлагатай):
 - Устгах функц зориудаар оруулаагүй.
 
 AutoCAD (v17.0, бүтэн AutoCAD 2022+; LT-г гаднаас удирдах боломжгүй):
-- "autocad deer 6x4 uruu zur" - шинэ зураг дээр ханатай, хаалга, цонх, хэмжээстэй өрөө (мм-ээр)
-- "autocad deer 2 untlagiin uruutei bair zur" - AI план гаргаж харуулна, зөвшөөрвөл AutoCAD-д зурна
+- "autocad deer 6x4 uruu zur" - мэргэжлийн план: 380 мм штрихтэй хана, тэнхлэг, 3 эгнээ хэмжээс, хүснэгт, A3 хуудас, штамп, PDF
+- "autocad deer 2 untlagiin uruutei bair zur" - AI план гаргаж A3 хуудсаар нь харуулна, зөвшөөрвөл AutoCAD-д зурж, PDF/DWG хадгалж, 9 шалгалт хийнэ
 - "autocad hemjees tav" - сонгосон шугам/полилинд, эсвэл зургийн нийт хэмжээнд хэмжээс тавина
 - "autocad deer buh hanig neg layer bolgo" - ханын нэртэй давхаргууд эсвэл сонгосон объектыг A-WALL руу
 - "dream layout-iig autocad-d nee" - сүүлийн DREAM layout-ын DXF-ийг AutoCAD-д нээнэ

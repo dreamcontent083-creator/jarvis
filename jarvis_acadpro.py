@@ -1,0 +1,942 @@
+"""JARVIS: мэргэжлийн түвшний архитектурын план (AutoCAD-д зурах үйлдлүүд).
+
+Бүх хэмжээ миллиметрээр. Тэмдэглэгээний хэмжээг (бичиг, хэмжээсийн зай, тэнхлэгийн дугуй) хуудасны мм-ээр
+тодорхойлж, масштабаар (1:50, 1:100, 1:200) үржүүлнэ.
+
+Үйлдлүүд (jarvis_acad.draw гүйцэтгэнэ):
+  ("pline", layer, pts, closed[, hatch])  hatch = (layer, pattern, scale)
+  ("line", layer, p1, p2)
+  ("arc", layer, center, r, a0, a1)
+  ("circle", layer, center, r)
+  ("ellipse", layer, center, major_vec, ratio)
+  ("text", layer, s, pt, h[, align])      align: "c" голлох, "l" зүүн
+  ("dim", layer, p1, p2, textpos)
+"""
+import math
+from datetime import date
+
+import jarvis_plan
+
+EXT_WALL = 380.0   # гадна тоосгон хана
+INT_WALL = 120.0   # дотор хаалт хана
+WIN_H = 1500       # цонхны өндөр (жагсаалтад)
+DOOR_H = 2100
+
+LAYERS = {  # нэр: (өнгө, шугамын зузаан 1/100 мм, шугамын төрөл, тайлбар)
+    "A-WALL-EXT": (7, 50, "Continuous", "Гадна хана"),
+    "A-WALL-INT": (7, 35, "Continuous", "Дотор хана"),
+    "A-WALL-HATCH": (8, 9, "Continuous", "Ханын штрих"),
+    "A-GRID": (1, 18, "CENTER", "Тэнхлэг"),
+    "A-GRID-IDEN": (1, 25, "Continuous", "Тэнхлэгийн дугаар"),
+    "A-DOOR": (30, 25, "Continuous", "Хаалга"),
+    "A-GLAZ": (4, 25, "Continuous", "Цонх"),
+    "A-FURN": (8, 13, "Continuous", "Тавилга"),
+    "A-FLOR-SANT": (8, 13, "Continuous", "Ариун цэврийн хэрэгсэл"),
+    "A-FLOR-STRS": (7, 25, "Continuous", "Шат"),
+    "A-ANNO-TEXT": (2, 25, "Continuous", "Өрөөний нэр, талбай"),
+    "A-ANNO-DIMS": (3, 18, "Continuous", "Хэмжээс"),
+    "A-ANNO-SYMB": (2, 25, "Continuous", "Түвшин, хойд зүг, тэмдэг"),
+    "A-ANNO-TABL": (7, 25, "Continuous", "Хүснэгт"),
+    "A-ANNO-TTLB": (7, 50, "Continuous", "Хүрээ, штамп"),
+}
+AXIS_LETTERS = "АБВГДЕЖИКЛМНПРСТУФ"   # Ё, З, Й, О, Х, Ц, Ч, Ш... -г тэнхлэгт хэрэглэдэггүй
+SCALES = (50, 100, 200)
+VIEW = (25.0, 65.0, 410.0, 287.0)       # A3 хуудсан дээрх харах цонх (мм)
+A3 = (420.0, 297.0)
+
+
+def _fold(s):
+    return s.lower().replace("ө", "о").replace("ү", "у").replace("ё", "е")
+
+
+def _rect(x0, y0, x1, y1):
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def _r(p):
+    return (round(p[0], 1), round(p[1], 1))
+
+
+class Builder:
+    def __init__(self, sc):
+        self.sc = sc
+        self.ops = []
+        self.boxes = []   # тавилгын хүрээ (бичиг давхцуулахгүйн тулд)
+        self.doorz = []   # хаалганы нээгдэх талбай (шалгалтад)
+        self.furn = []    # тавилгын хүрээ (шалгалтад)
+        self.chains = []  # (тал, эгнээ, [цэгүүд]) хэмжээсийн гинж (шалгалтад)
+
+    def h(self, mm):
+        """Хуудасны мм → загварын мм."""
+        return mm * self.sc
+
+    def pl(self, layer, pts, closed=True, hatch=None):
+        op = ("pline", layer, [_r(p) for p in pts], closed)
+        self.ops.append(op + (hatch,) if hatch else op)
+
+    def line(self, layer, a, b):
+        if layer == "A-GRID":  # штрих-цэгэн шугам: хуудсан дээр ~12 мм зураастай
+            self.ops.append(("line", layer, _r(a), _r(b), round(0.4 * self.sc, 2)))
+        else:
+            self.ops.append(("line", layer, _r(a), _r(b)))
+
+    def arc(self, layer, c, r, a0, a1):
+        self.ops.append(("arc", layer, _r(c), round(r, 1), a0, a1))
+
+    def circle(self, layer, c, r):
+        self.ops.append(("circle", layer, _r(c), round(r, 1)))
+
+    def ellipse(self, layer, c, major, ratio):
+        self.ops.append(("ellipse", layer, _r(c), _r(major), ratio))
+
+    def text(self, layer, s, p, hmm, align="c"):
+        self.ops.append(("text", layer, s, _r(p), round(self.h(hmm), 1), align))
+
+    def tag(self, s, p, hmm):
+        """Хаалга/цонхны тэмдэг: бусад бичиг түүн дээр давхцахгүйн тулд хүрээг нь тэмдэглэнэ."""
+        self.text("A-ANNO-TEXT", s, p, hmm)
+        w, h = self.h(len(s) * hmm * 0.65), self.h(hmm * 1.3)
+        self.boxes.append((p[0] - w / 2, p[1] - h / 2, p[0] + w / 2, p[1] + h / 2))
+
+    def dim(self, a, b, tp):
+        self.ops.append(("dim", "A-ANNO-DIMS", _r(a), _r(b), _r(tp), float(self.sc)))
+
+
+# ---------- Тавилгын сан (дотоод координат: ханын дагуу u ∈ [0,L], ханаас v ∈ [0,D]) ----------
+def _bed(L, D):
+    out = [("pl", _rect(0, 0, L, D))]
+    pw = (L - 150) / 2 if L > 1200 else L - 100
+    out.append(("pl", _rect(50, 60, 50 + pw, 480)))
+    if L > 1200:
+        out.append(("pl", _rect(L - 50 - pw, 60, L - 50, 480)))
+    out.append(("line", (0, 650), (L, 650)))
+    out.append(("line", (0, 650), (L * 0.3, 900)))
+    return out
+
+
+def _wardrobe(L, D):
+    return [("pl", _rect(0, 0, L, D)), ("line", (0, 0), (L, D)), ("line", (0, D - 40), (L, D - 40))]
+
+
+def _sofa_set(L, D):
+    out = [("pl", _rect(0, 0, L, 900)), ("pl", _rect(0, 0, L, 220)), ("pl", _rect(0, 220, 220, 900)),
+           ("pl", _rect(L - 220, 220, L, 900))]
+    n = 3
+    for k in range(1, n):
+        x = 220 + (L - 440) * k / n
+        out.append(("line", (x, 220), (x, 900)))
+    out.append(("pl", _rect(L / 2 - 600, 1300, L / 2 + 600, 1900)))
+    return out
+
+
+def _tv(L, D):
+    return [("pl", _rect(0, 0, L, D)), ("pl", _rect(L / 2 - 550, 120, L / 2 + 550, 180))]
+
+
+def _kitchen(L, D):
+    out = [("pl", _rect(0, 0, L, D))]
+    sx = L * 0.3
+    out.append(("pl", _rect(sx - 380, 80, sx + 380, 520)))
+    out.append(("circle", (sx, 300), 40))
+    if L >= 1800:
+        cx = L * 0.72
+        out.append(("pl", _rect(cx - 290, 10, cx + 290, 590)))
+        for dx, dy in ((-130, 160), (130, 160), (-130, 430), (130, 430)):
+            out.append(("circle", (cx + dx, dy), 90))
+    return out
+
+
+def _fridge(L, D):
+    return [("pl", _rect(0, 0, L, D)), ("line", (0, 0), (L, D)), ("line", (L, 0), (0, D))]
+
+
+def _toilet(L, D):
+    return [("pl", _rect(L / 2 - 200, 0, L / 2 + 200, 180)), ("ellipse", (L / 2, 180 + 250), (0, 250), 0.72)]
+
+
+def _basin(L, D):
+    return [("pl", _rect(0, 0, L, D)), ("ellipse", (L / 2, D / 2 + 20), (L * 0.36, 0), 0.65)]
+
+
+def _bath(L, D):
+    return [("pl", _rect(0, 0, L, D)), ("pl", _rect(70, 70, L - 70, D - 70)), ("circle", (L - 220, D / 2), 35)]
+
+
+def _shower(L, D):
+    return [("pl", _rect(0, 0, L, D)), ("line", (0, 0), (L, D)), ("line", (L, 0), (0, D)), ("circle", (L / 2, D / 2), 40)]
+
+
+def _desk(L, D):
+    return [("pl", _rect(0, 0, L, D)), ("pl", _rect(L / 2 - 250, D + 100, L / 2 + 250, D + 600))]
+
+
+def _car(L, D):
+    return [("pl", _rect(0, 0, L, D)), ("pl", _rect(300, 1300, L - 300, 2500)), ("pl", _rect(300, 3300, L - 300, 3900))]
+
+
+def _dining(L, D):
+    out = [("pl", _rect(450, 550, L - 450, D - 550))]
+    tw = L - 900
+    for k in range(3):
+        cx = 450 + tw * (k + 0.5) / 3
+        out.append(("pl", _rect(cx - 220, 50, cx + 220, 500)))
+        out.append(("pl", _rect(cx - 220, D - 500, cx + 220, D - 50)))
+    return out
+
+
+# (түлхүүр үгс, [(зүйл, урт, гүн, давхарга, хана руу наах эсэх)])
+FURNITURE = [
+    (("унтлаг", "untlag", "мастер"), [(_bed, 1600, 2000, "A-FURN", True), (_wardrobe, 1500, 600, "A-FURN", True)]),
+    (("хүүхд", "huuhd"), [(_bed, 900, 2000, "A-FURN", True), (_desk, 1200, 600, "A-FURN", True),
+                          (_wardrobe, 1000, 600, "A-FURN", True)]),
+    (("зочн", "zochn", "амрал", "гэр бүл"), [(_sofa_set, 2200, 1900, "A-FURN", True), (_tv, 1800, 450, "A-FURN", True)]),
+    (("гал тогоо", "gal togoo", "тогоо"), [(_kitchen, 2400, 600, "A-FURN", True), (_fridge, 700, 700, "A-FURN", True)]),
+    (("хоолн", "hooln"), [(_dining, 2400, 1900, "A-FURN", False)]),
+    (("угаалг", "ugaalg", "ариун цэвр", "бие засах", "санузел", "ванн"),
+     [(_toilet, 450, 700, "A-FLOR-SANT", True), (_basin, 600, 450, "A-FLOR-SANT", True),
+      (_bath, 1700, 750, "A-FLOR-SANT", True)]),
+    (("ажлын", "ajlin", "оффис", "кабинет"), [(_desk, 1400, 700, "A-FURN", True), (_wardrobe, 1200, 450, "A-FURN", True)]),
+    (("гараж", "garaj"), [(_car, 1900, 4600, "A-FURN", True)]),
+]
+SMALL_BATH = (_shower, 900, 900, "A-FLOR-SANT", True)
+
+
+def _furniture_for(name):
+    n = _fold(name)
+    for keys, items in FURNITURE:
+        if any(_fold(k) in n for k in keys):
+            return items
+    return []
+
+
+def _overlap(a, b, pad=0):
+    return not (a[2] + pad <= b[0] or b[2] + pad <= a[0] or a[3] + pad <= b[1] or b[3] + pad <= a[1])
+
+
+def _place_items(B, room_rect, items, blocked):
+    """Тавилгыг хананы дагуу, хаалганы нээгдэх талбайд давхцуулахгүй байрлуулна."""
+    x0, y0, x1, y1 = room_rect
+    rw, rd = x1 - x0, y1 - y0
+    placed = []
+    for idx, (fn, L, D, layer, wall) in enumerate(items):
+        if fn is _bath and min(rw, rd) < 1700 + 450:
+            fn, L, D, layer, wall = SMALL_BATH
+        done = False
+        sides = ("back", "left", "right", "front") if idx == 0 else ("left", "right", "back", "front")
+        if not wall:
+            sides = ("center",)
+        for side in sides:
+            along = rw if side in ("back", "front") else rd
+            if side == "center":
+                along = rw
+            if L > along - 100 or D > (rd if side in ("back", "front", "center") else rw) - 200:
+                continue
+            for frac in (0.5, 0.0, 1.0, 0.25, 0.75):
+                s = 50 + (along - 100 - L) * frac
+                if side == "back":
+                    T = lambda u, v, s=s: (x0 + s + L - u, y1 - v)
+                elif side == "front":
+                    T = lambda u, v, s=s: (x0 + s + u, y0 + v)
+                elif side == "left":
+                    T = lambda u, v, s=s: (x0 + v, y0 + s + u)
+                elif side == "right":
+                    T = lambda u, v, s=s: (x1 - v, y1 - s - u)
+                else:
+                    cx, cy = x0 + rw / 2 - L / 2, y0 + rd / 2 - D / 2
+                    if frac != 0.5:
+                        continue
+                    T = lambda u, v, cx=cx, cy=cy: (cx + u, cy + v)
+                corners = [T(0, 0), T(L, 0), T(L, D), T(0, D)]
+                box = (min(p[0] for p in corners), min(p[1] for p in corners),
+                       max(p[0] for p in corners), max(p[1] for p in corners))
+                if any(_overlap(box, b, 50) for b in blocked + placed):
+                    continue
+                for prim in fn(L, D):
+                    if prim[0] == "pl":
+                        B.pl(layer, [T(*p) for p in prim[1]])
+                    elif prim[0] == "line":
+                        B.line(layer, T(*prim[1]), T(*prim[2]))
+                    elif prim[0] == "circle":
+                        B.circle(layer, T(*prim[1]), prim[2])
+                    elif prim[0] == "ellipse":
+                        c = T(*prim[1])
+                        o = T(0, 0)
+                        m = T(*prim[2])
+                        B.ellipse(layer, c, (m[0] - o[0], m[1] - o[1]), prim[3])
+                placed.append(box)
+                done = True
+                break
+            if done:
+                break
+    B.boxes += placed
+    B.furn += placed
+    return placed
+
+
+def _stairs(B, rect, storey):
+    x0, y0, x1, y1 = rect
+    rw, rd = x1 - x0, y1 - y0
+    vertical = rd >= rw
+    run = 280.0
+    n = max(3, int(round(storey / 170.0)))
+    L = rd if vertical else rw
+    steps = min(n, int((L - 1000) / run))
+    if steps < 2:
+        return
+    B.pl("A-FLOR-STRS", _rect(x0 + 50, y0 + 50, x1 - 50, y1 - 50))
+    for k in range(steps + 1):
+        if vertical:
+            y = y0 + 300 + k * run
+            B.line("A-FLOR-STRS", (x0 + 50, y), (x1 - 50, y))
+        else:
+            x = x0 + 300 + k * run
+            B.line("A-FLOR-STRS", (x, y0 + 50), (x, y1 - 50))
+    if vertical:
+        cx = (x0 + x1) / 2
+        a, b = (cx, y0 + 300), (cx, y0 + 300 + steps * run)
+        B.line("A-FLOR-STRS", a, b)
+        B.pl("A-FLOR-STRS", [(cx - 100, b[1] - 250), b, (cx + 100, b[1] - 250)], closed=False)
+        B.boxes.append((x0, y0, x1, y0 + 300 + steps * run))
+    else:
+        cy = (y0 + y1) / 2
+        a, b = (x0 + 300, cy), (x0 + 300 + steps * run, cy)
+        B.line("A-FLOR-STRS", a, b)
+        B.pl("A-FLOR-STRS", [(b[0] - 250, cy - 100), b, (b[0] - 250, cy + 100)], closed=False)
+        B.boxes.append((x0, y0, x0 + 300 + steps * run, y1))
+
+
+# ---------- Төрлүүд (хаалга, цонх) ----------
+def opening_types(plan):
+    """Бүх давхрын цонх, хаалгыг өргөнөөр нь бүлэглэж тэмдэг өгнө: {('window', 1500): 'Ц-1', ...}"""
+    wins, doors = set(), set()
+    for lv in plan["levels"]:
+        for o in lv["openings"]:
+            (wins if o["type"] == "window" else doors).add(int(round(o["width"] * 1000)))
+        _, gaps = jarvis_plan.interior_walls(lv, plan["w"], plan["d"])
+        for g in gaps:
+            doors.add(int(round((g[3] - g[2]) * 1000)))
+    types = {}
+    for k, w in enumerate(sorted(wins, reverse=True)):
+        types[("window", w)] = f"Ц-{k + 1}"
+    for k, w in enumerate(sorted(doors, reverse=True)):
+        types[("door", w)] = f"Д-{k + 1}"
+    return types
+
+
+def net_rect(r, plan):
+    """Өрөөний цэвэр (хана хассан) тэгш өнцөгт, мм."""
+    W, D = plan["w"] * 1000, plan["d"] * 1000
+    x0, y0 = r["x"] * 1000, r["y"] * 1000
+    x1, y1 = x0 + r["w"] * 1000, y0 + r["d"] * 1000
+    e = 30
+
+    def cut(v, edge_lo, edge_hi, lo_side):
+        if lo_side:
+            return v + (EXT_WALL if v < e else INT_WALL / 2)
+        return v - (EXT_WALL if v > edge_hi - e else INT_WALL / 2)
+    return (cut(x0, 0, W, True), cut(y0, 0, D, True), cut(x1, 0, W, False), cut(y1, 0, D, False))
+
+
+# ---------- Нэг давхар ----------
+def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None):
+    B = Builder(sc)
+    lv = plan["levels"][li]
+    W, D, T, TI = plan["w"] * 1000, plan["d"] * 1000, EXT_WALL, INT_WALL
+    hatch_ext = ("A-WALL-HATCH", "ANSI31", 0.45 * sc)  # хуудсан дээр ~1.4 мм алхам
+    hatch_int = ("A-WALL-HATCH", "ANSI31", 0.3 * sc)
+
+    def P(x, y):
+        return (ox + x, oy + y)
+    door_zones = []
+    side_geo = {"front": ((0, 0), (1, 0), W, (0, 1)), "back": ((0, D), (1, 0), W, (0, -1)),
+                "left": ((0, 0), (0, 1), D, (1, 0)), "right": ((W, 0), (0, 1), D, (-1, 0))}
+    open_pts = {s: [] for s in side_geo}
+    # Гадна хана
+    for side, ((sx, sy), (dx, dy), length, (nx, ny)) in side_geo.items():
+        holes = sorted((o["pos"] * 1000, (o["pos"] + o["width"]) * 1000) for o in lv["openings"] if o["side"] == side)
+        a0, a1 = (T, length - T) if side in ("left", "right") else (0.0, length)
+        for a, b in jarvis_plan._subtract(a0, a1, holes):
+            p0, p1 = (sx + dx * a, sy + dy * a), (sx + dx * b, sy + dy * b)
+            B.pl("A-WALL-EXT", [P(*p0), P(*p1), P(p1[0] + nx * T, p1[1] + ny * T), P(p0[0] + nx * T, p0[1] + ny * T)],
+                 hatch=hatch_ext)
+        for o in lv["openings"]:
+            if o["side"] != side:
+                continue
+            a, b = o["pos"] * 1000, (o["pos"] + o["width"]) * 1000
+            open_pts[side] += [a, b]
+            p0, p1 = (sx + dx * a, sy + dy * a), (sx + dx * b, sy + dy * b)
+            mid = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
+            tag = types.get((o["type"], int(round(o["width"] * 1000))), "")
+            if o["type"] == "window":
+                for k in (0.0, 0.42, 0.58, 1.0):
+                    B.line("A-GLAZ", P(p0[0] + nx * T * k, p0[1] + ny * T * k), P(p1[0] + nx * T * k, p1[1] + ny * T * k))
+                # гадна тагт (подоконник) шугам
+                B.line("A-GLAZ", P(p0[0] - nx * 60 - dx * 60, p0[1] - ny * 60 - dy * 60),
+                       P(p1[0] - nx * 60 + dx * 60, p1[1] - ny * 60 + dy * 60))
+                B.tag(tag, P(mid[0] - nx * B.h(3.5), mid[1] - ny * B.h(3.5)), 2.5)
+                q0, q1 = P(p0[0] + nx * (T + 700), p0[1] + ny * (T + 700)), P(*p1)
+                door_zones.append((min(q0[0], q1[0]), min(q0[1], q1[1]), max(q0[0], q1[0]), max(q0[1], q1[1])))
+            else:
+                z = _door(B, P(*p0), (dx, dy), (nx, ny), b - a, T)
+                door_zones.append(z)
+                B.tag(tag, P(mid[0] - nx * B.h(3.5), mid[1] - ny * B.h(3.5)), 2.5)
+    # Дотор хана
+    walls, gaps = jarvis_plan.interior_walls(lv, plan["w"], plan["d"])
+    for o, c, a, b in walls:
+        c, a, b = c * 1000, a * 1000, b * 1000
+        a, b = max(a, T), min(b, (W if o == "h" else D) - T)
+        holes = [(ga * 1000, gb * 1000) for go, gc, ga, gb in gaps if go == o and abs(gc * 1000 - c) < 20]
+        for pa, pb in jarvis_plan._subtract(a, b, holes):
+            r = _rect(pa, c - TI / 2, pb, c + TI / 2) if o == "h" else _rect(c - TI / 2, pa, c + TI / 2, pb)
+            B.pl("A-WALL-INT", [P(*p) for p in r], hatch=hatch_int)
+    for o, c, a, b in gaps:
+        c, a, b = c * 1000, a * 1000, b * 1000
+        tag = types.get(("door", int(round(b - a))), "")
+        if o == "h":
+            z = _door(B, P(a, c - TI / 2), (1, 0), (0, 1), b - a, TI)
+            B.tag(tag, P((a + b) / 2, c - TI / 2 - B.h(2.5)), 2.0)
+        else:
+            z = _door(B, P(c - TI / 2, a), (0, 1), (1, 0), b - a, TI)
+            B.tag(tag, P(c - TI / 2 - B.h(3), (a + b) / 2), 2.0)
+        door_zones.append(z)
+    # Өрөө: тавилга, нэр, талбай
+    rooms = []
+    for n, r in enumerate(lv["rooms"]):
+        nx0, ny0, nx1, ny1 = net_rect(r, plan)
+        area = max(0.0, (nx1 - nx0) * (ny1 - ny0) / 1e6)
+        num = f"{li + 1}.{n + 1:02d}" if len(plan["levels"]) > 1 else f"{n + 1}"
+        rooms.append((num, r["name"], area))
+        rect = (ox + nx0, oy + ny0, ox + nx1, oy + ny1)
+        if "шат" in _fold(r["name"]) or "shat" in _fold(r["name"]):
+            _stairs(B, rect, plan["storey"] * 1000)
+        else:
+            _place_items(B, rect, _furniture_for(r["name"]), door_zones)
+        _room_label(B, rect, num, r["name"], area, door_zones)
+    # Тэнхлэг
+    xs = _axes([T / 2, W - T / 2] + [c * 1000 for o, c, a, b in walls if o == "v" and (b - a) * 1000 > D * 0.3])
+    ys = _axes([T / 2, D - T / 2] + [c * 1000 for o, c, a, b in walls if o == "h" and (b - a) * 1000 > W * 0.3])
+    ext = B.h(36)
+    for k, x in enumerate(xs):
+        B.line("A-GRID", P(x, -ext + B.h(4)), P(x, D + ext - B.h(4)))
+        for y in (-ext, D + ext):
+            _bubble(B, P(x, y), str(k + 1))
+    for k, y in enumerate(ys):
+        B.line("A-GRID", P(-ext + B.h(4), y), P(W + ext - B.h(4), y))
+        for x in (-ext, W + ext):
+            _bubble(B, P(x, y), AXIS_LETTERS[k % len(AXIS_LETTERS)])
+    # Хэмжээс: 3 эгнээ (нүх, тэнхлэг, нийт) 4 талд
+    for side in ("front", "back", "left", "right"):
+        horiz = side in ("front", "back")
+        length = W if horiz else D
+        base = 0 if side in ("front", "left") else (D if side == "back" else W)
+        sign = -1 if side in ("front", "left") else 1
+        row1 = sorted({0.0, length} | set(open_pts[side]))
+        axes = xs if horiz else ys
+        rows = [row1, axes] + ([[axes[0], axes[-1]]] if len(axes) > 2 else [])
+        B.chains.append((side, length, rows))
+        for k, pts in enumerate(rows):
+            off = base + sign * B.h(11 + 7 * k)
+            for a, b in zip(pts, pts[1:]):
+                if b - a < 10:
+                    continue
+                if horiz:
+                    B.dim(P(a, base), P(b, base), P((a + b) / 2, off))
+                else:
+                    B.dim(P(base, a), P(base, b), P(off, (a + b) / 2))
+    # Түвшний тэмдэг, хойд зүг, гарчиг
+    lvl = li * plan["storey"]
+    spots = []
+    for r in sorted(lv["rooms"], key=lambda r: -r["w"] * r["d"]):
+        rx0, ry0, rx1, ry1 = net_rect(r, plan)
+        spots += [(rx0 + B.h(3), ry0 + B.h(3)), (rx1 - B.h(17), ry0 + B.h(3)), (rx0 + B.h(3), ry1 - B.h(8)),
+                  (rx1 - B.h(17), ry1 - B.h(8))]
+    spot = spots[0]
+    for x, y in spots:
+        box = (ox + x - B.h(2), oy + y, ox + x + B.h(14), oy + y + B.h(5))
+        if not any(_overlap(box, b) for b in B.boxes + door_zones):
+            spot = (x, y)
+            break
+    _level(B, P(*spot), "±0.000" if lvl == 0 else f"+{lvl:.3f}")
+    B.boxes.append((ox + spot[0], oy + spot[1], ox + spot[0] + B.h(14), oy + spot[1] + B.h(5)))
+    _north(B, P(W + B.h(56), D + B.h(24)))
+    name = title or (f"{li + 1}-р давхрын план" if len(plan["levels"]) > 1 else "План")
+    tp = P(W / 2, -B.h(52))
+    B.text("A-ANNO-TEXT", f"{name}  М 1:{sc}", tp, 5.0)
+    B.line("A-ANNO-TEXT", (tp[0] - B.h(40), tp[1] - B.h(4)), (tp[0] + B.h(40), tp[1] - B.h(4)))
+    # Хүснэгтүүд баруун талд
+    tx = ox + W + B.h(48)
+    ty = oy + D + B.h(5)
+    ty = _table(B, tx, ty, "Өрөөний экспликаци", [("№", 12), ("Өрөөний нэр", 48), ("Талбай, м²", 22)],
+                [(n, nm, f"{a:.1f}") for n, nm, a in rooms] + [("", "Нийт", f"{sum(a for _, _, a in rooms):.1f}")])
+    counts = {}
+    for o in lv["openings"]:
+        key = (o["type"], int(round(o["width"] * 1000)))
+        counts[key] = counts.get(key, 0) + 1
+    for g in gaps:
+        key = ("door", int(round((g[3] - g[2]) * 1000)))
+        counts[key] = counts.get(key, 0) + 1
+    rows = []
+    for key, tag in sorted(types.items(), key=lambda kv: kv[1]):
+        if key in counts:
+            hgt = WIN_H if key[0] == "window" else DOOR_H
+            rows.append((tag, "Цонх" if key[0] == "window" else "Хаалга", f"{key[1]}x{hgt}", str(counts[key])))
+    _table(B, tx, ty - B.h(10), "Цонх, хаалганы жагсаалт",
+           [("Тэмдэг", 16), ("Төрөл", 22), ("Хэмжээ, мм", 28), ("Тоо", 16)], rows)
+    return B, rooms
+
+
+def _door(B, p0, along, normal, width, t):
+    ax, ay = along
+    nx, ny = normal
+    hinge = (p0[0] + nx * t, p0[1] + ny * t)
+    tip = (hinge[0] + nx * width, hinge[1] + ny * width)
+    a_open, a_closed = math.atan2(ny, nx), math.atan2(ay, ax)
+    a0, a1 = sorted((a_open, a_closed))
+    if a1 - a0 > math.pi:
+        a0, a1 = a1, a0 + 2 * math.pi
+    B.pl("A-DOOR", [hinge, tip, (tip[0] + ax * 40, tip[1] + ay * 40), (hinge[0] + ax * 40, hinge[1] + ay * 40)])
+    B.arc("A-DOOR", hinge, width, a0, a1)
+    far = (hinge[0] + ax * width + nx * width, hinge[1] + ay * width + ny * width)
+    B.doorz.append((min(p0[0], far[0]), min(p0[1], far[1]), max(p0[0], far[0]), max(p0[1], far[1])))
+    return (min(p0[0], far[0]), min(p0[1], far[1]), max(p0[0], far[0]), max(p0[1], far[1]))
+
+
+def _axes(vals):
+    out = []
+    for v in sorted(vals):
+        if not out or v - out[-1] > 300:
+            out.append(v)
+    return out
+
+
+def _bubble(B, c, label):
+    B.circle("A-GRID-IDEN", c, B.h(4))
+    B.text("A-GRID-IDEN", label, c, 3.5)
+
+
+def _room_label(B, rect, num, name, area, avoid=()):
+    x0, y0, x1, y1 = rect
+    label = f"{num}. {name}"
+    th = 2.5
+    while th > 1.8 and B.h(len(label) * th * 0.62) > (x1 - x0) - 100:
+        th -= 0.25
+    w = B.h(len(label) * th * 0.62)
+    hh = B.h(9)
+    cands = [((x0 + x1) / 2, (y0 + y1) / 2)]
+    for fx in (0.5, 0.3, 0.7):
+        for fy in (0.5, 0.3, 0.7, 0.2, 0.8):
+            cands.append((x0 + (x1 - x0) * fx, y0 + (y1 - y0) * fy))
+    pos = cands[0]
+    for c in cands:
+        box = (c[0] - w / 2, c[1] - hh / 2, c[0] + w / 2, c[1] + hh / 2)
+        if not any(_overlap(box, b) for b in list(B.boxes) + list(avoid)):
+            pos = c
+            break
+    cx, cy = pos
+    B.boxes.append((cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2))
+    B.text("A-ANNO-TEXT", label, (cx, cy + B.h(2)), th)
+    B.text("A-ANNO-TEXT", f"{area:.1f}", (cx, cy - B.h(2.5)), 2.5)
+    B.line("A-ANNO-TEXT", (cx - B.h(4), cy - B.h(4.6)), (cx + B.h(4), cy - B.h(4.6)))
+
+
+def _level(B, p, label):
+    x, y = p
+    s = B.h(2.5)
+    B.pl("A-ANNO-SYMB", [(x, y), (x - s / 2, y + s * 0.87), (x + s / 2, y + s * 0.87)])
+    B.line("A-ANNO-SYMB", (x - s / 2, y + s * 0.87), (x + B.h(13), y + s * 0.87))
+    B.text("A-ANNO-SYMB", label, (x + B.h(6.5), y + s * 0.87 + B.h(2)), 2.5)
+
+
+def _north(B, c):
+    r = B.h(6)
+    x, y = c
+    B.circle("A-ANNO-SYMB", c, r)
+    B.pl("A-ANNO-SYMB", [(x, y + r), (x - r * 0.35, y - r * 0.7), (x, y - r * 0.35)], hatch=("A-ANNO-SYMB", "SOLID", 1))
+    B.pl("A-ANNO-SYMB", [(x, y + r), (x + r * 0.35, y - r * 0.7), (x, y - r * 0.35)])
+    B.text("A-ANNO-SYMB", "Х", (x, y + r + B.h(3)), 3.5)
+
+
+def _table(B, x, y, title, cols, rows):
+    """Дээд зүүн булангаас (x, y) доош хүснэгт. Доод ирмэгийн y-г буцаана."""
+    rh = B.h(7)
+    widths = [B.h(w) for _, w in cols]
+    total = sum(widths)
+    B.text("A-ANNO-TABL", title, (x + total / 2, y + B.h(4)), 3.5)
+    n = len(rows) + 1
+    bottom = y - n * rh
+    B.pl("A-ANNO-TABL", _rect(x, bottom, x + total, y))
+    for k in range(1, n):
+        B.line("A-ANNO-TABL", (x, y - k * rh), (x + total, y - k * rh))
+    cx = x
+    for wdt in widths[:-1]:
+        cx += wdt
+        B.line("A-ANNO-TABL", (cx, bottom), (cx, y))
+    for r, row in enumerate([tuple(c for c, _ in cols)] + list(rows)):
+        cx = x
+        for k, cell in enumerate(row):
+            yy = y - (r + 0.5) * rh
+            if k == 1 and r > 0 and len(cols) == 3:
+                B.text("A-ANNO-TABL", str(cell), (cx + B.h(2), yy), 2.5, align="l")
+            else:
+                B.text("A-ANNO-TABL", str(cell), (cx + widths[k] / 2, yy), 2.5)
+            cx += widths[k]
+    return bottom
+
+
+def _bbox(ops):
+    xs, ys = [], []
+    for o in ops:
+        if o[0] in ("pline",):
+            xs += [p[0] for p in o[2]]
+            ys += [p[1] for p in o[2]]
+        elif o[0] in ("line",):
+            xs += [o[2][0], o[3][0]]
+            ys += [o[2][1], o[3][1]]
+        elif o[0] in ("circle", "arc"):
+            xs += [o[2][0] - o[3], o[2][0] + o[3]]
+            ys += [o[2][1] - o[3], o[2][1] + o[3]]
+        elif o[0] == "text":
+            w = len(o[2]) * o[4] * 0.6
+            xs += [o[3][0] - (0 if o[5] == "l" else w / 2), o[3][0] + w]
+            ys += [o[3][1] - o[4], o[3][1] + o[4]]
+        elif o[0] == "dim":
+            xs += [o[4][0]]
+            ys += [o[4][1]]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+# ---------- Хуудас (A3) ----------
+def title_block(info):
+    """A3 хэвтээ хуудасны хүрээ ба штамп (хуудасны мм). Ерөнхий хэлбэр, MNS-ийн яг маягт гэж үзэхгүй."""
+    ops = []
+    W, H = A3
+
+    def pl(pts, layer="A-ANNO-TTLB"):
+        ops.append(("pline", layer, pts, True))
+
+    def ln(a, b):
+        ops.append(("line", "A-ANNO-TTLB", a, b))
+
+    def tx(s, p, h, align="c"):
+        ops.append(("text", "A-ANNO-TTLB", s, p, h, align))
+    pl(_rect(0, 0, W, H))
+    pl(_rect(20, 5, W - 5, H - 5))
+    x0, y0, x1, y1 = W - 5 - 185, 5, W - 5, 60
+    pl(_rect(x0, y0, x1, y1))
+    # зүүн хэсэг: гарын үсэг
+    lx = x0 + 65
+    ln((lx, y0), (lx, y1))
+    for k in range(1, 5):
+        ln((x0, y0 + k * 11), (lx, y0 + k * 11))
+    ln((x0 + 22, y0), (x0 + 22, y1))
+    ln((x0 + 50, y0), (x0 + 50, y1))
+    for k, (role, who) in enumerate([("Зурсан", info.get("author", "JARVIS")), ("Шалгасан", ""), ("Т.хяналт", ""),
+                                     ("Батласан", ""), ("Огноо", info.get("date", ""))][::-1]):
+        tx(role, (x0 + 2, y0 + 5.5 + k * 11), 2.5, "l")
+        tx(who, (x0 + 23, y0 + 5.5 + k * 11), 2.5, "l")
+    # баруун хэсэг
+    ln((lx, y0 + 40), (x1, y0 + 40))
+    ln((lx, y0 + 15), (x1, y0 + 15))
+    tx(info.get("project", ""), ((lx + x1) / 2, y0 + 47.5), 5)
+    cx = x1 - 50
+    ln((cx, y0 + 15), (cx, y0 + 40))
+    tx(info.get("sheet_title", ""), ((lx + cx) / 2, y0 + 27.5), 3.5)
+    for k, (lab, val) in enumerate([("Үе шат", info.get("stage", "Эскиз")), ("Масштаб", info.get("scale", "")),
+                                    ("Хуудас", info.get("sheet", ""))]):
+        yy = y0 + 40 - (k + 1) * 25 / 3
+        if k:
+            ln((cx, yy + 25 / 3), (x1, yy + 25 / 3))
+        tx(lab, (cx + 2, yy + 25 / 6), 2.5, "l")
+        tx(val, (cx + 37, yy + 25 / 6), 3)
+    ln((cx + 25, y0 + 15), (cx + 25, y0 + 40))
+    tx(info.get("org", ""), ((lx + x1) / 2, y0 + 7.5), 3.5)
+    return ops
+
+
+def build(plan, project="Орон сууцны байшин", sc=None, author="JARVIS"):
+    """Бүх давхрын загварын үйлдэл, хуудаснууд. {'model', 'sheets':[{'name','center','sc','paper'}], 'sc'}"""
+    types = opening_types(plan)
+    vw, vh = VIEW[2] - VIEW[0] - 10, VIEW[3] - VIEW[1] - 10
+    for s in ([sc] if sc else SCALES):
+        floors, ok = [], True
+        ox = 0.0
+        for i in range(len(plan["levels"])):
+            B, rooms = floor_ops(plan, i, s, types, ox=ox)
+            bb = _bbox(B.ops)
+            floors.append((B, rooms, bb))
+            if (bb[2] - bb[0]) / s > vw or (bb[3] - bb[1]) / s > vh:
+                ok = False
+            ox = bb[2] + 15000 + (ox - bb[0])  # дараагийн давхрын хүрээ 15 м зайтай эхэлнэ
+        if ok or s == SCALES[-1] or sc:
+            break
+    model, sheets = [], []
+    n = len(floors)
+    for i, (B, rooms, bb) in enumerate(floors):
+        model += B.ops
+        name = f"{i + 1}-р давхрын план" if n > 1 else "План"
+        info = {"project": project, "sheet_title": name, "scale": f"1:{s}", "sheet": f"{i + 1}/{n}",
+                "date": date.today().strftime("%Y.%m.%d"), "author": author}
+        sheets.append({"name": f"{i + 1:02d} {name}"[:30], "center": ((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2),
+                       "sc": s, "paper": title_block(info), "bbox": bb})
+    return {"model": model, "sheets": sheets, "sc": s, "types": types,
+            "checks": checks(plan, [(B, rooms) for B, rooms, _ in floors])}
+
+
+def describe(res):
+    n = {}
+    for o in res["model"]:
+        n[o[0]] = n.get(o[0], 0) + 1
+    return (f"{len(res['sheets'])} хуудас, масштаб 1:{res['sc']}, {n.get('dim', 0)} хэмжээс, "
+            f"{len(res['types'])} төрлийн хаалга/цонх")
+
+
+# ---------- Автомат шалгалт ----------
+HABITABLE = ("зочн", "унтлаг", "хүүхд", "гал тогоо", "ажлын", "хоолн", "zochn", "untlag", "huuhd", "gal togoo")
+MIN_AREA = (("унтлаг", 9.0), ("хүүхд", 8.0), ("зочн", 14.0), ("гал тогоо", 6.0), ("угаалг", 2.5), ("ариун цэвр", 1.2))
+
+
+def checks(plan, floors):
+    """Зурсны дараах шалгалт. floors = [(Builder, rooms)]. [(status, нэр, тайлбар)] status: pass/warn/fail."""
+    out = []
+
+    def add(ok, name, detail, warn=False):
+        out.append(("pass" if ok else ("warn" if warn else "fail"), name, detail))
+    # 1. Өрөөнүүд талбайг бүрэн, давхцалгүй дүүргэсэн эсэх
+    probs = []
+    for i, lv in enumerate(plan["levels"]):
+        rs = lv["rooms"]
+        total = sum(r["w"] * r["d"] for r in rs)
+        over = 0.0
+        for k, r1 in enumerate(rs):
+            for r2 in rs[k + 1:]:
+                ox_ = min(r1["x"] + r1["w"], r2["x"] + r2["w"]) - max(r1["x"], r2["x"])
+                oy_ = min(r1["y"] + r1["d"], r2["y"] + r2["d"]) - max(r1["y"], r2["y"])
+                if ox_ > 0 and oy_ > 0:
+                    over += ox_ * oy_
+        gap = plan["w"] * plan["d"] - (total - over)
+        if over > 0.05:
+            probs.append(f"{i + 1}-р давхарт өрөөнүүд {over:.1f} м² давхцсан")
+        if gap > 0.05:
+            probs.append(f"{i + 1}-р давхарт {gap:.1f} м² өрөөгүй хэсэг")
+    add(not probs, "Өрөөнүүд талбайг бүрэн дүүргэсэн, давхцалгүй", "; ".join(probs[:3]) or "зөрүүгүй")
+    # 2. Хэмжээсийн гинж нийлбэрээрээ тохирох
+    bad = []
+    for i, (B, _) in enumerate(floors):
+        for side, length, rows in B.chains:
+            total = sum(b - a for a, b in zip(rows[0], rows[0][1:]))
+            if abs(total - length) > 1:
+                bad.append(f"{i + 1}-р давхар {side}: {total:.0f} ≠ {length:.0f}")
+            ax = sum(b - a for a, b in zip(rows[1], rows[1][1:]))
+            if abs(ax - (rows[-1][-1] - rows[-1][0])) > 1:
+                bad.append(f"{i + 1}-р давхар {side} тэнхлэг")
+    add(not bad, "Хэмжээсийн гинж нийт хэмжээтэй тэнцүү", "; ".join(bad[:3]) or "бүх тал тохирсон")
+    # 3. Хаалганы нээгдэх талбай хоорондоо болон тавилгатай давхцахгүй
+    hits = 0
+    for B, _ in floors:
+        dz = B.doorz
+        for k, a in enumerate(dz):
+            for b in dz[k + 1:]:
+                if _overlap((a[0] + 30, a[1] + 30, a[2] - 30, a[3] - 30), b):
+                    hits += 1
+            for f in B.furn:
+                if _overlap((a[0] + 30, a[1] + 30, a[2] - 30, a[3] - 30), f):
+                    hits += 1
+    add(hits == 0, "Хаалга нээгдэхэд саадгүй", f"{hits} газар мөргөлдөж байна" if hits else "мөргөлдөөн алга", warn=True)
+    # 4. Нүхнүүд (цонх, хаалга) хоорондоо давхцахгүй, булангаас хол
+    bad = []
+    for i, lv in enumerate(plan["levels"]):
+        for side in jarvis_plan.SIDES:
+            ops = sorted((o["pos"], o["pos"] + o["width"]) for o in lv["openings"] if o["side"] == side)
+            length = plan["w"] if side in ("front", "back") else plan["d"]
+            for (a0, a1), (b0, b1) in zip(ops, ops[1:]):
+                if b0 < a1 + 0.3:
+                    bad.append(f"{i + 1}-р давхар {side}: нүхнүүд хэт ойр")
+            for a0, a1 in ops:
+                if a0 < EXT_WALL / 1000 + 0.1 or a1 > length - EXT_WALL / 1000 - 0.1:
+                    bad.append(f"{i + 1}-р давхар {side}: булангийн ханатай давхцсан")
+    add(not bad, "Цонх, хаалга давхцалгүй, булангаас зайтай", "; ".join(bad[:3]) or "зөв", warn=True)
+    # 5. Амьдрах өрөө бүр цонхтой
+    bad = []
+    for i, lv in enumerate(plan["levels"]):
+        for r in lv["rooms"]:
+            if not any(_fold(h) in _fold(r["name"]) for h in HABITABLE):
+                continue
+            lit = False
+            for o in lv["openings"]:
+                if o["type"] != "window":
+                    continue
+                a, b = o["pos"], o["pos"] + o["width"]
+                if o["side"] == "front" and r["y"] < 0.01 and a < r["x"] + r["w"] and b > r["x"]:
+                    lit = True
+                if o["side"] == "back" and r["y"] + r["d"] > plan["d"] - 0.01 and a < r["x"] + r["w"] and b > r["x"]:
+                    lit = True
+                if o["side"] == "left" and r["x"] < 0.01 and a < r["y"] + r["d"] and b > r["y"]:
+                    lit = True
+                if o["side"] == "right" and r["x"] + r["w"] > plan["w"] - 0.01 and a < r["y"] + r["d"] and b > r["y"]:
+                    lit = True
+            if not lit:
+                bad.append(f"{r['name']} ({i + 1}-р давхар)")
+    add(not bad, "Амьдрах өрөө бүр цонхтой", ", ".join(bad[:4]) + " цонхгүй" if bad else "бүгд цонхтой")
+    # 6. Өрөөний хамгийн бага талбай
+    bad = []
+    for B, rooms in floors:
+        for num, name, area in rooms:
+            for key, need in MIN_AREA:
+                if _fold(key) in _fold(name) and area < need:
+                    bad.append(f"{num} {name} {area:.1f} м² (< {need:g})")
+    add(not bad, "Өрөөний талбай хангалттай", "; ".join(bad[:3]) or "бүгд хангалттай", warn=True)
+    # 7. Гадна орох хаалга
+    has_door = any(o["type"] == "door" for o in plan["levels"][0]["openings"])
+    add(has_door, "1-р давхарт гадна орох хаалга бий", "бий" if has_door else "алга")
+    # 8. Шат давхар бүрт ижил байрлалтай
+    if len(plan["levels"]) > 1:
+        pos = []
+        for lv in plan["levels"]:
+            st = [(r["x"], r["y"], r["w"], r["d"]) for r in lv["rooms"] if "шат" in _fold(r["name"])]
+            pos.append(st[0] if st else None)
+        same = all(p is not None and all(abs(a - b) < 0.05 for a, b in zip(p, pos[0])) for p in pos)
+        add(same, "Шат давхар бүрт нэг байрлалд", "тохирсон" if same else "давхруудын шат зөрсөн")
+    # 9. Өрөөний талбайн нийлбэр зөв (цэвэр ≤ нийт)
+    for i, (B, rooms) in enumerate(floors):
+        net = sum(a for _, _, a in rooms)
+        gross = plan["w"] * plan["d"]
+        add(0 < net < gross, f"{i + 1}-р давхрын талбайн нийлбэр", f"цэвэр {net:.1f} м², барилгын {gross:.1f} м²")
+    return out
+
+
+def checks_text(res):
+    mark = {"pass": "✅", "warn": "⚠️", "fail": "❌"}
+    return "\n".join(f"{mark[s]} {n}: {d}" for s, n, d in res)
+
+
+# ---------- Урьдчилсан зураг (PNG, AutoCAD-гүйгээр) ----------
+_COLORS = {"A-WALL-HATCH": (110, 110, 110), "A-GRID": (190, 40, 40), "A-GRID-IDEN": (190, 40, 40), "A-DOOR": (200, 110, 0),
+           "A-GLAZ": (0, 120, 200), "A-FURN": (130, 130, 130), "A-FLOR-SANT": (130, 130, 130), "A-ANNO-DIMS": (0, 130, 60)}
+
+
+def _font(size):
+    from PIL import ImageFont
+    for f in ("arial.ttf", "C:/Windows/Fonts/arial.ttf", "DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
+        try:
+            return ImageFont.truetype(f, max(6, int(size)))
+        except Exception:
+            continue
+    return ImageFont.load_default()
+
+
+def preview(res, path, px=4):
+    """Бүх хуудсыг (A3) нэг PNG болгож зурна. AutoCAD-д зурахаас өмнө харуулахад."""
+    from PIL import Image, ImageDraw
+    W, H = A3
+    pages = []
+    for sh in res["sheets"]:
+        im = Image.new("RGB", (int(W * px), int(H * px)), "white")
+        d = ImageDraw.Draw(im)
+        sc = sh["sc"]
+        vx, vy = (VIEW[0] + VIEW[2]) / 2, (VIEW[1] + VIEW[3]) / 2
+        cx, cy = sh["center"]
+
+        def Tm(p):
+            return (((p[0] - cx) / sc + vx) * px, (H - ((p[1] - cy) / sc + vy)) * px)
+
+        def Tp(p):
+            return (p[0] * px, (H - p[1]) * px)
+
+        def lw(layer):
+            return max(1, int(LAYERS.get(layer, (0, 25))[1] / 100 * px * 1.3))
+
+        def paint(ops, T, scale):
+            for o in ops:
+                if o[0] == "pline" and len(o) > 4 and o[4]:
+                    pts = [T(p) for p in o[2]]
+                    if o[4][1] == "SOLID":
+                        d.polygon(pts, fill=(0, 0, 0))
+                        continue
+                    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+                    x0, x1, y0, y1 = int(min(xs)), int(max(xs)) + 1, int(min(ys)), int(max(ys)) + 1
+                    if x1 - x0 < 1 or y1 - y0 < 1:
+                        continue
+                    tile = Image.new("RGB", (x1 - x0, y1 - y0), "white")
+                    td = ImageDraw.Draw(tile)
+                    step = max(3, int(px * 0.9))
+                    for k in range(-(y1 - y0), x1 - x0 + step, step):
+                        td.line([(k, y1 - y0), (k + (y1 - y0), 0)], fill=(110, 110, 110), width=1)
+                    mask = Image.new("L", tile.size, 0)
+                    ImageDraw.Draw(mask).polygon([(p[0] - x0, p[1] - y0) for p in pts], fill=255)
+                    im.paste(tile, (x0, y0), mask)
+            for o in ops:
+                c = _COLORS.get(o[1], (0, 0, 0))
+                w = lw(o[1])
+                if o[0] == "pline":
+                    pts = [T(p) for p in o[2]]
+                    d.line(pts + ([pts[0]] if o[3] else []), fill=c, width=w)
+                elif o[0] == "line":
+                    a, b = T(o[2]), T(o[3])
+                    if o[1] == "A-GRID":
+                        L = math.dist(a, b)
+                        n = int(L / (px * 16)) + 1
+                        for k in range(n):
+                            for t0, t1 in ((0, 0.75), (0.84, 0.9)):
+                                u0, u1 = (k + t0) / n, (k + t1) / n
+                                d.line([(a[0] + (b[0] - a[0]) * u0, a[1] + (b[1] - a[1]) * u0),
+                                        (a[0] + (b[0] - a[0]) * u1, a[1] + (b[1] - a[1]) * u1)], fill=c, width=w)
+                    else:
+                        d.line([a, b], fill=c, width=w)
+                elif o[0] in ("arc", "circle"):
+                    ctr, r = o[2], o[3]
+                    a0, a1 = (o[4], o[5]) if o[0] == "arc" else (0, 2 * math.pi)
+                    if a1 < a0:
+                        a1 += 2 * math.pi
+                    d.line([T((ctr[0] + r * math.cos(a0 + (a1 - a0) * k / 40), ctr[1] + r * math.sin(a0 + (a1 - a0) * k / 40)))
+                            for k in range(41)], fill=c, width=w)
+                elif o[0] == "ellipse":
+                    ctr, mj, ra = o[2], o[3], o[4]
+                    L, ang = math.hypot(*mj), math.atan2(mj[1], mj[0])
+                    pts = []
+                    for k in range(41):
+                        t = 2 * math.pi * k / 40
+                        x, y = L * math.cos(t), L * ra * math.sin(t)
+                        pts.append(T((ctr[0] + x * math.cos(ang) - y * math.sin(ang), ctr[1] + x * math.sin(ang) + y * math.cos(ang))))
+                    d.line(pts, fill=c, width=w)
+                elif o[0] == "text":
+                    d.text(T(o[3]), o[2], fill=c, font=_font(o[4] / scale * px * 1.25),
+                           anchor="lm" if (len(o) > 5 and o[5] == "l") else "mm")
+                elif o[0] == "dim":
+                    p1, p2, tp = o[2], o[3], o[4]
+                    horiz = abs(p1[1] - p2[1]) < 1
+                    q1, q2 = ((p1[0], tp[1]), (p2[0], tp[1])) if horiz else ((tp[0], p1[1]), (tp[0], p2[1]))
+                    for p, q in ((p1, q1), (p2, q2)):
+                        s_ = 1 if (q[1] - p[1] if horiz else q[0] - p[0]) > 0 else -1
+                        g = 2 * scale
+                        if horiz:
+                            d.line([T((p[0], p[1] + s_ * g)), T((q[0], q[1] + s_ * g))], fill=c, width=1)
+                        else:
+                            d.line([T((p[0] + s_ * g, p[1])), T((q[0] + s_ * g, q[1]))], fill=c, width=1)
+                    d.line([T(q1), T(q2)], fill=c, width=1)
+                    tk = 1.2 * scale
+                    for q in (q1, q2):
+                        d.line([T((q[0] - tk, q[1] - tk)), T((q[0] + tk, q[1] + tk))], fill=c, width=max(1, int(px * 0.5)))
+                    f = _font(2.5 * px * 1.25)
+                    label = f"{math.dist(p1, p2):.0f}"
+                    if horiz:
+                        d.text(T(((q1[0] + q2[0]) / 2, q1[1] + 1.6 * scale)), label, fill=c, font=f, anchor="mm")
+                    else:
+                        t = Image.new("RGBA", (int(px * 20), int(px * 5)), (0, 0, 0, 0))
+                        ImageDraw.Draw(t).text((t.width / 2, t.height / 2), label, fill=c, font=f, anchor="mm")
+                        t = t.rotate(90, expand=True)
+                        pp = T((q1[0] - 1.6 * scale, (q1[1] + q2[1]) / 2))
+                        im.paste(t, (int(pp[0] - t.width / 2), int(pp[1] - t.height / 2)), t)
+        paint(res["model"], Tm, sc)
+        a, b = Tp((VIEW[0], VIEW[3])), Tp((VIEW[2], VIEW[1]))
+        mask = Image.new("L", im.size, 255)
+        ImageDraw.Draw(mask).rectangle([a, b], fill=0)
+        im.paste(Image.new("RGB", im.size, "white"), (0, 0), mask)
+        paint(sh["paper"], Tp, 1)
+        pages.append(im)
+    out = Image.new("RGB", (pages[0].width, sum(p.height for p in pages) + 20 * (len(pages) - 1)), (200, 200, 200))
+    y = 0
+    for p in pages:
+        out.paste(p, (0, y))
+        y += p.height + 20
+    out.save(str(path))
+    return path

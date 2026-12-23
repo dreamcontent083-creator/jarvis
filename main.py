@@ -34,6 +34,7 @@ import jarvis_kidplan
 import jarvis_keys
 import jarvis_dream
 import jarvis_acad
+import jarvis_acadpro
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
@@ -45,7 +46,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "17.1"
+APP_VERSION = "17.2"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -4301,40 +4302,66 @@ class JarvisApp:
         finally:
             self.ui(lambda: self.set_hud("idle"))
 
-    def _acad_draw_new(self, ops, what):
-        """Шинэ зураг (Drawing) нээж зурна. Таны нээлттэй файлд хүрэхгүй."""
+    def _acad_out_dir(self):
+        d = Path.home() / "Documents" / "JARVIS" / "autocad" / datetime.now().strftime("%Y%m%d_%H%M%S")
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def _acad_pro(self, plan, what, project):
+        """Мэргэжлийн план: шинэ зураг → загвар → A3 хуудас, штамп → PDF, DWG → шалгалт."""
+        res = jarvis_acadpro.build(plan, project=project)
+        out_dir = self._acad_out_dir()
         self.reply("AutoCAD-д холбогдож байна...")
         self.ui(lambda: self.set_hud("thinking"))
-        app, started = jarvis_acad.connect()
+        app, _ = jarvis_acad.connect()
         doc = jarvis_acad.new_document(app)
-        n = jarvis_acad.draw(doc, ops)
-        self.reply(f"AutoCAD-д шинэ зураг дээр {what} зурлаа ({n} объект: {jarvis_acad.describe(ops)}). "
-                   "Хана A-WALL, хаалга A-DOOR, цонх A-GLAZ, бичиг A-ANNO-TEXT, хэмжээс A-ANNO-DIMS давхаргад орсон. "
-                   "Буцаах бол AutoCAD-д нэг удаа Ctrl+Z дарахад бүгд арилна.",
-                   speak=f"AutoCAD-д {what} зурлаа.")
-        self._remember("autocad", f"AutoCAD-д {what} зурсан")
+        n = jarvis_acad.draw(doc, res["model"], layers=jarvis_acadpro.LAYERS)
+        self.reply(f"Загвар зурагдлаа ({n} объект). A3 хуудас, штамп, PDF бэлдэж байна...")
+        sheets = jarvis_acad.make_sheets(app, doc, res, out_dir)
+        bad = [c for c in res["checks"] if c[0] != "pass"]
+        lines = [f"AutoCAD-д {what} зурлаа: {jarvis_acadpro.describe(res)}."]
+        if sheets["layouts"]:
+            lines.append("Хуудас: " + ", ".join(sheets["layouts"]))
+        if sheets["pdf"]:
+            lines.append(f"PDF, DWG: {out_dir}")
+        for e in sheets["errors"][:3]:
+            lines.append("⚠️ " + e)
+        lines.append(f"Шалгалт ({len(res['checks']) - len(bad)}/{len(res['checks'])} тэнцсэн):")
+        lines.append(jarvis_acadpro.checks_text(res["checks"]))
+        lines.append("Загвар (Model) бүхэлдээ нэг Undo-д орсон, Ctrl+Z нэг дарахад арилна.")
+        self.reply("\n".join(lines), speak=f"AutoCAD-д {what} зурлаа. {len(bad)} анхааруулга байна." if bad
+                   else f"AutoCAD-д {what} зурлаа. Бүх шалгалт тэнцлээ.")
+        self._remember("autocad", f"AutoCAD-д {what} зурсан ({out_dir})")
+        if sheets["pdf"]:
+            try:
+                os.startfile(str(out_dir))
+            except Exception:
+                pass
 
     def _acad_room(self, command):
         w, d = jarvis_acad.parse_room(command.lower())
         plan = jarvis_acad.room_plan(w, d)
-        ops = jarvis_acad.plan_shapes(plan)
         if not self.ask_yes_no("JARVIS - AutoCAD",
-                               f"AutoCAD-д шинэ зураг нээгээд {w:g} x {d:g} м (гадна хэмжээ) өрөө зурах уу?\n"
-                               f"Хана 250 мм, урд талд хаалга, ар талд цонх, хэмжээстэй.\n"
-                               f"Таны нээлттэй зурагт хүрэхгүй."):
+                               f"AutoCAD-д шинэ зураг нээгээд {w:g} x {d:g} м (гадна хэмжээ) өрөөний план зурах уу?\n"
+                               "Гадна хана 380 мм штрихтэй, хаалга, цонх, тэнхлэг, хэмжээс, хүснэгт, A3 хуудас, PDF.\n"
+                               "Таны нээлттэй зурагт хүрэхгүй."):
             self.reply("За, зурсангүй.")
             return
-        self._acad_draw_new(ops, f"{w:g}x{d:g} м өрөө")
+        self._acad_pro(plan, f"{w:g}x{d:g} м өрөөний план", f"Өрөө {w:g}x{d:g} м")
 
     def _acad_house(self, command):
         if jarvis_acad.lt_only():
             raise jarvis_acad.AcadError(jarvis_acad.LT_MSG)
-        got = self._plan_loop(command, draw_label="📐 AutoCAD-д зурах")
+
+        def render(plan, path):
+            return jarvis_acadpro.preview(jarvis_acadpro.build(plan), path, px=3)
+        got = self._plan_loop(command, draw_label="📐 AutoCAD-д зурах", render=render)
         if not got:
             return
         plan, text, job = got
         self._remember(command, "Байшингийн план: " + text.splitlines()[0])
-        self._acad_draw_new(jarvis_acad.plan_shapes(plan), "байшингийн план")
+        floors = len(plan["levels"])
+        self._acad_pro(plan, "байшингийн план", f"{floors} давхар орон сууцны байшин" if floors > 1 else "Орон сууцны байшин")
 
     def _acad_dims(self):
         app, _ = jarvis_acad.connect(start=False)
@@ -4378,7 +4405,7 @@ class JarvisApp:
         jarvis_acad.open_file(app, dxf)
         self.reply(f"DREAM-ийн \"{last.get('name', 'layout')}\" layout-ыг AutoCAD-д нээлээ: {dxf}")
 
-    def _plan_loop(self, command, draw_label="🏗 SketchUp-д зурах"):
+    def _plan_loop(self, command, draw_label="🏗 SketchUp-д зурах", render=None):
         """План гаргаж, хэрэглэгчээр харуулж засуулна. (plan, text, job) эсвэл цуцалбал None."""
         has_ai = bool(self._ai_attempts(False))
         self.reply("Эхлээд байшингийн планыг гаргаж байна...")
@@ -4393,7 +4420,7 @@ class JarvisApp:
         pdir = DATA_DIR / "sketchup_plans"
         pdir.mkdir(exist_ok=True)
         while True:
-            img = jarvis_plan.render_plan(plan, pdir / f"{job}.png")
+            img = (render or jarvis_plan.render_plan)(plan, pdir / f"{job}.png")
             (pdir / f"{job}.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
             text = jarvis_plan.summary(plan)
             self.ui(lambda: self.set_hud("idle"))
