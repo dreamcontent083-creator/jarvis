@@ -148,7 +148,7 @@ def _math_ops(t):
             words.append(w)
         tail = ""
         if eq:
-            tail = f" тэнцүү {num(result)}" if result else " хэд вэ"
+            tail = f" тэнцүү {num(result)}" if result else " тэнцүү хэд вэ"
         return " ".join(words) + tail
     return _MATH_EXPR.sub(fix, t)
 
@@ -163,6 +163,7 @@ _WORD2NUM = None
 
 
 _OP_RX = None
+_Q_RX = None
 
 
 def fix_mult_wording(text):
@@ -170,7 +171,7 @@ def fix_mult_wording(text):
     "4 удаа 5", "дөрөв үржих тав" → "4-ийг үржих нь 5", "дөрвийг үржих нь тав";
     "хорь хуваах дөрөв" → "хорийг хуваах нь дөрөв"; "4 хасах 3" → "4-өөс хасах нь 3"; "дөрөв нэмэх гурав" →
     "дөрөв дээр нэмэх нь гурав"."""
-    global _WORD2NUM, _OP_RX
+    global _WORD2NUM, _OP_RX, _Q_RX
     if _WORD2NUM is None:
         _WORD2NUM = _num_words()
         vocab = sorted({w for k in _WORD2NUM for w in k.split()} |
@@ -178,6 +179,9 @@ def fix_mult_wording(text):
         word = "(?:" + "|".join(map(re.escape, vocab)) + ")"
         _OP_RX = re.compile(r"(?i)(?<![\w-])(\d+|" + word + r"(?:\s+" + word + r")*)\s+(?:дээр\s+)?"
                             r"(удаа|үржих|хуваах|хасах|нэмэх)(?:\s+нь)?(?=\s+(?:\d|" + word + r"))")
+        # "... хасах нь тав хэд вэ" → "... хасах нь тав тэнцүү хэд вэ"
+        _Q_RX = re.compile(r"(?i)((?:үржих|хуваах|хасах|нэмэх)\s+нь\s+(?:\d+|" + word + r"(?:\s+" + word +
+                           r")*))\s+(хэд)(?=\s|$|[?!.,])")
 
     def repl(m):
         tok, op = m.group(1), m.group(2).lower()
@@ -196,7 +200,7 @@ def fix_mult_wording(text):
             return m.group(0)
         out = _op_phrase(low, op)
         return out[0].upper() + out[1:] if tok[0].isupper() else out
-    return _OP_RX.sub(repl, text)
+    return _Q_RX.sub(r"\1 тэнцүү \2", _OP_RX.sub(repl, text))
 
 
 _FRACTION = {1: "аравны", 2: "зууны", 3: "мянганы"}
