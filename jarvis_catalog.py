@@ -35,15 +35,24 @@ SITES = {
     "koreacc.mn": {"stone": ["https://koreacc.mn/products?category_id=156459"], "board": ["https://koreacc.mn/products?category_id=93716"]},
     "homedeco.mn": {"board": ["https://www.homedeco.mn/mn/s/wall-boards?brand=Hansol"], "floor": ["https://www.homedeco.mn/mn/s/parquet?brand=Hansol"]},
     "b-material.mn": {"paint": ["https://b-material.mn/category/4480"]},
+    "ergotechmongolia.zochil.shop": {"desk": ["https://ergotechmongolia.zochil.shop/products?category_id=273030"],
+                                     "chair": ["https://ergotechmongolia.zochil.shop/products?category_id=273032"]},
+    "homemall.mn": {k: ["https://homemall.mn/t/office"] for k in ("chair", "mtable", "boss")},
+    "shinesongolt.mn": {"sofa": ["https://shinesongolt.mn/products?category_id=28450"], "dchair": ["https://shinesongolt.mn/products?category_id=28459"]},
 }
-SCRIPTED = {"b2b-f.mn", "homedeco.mn", "progress.mn", "emontaj.mn"}      # бараагаа JavaScript-ээр ачаалдаг
+SCRIPTED = {"b2b-f.mn", "homedeco.mn", "progress.mn", "emontaj.mn", "homemall.mn"}      # бараагаа JavaScript-ээр ачаалдаг
 DEFAULT_LINKS = [("https://b2b-f.mn/mn", ""), ("https://koreacc.mn/products", ""), ("https://mmmall.mn/brand/", "дэлгүүрүүдийн жагсаалт: барааны үнэ, код алга"),
                  ("https://www.emontaj.mn/", "цахилгааны бараа: хана, шалны материал алга"), ("https://www.progress.mn/", "Noroo будаг"),
-                 ("https://spsamhwa.com/en/color/", "Samhwa-гийн өнгөний код"), ("https://b-material.mn/category/4480", ""), ("https://www.homedeco.mn/mn", "")]
+                 ("https://spsamhwa.com/en/color/", "Samhwa-гийн өнгөний код"), ("https://b-material.mn/category/4480", ""), ("https://www.homedeco.mn/mn", ""),
+                 ("https://ergotechmongolia.zochil.shop/products", "оффисын ширээ, сандал"), ("https://homemall.mn/t/office", "оффисын тавилга"),
+                 ("https://shinesongolt.mn/products", "буйдан, сандал")]
 COLOR_PAGE = "https://spsamhwa.com/en/color/search/"
 IDLE = {"mmmall.mn", "emontaj.mn", "spsamhwa.com"}      # эндээс ханын материал хайхгүй
 KIND_MN = {"paint": "будаг", "board": "хавтан", "tile": "плита", "floor": "шал", "stone": "чулуун хавтан"}
 CODE = {"paint": "ХӨ-1", "tile": "ХӨ-2", "board": "ХӨ-11", "floor": "Ш-1", "stone": "ХӨ-5"}         # зургийн жагсаалтын тэмдэг
+FURN = {"desk": "ажлын ширээ", "chair": "ажлын, хурлын сандал", "mtable": "хурлын ширээ", "boss": "захирлын ширээ", "sofa": "буйдан", "dchair": "зоогийн сандал"}
+KIND_MN.update(FURN)
+CODE.update({k: f"Т-{i + 1}" for i, k in enumerate(FURN)})
 
 BRANDS = {"Samhwa": ["samhwa", "самхва", "самхуа", "samhva"], "Noroo": ["noroo", "нороо", "нооро", "nooroo", "нүүрү"],
           "Egger": ["egger", "эггер", "eggeriin", "eger"], "Hansol": ["hansol", "хансол", "hansoliin"], "Cleaf": ["cleaf"], "LX Z:IN": ["lx z:in", "lx zin", "lx hausys"], "NUOMI": ["nuomi"]}
@@ -53,6 +62,15 @@ KIND_WORDS = {"paint": ["будаг", "budag", "будг", "budg", "эмульс
               "stone": ["уян чулуу", "uyan chuluu", "uyn chuluu", "чулуун хавтан", "chuluun havtan"],
               "tile": ["плита", "plita", "хавтанцар", "havtantsar", "havtancar", "керамик", "keramik", "tile"],
               "floor": ["шал!", "shal!", "шалны", "shalnii", "shalny", "паркет", "parket", "parquet"]}
+KIND_WORDS.update({     # дараалал чухал: "хурлын ширээ" нь "ширээ"-нээс өмнө
+    "mtable": [f"{a} {b}" for a in ("хурлын", "hurliin", "hurlyn", "khurliin") for b in ("ширээ", "shiree", "shire")],
+    "boss": [f"{a} {b}" for a in ("захирлын", "zahirliin", "zahirlyn", "дарга", "darga", "даргын", "dargiin") for b in ("ширээ", "shiree", "shire")],
+    "sofa": ["буйдан", "buidan", "buydan", "диван", "divan"],
+    "dchair": [f"{a} {b}" for a in ("зоогийн", "zoogiin", "гал тогооны", "gal togoonii", "рестораны", "restoranii", "кафены") for b in ("сандал", "sandal")],
+    "chair": ["сандал", "sandal", "сандл", "sandl"], "desk": ["ширээ", "shiree", "shire!", "shireeg"],
+    "furn": ["тавилга", "tavilga", "tawilga", "тавилг", "tavilg"]})
+KIND_ORDER = ("paint", "stone", "tile", "floor", "board", "mtable", "boss", "sofa", "dchair", "chair", "desk", "furn")
+KIND_MN["furn"] = "тавилга"
 MATERIAL = ["материал", "material", "matearial"]
 SITE_WORDS = ["сайт", "sait", "sitaas", "situud", "site", "вэб", "web", "интернэт", "internet", "онлайн", "online"]
 FIND = ["хай", "олж", "олдо", "oldo", "олоод", "олоорой", "олдог", "ол!", "find", "search", "үзүүл", "uzuul", "vzvvl", "харуул", "haruul", "санал болго", "sanal bolgo"] + \
@@ -128,7 +146,7 @@ def link_in(c):
 def request(c, has, listed=0):
     """Хүсэлт: {'do': 'search'|'pick'|'use'|'clear'|'add'|'remove'|'links', ...} эсвэл None. listed: сүүлд харуулсан жагсаалтын урт.
     use: JARVIS өөрөө хамгийн тохирохыг сонгож зурна ("budgiig Noroo bolgo")."""
-    kind = next((k for k in ("paint", "stone", "tile", "floor", "board") if has(KIND_WORDS[k])), None)
+    kind = next((k for k in KIND_ORDER if has(KIND_WORDS[k])), None)
     brand = [b for b, words in BRANDS.items() if has(words)]
     kind = kind or (BRAND_KIND.get(brand[0]) if brand else None)
     brand = brand[0] if len(brand) == 1 else None         # хэд хэдэн брэнд нэрлэвэл бүгдийг нь харуулна
@@ -150,11 +168,13 @@ def request(c, has, listed=0):
            "colors": [k for k, (words, _) in COLORS.items() if has(words)], "codes": re.findall(r"\b[uhwf]\d{3,4}\b", c), "color": color_code(c)}
     named = any(has(w) for w in BRANDS.values())
     if has(FIND) or (has(OTHER) and has(["санал", "sanal"])):
-        if named or ((kind or has(MATERIAL)) and (link or has(SITE_WORDS + MATERIAL + OTHER))):
+        if (kind in FURN and not has(["зураг", "zurag", "файл", "fail", "file", "видео", "video", "youtube", "google"])) or named or ((kind or has(MATERIAL)) and (link or has(SITE_WORDS + MATERIAL + OTHER))):
             return dict(out, do="search")
         return None
     if size or not has(PICK + ["соль", "soli"]) or has(CLEAR):
         return None
+    if (kind in FURN or kind == "furn") and has(["сонго", "songo", "соль", "soli", "дэлгүүр", "delguur"]) and not has(["байр", "bair", "байрлал"]):
+        return dict(out, do="use")
     if brand or (kind == "paint" and (out["color"] or (out["colors"] and has(TINT)))):
         return dict(out, do="use")
     return None
@@ -374,6 +394,37 @@ def _categories(text):
     return {a: b.lower() for a, b in re.findall(r'\\?"id\\?":(\d{3,9}),\\?"name\\?":\\?"([^"\\]{2,50})\\?",\\?"uid', text)}
 
 
+def furn_kind(name):
+    """Тавилгын нэрээр төрөл; '' = JARVIS-ийн зурдаггүй, эсвэл багц (ширээ сандал цуг) бараа."""
+    low = name.lower()
+    for k, words in (("mtable", ("х/ширээ", "хурлын ширээ")), ("boss", ("д/ширээ", "дарга ширээ", "захирлын ширээ")), ("sofa", ("буйдан", "sofa", "диван")),
+                     ("", ("тавиур", "шүүгээ", " set", "багц", "+", "coffee", "кофе")), ("dchair", ("dining chair", "гал тогооны ширээний сандал")),
+                     ("chair", ("сандал", "chair")), ("desk", ("ширээ", "desk"))):
+        if any(w in low for w in words):
+            return k
+    return ""
+
+
+def furn_size(size):
+    """Тавилгын (урт, өргөн) мм; дэлгүүр бичээгүй нь None."""
+    m = re.match(r"(\d{3,4})x(\d{3,4})", size or "")
+    if m:
+        return int(m.group(1)), int(m.group(2))
+    m = re.match(r"урт (\d{4})", size or "")
+    return (int(m.group(1)) if m else None), None
+
+
+def _furn_dims(size, name):
+    """Тавилгыг ихэвчлэн см-ээр бичдэг ("280 x 101 x 89", "2.8м"): мм болгоно."""
+    n = [float(x.replace(",", ".")) for x in re.findall(r"\d+(?:[.,]\d+)?", size or "")]
+    if len(n) >= 2 and max(n) <= 400:
+        n = [10 * x for x in n]
+    if len(n) >= 2:
+        return "x".join(f"{x:.0f}" for x in n[:3]) + " мм"
+    m = re.search(r"(?<![\d.,])(\d(?:[.,]\d{1,2})?)\s*м(?!\w)", name)
+    return f"урт {1000 * float(m.group(1).replace(',', '.')):.0f} мм" if m else ""
+
+
 def parse_list(text, base):
     """Каталогийн хуудас → [{'name','group','price','url'}]. Сайтын бүтцээс үл хамааран /product/ холбоосоор нь бүлэглэнэ."""
     p, rows, cur, cats = _page(text), {}, None, _categories(text)
@@ -415,6 +466,8 @@ def parse_list(text, base):
         slug = set(re.findall(r"[a-zа-я0-9]{3,}", urllib.parse.unquote(url).lower()))
         score = lambda s: (len(slug & set(re.findall(r"[a-zа-я0-9]{3,}", s.lower()))), bool(DECOR.search(s)), min(len(s), 60))
         name = r["alt"] if len(r["alt"]) > 3 and (not plain or score(r["alt"]) >= max(map(score, plain))) else max(plain, key=score, default="")
+        if _host(base) == "homemall.mn":          # нэр нь хоёр мөр: "Хурлын ширээ", "Х/ширээ 2.8м /саарал/"
+            name = ", ".join(plain[:2])
         if not name:
             continue
         group = next((s for s in texts if s != name and re.search(r"(?i)хавтан|ламинат|хуулга|аргиллит|chipboard|ирмэг|worktop|плита|шал|паркет|будаг|эмульс", s)), "")
@@ -631,6 +684,9 @@ class Catalog:
             for r in rows.values():
                 k = kind_of(r)
                 r = dict(r, date=day, kind=r.pop("hint", None) or kind if k is None else k)
+                if kind in FURN:
+                    got = furn_kind(r["name"])
+                    r.update(kind=got if site == "homemall.mn" or (got == "" and kind != "dchair") else kind, size=_furn_dims(r["size"], r["name"]), unit="ш", group="")
                 if kind == "stone" and k is not None and k != "":
                     r["kind"] = "stone"
                 if site == "homedeco.mn":
@@ -687,7 +743,12 @@ class Catalog:
         rows, errors, _ = self.rows({kind} if kind else None, req.get("site"), req.get("url"))
         rows, loose = narrow(rows, req)
         rows = rank(rows, style, bool(req.get("colors")))
-        return {"rows": _mix(rows)[:limit], "errors": errors, "loose": loose, "total": len(rows)}
+        top = _mix(rows)[:limit] if kind not in FURN else rows[:limit]
+        if kind in FURN:                            # хэмжээ, код нь зөвхөн барааны хуудсанд байдаг
+            for i, r in enumerate(top):
+                top[i], err = (r, "") if r["old"] else self.detail(r)
+                errors = errors + [err] if err and err not in errors else errors
+        return {"rows": top, "errors": errors, "loose": loose, "total": len(rows)}
 
     # ----- өөрөө сонгох -----
     def colors(self):
@@ -771,6 +832,10 @@ class Catalog:
             return row, str(e)
         except (OSError, ValueError) as e:
             return row, f"{_host(row['url'])} нээгдсэнгүй ({type(e).__name__})"
+        if row["kind"] in FURN:
+            got["size"] = _furn_dims(got.get("size"), row["name"])
+            if _host(row["url"]) != "homemall.mn" and got.get("name"):
+                row = dict(row, name=got["name"])          # жагсаалтад "Эрэлттэй" гэх мэт шошго холилддог
         out = {k: v for k, v in row.items() if not (k == "brand" and row.get("guess") and got.get("brand"))}
         for k in ("code", "size", "brand", "price", "stock", "unit") + (("cover",) if row["kind"] == "paint" else ()):       # жагсаалтын үнэ нь үндсэн хавтангийнх: хуудсанд ирмэгийн үнэ ч бий
             if not out.get(k) and got.get(k):
@@ -815,6 +880,8 @@ def narrow(rows, req):
 def rank(rows, style, any_color=False):
     """Хэв маягт хамгийн тохирох: байгаа бараа > ханын зориулалттай > өнгө > үнэтэй, хямд нь. Ижил өгөгдөлд үргэлж ижил сонголт."""
     want = STYLE.get(style, STYLE["scandinavian"])[0]
+    if rows and rows[0]["kind"] in FURN:
+        return sorted(rows, key=lambda r: (r.get("sold", False), r["old"], not r["price"], r["price"] or 0, r["name"]))
     prices = sorted(r["price"] for r in rows if r["price"])
     mid = prices[len(prices) // 2] if prices else 0
 
@@ -858,8 +925,9 @@ def text(res, req):
         out.append(f"\"{', '.join(req['colors'])}\" гэсэн нэртэй нь олдсонгүй, ойролцоог харуулъя.")
     for i, r in enumerate(res["rows"]):
         extra = ", ".join(x for x in (r["brand"] if r["brand"].lower() not in r["name"].lower() else "", r.get("group"), r.get("size")) if x)
-        out.append(f"{i + 1}. {r['name']}" + (f" ({extra})" if extra else "") + f", {money(r)}\n   {r['url'].split('#')[0]}\n   " +
-                   ("ДУУССАН. " if r.get("sold") else "Үйлдвэрээс захиалдаг. " if r.get("order") else "") + ("⚠️ хадгалсан мэдээлэл, " if r["old"] else "Сайтаас уншсан: ") + r["date"])
+        name = r["name"] + (f" {r['code']}" if r["kind"] in FURN and r.get("code") else "")
+        out.append(f"{i + 1}. {name}" + (f" ({extra})" if extra else "") + f", {money(r)}\n   {r['url'].split('#')[0]}\n   " +
+                   ("ДУУССАН. " if r.get("sold") else "Үйлдвэрээс захиалдаг. " if r.get("order") else "") + ("⚠️ хадгалсан мэдээлэл, " if r["old"] else "Сайтаас уншсан: ") + r["date"] + (f". ⚠️ {r['note']}" if r.get("note") else ""))
     if res.get("total", 0) > len(res["rows"]):
         out.append(f"Нийт {res['total']} олдсоноос эхнийх нь. Брэнд, өнгө, кодоор нарийсгаж болно.")
     out += [f"⚠️ {e}" for e in res["errors"]]
@@ -868,7 +936,7 @@ def text(res, req):
     return "\n".join(out)
 
 
-KEEP = {"name": 90, "brand": 20, "code": 40, "size": 30, "group": 30, "unit": 6, "url": 300, "date": 10, "color": 50, "own": 1}
+KEEP = {"name": 90, "brand": 20, "code": 40, "size": 30, "group": 30, "unit": 6, "url": 300, "date": 10, "color": 50, "own": 1, "note": 50}
 
 
 def clean(products):
@@ -890,6 +958,9 @@ def label(kind, r, n=74):
     """Зургийн жагсаалтын нэр."""
     name = r["name"] if r["brand"].lower() in r["name"].lower() else f"{r['brand']} {r['name']}"
     tail = [r["color"] or "өнгөний код сонгоогүй"] if kind == "paint" else [r["size"]] if r["size"] and r["size"].split(" ")[0].lower() not in r["name"].lower() else []
+    if kind in FURN:
+        name += f" {r['code']}" if r["code"] and r["code"].lower() not in name.lower() else ""
+        tail = [r["size"] or "хэмжээ бичигдээгүй"]
     if kind == "stone" and r["group"]:
         tail.insert(0, r["group"])
     tail = "".join(", " + t for t in tail)
@@ -903,18 +974,21 @@ def labels(plan):
 
 def dims(plan, kind):
     """Сонгосон хавтангийн (өргөн, өндөр) мм, мэдэгдэхгүй бол None: дэлгээсний заадас бодит хэмжээгээр."""
+    if kind in FURN:
+        r = clean(plan.get("products")).get(kind)
+        return furn_size(r["size"]) if r else (None, None)
     m = re.match(r"(\d{3,4})x(\d{3,4})", (clean(plan.get("products")).get(kind) or {}).get("size", ""))
     return tuple(sorted(map(int, m.groups()))) if m else None
 
 
-def notes(plan):
-    """Түүврийн хүснэгтийн эх сурвалжийн мөрүүд: [(сайт, огноо, барааны код; үнэ)]."""
+def notes(plan, furniture=False):
+    """furniture: тавилгын мөрүүд, үгүй бол өнгөлгөөнийх. Түүврийн хүснэгтийн эх сурвалжийн мөрүүд: [(сайт, огноо, барааны код; үнэ)]."""
     return [(f"{CODE[k]}: {_host(r['url'])}, {r['date']}" + (", үнийг захиалагч өгсөн" if r["own"] else "") + (f", код {r['code']}" if r["code"] else ""), money(r).replace("₮", " төг") if r["price"] else "")
-            for k, r in clean(plan.get("products")).items()]
+            for k, r in clean(plan.get("products")).items() if (k in FURN) == furniture]
 
 
 def report(plan):
-    return [f"• {CODE[k]} {label(k, r, 110)}, {money(r)}{' (таны өгсөн үнэ)' if r['own'] else ''}, {_host(r['url'])} ({r['date']})\n  {r['url'].split('#')[0]}" for k, r in clean(plan.get("products")).items()]
+    return [f"• {CODE[k]} {label(k, r, 110)}, {money(r)}{' (таны өгсөн үнэ)' if r['own'] else ''}, {_host(r['url'])} ({r['date']}){'. ⚠️ ' + r['note'] if r['note'] else ''}\n  {r['url'].split('#')[0]}" for k, r in clean(plan.get("products")).items()]
 
 
 def links_text(links):
