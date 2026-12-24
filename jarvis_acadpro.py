@@ -401,9 +401,13 @@ def shared_axes(plan):
     return xs, ys
 
 
-def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=None, tables_below=False):
+def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=None, tables_below=False,
+              furnish=True, furniture_fn=None, overlay=None, tables=True):
+    """furnish: тавилга тавих эсэх; furniture_fn(B, rect, room, door_zones) True буцаавал өөрийн тавилгыг тавьсан;
+    overlay(B, P, rects): тухайн хуудасны нэмэлт зураг (тааз, шал, залгуур); tables: хүснэгтүүдийг зурах эсэх."""
     B = Builder(sc)
     lv = plan["levels"][li]
+    B.plan, B.plan_lv = plan, lv
     W, D = plan["w"] * 1000, plan["d"] * 1000
     T, TI = wall_t(plan)
     hatch_ext = ("A-WALL-HATCH", "ANSI31", (0.3 if is_steel(plan) else 0.45) * sc)  # хуудсан дээр ~1.4 мм алхам
@@ -513,11 +517,16 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
         num = f"{li + 1}.{n + 1:02d}" if len(plan["levels"]) > 1 else f"{n + 1}"
         rooms.append((num, r["name"], area))
         rect = (ox + nx0, oy + ny0, ox + nx1, oy + ny1)
+        B.room_rects = getattr(B, "room_rects", []) + [(rect, r, num, area)]
         if "шат" in _fold(r["name"]) or "shat" in _fold(r["name"]):
             _stairs(B, rect, plan["storey"] * 1000)
-        else:
+        elif not furnish:
+            pass
+        elif not (furniture_fn and furniture_fn(B, rect, r, door_zones)):
             _place_items(B, rect, _furniture_for(r["name"], r.get("beds", 0)), door_zones + list(B.boxes))
         _room_label(B, rect, num, r["name"], area, door_zones)
+    if overlay:
+        overlay(B, P, B.room_rects, door_zones)
     # Тэнхлэг
     ext = B.h(36)
     gap0, gap1 = B.h(6), B.h(12.5)   # 1-р эгнээний хэмжээсийн бичиг дээгүүр тэнхлэг гаргахгүй
@@ -570,6 +579,8 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
     B.text("A-ANNO-TEXT", f"{name}  М 1:{sc}", tp, 5.0)
     B.line("A-ANNO-TEXT", (tp[0] - B.h(40), tp[1] - B.h(4)), (tp[0] + B.h(40), tp[1] - B.h(4)))
     _north(B, P(-B.h(30), -B.h(48)))
+    if not tables:
+        return B, rooms
     # Хүснэгтүүд баруун талд: хэмжээсийн хамгийн гадна эгнээнээс 8 мм зайтай (хуудсанд багтаахын тулд)
     tx = _bbox(B.ops)[2] + B.h(8)
     ty = oy + D + B.h(5)

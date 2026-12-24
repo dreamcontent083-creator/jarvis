@@ -47,6 +47,10 @@ Rules:
 - Condo / apartment (condo, кондо, орон сууц, байрны айл, N өрөө байр): purpose "apartment", floors 1, NO stairs room,
   the entry door on one side opens into an entrance hall ("Үүдний хэсэг") with wardrobe; rooms reached from the hall or
   a short corridor; windows only on the outer walls that face outside (usually front and back).
+- Office / office interior (оффис): purpose "office", usually floors 1; rooms named "Ресепшн" (at the entrance),
+  "Нээлттэй ажлын талбай" (open space, 6-8 m2 per person, desks 1400x700 in pairs), "Хурлын өрөө" (~2 m2 per seat),
+  "Захирлын өрөө", "Кофе цэг, гал тогоо", "Ариун цэврийн өрөө", "Сервер өрөө", "Агуулах". Use the headcount the client
+  gives; enclosed rooms are entered from the open space, reception or a corridor; open space gets the most daylight.
 - PC game center (гейм төв, game center, PC bang): purpose "gaming"; one big hall ("Тоглоомын заал (N PC)") with
   stations at 1.2-1.4 m pitch and aisles >= 1.2 m, a VIP/stream room, cashier/lobby ("Касс, лобби") at the entrance,
   a server/technical room, WC, small snack bar; few windows on the screen walls (glare). The number of PCs is NOT
@@ -219,7 +223,7 @@ def interior_walls(level, w, d, door=0.9):
 
 
 CIRCULATION = ("коридор", "корридор", "үүдний", "хонгил", "шат", "холл", "hall", "corridor", "koridor", "uudnii", "shat",
-               "лобби", "фойе", "тамбур")
+               "лобби", "фойе", "тамбур", "ресепшн", "нээлттэй ажлын", "open space", "заал")
 
 
 def is_circulation(name):

@@ -36,6 +36,7 @@ import jarvis_dream
 import jarvis_acad
 import jarvis_acadpro
 import jarvis_arch
+import jarvis_interior
 import jarvis_dxf
 import jarvis_struct
 import jarvis_code
@@ -49,7 +50,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "18.1"
+APP_VERSION = "18.2"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -4418,6 +4419,8 @@ class JarvisApp:
             elif has(self.PLAN_EDIT_WORDS) and has(self.PLAN_THING_WORDS) and not re.search(r"\d+\s*[*xх]\s*\d+", c) and (
                     self._last_plan or self._plan_from_open_drawing()):
                 self.acad_plan_edit(command)
+            elif has(jarvis_interior.OFFICE_WORDS):
+                self._acad_house(command)
             elif has(jarvis_struct.COLUMN_WORDS) and not has(jarvis_acad.HOUSE_WORDS) and not jarvis_acad.parse_room(c):
                 self._acad_column(command)
             elif has(jarvis_acad.HOUSE_WORDS) or not jarvis_acad.parse_room(c):
@@ -4469,10 +4472,14 @@ class JarvisApp:
             return
         self._acad_run(res, "К-1 баганын зураг")
 
-    def _acad_pro(self, plan, what, project, columns=None, edit=None):
+    def _acad_pro(self, plan, what, project, columns=None, edit=None, interior=False, style=None):
         """Мэргэжлийн план: шинэ зураг → загвар → A3 хуудас, штамп → PDF, DWG → шалгалт.
         AutoCAD-тай COM-оор холбогдож чадахгүй бол DXF файл гаргаж AutoCAD-д нээнэ.
         edit: өмнө зурсан зураг ({'dwg', 'out_dir', 'handles', 'layouts'}) — тэр файл дээрээ засна."""
+        if interior:
+            res = jarvis_interior.build_office(plan, project=project, style=style)
+            res["describe"] = jarvis_interior.describe(res)
+            return self._acad_run(res, what, edit=edit)
         return self._acad_run(jarvis_acadpro.build(plan, project=project, columns=columns), what, edit=edit)
 
     def _acad_edit_doc(self, app, edit):
@@ -4554,9 +4561,9 @@ class JarvisApp:
             lines = [f"Нээлттэй зураг дээрээ засварлалаа: JARVIS-ийн өмнөх {replaced} объектыг сольж, {n} объект зурлаа; "
                      f"хуудсуудыг шинэчиллээ. Таны өөрөө зурсан зүйл хэвээр."
                      + (f" Нөөц: {edit['backup']}" if edit.get("backup") else ""),
-                     jarvis_acadpro.describe(res) + "."]
+                     (res.get("describe") or jarvis_acadpro.describe(res)) + "."]
         else:
-            lines = [f"AutoCAD-д {what} зурлаа: {jarvis_acadpro.describe(res)}."]
+            lines = [f"AutoCAD-д {what} зурлаа: {res.get('describe') or jarvis_acadpro.describe(res)}."]
         if sheets["layouts"]:
             lines.append("Хуудас: " + ", ".join(sheets["layouts"]))
         if sheets["dwg"]:
@@ -4645,6 +4652,13 @@ class JarvisApp:
         if cols and "height" in cols["example"]:
             cols["spec"]["height"] = int(plan["storey"] * 1000)
             cols["example"].remove("height")
+        interior = self._has(command.lower(), jarvis_interior.OFFICE_WORDS) and (
+            self._has(command.lower(), jarvis_interior.INTERIOR_WORDS) or plan.get("purpose") == "office")
+        if interior:
+            style = jarvis_arch.detect_style(command)
+            self._acad_pro(plan, "оффисын интерьерийн зураг", "Оффисын интерьер", edit=edit, interior=True, style=style)
+            self.reply("Засвар шууд бичээрэй (жишээ: \"хурлын өрөөг томруул\"). PDF хэрэгтэй бол \"pdf garga\".", speak="")
+            return
         if plan.get("purpose") == "dormitory":
             project = "Ажилчдын байр" + (f", {plan['occupants']} хүн" if plan.get("occupants") else "")
         elif plan.get("purpose") == "office":
@@ -4766,6 +4780,8 @@ class JarvisApp:
             plan["structure"] = "steel_sandwich"
         if self._has(c, ["тансаг", "tansag", "lux", "люкс", "премиум", "premium", "villa", "вилла"]):
             plan["luxury"] = True
+        if self._has(c, jarvis_interior.OFFICE_WORDS):
+            plan["purpose"] = "office"
         return plan
 
     def _acad_dims(self):
