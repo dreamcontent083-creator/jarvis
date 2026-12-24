@@ -14,6 +14,7 @@ import jarvis_arch as AR
 import jarvis_cafe as JC
 import jarvis_detail as DT
 import jarvis_elev as EL
+import jarvis_catalog as CT
 import jarvis_finish as FN
 import jarvis_light as LT
 import jarvis_mep as MEP
@@ -739,7 +740,8 @@ def _front_sheets(res, plan, fin, floors, project, author):
     # 2: түүвэр
     B = sheet("Материал, тавилгын түүвэр", x2)
     total = EL.wall_totals(plan, furniture)
-    names = EL.finish_names(fin[2], [t for t in EL.collect(plan, furniture) if t.get("mat")] if plan.get("accent") else ())
+    names = EL.finish_names(fin[2], [t for t in EL.collect(plan, furniture) if t.get("mat")] if plan.get("accent") else (), plan)
+    floor1 = CT.labels(plan).get("Ш-1", fin[0])
     dry = sum(a for lv in floors for rect, r, _, a in lv[0].room_rects if _kind(r["name"]) not in ("wc", "kitchen"))
     wet = sum(a for lv in floors for rect, r, _, a in lv[0].room_rects if _kind(r["name"]) in ("wc", "kitchen"))
     gyp = sum(a for lv in floors for rect, r, _, a in lv[0].room_rects if _kind(r["name"]) in ("wc", "server"))
@@ -748,10 +750,11 @@ def _front_sheets(res, plan, fin, floors, project, author):
     if plan.get("light"):
         gyp = sum(r["area"] for r in LT.design(plan) if LT.gypsum(plan, r["zone"]))
     rows = [(k, names[k], f"{total[k]:.1f} " + ("м" if k == "ПЛ-1" else "м²")) for k in names if k in total]
-    rows += [("Ш-1", fin[0], f"{dry:.1f} м²"), ("Ш-2", fin[1], f"{wet:.1f} м²"), ("АХ", "Акустик хавтан 600x600" if plan.get("light") else fin[3], f"{dry + wet - gyp:.1f} м²"),
+    rows += [("Ш-1", floor1, f"{dry:.1f} м²"), ("Ш-2", fin[1], f"{wet:.1f} м²"), ("АХ", "Акустик хавтан 600x600" if plan.get("light") else fin[3], f"{dry + wet - gyp:.1f} м²"),
              ("ГТ", "Гипсэн тааз" + (", далд гэрлийн ховилтой" if plan.get("light") else ""), f"{gyp:.1f} м²")]
-    if any(k in total for k in ("ХӨ-5", "ХӨ-6", "ХӨ-9")):
+    if any(k in total for k in ("ХӨ-5", "ХӨ-6", "ХӨ-9") if k not in CT.labels(plan)):
         rows.append(("", "Чулууны жин ~50-75 кг/м²: гипсэн хаалтын бэхэлгээг инженер шалгана", ""))
+    rows += [("", n[:76], cost[:16]) for n, cost in CT.notes(plan)]          # сонгосон барааны эх сурвалж, огноо
     y = PR._table(B, x2 + 500, top, "Өнгөлгөөний материал", [("Тэмдэг", 16), ("Материал", 124), ("Хэмжээ", 26)], rows)
     counts = {}
     for lv in plan["levels"]:
@@ -878,9 +881,10 @@ def _legend(B, key, rooms, fin, plan):
                    ("ГТ", "Гипсэн тааз (нойтон, техникийн өрөө)"), ("ЦГ", "Цэгэн гэрэл (дугуй)")])
         _side_note(B, tx, ty, [f"Таазны цэвэр өндөр +{EL.ceiling_z(plan) / 1000:.3f}", "Гэрлийн тоог инженер тооцоолж батална."], beside)
     elif key == "floor":
-        rows = [("Ш-1", fin[0][:60] + " (налуу штрих)"), ("Ш-2", fin[1][:60] + " (тор штрих)")]
+        real = CT.labels(plan)
+        rows = [("Ш-1", real.get("Ш-1", fin[0])[:60] + " (налуу штрих)"), ("Ш-2", fin[1][:60] + " (тор штрих)")]
         used = {t["mat"] for t in EL.collect(plan, furniture) if t.get("mat")} if plan.get("accent") else ()
-        rows += [(m["code"], m["name"]) for k, m in FN.MATS.items() if k in used]
+        rows += [(m["code"], real.get(m["code"], m["name"])) for k, m in FN.MATS.items() if k in used]
         PR._table(B, tx, ty, "Шал, онцлох ханын өнгөлгөө" if used else "Шалны өнгөлгөө", [("Тэмдэг", 16), ("Материал", 104)], rows,
                   row_mm=7 if tx > bb[2] or len(rows) < 4 else 4.7)      # зургийн доор олон мөр: масштабыг жижигрүүлэхгүй
     elif key == "power" and JC.is_food(plan):
