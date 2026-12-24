@@ -1,10 +1,10 @@
-JARVIS AI - Ultimate Desktop v18.4 (Windows 10/11)
+JARVIS AI - Ultimate Desktop v18.5 (Windows 10/11)
 
 СУУЛГАХ (run_jarvis.bat дутуу сангуудыг өөрөө суулгадаг болсон):
 1. Python 3.9+ (3.11 эсвэл 3.12 хамгийн тохиромжтой) суулгасан байх. install.bat байгаа Python-ийг өөрөө олно.
 2. ZIP файлыг задлана (хуучин хувилбарын хавтсыг устгах эсвэл нэрийг нь өөрчлөх).
 3. install.bat дээр давхар дарна (шинэ сангууд нэмэгдсэн тул заавал дахин ажиллуулна).
-4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v18.4" гэж гарна.
+4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v18.5" гэж гарна.
 5. ⚙ Тохиргоо хэсэгт Gemini түлхүүрээ оруулна (монгол хэлэнд хамгийн сайн, үнэгүй):
    https://aistudio.google.com/apikey → Google бүртгэлээр нэвтрэх → "Create API key" → AIza... түлхүүрийг хуулна.
    NVIDIA түлхүүр (nvapi-...) нөөц болж ажиллана: Gemini хариулахгүй бол NVIDIA руу автоматаар шилжинэ.
@@ -157,6 +157,9 @@ AutoCAD (v17.0, бүтэн AutoCAD 2022+; LT-г гаднаас удирдах б
 - "autocad deer 2 untlagiin uruutei bair zur" - AI план гаргаж A3 хуудсаар нь харуулна, зөвшөөрвөл AutoCAD-д зурж, DWG хадгалж, 9 шалгалт хийнэ
 - "autocad hemjees tav" - сонгосон шугам/полилинд, эсвэл зургийн нийт хэмжээнд хэмжээс тавина
 - "autocad deer buh hanig neg layer bolgo" - ханын нэртэй давхаргууд эсвэл сонгосон объектыг A-WALL руу
+- "planaa dream studio-d nee" - JARVIS-ийн сүүлийн планыг (байшин, оффис, 8 давхар хүртэл) DREAM AI-ийн Layout Studio-д
+  шинэ төсөл болгож оруулна: өрөө, хана, хаалга, цонхыг гараар засаж, 3D-ээр харна. Тавилга ороогүй.
+  "dream studio-d 12x9 baishin plan zur" - шинэ план гаргаж, зөвшөөрсний дараа Studio-д нээнэ.
 - "dream layout-iig autocad-d nee" - сүүлийн DREAM layout-ын DXF-ийг AutoCAD-д нээнэ
 - "autocad deer 2 davhar bair zur baganatai 400x400 8d16 hamut d8 200 hamgaalalt 30 B25" - тэнхлэг бүрт төмөр бетон багана, К-1 огтлол, арматурын хүснэгт (урт, жин). Өгөөгүй утгыг ЖИШЭЭ гэж тэмдэглэнэ. Конструкцийн тооцоог инженер хийнэ.
 - "autocad bagana zur 400x400 8d16 d8/200" - зөвхөн баганын огтлол, арматурын хүснэгт

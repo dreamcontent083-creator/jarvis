@@ -51,7 +51,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "18.4"
+APP_VERSION = "18.5"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -1899,6 +1899,11 @@ class JarvisApp:
             webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote(q))
             self.reply(f"{code} {m_norm.group(2)}-ийг албан эх сурвалж legalinfo.mn-ээс хайлаа. Заалт, тоог тэндээс шалгаарай.")
             return
+        # Планыг DREAM Studio-д нээх: AutoCAD горимд ч "план" гэдэг үгээр шинэ зураг гэж ойлгохоос өмнө
+        if jarvis_dream.is_plan_request(lambda ws: self._has(c, ws)) and not self._is_capability_question(c) \
+                and (self._has(c, jarvis_dream.STUDIO_WORDS) or not self._has(c, jarvis_acad.WORDS)):
+            threading.Thread(target=self.dream_command, args=(command,), daemon=True).start()
+            return
         # JARVIS дахин асаасан ч AutoCAD-д JARVIS-ийн зураг нээлттэй бол засварыг тэнд хийнэ
         if self.last_app is None and not self._is_capability_question(c) and self._is_plan_edit(c) \
                 and jarvis_system.is_running("acad"):
@@ -3152,6 +3157,8 @@ class JarvisApp:
             if has(D.CHECK_WORDS):
                 return self._dream_check()
             size = D.parse_size(c)
+            if D.is_plan_request(has):
+                return self._dream_plan(command, size)
             if has(D.SAVE_WORDS) and self.dream_last and not size:
                 last = self.dream_last
                 r = D.save_studio(last["name"], last["space"], last["layout"]) if self._dream_up() else None
@@ -3171,6 +3178,50 @@ class JarvisApp:
         except Exception as e:
             log(f"dream error: {e!r}")
             self.reply(f"DREAM AI-тэй ажиллахад алдаа гарлаа: {e}")
+
+    def _latest_plan(self):
+        """Хамгийн сүүлд гаргасан план: AutoCAD-д зурсан, эсвэл хадгалсан план файлын шинэ нь. → (plan, хаанаас) | None"""
+        last = self._last_plan if self._last_plan and self._last_plan.get("plan") else None
+        pdir = DATA_DIR / "sketchup_plans"
+        files = sorted(pdir.glob("house_*.json"), key=lambda p: p.stat().st_mtime) if pdir.exists() else []
+        if files and (not last or files[-1].stat().st_mtime > last.get("time", 0)):
+            try:
+                return json.loads(files[-1].read_text(encoding="utf-8")), files[-1].stem
+            except (OSError, ValueError) as e:
+                log(f"latest plan: {e}")
+        return (last["plan"], "AutoCAD-д зурсан план") if last else None
+
+    def _dream_plan(self, command, size):
+        """JARVIS-ийн планыг DREAM Layout Studio-д нээнэ. Хэмжээ хэлсэн бол эхлээд шинэ план гаргаж батлуулна."""
+        D = jarvis_dream
+        if size or self._has(command.lower(), ["шинэ", "shine", "зур", "zur"]):
+            got = self._plan_loop(command, draw_label="🧩 DREAM Studio-д нээх")
+            if not got:
+                return
+            plan, src = got[0], "шинэ план"
+        else:
+            found = self._latest_plan()
+            if not found:
+                self.reply("Нээх план алга. Жишээ нь \"dream studio-d 12x9 baishin plan zur\" гэж хэлээрэй.")
+                return
+            plan, src = found
+        plan = jarvis_plan.normalize(plan)
+        if not self._dream_up():
+            return
+        self.reply("Планыг DREAM Studio руу дамжуулж байна...")
+        kind = "оффис" if plan["purpose"] == "office" else "байр" if plan["purpose"] in ("dormitory", "apartment") else \
+            "гейм төв" if plan["purpose"] == "gaming" else "байшин"
+        name = f"JARVIS {plan['w']:g}x{plan['d']:g} {kind} {datetime.now():%m-%d %H:%M}"
+        r = D.send_plan(plan, name, wall=jarvis_acadpro.wall_t(plan)[0] / 1000)
+        lines = [f"\"{name}\" DREAM Studio-д орлоо ({src}): {r['floors']} давхар, {r['rooms']} өрөө.",
+                 f"Studio-ийн төслийн жагсаалтаас #{r['id']}-ийн \"Нээх\"-ийг дарна. \"3D харах\" товчоор 3D-ээр үзнэ.",
+                 "Тавилга ороогүй, Studio одоогоор зөвхөн рестораны тавилга таньдаг."]
+        if r["skipped"]:
+            lines.append(f"⚠️ Studio {D.MAX_FLOORS} давхар хүртэл авдаг тул дээд {r['skipped']} давхар ороогүй.")
+        lines += ["⚠️ " + p for p in r["problems"][:5]]
+        self._remember(command, lines[0])
+        self.reply("\n".join(lines), speak="План DREAM Studio-д орлоо.", raw=True)
+        webbrowser.open(D.URL + "/studio")
 
     def _dream_check(self):
         d = self._dream_dir()

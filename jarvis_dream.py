@@ -20,6 +20,8 @@ ROOM_WORDS = ["өрөө", "uruu", "oroo", "room", "хүрээ", "huree", "тан
 LAYOUT_WORDS = ["layout", "лэйаут", "leiaut", "ресторан", "restoran", "restaurant", "суудал", "suudal", "тавилга",
                 "tavilga", "байрлал", "bairlal", "суши", "sushi"]
 SAVE_WORDS = ["хадгал", "hadgal", "save"]
+STUDIO_WORDS = ["studio", "студио", "студи"]
+PLAN_WORDS = ["план", "plan", "байшин", "baishin", "оффис", "offis", "ofis", "office", "орон сууц", "oron suuts"]
 
 
 class DreamError(Exception):
@@ -172,3 +174,116 @@ def layout_summary(layout):
     for w in layout.get("warnings", [])[:3]:
         lines.append("⚠️ " + w)
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- JARVIS план → Layout Studio
+MAX_FLOORS = 8  # Studio-ийн хязгаар
+ROOM_KINDS = [  # DREAM-ийн өрөөний төрөл: нэрэнд орсон үг (дээрээс доош, эхэнд таарсан нь)
+    ("bath", ["угаалг", "ариун цэвр", "ванн", "00 ", "wc", "шүршүүр"]),
+    ("kitchen", ["гал тогоо"]),
+    ("dining", ["хоол"]),
+    ("bedroom", ["унтлаг", "хүүхд", "мастер"]),
+    ("hall", ["коридор", "корридор", "үүдн", "хонгил", "тамбур", "холл", "лобби", "шат", "ресепшн"]),
+    ("living", ["зочн", "амралт"]),
+    ("office", ["ажл", "оффис", "хурл", "захир", "кабинет"]),
+    ("storage", ["агуулах", "хадгал", "сервер", "хувцас", "техник", "гараж"]),
+]
+
+
+def room_kind(name):
+    n = f"{name} ".lower()
+    for kind, words in ROOM_KINDS:
+        if any(w in n for w in words):
+            return kind
+    return "other"
+
+
+def is_plan_request(has):
+    """JARVIS-ийн планыг Studio-д нээх хүсэлт мөн эсэх. has(үгс) → bool."""
+    if not has(PLAN_WORDS) or has(LAYOUT_WORDS[:7] + ["суши", "sushi"]) or has(CHECK_WORDS):
+        return False
+    return has(WORDS) or (has(STUDIO_WORDS) and not has(["visual", "android", "вижуал"]))
+
+
+def _floor(plan, level, name, wall):
+    """Нэг давхрын (space_model, layout). Studio-ийн хүрээ нь гадна ханын ДОТОР тал тул координатыг ханаар шилжүүлнэ."""
+    from jarvis_plan import interior_walls
+    W, H = plan["w"], plan["d"]
+    iw, ih = round(W - 2 * wall, 3), round(H - 2 * wall, 3)
+    fx = lambda v: round(min(max(v - wall, 0.0), iw), 3)
+    fy = lambda v: round(min(max(v - wall, 0.0), ih), 3)
+    space = make_space(iw, ih, name=name[:120], glazing_front=False)["space_model"]
+
+    # тал бүрийн ирмэг: (тэнхлэг, утга) дээр бүтнээрээ хэвтэх ирмэгийг олно
+    edges = {}
+    for side, (ax, val) in {"front": (1, 0), "back": (1, ih), "left": (0, 0), "right": (0, iw)}.items():
+        for e in space["edges"]:
+            if abs(e["start"][ax] - val) < 0.002 and abs(e["end"][ax] - val) < 0.002:
+                edges[side] = e
+    openings, count = [], {"door": 0, "window": 0}
+    for o in level["openings"]:
+        e = edges[o["side"]]
+        ax = 0 if o["side"] in ("front", "back") else 1
+        f = fx if ax == 0 else fy
+        a, b = f(o["pos"]), f(o["pos"] + o["width"])
+        if b - a < 0.3:
+            continue
+        s, t = e["start"][ax], e["end"][ax]
+        count[o["type"]] += 1
+        openings.append({"id": ("D" if o["type"] == "door" else "W") + str(count[o["type"]]), "kind": o["type"],
+                         "edge_index": e["index"], "offset_m": round(a - s if t > s else s - b, 3),
+                         "width_m": round(b - a, 3)})
+
+    walls, gaps = interior_walls(level, W, H)
+    parts = []
+    for o, c, a, b in walls:
+        f, g = (fx, fy) if o == "h" else (fy, fx)
+        doors = sorted((x[2], x[3]) for x in gaps
+                       if x[0] == o and abs(x[1] - c) < 0.03 and x[2] >= a - 0.01 and x[3] <= b + 0.01)
+        # Studio-ийн нэг таславчид нэг л хаалга багтдаг тул хоёр хаалганы дундуур хуваана
+        cuts = [a] + [(doors[i][1] + doors[i + 1][0]) / 2 for i in range(len(doors) - 1)] + [b]
+        for i in range(len(cuts) - 1):
+            p, q = f(cuts[i]), f(cuts[i + 1])
+            if q - p < 0.5:  # Studio 0.5 м-ээс богино таславч авдаггүй
+                continue
+            at = (lambda v: [v, g(c)]) if o == "h" else (lambda v: [g(c), v])
+            part = {"id": f"P{len(parts) + 1}", "start": at(p), "end": at(q), "thickness_m": 0.12, "source": "generated"}
+            if doors:
+                part.update(door_offset_m=round(max(f(doors[i][0]) - p, 0), 3),
+                            door_width_m=round(doors[i][1] - doors[i][0], 3))
+            parts.append(part)
+
+    rooms = []
+    for i, r in enumerate(level["rooms"], 1):
+        x0, y0, x1, y1 = fx(r["x"]), fy(r["y"]), fx(r["x"] + r["w"]), fy(r["y"] + r["d"])
+        if x1 - x0 > 0.05 and y1 - y0 > 0.05:
+            rooms.append({"id": f"R{i}", "name": r["name"], "kind": room_kind(r["name"]),
+                          "polygon": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+                          "area_m2": round((x1 - x0) * (y1 - y0), 2)})
+    layout = {"brief": {"bar_seats": 0, "window_booths": 0, "four_tops": 0}, "openings": openings,
+              "partitions": parts, "rooms": rooms, "shell_area_m2": space["area_m2"], "shell_confirmed": True,
+              "scene": {"wall_height_m": round(min(max(plan["storey"] - 0.25, 2.0), 8.0), 2)},
+              "items": [], "seats": {"bar": 0, "booths": 0, "tables": 0, "total": 0}, "checks": [],
+              "assumptions": ["JARVIS-ийн планаас автоматаар оруулсан. Тавилга ороогүй."]}
+    # шалгалтыг DREAM өөрөө тооцоолно
+    layout = api("/api/layout/recheck", {"space_model": space, "layout": layout}, timeout=60)["layout"]
+    return space, layout
+
+
+def send_plan(plan, name, wall=None):
+    """JARVIS-ийн планыг Layout Studio-д ШИНЭ төсөл болгож хадгална (хуучин төсөлд хүрэхгүй).
+    → {id, floors, skipped, rooms, problems}"""
+    wall = plan.get("wall", 0.25) if wall is None else wall
+    levels = plan["levels"]
+    floors = [(f"{i} давхар",) + _floor(plan, lv, f"{name} {i} давхар", wall)
+              for i, lv in enumerate(levels[:MAX_FLOORS], 1)]
+    r = api("/api/studio/projects", {
+        "name": name[:200], "space_model": floors[0][1], "layout": floors[0][2],
+        "floors": [{"name": n, "space_model": s, "layout": la} for n, s, la in floors[1:]],
+        "note": "JARVIS-ийн планаас үүсгэсэн ноорог"}, timeout=60)
+    problems = [(f"{n}: " if len(floors) > 1 else "") + f"{c['name']}: {c['detail']}"
+                for i, (n, _, la) in enumerate(floors) for c in la["checks"]
+                # дээд давхарт гаднаас орох хаалга байхгүй нь хэвийн
+                if c["status"] != "pass" and not (i and c["name"] == "Орох хаалга")]
+    return {"id": r.get("id"), "floors": len(floors), "skipped": len(levels) - len(floors),
+            "rooms": sum(len(la["rooms"]) for _, _, la in floors), "problems": problems}
