@@ -8,6 +8,7 @@ from datetime import date
 
 import jarvis_acadpro as PR
 import jarvis_finish as FN
+import jarvis_light as LT
 import jarvis_plan
 
 WORDS = ["дэлгээс", "delgees", "ханын зураг", "haniin zurag", "elevation", "развертка"]
@@ -277,8 +278,9 @@ def _item(D, name, a, b, face, w, ceil):
         pl(b - 80, 0, b - 40, 710)
 
 
-def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None):
-    """Нэг ханын дэлгээс: (x, y) = шалны зүүн доод цэг. mat: онцлох ханын материал (jarvis_finish)."""
+def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()):
+    """Нэг ханын дэлгээс: (x, y) = шалны зүүн доод цэг. mat: онцлох ханын материал, art: чимэглэл (jarvis_finish),
+    lamps: хананд тусах гэрэл (jarvis_light.on_wall)."""
     S = D.sub(x, y)
     L = w["L"]
     S.pl("A-WALL-EXT", _rc(0, 0, L, ceil))
@@ -329,6 +331,11 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None):
         else:
             S.pl(E_, _rc(u - 40, z - 40, u + 40, z + 40))
     h = D.h
+    if art:
+        FN.draw_art(S, art)
+        solid += [(a, z0 - h(2.8), b, z1) for _, a, z0, b, z1 in art]
+    if lamps:
+        LT.draw_on_wall(S, lamps, ceil)
     if mat:
         solid += [(u - 70, z - 70, u + 70, z + 70) for u, z, _ in dev] + [(h(0.7), ceil - h(4.4), h(2.3 + 1.5 * len(tag)), ceil - h(0.8))]
         FN.pattern(S, mat, L, ceil, solid, D.sc)
@@ -430,6 +437,7 @@ def collect(plan, furniture_fn=None):
                 out.append({"n": len(out) + 1, "idx": idx, "kind": kind, "room": f"{num} {r['name']}", "side": s, "level": li, "rect": PR.net_rect(r, plan),
                             "wall": w, "dev": [(u, z, t) for q, u, z, t in dev if q == s], "wet": wet, "tag": tag})
     FN.choose(plan, out)
+    FN.hang(plan, out, ceiling_z(plan))
     return out
 
 
@@ -468,7 +476,7 @@ def sheets(plan, furniture_fn=None, finish=None, x0=0.0):
             floor = (vh - ABOVE - i * pitch) * sc - ceil
             for u, t in row:
                 draw_wall(D, t["wall"], t["dev"], (f"Дэлгээс {t['n']:02d}", f"{t['room']} ({SIDE_MN[t['side']]})"), t["tag"], t["wet"],
-                          ceil, x0 + (u + LEFT) * sc, floor, t.get("mat"))
+                          ceil, x0 + (u + LEFT) * sc, floor, t.get("mat"), t.get("art", ()), LT.on_wall(plan, t, ceil))
         shown = [t for row in rows for _, t in row]
         _key_plan(D, x0 + 4 * sc, (STRIP - 6) * sc, plan, shown)
         _legend(D, x0 + 128 * sc, (STRIP - 9) * sc, finish or "Будаг, цайвар өнгө", plan, shown, ceil)
@@ -526,7 +534,7 @@ def _legend(D, x, y, finish, plan, shown, ceil):
     tv = any(n == "_screen" for t in shown for n, *_ in t["wall"]["items"])
     for i, s in enumerate((f"○ залгуур h={SOCKET_Z} (тавцан {COUNTER_Z}" + (f", дэлгэц {SCREEN_Z})" if tv else ")"), f"□ унтраалга h={SWITCH_Z}",
                            "А дээд, Б баруун, В доод, Г зүүн хана", "Хэмжээ цэвэр, хаягдал ороогүй.", "Бүх хэмжээг газар дээр нь",
-                           "хэмжиж баталгаажуулна.")):
+                           "хэмжиж баталгаажуулна.") + (("ЗР, ТЛ, НХ, ХЦ: чимэглэлийн тэмдэг.",) if any(t.get("art") for t in shown) else ())):
         D.text(T_, s, (nx, y - D.h(2 + 4.6 * i)), 2.0, "l")
     return b
 
