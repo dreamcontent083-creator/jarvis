@@ -79,6 +79,7 @@ def _hatch_poly(w, layer, pts, spacing):
 
 def _dim(w, op, sc):
     p1, p2, tp = op[2], op[3], op[4]
+    sc = op[5] if len(op) > 5 and op[5] else sc   # хуудас бүр өөр масштабтай байж болно
     layer = op[1]
     horiz = abs(p1[1] - p2[1]) < 1
     q1, q2 = ((p1[0], tp[1]), (p2[0], tp[1])) if horiz else ((tp[0], p1[1]), (tp[0], p2[1]))

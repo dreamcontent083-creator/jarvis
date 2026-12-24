@@ -84,6 +84,8 @@ class Builder:
         self.furn = []    # тавилгын хүрээ (шалгалтад)
         self.chains = []  # (тал, эгнээ, [цэгүүд]) хэмжээсийн гинж (шалгалтад)
         self.col_count = 0
+        self.items = []   # тавилга: (зурагчийн нэр, хүрээ, урт, гүн), ханын дэлгээст
+        self.winz = []    # цонхны өмнөх зай
         self.exits = []   # гадна хаалганы дотор талын зай
         self.keep = []    # тавилга тавихгүй зай: багана, гарцын өмнөх зай
 
@@ -301,6 +303,7 @@ def _place_items(B, room_rect, items, blocked):
                         m = T(*prim[2])
                         B.ellipse(layer, c, (m[0] - o[0], m[1] - o[1]), prim[3])
                 placed.append(box)
+                B.items.append((fn.__name__, box, L, D))
                 done = True
                 break
             if done:
@@ -458,6 +461,7 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
                 B.tag(tag, P(mid[0] - nx * B.h(3.5), mid[1] - ny * B.h(3.5)), 2.5)
                 q0, q1 = P(p0[0] + nx * (T + 700), p0[1] + ny * (T + 700)), P(*p1)
                 door_zones.append((min(q0[0], q1[0]), min(q0[1], q1[1]), max(q0[0], q1[0]), max(q0[1], q1[1])))
+                B.winz.append(door_zones[-1])
             elif plan.get("purpose") == "office":  # олон хүнтэй байр: гадна хаалга гарах зүгт (гадагш) нээгдэнэ
                 door_zones.append(_door(B, P(p0[0] + nx * T, p0[1] + ny * T), (dx, dy), (-nx, -ny), b - a, T))
                 q0, q1 = P(p0[0] + nx * T, p0[1] + ny * T), P(p1[0] + nx * (T + 1200), p1[1] + ny * (T + 1200))
@@ -817,7 +821,7 @@ def _table(B, x, y, title, cols, rows):
         cx = x
         for k, cell in enumerate(row):
             yy = y - (r + 0.5) * rh
-            if k == 1 and r > 0 and len(cols) == 3:
+            if k == 1 and r > 0 and (len(cols) == 3 or cols[1][1] >= 60):
                 B.text("A-ANNO-TABL", str(cell), (cx + B.h(2), yy), 2.5, align="l")
             else:
                 B.text("A-ANNO-TABL", str(cell), (cx + widths[k] / 2, yy), 2.5)
@@ -984,7 +988,7 @@ def build_columns_only(cs, example, project="Төмөр бетон багана"
     return {"model": B.ops, "sheets": [sheet], "sc": sc, "types": {}, "checks": chk}
 
 
-def build(plan, project="Орон сууцны байшин", sc=None, author="JARVIS", columns=None):
+def build(plan, project="Орон сууцны байшин", sc=None, author="JARVIS", columns=None, elevations=False):
     """Бүх давхрын загварын үйлдэл, хуудаснууд. {'model', 'sheets':[{'name','center','sc','paper'}], 'sc'}"""
     types = opening_types(plan)
     vw, vh = VIEW[2] - VIEW[0] - 10, VIEW[3] - VIEW[1] - 10
@@ -1031,7 +1035,11 @@ def build(plan, project="Орон сууцны байшин", sc=None, author="J
                 if op[0] == "text" and re.fullmatch(r"\d+/\d+", str(op[2])):
                     s_["paper"][i] = op[:2] + (f"{k + 1}/{n}",) + op[3:]
         chk += det["checks"]
-    return {"model": model, "sheets": sheets, "sc": s, "types": types, "checks": chk}
+    res = {"model": model, "sheets": sheets, "sc": s, "types": types, "checks": chk}
+    if elevations:      # өрөө бүрийн ханын дэлгээс (хэрэглэгч хүссэн үед)
+        import jarvis_elev
+        jarvis_elev.append(res, plan, project=project, author=author)
+    return res
 
 
 def to_paper(ops, center, sc, view=VIEW):
