@@ -16,7 +16,7 @@ SILL = 900                       # цонхны тавцангийн өндөр
 SOCKET_Z, COUNTER_Z, SWITCH_Z = 300, 1100, 900
 TILE_Z = 2100                    # нойтон өрөөний хавтангийн өндөр
 F, E_, T_ = "I-FURN", "I-ELEC", "A-ANNO-TEXT"
-TALL = {"_shelf", "_rack", "_fridge", "_wardrobe", "_stall"}
+TALL = {"_shelf", "_rack", "_fridge", "_wardrobe", "_stall", "_fridge2", "_freezer", "_combi", "_oven", "_dishwasher"}
 
 
 def _kind(name):
@@ -117,6 +117,9 @@ def devices(walls, kind, first_door=True):
             w = walls[s]
             if w["L"] < 1500:
                 continue
+            if any(n in ("_backbar", "_hood", "_sink3") for n, *_ in w["items"]) or (kind == "kitchen" and any(
+                    n[1:] in FOOD_EQUIP() for n, *_ in w["items"])):
+                continue       # кофе шоп, рестораны бар, гал тогоо: доорх төхөөрөмжийн залгуурууд
             counter = [(a, b) for n, a, b, face in w["items"] if n in ("_counter", "_kitchen") and face]
             if counter:
                 a, b = counter[0]
@@ -131,6 +134,8 @@ def devices(walls, kind, first_door=True):
                 if u is not None and all(abs(u - v) > 500 for v in seen):
                     seen.append(u)
                     out.append((s, u, SOCKET_Z, "socket"))
+    import jarvis_cafe
+    out += jarvis_cafe.devices(walls, ORDER)
     for s in ORDER:  # унтраалга: эхний хаалганы хажууд
         w = walls[s]
         for t, a, b in w["open"]:
@@ -142,6 +147,16 @@ def devices(walls, kind, first_door=True):
                 if 60 <= u <= w["L"] - 60 and not _hit(u - 50, u + 50, others):
                     return out + [(s, u, SWITCH_Z, "switch")]
     return out
+
+
+def FOOD_EQUIP():
+    import jarvis_cafe
+    return jarvis_cafe.EQUIP
+
+
+def is_wet(plan, kind):
+    """Ханын хавтан хэрэгтэй өрөө: ариун цэвэр, кофе шоп, рестораны гал тогоо."""
+    return kind == "wc" or (kind == "kitchen" and plan.get("purpose") in ("cafe", "restaurant"))
 
 
 def world(rect, side, u, off=120):
@@ -161,6 +176,9 @@ def _item(D, name, a, b, face, w, ceil):
     L = b - a
     pl = lambda *r, layer=F: D.pl(layer, _rc(*r))
     ln = lambda p, q, layer=F: D.line(layer, p, q)
+    import jarvis_cafe
+    if jarvis_cafe.elev_item(D, name, a, b, face, w, ceil):
+        return
     if name in ("_shelf", "_rack", "_wardrobe"):
         top = 2100 if name == "_wardrobe" else 2000
         pl(a, 0, b, top)
@@ -384,7 +402,7 @@ def collect(plan, furniture_fn=None):
             dev = devices(walls, kind)
             for s in ORDER:
                 w = walls[s]
-                wet = kind == "wc"
+                wet = is_wet(plan, kind)
                 full = w["glass"] and sum(b - a for a, b in w["glass"]) > 0.9 * w["L"]
                 tag = "ХӨ-2 / ХӨ-1" if wet else ("ХӨ-3" if full else ("ХӨ-1, ХӨ-3" if w["glass"] else "ХӨ-1"))
                 out.append({"n": len(out) + 1, "room": f"{num} {r['name']}", "side": s, "level": li, "rect": PR.net_rect(r, plan),
@@ -537,13 +555,19 @@ def marker(B, rect):
     return True
 
 
+def right_edge(res):
+    """Загвар дахь бүх хуудасны (зураг ба харах цонх) баруун ирмэг."""
+    w = (PR.VIEW[2] - PR.VIEW[0]) / 2
+    return max(max(sh["bbox"][2], sh["center"][0] + w * sh["sc"]) for sh in res["sheets"])
+
+
 def append(res, plan, furniture_fn=None, finish=None, project="", author="JARVIS"):
     """Бэлэн иж бүрдэлд ханын дэлгээсийн хуудсуудыг нэмж, хуудасны дугаарыг шинэчилнэ."""
-    x0 = max(sh["bbox"][2] for sh in res["sheets"]) + 15000
+    x0 = right_edge(res) + 15000
     made = sheets(plan, furniture_fn, finish, x0)
     bad = []
     for k, (D, center, sc, shown) in enumerate(made):
-        title = f"Дэлгээс {shown[0]['n']:02d}-{shown[-1]['n']:02d}"
+        title = f"Дэлгээс {shown[0]['n']:02d}" + (f"-{shown[-1]['n']:02d}" if len(shown) > 1 else "")
         info = {"project": project, "sheet_title": title, "scale": f"1:{sc}", "sheet": "1/1",
                 "date": date.today().strftime("%Y.%m.%d"), "author": author}
         res["sheets"].append({"name": f"{len(res['sheets']) + 1:02d} {title}", "center": center, "sc": sc,

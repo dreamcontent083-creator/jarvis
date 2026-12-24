@@ -406,9 +406,12 @@ def shared_axes(plan):
     return xs, ys
 
 
+PUBLIC = ("office", "cafe", "restaurant")     # олон хүнтэй байр: jarvis_interior-ийн иж бүрдэлтэй төрлүүд
+
+
 def _swing_order(plan, lv, o, c, mid):
     """Хаалга аль тал руу нээгдэхийг эхэлж туршихыг хэлнэ (+1/-1). Оффист өрөө рүүгээ, коридороос өргөн тал руу."""
-    if plan.get("purpose") != "office":
+    if plan.get("purpose") not in PUBLIC:
         return (1, -1)
 
     def room(sgn):
@@ -462,7 +465,7 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
                 q0, q1 = P(p0[0] + nx * (T + 700), p0[1] + ny * (T + 700)), P(*p1)
                 door_zones.append((min(q0[0], q1[0]), min(q0[1], q1[1]), max(q0[0], q1[0]), max(q0[1], q1[1])))
                 B.winz.append(door_zones[-1])
-            elif plan.get("purpose") == "office":  # олон хүнтэй байр: гадна хаалга гарах зүгт (гадагш) нээгдэнэ
+            elif plan.get("purpose") in PUBLIC:  # олон хүнтэй байр: гадна хаалга гарах зүгт (гадагш) нээгдэнэ
                 door_zones.append(_door(B, P(p0[0] + nx * T, p0[1] + ny * T), (dx, dy), (-nx, -ny), b - a, T))
                 q0, q1 = P(p0[0] + nx * T, p0[1] + ny * T), P(p1[0] + nx * (T + 1200), p1[1] + ny * (T + 1200))
                 B.keep.append((min(q0[0], q1[0]), min(q0[1], q1[1]), max(q0[0], q1[0]), max(q0[1], q1[1])))
@@ -608,7 +611,7 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
     _level(B, P(*spot), "±0.000" if lvl == 0 else f"+{lvl:.3f}")
     B.boxes.append((ox + spot[0], oy + spot[1], ox + spot[0] + B.h(14), oy + spot[1] + B.h(5)))
     name = title or (f"{li + 1}-р давхрын план" if len(plan["levels"]) > 1 else "План")
-    tp = P(W / 2, -B.h(52))
+    tp = P(max(W / 2, B.h(26)), -B.h(52))      # нарийн барилгад хойд зүгийн тэмдэгтэй давхцуулахгүй
     B.text("A-ANNO-TEXT", f"{name}  М 1:{sc}", tp, 5.0)
     B.line("A-ANNO-TEXT", (tp[0] - B.h(40), tp[1] - B.h(4)), (tp[0] + B.h(40), tp[1] - B.h(4)))
     _north(B, P(-B.h(30), -B.h(48)))

@@ -30,6 +30,15 @@ FIXTURES = {
 STALL_W = 950
 
 
+def _food():
+    import jarvis_cafe
+    return jarvis_cafe
+
+
+def _is_sanitary(room):
+    return any(FIXTURES[f["name"]][1] >= 100 for f in room[3])
+
+
 # ---------- Нойтон өрөөнүүд ----------
 def _side_of(box, L, D, rect):
     """Хэрэгсэл аль хананд тулсан."""
@@ -53,8 +62,14 @@ def _points(name, box, L, side):
 def wet_groups(B):
     """Хана дундаа нийлдэг нойтон өрөөнүүдийн бүлэг: [[(rect, room, num, [fixture])]]."""
     rooms = []
+    food = _food().is_food(B.plan)
+    if food:
+        FIXTURES.update(_food().FIXTURES)
     for rect, r, num, _ in B.room_rects:
         fx = []
+        if food and getattr(B, "bar", None) and EL._kind(r["name"]) == "dining":
+            b = B.bar["box"]              # заалаас зөвхөн барын хэсэг
+            rect = (max(rect[0], b[0]), max(rect[1], b[1]), min(rect[2], b[2]), min(rect[3], b[3]))
         for name, box, L, D in B.items:
             if name in FIXTURES and box[0] >= rect[0] - 1 and box[1] >= rect[1] - 1 and box[2] <= rect[2] + 1 and box[3] <= rect[3] + 1:
                 side = _side_of(box, L, D, rect)
@@ -63,7 +78,9 @@ def wet_groups(B):
             rooms.append((rect, r, num, fx))
     groups = []
     for room in rooms:
-        hit = [g for g in groups if any(PR._overlap(room[0], q[0], 260) for q in g)]
+        # гал тогоо, барын үйлдвэрлэлийн бохир (өөх баригчтай) ариун цэврийн бохироос тусдаа
+        hit = [] if food and not _is_sanitary(room) else \
+            [g for g in groups if any(PR._overlap(room[0], q[0], 260) and (not food or _is_sanitary(q)) for q in g)]
         merged = [room] + [q for g in hit for q in g]
         groups = [g for g in groups if g not in hit] + [merged]
     return [sorted(g, key=lambda t: (t[0][0], t[0][1])) for g in groups]
@@ -122,7 +139,7 @@ def route(group):
     for room, f in fx:
         name, dia, hot, *_ = FIXTURES[f["name"]]
         t0, t1, n0, n1 = fr.span(room[0])
-        for layer in (K1, B1) + ((T3,) if hot else ()):
+        for layer in ((K1,) if dia else ()) + (B1,) + ((T3,) if hot else ()):
             off = OFF[layer]
             shift = {K1: 0, B1: -70, T3: 70}[layer] if hot else {K1: 0, B1: 130}[layer]
             a = f["at"] + shift
@@ -142,7 +159,7 @@ def route(group):
     # шалны трап: ариун цэврийн өрөө бүрт, хэрэгсэл, хаалганаас зайдуу
     traps = []
     for rect, r, num, items in group:
-        if not any(FIXTURES[f["name"]][1] >= 100 for f in items):
+        if not any(FIXTURES[f["name"]][1] >= 100 or f["name"] == "_sink3" for f in items):
             continue
         t0, t1, n0, n1 = fr.span(rect)
         cand = []
@@ -242,7 +259,7 @@ def _fragment(D, B, box, rects, m, k):
         kind, layer = o[0], o[1]
         if kind in ("text", "dim") or layer.startswith(("A-GRID", "A-ANNO")):
             continue
-        if layer in ("A-FLOR-SANT", "I-FURN", "A-FURN"):
+        if layer in ("A-FLOR-SANT", "I-FURN", "A-FURN", "I-EQPT", "I-EQPT-UNDR"):
             if kind == "ellipse":
                 c, mj = o[2], o[3]
                 if any(r[0] <= c[0] <= r[2] and r[1] <= c[1] <= r[3] for r in rects):
@@ -301,6 +318,8 @@ def _draw_group(D, B, R, m, box, sheet_k, no=1, floor=""):
         if layer in used:
             c = m(risers[layer])
             D.circle(layer, c, max(r, D.h(0.9)))
+    prod = _food().is_food(B.plan) and not any(_is_sanitary(room) for room in group)
+    sys_ = "К3" if prod else "К1"
     for p in R["traps"]:
         c = m(p)
         s = 75
@@ -346,7 +365,7 @@ def _draw_group(D, B, R, m, box, sheet_k, no=1, floor=""):
     for layer, pts, dia in [x for x in R["main"] if x[0] == K1 and math.dist(*x[1]) > 150]:
         a, b = m(pts[0]), m(pts[1])
         mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-        lab = f"К1 Ø{dia}, i={'0.02' if dia > 100 else '0.03'}"
+        lab = f"{sys_} Ø{dia}, i={'0.02' if dia > 100 else '0.03'}"
         if horiz:
             to = (mid[0], edge[1] + away[1] * D.h(5))
             t = (mid[0], to[1] + away[1] * D.h(2))
@@ -356,15 +375,19 @@ def _draw_group(D, B, R, m, box, sheet_k, no=1, floor=""):
         ends.append((to[0] if horiz else to[1], mid, to, t, lab))
     s = R["stack"]
     base = m(fr.pt(s, OFF[K1]))
-    names = f"{floor}Ст. К1-{no}" + (f", В1-{no}" if B1 in used else "") + (f", Т3-{no}" if T3 in used else "")
+    names = f"{floor}Ст. {sys_}-{no}" + (f", В1-{no}" if B1 in used else "") + (f", Т3-{no}" if T3 in used else "")
     if horiz:
         to = (base[0], edge[1] + away[1] * D.h(11.5))
         D.line(TX, base, to)
         D.text(TX, names, (to[0], to[1] + away[1] * D.h(2.3)), 2.5)
+        if prod:
+            D.text(TX, "өөх баригчтай", (to[0] + D.h(36), to[1] + away[1] * D.h(2.3)), 2.0)
     else:
         to = (edge[0] + away[0] * D.h(5), base[1])
         D.line(TX, base, to)
         D.text(TX, names, (to[0] + away[0] * D.h(23), to[1]), 2.5)
+        if prod:
+            D.text(TX, "өөх баригчтай", (to[0] + away[0] * D.h(23), to[1] + D.h(3.6)), 2.0)
     ends.sort()
     last = None
     for v, mid, to, t, lab in ends:
@@ -409,10 +432,10 @@ def _draw_group(D, B, R, m, box, sheet_k, no=1, floor=""):
                       (x + D.h(2.4), (p[1] + q[1]) / 2) if narrow else None)
 
 
-def _legend(D, x, y):
+def _legend(D, x, y, food=False):
     """Тэмдэглэгээ: шугам, холболт, трап, цэвэрлэгээ."""
     D.text(TX, "Тэмдэглэгээ", (x, y + D.h(4)), 3.0, "l")
-    rows = [(K1, "К1 бохир"), (B1, "В1 хүйтэн ус"), (T3, "Т3 халуун ус"), ("riser", "Ст. босоо хоолой"), ("trap", "Т шалны трап Ø50"),
+    rows = [(K1, "К1 бохир" + (", К3 үйлдвэрийн" if food else "")), (B1, "В1 хүйтэн ус"), (T3, "Т3 халуун ус"), ("riser", "Ст. босоо хоолой"), ("trap", "Т шалны трап Ø50"),
             ("clean", "Цэвэрлэгээний таг")]
     for i, (k, s) in enumerate(rows):
         yy = y - D.h(3 + 5.5 * i)
@@ -444,6 +467,7 @@ def water_sheets(plan, floors, x0):
     vw, vh = PR.VIEW[2] - PR.VIEW[0], PR.VIEW[3] - PR.VIEW[1]
     T, TI = PR.wall_t(plan)
     todo, routes = [], []
+    food = _food().is_food(plan)
     for li, B in enumerate(floors):
         for no, g in enumerate(wet_groups(B), 1):
             R = route(g)
@@ -455,7 +479,7 @@ def water_sheets(plan, floors, x0):
         return []
     top = 7.0 if all(t[4] for t in todo) else 17.0
     side = 47.0 if any(t[4] for t in todo) else 24.0                      # фрагментийн дээд, хажуу зай (заагч, хэмжээс), хуудасны мм
-    area_h = vh - 72                            # доор нь хүснэгт
+    area_h = vh - (4 if food else 72)                            # доор нь хүснэгт
     size = lambda b, s: ((b[2] - b[0]) / s + 2 * side, (b[3] - b[1]) / s + 2 * top + 2)
     sc = next((s for s in (25, 50, 100) if all(size(t[3], s)[0] <= vw and size(t[3], s)[1] <= area_h for t in todo)), 100)
     pages, used = [[]], 0.0
@@ -473,6 +497,8 @@ def water_sheets(plan, floors, x0):
             for f in room[3]:
                 count[f["name"]] = count.get(f["name"], 0) + 1
     ntrap = sum(len(R["traps"]) for R in routes)
+    if food:
+        pages.append([])            # олон төхөөрөмжтэй: хүснэгтүүд тусдаа хуудсанд
     for k, page in enumerate(pages):
         D = PR.Builder(sc)
         for u, (li, B, R, box, _) in page:
@@ -480,23 +506,28 @@ def water_sheets(plan, floors, x0):
             oy = (vh - top) * sc - box[3]
             _draw_group(D, B, R, lambda p, ox=ox, oy=oy: (p[0] + ox, p[1] + oy), box, sc / B.sc, R["no"],
                         f"{li + 1}-р давхар: " if len(floors) > 1 else "")
-        y = 60 * sc
-        if not k:
-            rows = [(str(i + 1), FIXTURES[n][0], str(count[n]), f"Ø{FIXTURES[n][1]}", str(FIXTURES[n][3]),
+        y = (vh - 12 if food else 60) * sc
+        if k == (len(pages) - 1 if food else 0):
+            rows = [(str(i + 1), FIXTURES[n][0], str(count[n]), f"Ø{FIXTURES[n][1]}" if FIXTURES[n][1] else "-", str(FIXTURES[n][3]) if FIXTURES[n][1] else "-",
                      "В1, Т3" if FIXTURES[n][2] else "В1", str(FIXTURES[n][4])) for i, n in enumerate(q for q in FIXTURES if q in count)]
             rows.append((str(len(rows) + 1), "Шалны трап", str(ntrap), "Ø50", "0", "-", "-"))
+            if food:
+                rows.append((str(len(rows) + 1), "Өөх баригч (К3 шугамд)", str(sum(1 for *_, R, _, _ in todo if not any(
+                    _is_sanitary(q) for q in R["group"]))), "Ø50", "0", "-", "-"))
             by = PR._table(D, x0 + 4 * sc, y, "Холболтын хүснэгт", [("№", 8), ("Хэрэгсэл", 62), ("Тоо", 12), ("Бохир", 16), ("h, мм", 14), ("Ус", 18),
                                                                 ("h, мм", 14)], rows)
             m = lengths(routes)
-            rows = [(f"{ {K1: 'К1', B1: 'В1', T3: 'Т3'}[a]}", f"{'PVC бохирын хоолой' if a == K1 else 'PP-R/PEX усны хоолой'} Ø{d}", f"{v:.1f} м")
+            rows = [(f"{ {K1: 'К1, К3' if food else 'К1', B1: 'В1', T3: 'Т3'}[a]}", f"{'PVC бохирын хоолой' if a == K1 else 'PP-R/PEX усны хоолой'} Ø{d}", f"{v:.1f} м")
                     for (a, d), v in sorted(m.items(), key=lambda kv: ([K1, B1, T3].index(kv[0][0]), -kv[0][1]))]
             PR._table(D, x0 + 156 * sc, y, "Хоолойн урт (план дээр)", [("Систем", 16), ("Материал", 62), ("Урт", 18)], rows)
-            _legend(D, x0 + 262 * sc, y)
+            _legend(D, x0 + 262 * sc, y, food)
             for i, s in enumerate(("Налуу: Ø50 i=0.03, Ø110 i=0.02", "(СНиП 2.04.01-85*, гадаад жишиг).", "Урт: босоо хэсэг, холбох хэрэгсэл ороогүй.",
                                    "Босоо хоолойг барилгын байгаа", "босоо хоолойн байрлалтай тулгана.", "Хоолой гадна ханын дотор талд, дулаанд.",
                                    "Диаметр, даралтыг инженер батална.")):
                 D.text(TX, s, (x0 + 318 * sc, y - D.h(1 + 4.6 * i)), 1.8, "l")
         title = "Ус, бохирын байгуулалт" + (f" {k + 1}" if len(pages) > 1 else "")
+        if food and not page:
+            title = "Ус, бохирын холболт"
         out.append((title, D, (x0 + vw * sc / 2, vh * sc / 2), sc))
         x0 += vw * sc + 5000
     return out
@@ -510,6 +541,7 @@ WATT = {   # нэр: (Вт, эх сурвалж)
     "rack": ("Серверийн тавиур, сүлжээ", 1500), "boiler": ("Ус халаагуур (төвийн халуун усгүй бол)", 2000),
     "outlet": ("Ханын залгуур, чөлөөт", 150),
 }
+FOOD_DEMAND = 0.7        # кофе шоп, ресторан: таамаг, инженер баталгаажуулна
 DEMAND = 0.6             # оффисын барилгын нийт хэрэглээний коэффициент 0.5-0.6 (СП 256-ийн жишиг тооцоо); инженер баталгаажуулна
 GROUP_W = 2200           # нэг бүлгийн зорилтот дээд ачаалал, Вт (16 А автоматад нөөцтэй)
 COS = 0.95
@@ -525,6 +557,9 @@ def loads(plan, floors, panels):
             n[key][0] += k
             if where not in n[key][1]:
                 n[key][1].append(where)
+    food = _food().is_food(plan)
+    if food:
+        WATT.update(_food().watts())
     for B in floors:
         for idx, (rect, r, num, _) in enumerate(B.room_rects):
             kind = EL._kind(r["name"])
@@ -539,7 +574,10 @@ def loads(plan, floors, panels):
                 add("panel", num, panels(w, d, kind))
             dev = EL.devices(EL.room_walls(B, plan, B.plan_lv, idx, rect), kind)
             sockets = sum(1 for *_, what in dev if what == "socket")
-            if kind == "kitchen":
+            if food:
+                eq = sum(1 for x in _food().devices(EL.room_walls(B, plan, B.plan_lv, idx, rect), EL.ORDER))
+                add("outlet", num, max(0, sockets - eq))
+            elif kind == "kitchen":
                 for k in ("kettle", "coffee", "micro", "fridge"):
                     add(k, num)
             else:
@@ -552,6 +590,8 @@ def loads(plan, floors, panels):
                 add("rack", num, max(1, inside.count("_rack")))
             if kind == "wc" and "boiler" not in n:
                 add("boiler", num)
+    if food:
+        n.update(_food().loads(floors))
     return [(k, ", ".join(n[k][1]), n[k][0]) for k in WATT if k in n]
 
 
@@ -579,10 +619,11 @@ def groups(rows):
     split("Гэрэлтүүлэг", ("panel", "spot"))
     split("Ажлын байр", ("desk",))
     split("Ханын залгуур", ("outlet",))
-    for k in ("printer", "tv", "kettle", "coffee", "micro", "fridge", "rack", "boiler"):
+    for k in ("printer", "tv", "kettle", "coffee", "micro", "fridge", "rack", "boiler") + tuple(k for k in by if k.startswith("eq_")):
         for _ in range(by.get(k, 0)):
             out.append((WATT[k][0].split(" (")[0], WATT[k][1]))
-    return [(s, w, w / (230 * COS)) for s, w in out]
+    # 5 кВт ба түүнээс их хэрэглэгч гурван фазаар (400 В)
+    return [(s + (", 3ф" if w >= 5000 else ""), w, w / ((math.sqrt(3) * 400 if w >= 5000 else 230) * COS)) for s, w in out]
 
 
 def power_sheets(plan, floors, panels, x0):
@@ -593,16 +634,21 @@ def power_sheets(plan, floors, panels, x0):
     D = PR.Builder(sc)
     top = (vh - 12) * sc
     total = sum(WATT[k][1] * q for k, _, q in rows)
+    food = _food().is_food(plan)
+    demand = FOOD_DEMAND if food else DEMAND
     body = [(str(i + 1), WATT[k][0], w if len(w) <= 20 else w[:w.rfind(",", 0, 18)] + "...", str(q), str(WATT[k][1]), f"{WATT[k][1] * q / 1000:.2f}")
             for i, (k, w, q) in enumerate(rows)]
     body += [("", "Суурилуулсан чадал, нийт", "", "", "", f"{total / 1000:.2f}"),
-             ("", f"Тооцооны чадал, Кс = {DEMAND:g}", "", "", "", f"{total * DEMAND / 1000:.2f}")]
+             ("", f"Тооцооны чадал, Кс = {demand:g}", "", "", "", f"{total * demand / 1000:.2f}")]
     y = PR._table(D, x0 + 400, top, "Тоног төхөөрөмж, чадал", [("№", 10), ("Нэр", 74), ("Өрөө №", 36), ("Тоо", 14), ("Вт", 16), ("Нийт, кВт", 22)], body)
     notes = ["Чадал нь ердийн хэрэгслийн жишиг утга (Virginia Tech Extension, Engineering ToolBox). Гэрлийн болон",
              "серверийн чадал, Кс нь таамаг. Худалдаж авах загварын паспортын чадлаар солино.",
              "Халаалт, агааржуулалт, агаар хөргөгчийн чадал ороогүй.",
              "Нойтон өрөө, гал тогооны залгуур 30 мА УЗО-той, газардуулгатай байна (инженер баталгаажуулна).",
              "Кабелийн огтлол, автомат, фазын тэнцвэрийг цахилгааны инженер тооцоолж батална."]
+    if food:
+        notes[:2] = ["Чадал нь ердийн загварын жишиг утга (KitchenAll, IPEC). Гэрлийн чадал, Кс нь таамаг.",
+                     "Худалдаж авах загварын паспортын чадлаар солино. 3ф: гурван фаз, 400 В."]
     for i, s in enumerate(notes):
         D.text("A-ANNO-TABL", s, (x0 + 400, y - D.h(6 + 5 * i)), 2.2, "l")
     gr = [(f"Гр. {i + 1}", s, f"{w / 1000:.2f}", f"{a:.1f}") for i, (s, w, a) in enumerate(groups(rows))]

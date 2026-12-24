@@ -36,6 +36,20 @@ SOURCES = {   # түлхүүр: (товч нэр, юу хэлдэг, төрөл,
                    "https://dnaop.com/html/54062_11.html"),
     "adh_drain": ("Approved Document H (Англи)", "суултуурын салаа хоолой 100 мм; налуу 18-90 мм/м", "гадаад",
                   "https://www.gov.wales/sites/default/files/publications/2023-11/building-regulations-guidance-part-h-drainage-and-waste-disposal.pdf"),
+    "mn_seat": ("БНбД 31-03-22, 5.11", "үдийн танхимд нэг суудалд: ресторан 1.8 м², кафе 1.6 м², түргэн үйлчилгээ 1.4 м²", "МН", None),
+    "mn_wc_pub": ("БНбД 31-03-22, 5.14.1", "эр, эм тусдаа; 10 хүртэл ажилтан, 10 хүртэл зочинтой бол дундаа байж болно", "МН", None),
+    "ipc_wc": ("IPC (АНУ), хүснэгт 403.1", "ресторанд 75 эрэгтэй, 75 эмэгтэй тутамд 1 суултуур; 200 хүнд 1 угаалтуур", "гадаад",
+               "https://www.law.cornell.edu/regulations/michigan/Mich-Admin-Code-R-408-30758"),
+    "ibc_table": ("IBC (АНУ), ширээ хоорондын гарц", "сандлын зайг ширээний ирмэгээс 483 мм гэж тооцож, гарц 305 мм-ээс багагүй", "гадаад",
+                  "https://www.revisor.mn.gov/rules/1305.1017/version/2015-06-19T11:37:31-05:00"),
+    "ibc_load": ("IBC 2021 (АНУ), 1004.5", "ширээ, сандалтай танхимд нэг хүнд 1.4 м², гал тогоонд 18.6 м²", "гадаад",
+                 "https://lawfilesext.leg.wa.gov/Law/WAC/WAC%20%2051%20%20TITLE/WAC%20%2051%20-%2054A%20CHAPTER/WAC%20%2051%20-%2054A-1004.htm"),
+    "ada_table": ("ADA 2010 (АНУ), 226.1, 403.5.1", "суудлын 5% нь тэргэнцэртэй хүнд хүрэлцэх; гарц 915 мм", "гадаад",
+                  "https://www.access-board.gov/ada/"),
+    "fda": ("FDA Food Code 2022 (АНУ)", "хоол бэлтгэх, гаргах, аяга угаах хэсэгт гар угаалтуур хүртээмжтэй байх", "гадаад",
+            "https://portal.ct.gov/-/media/departments-and-agencies/dph/dph/foodprotection/2022-fda-food-code/guide-3b-2022-fda-food-code.pdf"),
+    "watts_food": ("KitchenAll, IPEC (жишиг чадал)", "кофе машин 3 кВт-аас, комби зуух 6-10 кВт, индукц 1.8-3.6 кВт/нүх, аяга угаагч 5 кВт-аас", "зөвлөмж",
+                   "https://www.kitchenall.com/blog/restaurant-equipment-power-supply-source.html"),
     "watts": ("Engineering ToolBox", "компьютер 100-400 Вт, ус буцалгагч 1-3 кВт, лазер принтер 600-800 Вт", "зөвлөмж",
               "https://www.engineeringtoolbox.com/electrical-equipment-power-consumption-d_119.html"),
     "en_light": ("EN 12464-1", "ажлын байр, хурлын өрөө 500 лк, хүлээн авах хэсэг 300 лк", "зөвлөмж",
@@ -43,12 +57,15 @@ SOURCES = {   # түлхүүр: (товч нэр, юу хэлдэг, төрөл,
 }
 MN_URL = SOURCES["mn_area"][3]
 
+FOOD_ONLY = {"mn_seat", "mn_wc_pub", "ipc_wc", "ibc_table", "ibc_load", "ada_table", "fda", "watts_food"}
+FOOD_SKIP = {"mn_area", "mn_wc", "hse_wc", "hse_vol", "asr", "bco", "watts", "en_light", "mn_corr"}     # зөвхөн оффист
+SEAT_M2 = {"cafe": 1.6, "restaurant": 1.8}     # mn_seat
 DESK_M2 = 6.0            # mn_area
 BCO_M2 = 10.0            # bco, доод хязгаар
 CLEAR_H, CLEAR_H_ZONE1 = 3.0, 2.7
 VOLUME_M3 = 11.0         # hse_vol
 TURN_MM = 1525           # ada
-LUX = {"open": 500, "meeting": 500, "manager": 500, "reception": 300, "kitchen": 300}
+LUX = {"open": 500, "meeting": 500, "manager": 500, "reception": 300, "kitchen": 300, "dining": 200}
 NOTE = ("МН = Монголын норм, гадаад/зөвлөмж = харьцуулах жишиг (Монголд заавал биш). БНбД 31-03-22-ыг яамны сайт дахь эхээс "
         "уншсан, батлагдсан эхтэй нь архитектор тулгана. Галын хэсгийг онцгой байдлын байгууллагаар шалгуулна.")
 
@@ -155,14 +172,80 @@ def office_checks(plan, m):
     return out
 
 
-def rows():
+def _used(food):
+    return [v for k, v in SOURCES.items() if k not in (FOOD_SKIP if food else FOOD_ONLY)]
+
+
+def rows(food=False):
     """Зургийн тайлбар хуудасны хүснэгт: [(төрөл, эх сурвалж, агуулга)]."""
-    return [(k, n, t) for n, t, k, _ in SOURCES.values()]
+    return [(k, n, t) for n, t, k, _ in _used(food)]
 
 
-def sources_text():
+def food_checks(plan, m):
+    """Кофе шоп, ресторан. m: jarvis_cafe._metrics. [(status, нэр, тайлбар)], эх сурвалжтай."""
+    out = []
+
+    def add(st, name, detail, *src):
+        out.append((st, name, detail + (" [" + "; ".join(tag(s) for s in src) + "]" if src else "")))
+    kind, seats = plan["purpose"], m["seats"]
+    staff = max(2, math.ceil(seats / 12))
+    people = seats + staff
+    need = SEAT_M2[kind]
+    if seats:
+        per = m["open_area"] / seats
+        add("pass" if per >= need - 0.01 else "fail", f"Заалд нэг суудалд ≥ {need:g} м² (барын хэсгийг хассан)",
+            f"{m['open_area']:.0f} м² / {seats} = {per:.2f} м²", "mn_seat")
+    clear = plan["storey"] - 0.3
+    add("pass" if clear >= CLEAR_H - 0.01 else "warn", f"Таазны цэвэр өндөр ≥ {CLEAR_H:g} м", f"{clear:.2f} м", "mn_height")
+    half = math.ceil(people / 2)
+    want = 2 * math.ceil(half / 75)
+    basins = math.ceil(people / 200)
+    small = seats <= 10 and staff <= 10
+    ok = m["toilets"] >= (1 if small else want) and (m["wcs"] >= 2 or small) and m["basins"] >= basins
+    add("pass" if ok else ("warn" if m["toilets"] else "fail"), "Зочны ариун цэвэр: эр, эм тусдаа, тоо хүрэлцэх",
+        f"{people} хүнд {m['wcs']} өрөө, {m['toilets']} суултуур, {m['basins']} угаалтуур; жишиг {want} суултуур, {basins} угаалтуур"
+        + ("" if ok or m["wcs"] >= 2 else "; 10-аас олон суудалд эр, эм тусдаа болгох хэрэгтэй"), "mn_wc_pub", "ipc_wc")
+    add("pass" if m["turn"] else "warn", "Тэргэнцэртэй хүнд хүрэлцэх ариун цэвэр (эргэх тойрог 1525 мм)",
+        "багтана" if m["turn"] else "багтахгүй: нэг өрөөг томруулах", "ada")
+    n = max(1, math.ceil(seats * 0.05))
+    add("pass" if m["tables"] >= n else "warn", "Тэргэнцэртэй зочны суудал ≥ 5%",
+        f"{n} суудал хэрэгтэй, зөөврийн сандалтай 4 суудлын ширээ {m['tables']}", "ada_table")
+    add("pass" if m["bar"] else "warn", "Барын намхан хэсэг (≥ 915 мм урт)", "кассын дэргэд 920 мм, h=860" if m["bar"] else "бар алга", "ada_counter")
+    hand = m["handsinks"]
+    add("pass" if hand and m["sink3"] else "warn", "Гал тогоонд гар угаалтуур, 3 тасалгаат угаалтуур",
+        f"гар угаалтуур {hand}, 3 тасалгаат {m['sink3']}, аяга таваг угаах машин {m['dish']}", "fda")
+    if m["hot"]:
+        add("pass" if m["hoods"] else "warn", "Халуун тоног төхөөрөмж сорогчийн доор", f"{m['hot']} төхөөрөмж, {m['hoods']} сорогч; хүчин чадлыг инженер тооцно")
+    add("pass" if m["vest"] else "warn", "Гол оролтод тамбур (хүйтэн улирал)", "шилэн тамбур зурсан" if m["vest"] else "дотор нь багтаагүй: агаарын хөшиг эсвэл гадна тамбур хэрэгтэй")
+    # гарц: зөвхөн заалаас гарах хаалга (гал тогоогоор дамжих гарцыг тооцохгүй)
+    lv = plan["levels"][0]
+    W, D = plan["w"], plan["d"]
+    hall = [r for r in lv["rooms"] if "заал" in r["name"].lower() or "танхим" in r["name"].lower()]
+    ex = [(p, w) for p, w in _exit_points(plan) if any(r["x"] - 0.01 <= p[0] <= r["x"] + r["w"] + 0.01 and
+                                                     r["y"] - 0.01 <= p[1] <= r["y"] + r["d"] + 0.01 for r in hall)]
+    if len(plan["levels"]) == 1 and hall:
+        load = max(people, round(m["open_area"] / 1.4))
+        if load > 49:
+            diag = max(math.hypot(r["w"], r["d"]) for r in hall)
+            far = max((math.dist(p[0], q[0]) for p in ex for q in ex), default=0)
+            st = "fail" if len(ex) < 2 else ("pass" if far >= diag / 2 else "warn")
+            add(st, "Заалаас хоёр гарц, хоорондоо зайтай (49-өөс олон хүн)", f"~{load} хүн, {len(ex)} гарц" +
+                (f", зай {far:.1f} м, заалын диагональ {diag:.1f} м" if len(ex) > 1 else ""), "ibc_exit", "ibc_load")
+        else:
+            add("pass" if ex else "fail", "Заалаас гарах гарц", f"~{load} хүн, {len(ex)} гарц", "ibc_exit", "ibc_load")
+        wide = max((w for _, w in ex), default=0)
+        need_w = 0.9 if load <= 25 else 1.2
+        add("pass" if wide >= need_w else "fail", f"Гол гарцын өргөн ≥ {need_w:g} м", f"{wide:g} м", "mn_door")
+        if ex:
+            dist = max(min(abs(x - p[0]) + abs(y - p[1]) for p, _ in ex) for r in lv["rooms"]
+                       for x in (r["x"], r["x"] + r["w"]) for y in (r["y"], r["y"] + r["d"]))
+            add("pass" if dist <= 25 else "warn", "Хамгийн хол цэгээс гарц хүртэл ≤ 25 м", f"~{dist:.0f} м (тэгш өнцгөөр)", "mn_door")
+    return out
+
+
+def sources_text(food=False):
     seen, out = set(), []
-    for n, _, k, u in SOURCES.values():
+    for n, _, k, u in _used(food):
         if u and u not in seen:
             seen.add(u)
             out.append(f"• {n.split(',')[0]} ({k}): {u}")
