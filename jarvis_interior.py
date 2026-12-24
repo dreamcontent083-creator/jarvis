@@ -1,7 +1,8 @@
 """JARVIS: оффисын интерьерийн зураг төсөл ба гүйцэтгэлийн зургийн иж бүрдэл (AutoCAD-д).
 
 Нэг планаас: 1) зургийн жагсаалт, тайлбар, тооны эх сурвалж, 2) материал, хаалга цонх, тавилгын түүвэр,
-3) хаалт хана, 4) тавилга, 5) тааз, 6) шал, 7) залгуурын байгуулалт, 8+) өрөө бүрийн ханын дэлгээс (jarvis_elev).
+3) хаалт хана, 4) тавилга, 5) тааз, 6) шал, 7) залгуурын байгуулалт, 8+) ус, бохир, чадлын жагсаалт (jarvis_mep),
+тавилгын 1:20 дэталь (jarvis_detail), өрөө бүрийн ханын дэлгээс (jarvis_elev).
 Цахилгааны ачаалал, гэрэлтүүлгийн түвшин, агааржуулалтыг инженер тооцоолж батална.
 """
 import math
@@ -10,7 +11,9 @@ from datetime import date
 
 import jarvis_acadpro as PR
 import jarvis_arch as AR
+import jarvis_detail as DT
 import jarvis_elev as EL
+import jarvis_mep as MEP
 import jarvis_norms as NM
 import jarvis_plan
 
@@ -525,8 +528,29 @@ def build_office(plan, project="Оффисын интерьер", style=None, au
     res = {"model": model, "sheets": sheets, "sc": s, "types": types, "checks": chk, "seats": seats, "style": style}
     if not elevations:
         return res
+    _extra_sheets(res, plan, project, author)
     EL.append(res, plan, furniture, fin[2], project=project, author=author)
     return _front_sheets(res, plan, fin, all_floors, project, author)
+
+
+def _extra_sheets(res, plan, project, author):
+    """Ус, бохирын байгуулалт, тавилгын дэталь, чадлын жагсаалтыг үндсэн планы дараа нэмнэ."""
+    types, grid = PR.opening_types(plan), PR.shared_axes(plan)
+    floors = [PR.floor_ops(plan, i, 100, types, grid=grid, furniture_fn=furniture, tables=False)[0] for i in range(len(plan["levels"]))]
+
+    def panels(w, d, kind):
+        nx, ny = _panels(w, d, NM.LUX.get(kind, 200))
+        return nx * ny
+    for make in (lambda x: MEP.water_sheets(plan, floors, x), lambda x: DT.sheets(floors, x), lambda x: MEP.power_sheets(plan, floors, panels, x)):
+        for title, D, center, sc in make(max(sh["bbox"][2] for sh in res["sheets"]) + 15000):
+            scale = "-" if title.startswith("Чадлын") else f"1:{sc}"
+            info = {"project": project, "sheet_title": title, "scale": scale, "sheet": "1/1", "date": date.today().strftime("%Y.%m.%d"), "author": author}
+            res["sheets"].append({"name": f"01 {title}"[:30], "center": center, "sc": sc, "paper": PR.title_block(info), "bbox": PR._bbox(D.ops),
+                                  "ops": D.ops, "scale": scale})
+            res["model"] = res["model"] + D.ops
+            bad = PR.text_overlaps(D.ops)
+            if bad:
+                res["checks"].append(("warn", title, f"{len(bad)} бичиг ойрхон ({', '.join(bad[:2])})"))
 
 
 def _side_note(B, tx, ty, lines, beside=False):
@@ -584,7 +608,7 @@ def _front_sheets(res, plan, fin, floors, project, author):
     rows = [("01", "Зургийн жагсаалт, ерөнхий тайлбар", "-"), ("02", "Материал, тавилгын түүвэр", "-")]
     plans = [sh for sh in res["sheets"] if not sh.get("elev")]
     elev = [sh for sh in res["sheets"] if sh.get("elev")]
-    rows += [(f"{i + 3:02d}", re.sub(r"^\d+ ", "", sh["name"]), f"1:{sh['sc']}") for i, sh in enumerate(plans)]
+    rows += [(f"{i + 3:02d}", re.sub(r"^\d+ ", "", sh["name"]), sh.get("scale", f"1:{sh['sc']}")) for i, sh in enumerate(plans)]
     if elev:
         a, b = len(plans) + 3, n0
         rows.append((f"{a:02d}-{b:02d}" if b > a else f"{a:02d}", f"Ханын дэлгээс 01-{res.get('walls', 0):02d}, өрөө бүрээр", f"1:{elev[0]['sc']}"))
