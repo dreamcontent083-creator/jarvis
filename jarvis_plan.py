@@ -49,9 +49,10 @@ Rules:
   a short corridor; windows only on the outer walls that face outside (usually front and back).
 - Office / office interior (оффис): purpose "office", occupants = the headcount the client gives, usually floors 1, roof flat;
   rooms named "Ресепшн" (at the entrance), "Нээлттэй ажлын талбай" (one compact open space with windows, never longer than
-  2:1, at least 4.5 m2 and ideally 6+ m2 per desk; it must be by far the largest room), "Хурлын өрөө" (~2 m2 per seat,
+  2:1, at least 6 m2 per desk (Mongolian norm BNbD 31-03-22 5.5.2); it must be by far the largest room), "Хурлын өрөө" (~2 m2 per seat,
   12-25 m2), "Захирлын өрөө" (10-16 m2, always smaller than the meeting room), "Кофе цэг", "Сервер, агуулах" (4-8 m2) and
-  toilets: one "Ариун цэврийн өрөө" up to 15 people, otherwise separate "Ариун цэврийн өрөө (эр)" and "(эм)". Toilets
+  toilets: one "Ариун цэврийн өрөө" up to 5 people, otherwise separate "Ариун цэврийн өрөө (эр)" and "(эм)" (one WC per 15
+  women / 30 men; more than 25 people: "(эм)" at least 3.3 x 2.2 m). Corridors at least 1.35 m wide. "storey" 3.3 (3.0 m clear). Toilets
   open to a corridor, not to the open space. More than 15 people: a second outside "door" (width 1.0) from the open space,
   far from the main entrance. Every small room at least 1.8 m wide.
 - PC game center (гейм төв, game center, PC bang): purpose "gaming"; one big hall ("Тоглоомын заал (N PC)") with
@@ -261,7 +262,7 @@ def door_links(level, w, d, door=0.9):
     def gap(i, j):
         o, c, a, b = shared[(i, j)]
         mid = (a + b) / 2
-        if office and b - a >= 2.4 and any(k in _f(rooms[q]["name"]) for q in (i, j) for k in ("хурл", "захир")):
+        if office and b - a >= 2.4 and any(k in _f(rooms[q]["name"]) for q in (i, j) for k in ("хурл", "захир", "ариун цэвр")):
             # хурал, захирлын өрөөний хаалгыг хананы төв рүү ойр үзүүрт: голд нь ширээ бүтэн багтана
             mid = a + 0.25 + door / 2 if mid > (w if o == "h" else d) / 2 else b - 0.25 - door / 2
         return (o, round(c, 2), mid - door / 2, mid + door / 2)

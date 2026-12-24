@@ -633,6 +633,8 @@ def _make(ms, op, ctx=None):
         ent = call(ms, "AddDimAligned", _p3(op[2]), _p3(op[3]), _p3(op[4]))
         if not ctx.get("dimstyle"):
             _dim_overrides(ent, op)
+        elif len(op) > 5 and ctx.get("dimsc") and float(op[5]) != ctx["dimsc"]:  # өөр масштабтай хуудас (ханын дэлгээс 1:50)
+            put(ent, "ScaleFactor", float(op[5]), quiet=True)
         if len(op) > 7 and op[7]:  # хуудсан дээр 1:N-ээр зурсан: бодит урт = хэмжсэн x N
             put(ent, "ScaleFactor", 1.0, quiet=True)
             put(ent, "LinearScaleFactor", float(op[7]), quiet=True)
@@ -727,7 +729,8 @@ def draw(doc, ops, zoom=True, space=None, layers=None, track=False, replace=()):
     ctx = {"layer": None, "dimstyle": False}
     dims = [o for o in ops if o[0] == "dim"]
     if dims:
-        ctx["dimstyle"] = _dimstyle(doc, float(dims[0][5]) if len(dims[0]) > 5 else DIM_SCALE)
+        ctx["dimsc"] = float(dims[0][5]) if len(dims[0]) > 5 else DIM_SCALE
+        ctx["dimstyle"] = _dimstyle(doc, ctx["dimsc"])
     lay_objs = {}
     # давхаргаар нь бүлэглэвэл "идэвхтэй давхарга" -г цөөн удаа солино (COM дуудлага цөөрнө)
     order = {}

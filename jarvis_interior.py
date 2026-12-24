@@ -1,8 +1,7 @@
 """JARVIS: оффисын интерьерийн зураг төсөл ба гүйцэтгэлийн зургийн иж бүрдэл (AutoCAD-д).
 
-Нэг планаас 5 хуудас: 1) хаалт хананы план (ханын төрөл), 2) тавилгын план (ажлын байр, хурал, ресепшн...),
-3) таазны план (600x600 хавтан, гэрэл), 4) шалны өнгөлгөөний план (материалаар штрих), 5) цахилгаан, сүлжээний
-залгуурын план. Хүснэгт: өнгөлгөө (интерьерийн хэв маягаар), тавилгын тоо, тэмдэглэгээ.
+Нэг планаас: 1) зургийн жагсаалт, тайлбар, тооны эх сурвалж, 2) материал, хаалга цонх, тавилгын түүвэр,
+3) хаалт хана, 4) тавилга, 5) тааз, 6) шал, 7) залгуурын байгуулалт, 8+) өрөө бүрийн ханын дэлгээс (jarvis_elev).
 Цахилгааны ачаалал, гэрэлтүүлгийн түвшин, агааржуулалтыг инженер тооцоолж батална.
 """
 import math
@@ -11,6 +10,8 @@ from datetime import date
 
 import jarvis_acadpro as PR
 import jarvis_arch as AR
+import jarvis_elev as EL
+import jarvis_norms as NM
 import jarvis_plan
 
 LAYERS = {
@@ -143,6 +144,9 @@ def _workstations(B, rect, target=None):
     # хангалттай багтаамжтайгаас: урт ширээ (1400), дараа нь илүүдэл багатай
     _, _, desks, _ = min((o for o in opts if o[0] >= want), key=lambda o: (-o[1], not o[3], o[0]))
     desks = desks[:want]
+    if desks:
+        dw = max(desks[0][2] - desks[0][0], desks[0][3] - desks[0][1])
+        B.sched = getattr(B, "sched", []) + [("Ажлын ширээ", f"{dw:.0f}x{DESK_D}", len(desks)), ("Ажлын сандал", "", len(desks))]
     for x0, y0, x1, y1, side, b, vert in desks:
         B.pl("I-FURN", _rect(x0, y0, x1, y1))
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
@@ -193,6 +197,7 @@ def _meeting(B, rect):
         return 0
     (seats, _), cx, cy, L, S, k, ends, long_x, box = best
     tw, td = (L, S) if long_x else (S, L)
+    B.sched = getattr(B, "sched", []) + [("Хурлын ширээ", f"{L:.0f}x{S:.0f}", 1), ("Хурлын сандал", "", seats)]
     B.pl("I-FURN", _rect(cx - tw / 2, cy - td / 2, cx + tw / 2, cy + td / 2))
     for i in range(k):
         t = -L / 2 + L * (i + 0.5) / k
@@ -243,11 +248,32 @@ def _couch(L, D):
     return [("pl", _rect(0, 0, L, D)), ("pl", _rect(0, 0, L, 220))]
 
 
+STALL_W = 950
+
+
+def _stall(L, D):
+    """Ариун цэврийн тасалгаанууд (L // 950 ширхэг): хаалт, дотогш нээгдэх хаалга, суултуур."""
+    n = max(1, int(L // STALL_W))
+    w, d = L / n, D
+    out = [("pl", _rect(0, 0, L, d))]
+    for k in range(n):
+        x = k * w
+        if k:
+            out.append(("line", (x, 0), (x, d)))
+        out.append(("line", (x + 90, d), (x + 90, d - 650)))   # хаалга нээлттэй байрлалд
+        off = x + w / 2 - 225
+        for p in PR._toilet(450, 700):
+            out.append(("pl", [(u + off, v) for u, v in p[1]]) if p[0] == "pl" else (p[0], (p[1][0] + off, p[1][1])) + p[2:])
+    return out
+
+
 def _put(B, rect, items):
     """Тавилгуудыг хананы дагуу тавина (хаалга, багана, бие биеийг хаахгүй). Тавьсан хүрээнүүд."""
     done = []
     for fn, L, D, wall in items:
-        done.append((PR._place_items(B, rect, [(fn, L, D, "I-FURN", wall)], _blocked(B) + [b for d in done for b in d])))
+        tall = B.winz if fn.__name__ in EL.TALL else []   # өндөр тавилга цонх хаахгүй
+        done.append(PR._place_items(B, rect, [(fn, L, D, "I-FURN", wall)],
+                                    _blocked(B) + tall + [b for d in done for b in d]))
     return done
 
 
@@ -311,6 +337,12 @@ def furniture(B, rect, room, door_zones):
         _put_after(B, rect, [(_shelf, 1500, 450, True)] * 2)
         return True
     if k == "wc":
+        if area >= 5:       # олон хүний ариун цэвэр: тасалгаатай
+            for n, dep in ((3, 1500), (2, 1500), (2, 1450)):
+                if PR._place_items(B, rect, [(_stall, STALL_W * n, dep, "A-FLOR-SANT", True)], _blocked(B)):
+                    for _ in range(n):
+                        PR._place_items(B, rect, [(PR._basin, 500, 400, "A-FLOR-SANT", True)], _blocked(B) + list(B.furn))
+                    return True
         n = 1 if area < 6 else (2 if area < 10 else 3)
         PR._place_items(B, rect, [(PR._toilet, 450, 700, "A-FLOR-SANT", True)] * n
                         + [(PR._basin, 500, 400, "A-FLOR-SANT", True)] * (1 if n < 3 else 2), _blocked(B))
@@ -321,17 +353,36 @@ def furniture(B, rect, room, door_zones):
 def _put_after(B, rect, items):
     """Нэмэлт тавилга: өмнө тавьсантай давхцуулахгүй, багтахгүй бол орхино."""
     for fn, L, D, wall in items:
-        PR._place_items(B, rect, [(fn, L, D, "I-FURN", wall)], _blocked(B) + list(B.furn))
+        tall = B.winz if fn.__name__ in EL.TALL else []
+        PR._place_items(B, rect, [(fn, L, D, "I-FURN", wall)], _blocked(B) + tall + list(B.furn))
 
 
 # ---------- Хуудас бүрийн нэмэлт зураг ----------
+PANEL_LM, LIGHT_LOSS = 3600, 0.6   # 600x600 LED хавтангийн гэрлийн урсгал, ашиглалт x бохирдлын коэффициент (таамаг)
+
+
+def _panels(w, d, lux):
+    """w×d м өрөөнд lux хангах хавтангийн (nx, ny), бараг тэгш алхамтай."""
+    need = w * d * lux / (PANEL_LM * LIGHT_LOSS)
+    lim = (max(1, int(w / 1.2)), max(1, int(d / 1.2)))
+    fits = [(a, b) for a in range(1, lim[0] + 1) for b in range(1, lim[1] + 1) if a * b >= need - 0.05]
+    if not fits:
+        return lim
+    return min(fits, key=lambda t: t[0] * t[1] + 2 * abs(math.log((w / t[0]) / (d / t[1]))))
+
+
 def _ceiling(B, P, rects, door_zones):
     for rect, r, num, area in rects:
         x0, y0, x1, y1 = rect
         k = _kind(r["name"])
         if k in ("wc", "server"):
             B.text("I-CLNG", "ГТ", ((x0 + x1) / 2, y0 + B.h(4)), 2.0)  # гипсэн тааз
-            B.circle("I-LITE", ((x0 + x1) / 2, (y0 + y1) / 2 + B.h(6)), 150)
+            r = 100 + B.h(0.5)
+            for fy in (0.5, 0.75, 0.3, 0.85, 0.2):      # өрөөний дугаар, хаалганы тэмдэгтэй давхцуулахгүй
+                c = ((x0 + x1) / 2, y0 + (y1 - y0) * fy)
+                if not any(PR._overlap((c[0] - r, c[1] - r, c[0] + r, c[1] + r), b) for b in B.boxes):
+                    break
+            B.circle("I-LITE", c, 100)
             continue
         # 600x600 хавтангийн тор, өрөөний төвөөс тэгш хэмтэй
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
@@ -347,10 +398,8 @@ def _ceiling(B, P, rects, door_zones):
             if y > y0 + 1:
                 B.line("I-CLNG", (x0, y), (x1, y))
             y += 600
-        # LED хавтан гэрэл 600x600: ~2.4 м алхамтай (гэрэлтүүлгийн түвшинг инженер тооцоолно)
-        step = 1800 if k == "meeting" else 2400
-        nx = max(1, int((x1 - x0) // step))
-        ny = max(1, int((y1 - y0) // step))
+        # LED хавтан гэрэл 600x600: зорилтот лк-аар урьдчилсан тоо (инженер тооцоолж батална)
+        nx, ny = _panels((x1 - x0) / 1000, (y1 - y0) / 1000, NM.LUX.get(k, 200))
         for i in range(nx):
             for j in range(ny):
                 lx = x0 + (x1 - x0) * (i + 0.5) / nx
@@ -377,67 +426,70 @@ def _power(B, P, rects, door_zones):
         B.pl("I-ELEC", _rect(x - 150, y - 150, x + 150, y + 150))
         B.line("I-ELEC", (x - 150, y), (x + 150, y))
         B.circle("I-ELEC", (x, y), 60)
-    for rect, r, num, area in rects:
-        x0, y0, x1, y1 = rect
-        if _kind(r["name"]) in ("corridor",):
-            continue
-        per = 2 * ((x1 - x0) + (y1 - y0))
-        n = max(2, int(per // 4000))
-        for i in range(n):  # ханын залгуур ~4 м тутамд (хананы дагуу)
-            t = per * (i + 0.5) / n
-            if t < x1 - x0:
-                p, ang = (x0 + t, y0 + 120), 0
-            elif t < (x1 - x0) + (y1 - y0):
-                p, ang = (x1 - 120, y0 + t - (x1 - x0)), 1
-            elif t < 2 * (x1 - x0) + (y1 - y0):
-                p, ang = (x1 - (t - (x1 - x0) - (y1 - y0)), y1 - 120), 0
-            else:
-                p, ang = (x0 + 120, y1 - (t - 2 * (x1 - x0) - (y1 - y0))), 1
+    for idx, (rect, r, num, area) in enumerate(rects):
+        walls = EL.room_walls(B, B.plan, B.plan_lv, idx, rect)
+        for side, u, z, what in EL.devices(walls, _kind(r["name"])):   # ханын дэлгээстэй нэг байрлал
+            p = EL.world(rect, side, u)
+            if what == "switch":
+                B.pl("I-ELEC", _rect(p[0] - 70, p[1] - 70, p[0] + 70, p[1] + 70))
+                continue
             B.circle("I-ELEC", p, 100)
-            if ang == 0:
+            if side in ("back", "front"):
                 B.line("I-ELEC", (p[0] - 100, p[1]), (p[0] + 100, p[1]))
             else:
                 B.line("I-ELEC", (p[0], p[1] - 100), (p[0], p[1] + 100))
 
 
-def _touch(r, o, c, mid):
-    """Өрөө (м) нь c (мм) дээрх o чиглэлийн ханатай, mid цэгийн орчим хиллэдэг эсэх."""
-    x0, y0, x1, y1 = r["x"] * 1000, r["y"] * 1000, (r["x"] + r["w"]) * 1000, (r["y"] + r["d"]) * 1000
-    if o == "v":
-        return (abs(x0 - c) < 30 or abs(x1 - c) < 30) and y0 - 1 <= mid <= y1 + 1
-    return (abs(y0 - c) < 30 or abs(y1 - c) < 30) and x0 - 1 <= mid <= x1 + 1
-
-
 def _partitions(B, P, rects, door_zones):
-    walls, _ = jarvis_plan.interior_walls(B.plan_lv, B.plan["w"], B.plan["d"])
-    for o, c, a, b in walls:
-        mid = (a + b) / 2 * 1000
-        c = c * 1000
-        wet = any(_kind(r["name"]) == "wc" and _touch(r, o, c, mid) for r in B.plan_lv["rooms"])
-        glass = any(_kind(r["name"]) == "meeting" and _touch(r, o, c, mid) for r in B.plan_lv["rooms"])
-        tag = "ХХ-2" if wet else ("ХХ-3" if glass else "ХХ-1")
-        pos = P(mid, c) if o == "h" else P(c, mid)
-        r_ = B.h(4.5)
-        B.pl("I-PART-TYPE", [(pos[0] - r_, pos[1]), (pos[0], pos[1] + r_ * 0.7), (pos[0] + r_, pos[1]),
-                             (pos[0], pos[1] - r_ * 0.7)])
-        B.text("I-PART-TYPE", tag, pos, 1.8)
+    """Хаалт ханын төрөл: хоёр өрөөний хоорондох хэсэг бүрээр; нэг шулуун дээрх ижил төрлийг нэг тэмдгээр."""
+    rooms = B.plan_lv["rooms"]
+    segs = {}
+    for i, r in enumerate(rooms):
+        for q in rooms[i + 1:]:
+            kinds = {_kind(r["name"]), _kind(q["name"])}
+            tag = "ХХ-2" if "wc" in kinds else ("ХХ-3" if EL.is_glass(B.plan, r, q) else "ХХ-1")
+            for o, c, a, b in jarvis_plan._shared(r, q, 0.05):
+                segs.setdefault((o, round(c, 1), tag), []).append((a, b, c))
+    for (o, _, tag), iv in segs.items():
+        merged = []
+        for a, b, c in sorted(iv):
+            if merged and a <= merged[-1][1] + 0.05:
+                merged[-1][1] = max(merged[-1][1], b)
+            else:
+                merged.append([a, b, c])
+        for a, b, c in merged:
+            r_ = B.h(4.5)
+            best = None
+            for t in (0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9):  # хаалга, бичиг давхцахгүй цэг
+                m = (a + (b - a) * t) * 1000
+                pos = P(m, c * 1000) if o == "h" else P(c * 1000, m)
+                box = (pos[0] - r_, pos[1] - r_ * 0.7, pos[0] + r_, pos[1] + r_ * 0.7)
+                n = sum(PR._overlap(box, z) for z in list(B.boxes) + list(B.doorz))
+                if best is None or n < best[0]:
+                    best = (n, pos, box)
+            _, pos, box = best
+            B.boxes.append(box)
+            B.pl("I-PART-TYPE", [(pos[0] - r_, pos[1]), (pos[0], pos[1] + r_ * 0.7), (pos[0] + r_, pos[1]),
+                                 (pos[0], pos[1] - r_ * 0.7)])
+            B.text("I-PART-TYPE", tag, pos, 1.8)
+    B.unmarked = [num for rect, r, num, area in rects if not EL.marker(B, rect)]
 
 
 SHEETS = [
-    ("partition", "Хаалт хананы план", None, _partitions),
-    ("furniture", "Тавилгын план", furniture, None),
-    ("ceiling", "Таазны план", None, _ceiling),
-    ("floor", "Шалны өнгөлгөөний план", None, _floor),
-    ("power", "Залгуур, сүлжээний план", furniture, _power),
+    ("partition", "Хаалт хананы байгуулалт", None, _partitions),
+    ("furniture", "Тавилгын байгуулалт", furniture, None),
+    ("ceiling", "Таазны байгуулалт", None, _ceiling),
+    ("floor", "Шалны байгуулалт", None, _floor),
+    ("power", "Залгуурын байгуулалт", furniture, _power),
 ]
 
 
-def build_office(plan, project="Оффисын интерьер", style=None, author="JARVIS", sc=None):
-    """Оффисын интерьерийн иж бүрдэл: давхар бүрт 5 хуудас. acadpro.build-ийн хэлбэрийн үр дүн."""
+def build_office(plan, project="Оффисын интерьер", style=None, author="JARVIS", sc=None, elevations=True):
+    """Оффисын интерьерийн иж бүрдэл: давхар бүрт 5 хуудас, дээр нь өрөө бүрийн ханын дэлгээс. acadpro.build-ийн хэлбэрийн үр дүн."""
     style = style or AR.DEFAULT_STYLE
     types = PR.opening_types(plan)
     grid = PR.shared_axes(plan)
-    vw, vh = PR.VIEW[2] - PR.VIEW[0] - 10, PR.VIEW[3] - PR.VIEW[1] - 10
+    vw, vh = PR.VIEW[2] - PR.VIEW[0] - 10, PR.VIEW[3] - PR.VIEW[1] - 4
     fin = FINISH.get(style, FINISH["scandinavian"])
     sheets_out, model, all_floors = [], [], []
     for s in ([sc] if sc else PR.SCALES):
@@ -470,7 +522,145 @@ def build_office(plan, project="Оффисын интерьер", style=None, au
     chk = PR.checks(plan, all_floors)
     seats = sum(getattr(B, "seats", 0) for B, _ in all_floors)
     chk += seat_checks(plan, all_floors)
-    return {"model": model, "sheets": sheets, "sc": s, "types": types, "checks": chk, "seats": seats, "style": style}
+    res = {"model": model, "sheets": sheets, "sc": s, "types": types, "checks": chk, "seats": seats, "style": style}
+    if not elevations:
+        return res
+    EL.append(res, plan, furniture, fin[2], project=project, author=author)
+    return _front_sheets(res, plan, fin, all_floors, project, author)
+
+
+def _side_note(B, tx, ty, lines, beside=False):
+    """Хүснэгтийн баруун талд, эсвэл багтахгүй бол дор нь тайлбар мөрүүд."""
+    bb = PR._bbox(B.ops)
+    wide = B.h(126 + max(len(t) for t in lines) * 1.35)
+    if beside:
+        x, y = x_of(B, 0) - B.h(8), ty - B.h(3.5)
+    elif max(bb[2], tx + wide) - min(bb[0], tx) <= B.h(PR.VIEW[2] - PR.VIEW[0] - 10):
+        x, y = tx + B.h(126), ty - B.h(3.5)
+    else:
+        x, y = tx, min(o[2][k][1] for o in B.ops[-60:] if o[0] == "pline" and o[1] == "A-ANNO-TABL" for k in range(4)) - B.h(4)
+    for i, t in enumerate(lines):
+        B.text("A-ANNO-TABL", t, (x, y - B.h(5 * i)), 2.2, align="l")
+
+
+FURN_MN = {"_boss_set": "Захирлын ширээ, 3 сандалтай", "_front_desk": "Ресепшний тавцан, сандалтай", "_counter": "Цайны тавцан, угаалтууртай",
+           "_round_table": "Дугуй ширээ, 4 сандалтай", "_rack": "Серверийн тавиур", "_shelf": "Тавиур, шүүгээ", "_couch": "Буйдан",
+           "_fridge": "Хөргөгч", "_toilet": "Суултуур", "_basin": "Угаалтуур", "_stall": "Ариун цэврийн тасалгаа, суултууртай"}
+
+
+def schedule(floors):
+    """Тавилга, тоноглолын түүвэр: [(нэр, хэмжээ, тоо)] зурсан тавилгаас."""
+    out = {}
+    for B, _ in floors:
+        for name, size, n in getattr(B, "sched", []):
+            out[(name, size)] = out.get((name, size), 0) + n
+        for fn, _, L, D in B.items:
+            n = max(1, int(L // STALL_W)) if fn == "_stall" else 1
+            size = {"_stall": f"{L / n:.0f}x{D:.0f}", "_boss_set": f"{L:.0f}x800", "_front_desk": f"{L:.0f}x600",
+                    "_round_table": "Ø800"}.get(fn, f"{L:.0f}x{D:.0f}")
+            key = (FURN_MN.get(fn, fn.strip("_")), size)
+            out[key] = out.get(key, 0) + n
+    return [(a, b or "жишиг загвар", n) for (a, b), n in out.items()]
+
+
+def _front_sheets(res, plan, fin, floors, project, author):
+    """Иж бүрдлийн эхний хоёр хуудас: зургийн жагсаалт + ерөнхий тайлбар + эх сурвалж; материал, тавилгын түүвэр."""
+    vw, vh = PR.VIEW[2] - PR.VIEW[0], PR.VIEW[3] - PR.VIEW[1]
+    sc = 100
+    T = "A-ANNO-TABL"
+    left = min(sh["bbox"][0] for sh in res["sheets"]) - 15000
+    made = []
+
+    def sheet(title, x):
+        B = PR.Builder(sc)
+        made.append((title, B, x))
+        return B
+    x2 = left - vw * sc
+    x1 = x2 - vw * sc - 15000
+    # 1: жагсаалт, тайлбар
+    B = sheet("Зургийн жагсаалт, тайлбар", x1)
+    top = (vh - 14) * sc
+    n0 = len(res["sheets"]) + 2
+    rows = [("01", "Зургийн жагсаалт, ерөнхий тайлбар", "-"), ("02", "Материал, тавилгын түүвэр", "-")]
+    plans = [sh for sh in res["sheets"] if not sh.get("elev")]
+    elev = [sh for sh in res["sheets"] if sh.get("elev")]
+    rows += [(f"{i + 3:02d}", re.sub(r"^\d+ ", "", sh["name"]), f"1:{sh['sc']}") for i, sh in enumerate(plans)]
+    if elev:
+        a, b = len(plans) + 3, n0
+        rows.append((f"{a:02d}-{b:02d}" if b > a else f"{a:02d}", f"Ханын дэлгээс 01-{res.get('walls', 0):02d}, өрөө бүрээр", f"1:{elev[0]['sc']}"))
+    PR._table(B, x1 + 500, top, "Зургийн жагсаалт", [("Хуудас", 18), ("Зургийн нэр", 92), ("Масштаб", 22)], rows[:27])
+    people = int(plan.get("occupants") or 0)
+    y = _source_table(B, x1 + 14500, top)
+    notes = [f"Барилга {plan['w']:g} x {plan['d']:g} м (гадна хэмжээ), {people or res['seats']} ажилтан, {res['seats']} ажлын байр зурсан.",
+             "Бүх хэмжээ миллиметрээр, түвшин метрээр. Хэмжээг зургаас масштабаар бүү хэмж, тоогоор нь дага.",
+             "Захиалга, угсралтын өмнө бүх хэмжээг газар дээр нь хэмжиж баталгаажуулна.",
+             "Материалын хэмжээ цэвэр тоо, хаягдал, нөөц ороогүй.",
+             "Цахилгаан, гэрэлтүүлэг, агааржуулалт, сантехник, галын хэсгийг эрх бүхий инженер тооцоолж батална.",
+             "МН: Монголын норм (яамны сайт дахь эхээс уншсан, архитектор хүчинтэй эхтэй нь тулгана).",
+             "Гадаад, зөвлөмж: харьцуулах жишиг, Монголд заавал мөрдөх шаардлага биш."]
+    B.text(T, "Ерөнхий тайлбар", (x1 + 14500, y - B.h(9)), 3.5, "l")
+    for i, t in enumerate(notes):
+        B.text(T, f"{i + 1}. {t}", (x1 + 14500, y - B.h(16 + 5.2 * i)), 2.2, "l")
+    # 2: түүвэр
+    B = sheet("Материал, тавилгын түүвэр", x2)
+    total = EL.wall_totals(plan, furniture)
+    names = EL.finish_names(fin[2])
+    dry = sum(a for lv in floors for rect, r, _, a in lv[0].room_rects if _kind(r["name"]) not in ("wc", "kitchen"))
+    wet = sum(a for lv in floors for rect, r, _, a in lv[0].room_rects if _kind(r["name"]) in ("wc", "kitchen"))
+    gyp = sum(a for lv in floors for rect, r, _, a in lv[0].room_rects if _kind(r["name"]) in ("wc", "server"))
+    rows = [(k, names[k], f"{total[k]:.1f} " + ("м" if k == "ПЛ-1" else "м²")) for k in names if k in total]
+    rows += [("Ш-1", fin[0], f"{dry:.1f} м²"), ("Ш-2", fin[1], f"{wet:.1f} м²"), ("АХ", fin[3], f"{dry + wet - gyp:.1f} м²"),
+             ("ГТ", "Гипсэн тааз", f"{gyp:.1f} м²")]
+    y = PR._table(B, x2 + 500, top, "Өнгөлгөөний материал", [("Тэмдэг", 16), ("Материал", 124), ("Хэмжээ", 26)], rows)
+    counts = {}
+    for lv in plan["levels"]:
+        _, gaps = jarvis_plan.interior_walls(lv, plan["w"], plan["d"])
+        for key in [(o["type"], int(round(o["width"] * 1000))) for o in lv["openings"]] + \
+                [("door", int(round((g[3] - g[2]) * 1000))) for g in gaps]:
+            counts[key] = counts.get(key, 0) + 1
+    rows = [(t, ("Цонх " if k[0] == "window" else "Хаалга ") + f"{k[1]}x{PR.WIN_H if k[0] == 'window' else PR.DOOR_H} мм", str(counts[k]))
+            for k, t in sorted(res["types"].items(), key=lambda kv: kv[1]) if k in counts]
+    PR._table(B, x2 + 500, y - B.h(12), "Цонх, хаалганы түүвэр", [("Тэмдэг", 16), ("Нэр, хэмжээ", 124), ("Тоо", 26)], rows[:10])
+    PR._table(B, x2 + 19500, top, "Тавилга, тоноглолын түүвэр", [("№", 12), ("Нэр", 96), ("Хэмжээ, мм", 40), ("Тоо", 20)],
+              [(str(i + 1), a, b, str(n)) for i, (a, b, n) in enumerate(schedule(floors)[:26])])
+    front = []
+    for title, B, x in made:
+        info = {"project": project, "sheet_title": title, "scale": "-", "sheet": "1/1", "date": date.today().strftime("%Y.%m.%d"), "author": author}
+        front.append({"name": f"01 {title}", "center": (x + vw * sc / 2, vh * sc / 2), "sc": sc, "paper": PR.title_block(info),
+                      "bbox": PR._bbox(B.ops), "ops": B.ops})
+        res["model"] = res["model"] + B.ops
+        bad = PR.text_overlaps(B.ops)
+        if bad:
+            res["checks"].append(("warn", title, f"{len(bad)} бичиг ойрхон ({', '.join(bad[:2])})"))
+    res["sheets"] = front + res["sheets"]
+    EL.renumber(res)
+    return res
+
+
+def _source_table(B, x, y):
+    """Эх сурвалжийн хүснэгт (агуулга нь урт тул жижиг үсгээр)."""
+    T, rh = "A-ANNO-TABL", B.h(6.2)
+    rows = [("Төрөл", "Эх сурвалж", "Агуулга")] + NM.rows()
+    cols = [B.h(w) for w in (18, 74, 142)]
+    B.text(T, "Тооны эх сурвалж", (x + sum(cols) / 2, y + B.h(4)), 3.5)
+    bottom = y - rh * len(rows)
+    B.pl(T, _rect(x, bottom, x + sum(cols), y))
+    for k in range(1, len(rows)):
+        B.line(T, (x, y - k * rh), (x + sum(cols), y - k * rh))
+    for c in (cols[0], cols[0] + cols[1]):
+        B.line(T, (x + c, bottom), (x + c, y))
+    for k, row in enumerate(rows):
+        cx = x
+        for w, cell in zip(cols, row):
+            B.text(T, cell, (cx + B.h(1.5), y - (k + 0.5) * rh), 2.0, "l")
+            cx += w
+    return bottom
+
+
+def x_of(B, t):
+    """Планы өргөний t хувьд харгалзах загварын x (хуудас бүр өөр эхлэлтэй)."""
+    x0 = min(rect[0] for rect, *_ in B.room_rects) - 1000 * B.plan["wall"]
+    return x0 + 1000 * B.plan["w"] * t
 
 
 def _legend(B, key, rooms, fin, plan):
@@ -478,22 +668,39 @@ def _legend(B, key, rooms, fin, plan):
     bb = PR._bbox(B.ops)
     if (bb[2] - bb[0]) / B.sc + 6 + 122 <= PR.VIEW[2] - PR.VIEW[0] - 10:
         tx, ty = bb[2] + B.h(6), bb[3] - B.h(18)  # баруун талд багтвал тэнд
+        beside = False
     else:
-        tx, ty = bb[0] + B.h(30), -B.h(68)  # нэрийн доор (хуудасны өргөнд багтаахын тулд)
+        beside = B.plan["w"] * 1000 >= B.h(230 if key == "furniture" else 180)      # урт план: зургийн нэрийн баруун талд
+        tx, ty = (x_of(B, 0.5) + B.h(64), -B.h(54)) if beside else (bb[0] + B.h(30), -B.h(68))  # эсвэл нэрийн доор
     if key == "partition":
         PR._table(B, tx, ty, "Хаалт хананы төрөл", [("Тэмдэг", 16), ("Бүтэц", 104)],
                   [(t, d[:60]) for t, d in PARTITIONS])
+        _side_note(B, tx, ty, ["А, Б, В, Г: ханын дэлгээсний чиг", "(дээд, баруун, доод, зүүн хана).", "Тэмдэггүй жижиг өрөөнд ч ижил чиглэл."], beside)
     elif key == "furniture":
+        rows = [(n, nm, f"{a:.1f}") for n, nm, a in rooms] + [("", "Нийт", f"{sum(a for *_, a in rooms):.1f}")]
+        cols = [("№", 10), ("Өрөөний нэр", 46), ("м²", 16)]
+        if beside and len(rows) <= 12:       # урт план: нэрийн хоёр талд
+            cols = [("№", 8), ("Өрөөний нэр", 43), ("м²", 12)]
+            tx = x_of(B, 0.5) + B.h(54)
+            PR._table(B, x_of(B, 0) - B.h(8), ty, "Өрөөний экспликаци", cols, rows[:4])
+            rest = rows[4:]
+            k = 4
+            for i in range(0, len(rest), k):
+                PR._table(B, tx + B.h(63) * (i // k), ty, "Үргэлжлэл" if not i else "", cols, rest[i:i + k])
+            B.text("A-ANNO-TABL", f"Ажлын байр: {getattr(B, 'seats', 0)}, хурлын суудал: {getattr(B, 'mseats', 0)}",
+                   (x_of(B, 0.5), -B.h(62)), 2.5)
+            return
         tx, ty = bb[2] + B.h(6), bb[3] - B.h(18)  # баруун талд (өндөр хүснэгт)
         y = PR._table(B, tx, ty, "Өрөөний экспликаци", [("№", 10), ("Өрөөний нэр", 46), ("м²", 16)],
-                      [(n, nm, f"{a:.1f}") for n, nm, a in rooms] + [("", "Нийт", f"{sum(a for *_, a in rooms):.1f}")])
+                      rows)
         B.text("A-ANNO-TABL", f"Ажлын байр: {getattr(B, 'seats', 0)}", (tx, y - B.h(6)), 2.5, align="l")
         if getattr(B, "mseats", 0):
             B.text("A-ANNO-TABL", f"Хурлын суудал: {B.mseats}", (tx, y - B.h(11)), 2.5, align="l")
     elif key == "ceiling":
         PR._table(B, tx, ty, "Тааз, гэрэлтүүлэг", [("Тэмдэг", 16), ("Тайлбар", 104)],
-                  [("АХ", fin[3][:60]), ("ГЛ", "LED хавтан гэрэл 600x600 (түвшинг инженер тооцно)"),
+                  [("АХ", fin[3][:60]), ("ГЛ", f"LED 600x600, ~{PANEL_LM} лм; ажлын байр 500 лк (EN 12464-1)"),
                    ("ГТ", "Гипсэн тааз (нойтон, техникийн өрөө)"), ("ЦГ", "Цэгэн гэрэл (дугуй)")])
+        _side_note(B, tx, ty, [f"Таазны цэвэр өндөр +{EL.ceiling_z(plan) / 1000:.3f}", "Гэрлийн тоог инженер тооцоолж батална."], beside)
     elif key == "floor":
         PR._table(B, tx, ty, "Шалны өнгөлгөө", [("Тэмдэг", 16), ("Материал", 104)],
                   [("Ш-1", fin[0][:60] + " (налуу штрих)"), ("Ш-2", fin[1][:60] + " (тор штрих)")])
@@ -504,19 +711,33 @@ def _legend(B, key, rooms, fin, plan):
 
 
 def describe(res):
-    return f"{len(res['sheets'])} хуудас, масштаб 1:{res['sc']}, {res.get('seats', 0)} ажлын байр, хэв маяг: " + \
+    extra = f" (үүнээс {res['elevations']} нь ханын дэлгээс)" if res.get("elevations") else ""
+    return f"{len(res['sheets'])} хуудас{extra}, масштаб 1:{res['sc']}, {res.get('seats', 0)} ажлын байр, хэв маяг: " + \
         AR.STYLES[res.get("style", AR.DEFAULT_STYLE)][0]
 
 
 # ---------- Хүний багтаамж ----------
-MIN_DESK_M2, GOOD_DESK_M2 = 4.5, 6.0   # нээлттэй талбайд нэг ширээнд (дадлагын зөвлөмж, Монголын нормыг шалгах)
+MIN_DESK_M2 = GOOD_DESK_M2 = NM.DESK_M2   # БНбД 31-03-22, 5.5.2: ажлын өрөөнд нэг ажлын байранд 6 м²
+
+
+def _metrics(floors):
+    """Бодитоор зурсан тавилгаас хэмжсэн тоонууд (jarvis_norms.office_checks-д)."""
+    total = lambda k: sum(getattr(B, k, 0) for B, _ in floors)
+    wc = [(rect, [box for _, box, _, _ in B.items if PR._overlap(box, rect)], [n for n, box, _, _ in B.items if PR._overlap(box, rect)])
+          for B, _ in floors for rect, r, _, _ in B.room_rects if _kind(r["name"]) == "wc"]
+    fixtures = [n for *_, names in wc for n in names]
+    stalls = sum(int(L // STALL_W) for B, _ in floors for n, _, L, _ in B.items if n == "_stall")
+    return {"seats": total("seats"), "open_seats": total("open_seats"), "open_area": total("open_area"), "wcs": len(wc),
+            "toilets": fixtures.count("_toilet") + stalls, "basins": fixtures.count("_basin"),
+            "turn": any(NM.turning_ok(rect, boxes) for rect, boxes, _ in wc)}
 
 
 def seat_checks(plan, floors):
-    """Ажлын байр, талбай, ариун цэвэр: бодитоор зурсан тавилгаар. [(status, нэр, тайлбар)]."""
+    """Ажлын байр, талбай, ариун цэвэр, гарц: бодитоор зурсан тавилгаар, эх сурвалжтай. [(status, нэр, тайлбар)]."""
     out = []
-    total = lambda k: sum(getattr(B, k, 0) for B, _ in floors)
-    seats, openn, oarea, meet = total("seats"), total("open_seats"), total("open_area"), total("mseats")
+    m = _metrics(floors)
+    seats, openn = m["seats"], m["open_seats"]
+    meet = sum(getattr(B, "mseats", 0) for B, _ in floors)
     want = int(plan.get("occupants") or 0)
     detail = f"{seats} ажлын байр зурсан (нээлттэй талбайд {openn}, захирал/ресепшнд {seats - openn})"
     if want:
@@ -524,18 +745,9 @@ def seat_checks(plan, floors):
                     detail + ("" if seats >= want else f", {want - seats} хүн багтсангүй")))
     else:
         out.append(("pass" if seats else "warn", "Ажлын байр", detail + ", ажилтны тоо хэлээгүй тул талбайгаар тооцов"))
-    if openn:
-        per = oarea / openn
-        ok = per >= MIN_DESK_M2
-        out.append(("pass" if ok else "warn", f"Нээлттэй талбайд нэг ширээнд ≥ {MIN_DESK_M2:g} м² (дадлагын зөвлөмж)",
-                    f"{oarea:.0f} м² / {openn} = {per:.1f} м²" + ("" if ok else ", шахуу")))
     if meet:
         out.append(("pass", "Хурлын өрөө", f"{meet} суудал"))
-    wcs = sum(1 for lv in plan["levels"] for r in lv["rooms"] if _kind(r["name"]) == "wc")
-    n = max(want, seats)
-    need = 1 if n <= 15 else 2
-    out.append(("pass" if wcs >= need else "warn", "Ариун цэврийн өрөө (15-аас олон хүнд эр, эм тусдаа)", f"{wcs} өрөө"))
-    return out
+    return out + NM.office_checks(plan, m)
 
 
 def measure(plan):
@@ -550,16 +762,17 @@ def measure(plan):
 def capacity_text(plan):
     """Урьдчилсан цонхонд: хүн багтаж байгаа эсэх, шахуу бол бодит санал."""
     chk, seats, openn, area = measure(plan)
-    lines = ["Оффисын багтаамж:"] + PR.checks_text(chk).splitlines()
+    lines = ["Оффисын шалгалт (хаалтанд нь эх сурвалж):"] + PR.checks_text(chk).splitlines()
     want = int(plan.get("occupants") or 0)
-    if want and openn and (seats < want or area / openn < MIN_DESK_M2):
+    if want and openn and (seats < want or area / openn < MIN_DESK_M2 - 0.05):
         fixed = seats - openn
         comfy = min(seats, fixed + int(area // MIN_DESK_M2))
-        lines.append(f"→ Энэ төлөвлөлтөд тав тухтай тоо: ~{comfy} ажилтан."
+        lines.append(f"→ Энэ төлөвлөлтөд нормд нийцэх тоо: ~{comfy} ажилтан."
                      + (f" {want} ажилтанд ~{size[0]:g}×{size[1]:g} м хэмжээ тохиромжтой."
                         if (size := better_size(plan["w"], plan["d"], want))
                         else f" {want} ажилтанд илүү том талбай эсвэл хэд хэдэн давхар хэрэгтэй."))
     lines.append(f"{plan['w']:g}×{plan['d']:g} м-ийг гадна хэмжээ, ажилтны тоонд захирал, ресепшн орсон гэж тооцсон.")
+    lines.append(NM.sources_text())
     return "\n".join(lines)
 
 
@@ -593,12 +806,15 @@ def _windows(side, a, b, bay=3.3, wmax=2.0):
 
 def _scheme(L, S, n, kitchen, wc, right, coarse=False):
     """Урт тал нь x: зүүн талд ресепшн, туслах өрөө; дунд нь нээлттэй талбай; баруун талд захирал, хурал."""
-    two = n > 15
+    two = n > 5                     # эр, эм тусдаа (БНбД 31-03-22, 5.14.1)
+    real = min(n, 2 + int(L * S * 0.5 / 3.2))      # багтахгүй олон хүн хэлсэн үед ариун цэвэр хэт томрохгүй
+    wcw = max(wc, 3.3) if real > 25 else wc   # эмэгтэйчүүдийн өрөөнд 2 тасалгаа
     back = 2.5                      # ар эгнээ: ариун цэвэр, кофе цэг
     corr = 1.55
     if not two:
         kitchen = max(kitchen, 5.8 - wc - 0.2)   # ресепшн ≥ 3.8 м өргөн үлдэнэ
-    a = round((2 * wc if two else wc + 0.2) + kitchen, 2)
+    wcm = max(wc, 3.3) if real > 50 else wc
+    a = round((wcm + wcw if two else wc + 0.2) + kitchen, 2)
     bay, wmax = (4.4, 2.4) if coarse else (3.3, 2.0)   # 1:200 хуудсанд хэмжээсийн тоо багтахаар
     front = round(S - back - corr, 2)
     tech = 2.0
@@ -609,9 +825,9 @@ def _scheme(L, S, n, kitchen, wc, right, coarse=False):
              R("Коридор", 0, front, a, corr), R("Нээлттэй ажлын талбай", a, 0, x2 - a, S),
              R("Захирлын өрөө", x2, 0, right, boss), R("Хурлын өрөө", x2, boss, right, S - boss)]
     if two:
-        w1 = wc + 0.13  # гадна ханын зузаанаас болж цэвэр өргөн нь ижил байхаар
+        w1 = wcm + 0.13  # гадна ханын зузаанаас болж цэвэр өргөн нь ижил байхаар
         rooms += [R("Ариун цэврийн өрөө (эр)", 0, S - back, w1, back),
-                  R("Ариун цэврийн өрөө (эм)", w1, S - back, 2 * wc - w1, back)]
+                  R("Ариун цэврийн өрөө (эм)", w1, S - back, wcm + wcw - w1, back)]
     else:
         rooms.append(R("Ариун цэврийн өрөө", 0, S - back, wc + 0.2, back))
     rooms.append(R("Кофе цэг", a - kitchen, S - back, kitchen, back))
@@ -622,11 +838,11 @@ def _scheme(L, S, n, kitchen, wc, right, coarse=False):
         w = round(min(1.5, rec - pos - 0.15), 1)
         if w >= 0.8:
             ops.append({"type": "window", "side": "front", "pos": pos, "width": w})
-    ops.append({"type": "door", "side": "front", "pos": round(x2 - 1.4, 2), "width": 1.0})
-    ops += _windows("front", a, x2 - 1.9, bay, wmax) + _windows("back", a, x2, bay, wmax)
+    ops.append({"type": "door", "side": "front", "pos": round(x2 - (1.6 if n > 25 else 1.4), 2), "width": 1.2 if n > 25 else 1.0})
+    ops += _windows("front", a, x2 - (2.1 if n > 25 else 1.9), bay, wmax) + _windows("back", a, x2, bay, wmax)
     ops += _windows("back", a - kitchen, a, wmax=1.2) + _windows("front", x2, L, 6, 2.2) + _windows("back", x2, L, 6, 2.2)
     ops += _windows("right", boss, S, bay=9, wmax=1.8)
-    return jarvis_plan.normalize({"w": L, "d": S, "floors": 1, "storey": 3.0, "wall": 0.38, "roof": "flat",
+    return jarvis_plan.normalize({"w": L, "d": S, "floors": 1, "storey": 3.3, "wall": 0.38, "roof": "flat",
                                   "purpose": "office", "occupants": n, "levels": [{"rooms": rooms, "openings": ops}]})
 
 
@@ -646,13 +862,18 @@ def _pick(L, S, n, coarse=False):
     for kitchen, wc, right in ((3.0, 2.0, 5.4), (2.8, 1.9, 4.8), (2.6, 1.9, 4.4), (2.4, 1.8, 4.0), (2.2, 1.8, 3.8)):
         p = _scheme(L, S, n or 16, kitchen, wc, right, coarse)
         if auto:
-            r = next(r for r in p["levels"][0]["rooms"] if _kind(r["name"]) == "open")
-            count = 2 + int((r["w"] - 0.12) * (r["d"] - 0.76) // GOOD_DESK_M2)
-            p = _scheme(L, S, count, kitchen, wc, right, coarse)
+            count = 999
+            while True:     # хүн нэмэгдэхэд ариун цэвэр томорч, ажлын талбай багасдаг тул тогтвортой болтол
+                r = next(r for r in p["levels"][0]["rooms"] if _kind(r["name"]) == "open")
+                fit = 2 + int((r["w"] - 0.12) * (r["d"] - 0.76) // GOOD_DESK_M2)
+                if fit >= count:
+                    break
+                count = fit
+                p = _scheme(L, S, count, kitchen, wc, right, coarse)
         _, seats, openn, area = measure(p)
         per = area / openn if openn else 0
         roomy = area >= 0.42 * L * S
-        if (auto and (roomy or right < 4)) or (n and seats >= n and per >= MIN_DESK_M2):
+        if (auto and (roomy or right < 4)) or (n and seats >= n and per >= MIN_DESK_M2 - 0.05):
             return p, seats, per
         found.append((min(seats, n), per, p, seats))
     top = max(f[0] for f in found)
@@ -669,19 +890,19 @@ def office_plan(w, d, n=0):
     """w×d м (гадна) нэг давхар оффисын план, n ажилтан (0 = талбайгаар). Энэ схемд тохирохгүй хэмжээнд None."""
     if not in_range(w, d):
         return None
-    p, _, _ = _pick(max(w, d), min(w, d), n, coarse=d > w or w > 23)
+    p, _, _ = _pick(max(w, d), min(w, d), n, coarse=d > w or w > 30 or (d > 10 and w > 20))
     return p if w >= d else _turn(p)
 
 
 def better_size(w, d, n):
-    """n хүн тав тухтай (≥4.5 м²/ширээ) багтах, богино тал нь ижил хамгийн бага хэмжээ. Олдохгүй бол None."""
+    """n хүн нормын дагуу (≥6 м²/ширээ) багтах, богино тал нь ижил хамгийн бага хэмжээ. Олдохгүй бол None."""
     L, S = max(w, d), min(w, d)
     if not DEPTH[0] <= S <= DEPTH[1]:
         return None
     L = max(math.ceil(L), SPAN[0])
     while L <= SPAN[1]:
         _, seats, per = _pick(L, S, n)
-        if seats >= n and per >= MIN_DESK_M2:
+        if seats >= n and per >= MIN_DESK_M2 - 0.05:
             return (L, S) if w >= d else (S, L)
         L += 1
     return None
@@ -689,6 +910,6 @@ def better_size(w, d, n):
 
 def preview(plan, path, style=None, px=3):
     """Батлах цонхонд: тавилгын план (иж бүрдлийн үндсэн хуудас), уншихад хангалттай томоор."""
-    res = build_office(plan, style=style)
+    res = build_office(plan, style=style, elevations=False)
     pages = [s for s in res["sheets"] if "Тавилгын" in s["name"]] or res["sheets"][:1]
     return PR.preview(dict(res, sheets=pages), path, px=px)

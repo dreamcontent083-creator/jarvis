@@ -36,6 +36,7 @@ import jarvis_dream
 import jarvis_acad
 import jarvis_acadpro
 import jarvis_arch
+import jarvis_elev
 import jarvis_interior
 import jarvis_dxf
 import jarvis_struct
@@ -50,7 +51,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "18.3"
+APP_VERSION = "18.4"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -1907,6 +1908,9 @@ class JarvisApp:
             if self._has(c, ["pdf", "пдф"]):
                 threading.Thread(target=self.acad_command, args=("autocad " + command,), daemon=True).start()
                 return
+            if self._has(c, jarvis_elev.WORDS) and not re.search(r"\d+\s*[*xх]\s*\d+", c) and not job:
+                threading.Thread(target=self.acad_command, args=(command,), daemon=True).start()
+                return
             if self._is_plan_edit(c):
                 if job:
                     self.reply(f"Өмнөх засвар дуусаагүй байна ({job['stage']}). Дуусмагц дараагийнхыг хийнэ.")
@@ -2125,7 +2129,7 @@ class JarvisApp:
             return
         if has(jarvis_acad.WORDS) and not self._is_capability_question(c) and (
                 has(jarvis_acad.DRAW_WORDS + jarvis_acad.DIM_WORDS + jarvis_acad.LAYER_WORDS + jarvis_acad.DREAM_WORDS +
-                    jarvis_acad.DIAG_WORDS + jarvis_struct.COLUMN_WORDS)
+                    jarvis_acad.DIAG_WORDS + jarvis_struct.COLUMN_WORDS + jarvis_elev.WORDS)
                 or jarvis_acad.parse_room(c)):
             threading.Thread(target=self.acad_command, args=(command,), daemon=True).start()
             return
@@ -4422,6 +4426,10 @@ class JarvisApp:
                 self._acad_pdf()
             elif has(jarvis_acad.DREAM_WORDS):
                 self._acad_dream()
+            elif has(jarvis_elev.WORDS) and not re.search(r"\d+\s*[*xх]\s*\d+", c) and (
+                    self._last_plan or self._plan_from_open_drawing()
+                    or not has(jarvis_acad.HOUSE_WORDS + jarvis_interior.OFFICE_WORDS)):
+                self._acad_elevations()
             elif has(self.PLAN_EDIT_WORDS) and has(self.PLAN_THING_WORDS) and not re.search(r"\d+\s*[*xх]\s*\d+", c) and (
                     self._last_plan or self._plan_from_open_drawing()):
                 self.acad_plan_edit(command)
@@ -4478,7 +4486,25 @@ class JarvisApp:
             return
         self._acad_run(res, "К-1 баганын зураг")
 
-    def _acad_pro(self, plan, what, project, columns=None, edit=None, interior=False, style=None):
+    def _acad_elevations(self):
+        """"haniin delgees garga": сүүлд зурсан (эсвэл нээлттэй JARVIS-ийн) планд өрөө бүрийн ханын дэлгээсийг нэмж,
+        иж бүрдлийг шинэ зурагт гаргана. Нээлттэй зурагт хүрэхгүй."""
+        if not self._last_plan or not self._last_plan.get("plan"):
+            found = self._plan_from_open_drawing()
+            if not found:
+                self.reply("Дэлгээс гаргах план олдсонгүй. Эхлээд \"autocad deer 22x8 office interior zur, 15 ajiltan\" гэх мэтээр план зуруулаарай.")
+                return
+            self._last_plan = found
+        plan, command = self._last_plan["plan"], self._last_plan.get("command", "")
+        self._last_plan = {"plan": plan, "command": command, "time": time.time()}
+        self.reply("Сүүлийн планаар өрөө бүрийн ханын дэлгээстэй иж бүрдлийг шинэ зурагт гаргаж байна...")
+        if plan.get("purpose") == "office":
+            self._acad_pro(plan, "оффисын интерьерийн зураг, ханын дэлгээс", "Оффисын интерьер", interior=True,
+                           style=jarvis_arch.detect_style(command))
+        else:
+            self._acad_pro(plan, "план, ханын дэлгээс", "Ханын дэлгээс", elevations=True)
+
+    def _acad_pro(self, plan, what, project, columns=None, edit=None, interior=False, style=None, elevations=False):
         """Мэргэжлийн план: шинэ зураг → загвар → A3 хуудас, штамп → PDF, DWG → шалгалт.
         AutoCAD-тай COM-оор холбогдож чадахгүй бол DXF файл гаргаж AutoCAD-д нээнэ.
         edit: өмнө зурсан зураг ({'dwg', 'out_dir', 'handles', 'layouts'}) — тэр файл дээрээ засна."""
@@ -4486,7 +4512,7 @@ class JarvisApp:
             res = jarvis_interior.build_office(plan, project=project, style=style)
             res["describe"] = jarvis_interior.describe(res)
             return self._acad_run(res, what, edit=edit)
-        return self._acad_run(jarvis_acadpro.build(plan, project=project, columns=columns), what, edit=edit)
+        return self._acad_run(jarvis_acadpro.build(plan, project=project, columns=columns, elevations=elevations), what, edit=edit)
 
     def _acad_edit_doc(self, app, edit):
         """Засах зургаа олно (нээлттэй эсвэл дискнээс нээнэ). Хэрэглэгч зөвшөөрөхгүй бол False, олдохгүй бол None."""
@@ -4673,7 +4699,8 @@ class JarvisApp:
             project = "Оффисын барилга"
         else:
             project = f"{floors} давхар орон сууцны байшин" if floors > 1 else "Орон сууцны байшин"
-        self._acad_pro(plan, "байшингийн план", project, columns=cols, edit=edit)
+        self._acad_pro(plan, "байшингийн план", project, columns=cols, edit=edit,
+                       elevations=self._has(command.lower(), jarvis_elev.WORDS))
         self.reply("Зургийг засах бол шууд бичээрэй (жишээ: \"унтлагын өрөөнүүдийг 3 ортой болго\"), AutoCAD горимоос "
                    "гарах бол \"gar\" гэж бичнэ.", speak=False)
 
