@@ -12,7 +12,7 @@ import re
 PLAN_PROMPT = """You are an architect. Design a FLOOR PLAN for a house and output ONLY JSON (no text), in METERS.
 Schema:
 {"w": width_x, "d": depth_y, "floors": N, "storey": 3.0, "wall": 0.25, "roof": "gable" | "hip" | "flat",
- "purpose": "house" | "apartment" | "dormitory" | "office" | "gaming", "structure": "masonry" | "steel_sandwich", "occupants": 0,
+ "purpose": "house" | "apartment" | "dormitory" | "office" | "gaming" | "cafe" | "restaurant", "structure": "masonry" | "steel_sandwich", "occupants": 0,
  "notes": ["Mongolian: any part of the request this JSON cannot show"],
  "levels": [  // one entry per floor, ground floor first
    {"rooms": [{"name": "Mongolian Cyrillic room name", "x": 0, "y": 0, "w": 4, "d": 3, "beds": 0}, ...],
@@ -55,6 +55,13 @@ Rules:
   women / 30 men; more than 25 people: "(эм)" at least 3.3 x 2.2 m). Corridors at least 1.35 m wide. "storey" 3.3 (3.0 m clear). Toilets
   open to a corridor, not to the open space. More than 15 people: a second outside "door" (width 1.0) from the open space,
   far from the main entrance. Every small room at least 1.8 m wide.
+- Coffee shop / restaurant (кофе шоп, кафе, ресторан, хоолны газар): purpose "cafe" or "restaurant", occupants = customer SEATS the
+  client gives, usually floors 1, roof flat, "storey" 3.3. One big rectangular customer hall named exactly "Зочны заал" with the
+  main entrance (street side) and most windows; at least 1.6 m2 per seat in a cafe, 1.8 m2 in a restaurant (Mongolian norm BNbD
+  31-03-22 5.11) plus a 2.4 m deep service bar. "Гал тогоо" (kitchen) MUST share a wall of at least 3 m with the hall: the bar is
+  drawn along that wall. "Агуулах" (storage) next to the kitchen with a service door outside. Toilets "Ариун цэврийн өрөө (эр)"
+  and "(эм)", each at least 2.0 x 2.0 m, reached from a short "Коридор" off the hall, never from the kitchen. More than 49 people:
+  a second outside door from the hall, far from the main one. Do not draw the bar as a room.
 - PC game center (гейм төв, game center, PC bang): purpose "gaming"; one big hall ("Тоглоомын заал (N PC)") with
   stations at 1.2-1.4 m pitch and aisles >= 1.2 m, a VIP/stream room, cashier/lobby ("Касс, лобби") at the entrance,
   a server/technical room, WC, small snack bar; few windows on the screen walls (glare). The number of PCs is NOT
@@ -99,7 +106,7 @@ def normalize(plan):
     p["wall"] = _num(plan.get("wall"), 0.25, 0.15, 0.6)
     p["roof"] = plan.get("roof") if plan.get("roof") in ("gable", "hip", "flat") else "gable"
     p["structure"] = plan.get("structure") if plan.get("structure") in ("masonry", "steel_sandwich") else "masonry"
-    p["purpose"] = plan.get("purpose") if plan.get("purpose") in ("house", "dormitory", "office", "apartment", "gaming") else "house"
+    p["purpose"] = plan.get("purpose") if plan.get("purpose") in ("house", "dormitory", "office", "apartment", "gaming", "cafe", "restaurant") else "house"
     p["occupants"] = int(_num(plan.get("occupants"), 0, 0, 2000))
     p["notes"] = [str(n)[:200] for n in (plan.get("notes") or []) if str(n).strip()][:6]
     p["luxury"] = bool(plan.get("luxury"))
@@ -249,6 +256,7 @@ def door_links(level, w, d, door=0.9):
     rooms = level["rooms"]
     n = len(rooms)
     office = any(_open_space(r["name"]) for r in rooms)
+    food = any("зочны заал" in r["name"].lower() for r in rooms)     # кофе шоп, ресторан
     shared = {}
     for i in range(n):
         for j in range(i + 1, n):
@@ -265,6 +273,13 @@ def door_links(level, w, d, door=0.9):
         if office and b - a >= 2.4 and any(k in _f(rooms[q]["name"]) for q in (i, j) for k in ("хурл", "захир", "ариун цэвр")):
             # хурал, захирлын өрөөний хаалгыг хананы төв рүү ойр үзүүрт: голд нь ширээ бүтэн багтана
             mid = a + 0.25 + door / 2 if mid > (w if o == "h" else d) / 2 else b - 0.25 - door / 2
+        if food and b - a >= 2 * door and any("зочны заал" in rooms[q]["name"].lower() for q in (i, j)):
+            # барыг тасалдуулахгүй: гал тогооны хаалга заалын төв рүү ойр, ариун цэврийн коридорынх гадна хана руу ойр үзүүрт
+            kitchen = any("гал тогоо" in rooms[q]["name"].lower() for q in (i, j))
+            inner = (a + b) / 2 > (w if o == "h" else d) / 2      # хана нь төвөөс цааш хэсэгт
+            mid = a + 0.25 + door / 2 if inner == kitchen else b - 0.25 - door / 2
+            if not kitchen:
+                mid = min(max(mid, 0.45 + door / 2), (w if o == "h" else d) - 0.45 - door / 2)
         return (o, round(c, 2), mid - door / 2, mid + door / 2)
     circ = [i for i in range(n) if is_circulation(rooms[i]["name"])]
     links, done = [], set()
@@ -413,6 +428,9 @@ def summary(plan):
     beds = sum(r.get("beds", 0) for lv in plan["levels"] for r in lv["rooms"])
     if plan.get("purpose") == "office":
         lines[0] = "Оффис, " + lines[0] + (f", {plan['occupants']} ажилтанд" if plan.get("occupants") else "")
+    elif plan.get("purpose") in ("cafe", "restaurant"):
+        lines[0] = ("Кофе шоп, " if plan["purpose"] == "cafe" else "Ресторан, ") + lines[0] + \
+            (f", {plan['occupants']} суудалд" if plan.get("occupants") else "")
     elif beds or plan.get("occupants"):
         need = plan.get("occupants") or 0
         lines[0] += f", нийт {beds} ор" + (f" ({need} хүнд)" if need else "")
