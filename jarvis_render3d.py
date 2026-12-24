@@ -1,0 +1,496 @@
+"""JARVIS: өрөөний дотор 3D рендерийн сцен (Blender-ийн blender/jarvis_interior3d.py-д өгөх JSON).
+
+Зурагтай ижил байхын тулд юуг ч шинээр сонгохгүй: хана, материал, чимэглэл нь jarvis_elev.collect (jarvis_finish), гэрэл нь
+jarvis_light.design, тавилга нь jarvis_acadpro.floor_ops-ийн яг тавьсан байрлал, шал, тааз нь jarvis_interior.FINISH.
+Энд нэмэгддэг нь зөвхөн камер ба хэв маягийн өнгө. Хэмжээ: оролт мм, гаралт метр.
+"""
+import math
+import re
+
+import jarvis_acadpro as PR
+import jarvis_cafe as JC
+import jarvis_catalog as CT
+import jarvis_elev as EL
+import jarvis_finish as FN
+import jarvis_interior as JI
+import jarvis_light as LT
+import jarvis_plan
+
+# Хэв маяг → өнгө. Төрлүүд нь jarvis_interior.FINISH-ийн тайлбартай таарна (LVT, паркет, гантиг, хивс, задгай тааз ...).
+PALETTE = {
+    "scandinavian": {"floor": ("plank", "C4A277"), "wet": ("tile", "B9B8B3"), "wall": ("paint", "F1ECE2"), "ceil": "F6F5F2",
+                     "wood": "CDAA7D", "plaster": "D9CBB4", "metal": "2A2A2C", "fabric": "7F8C86", "seat": "3E4447", "top": "EDEBE6"},
+    "warm_minimal": {"floor": ("plank", "BE9E7B"), "wet": ("tile", "CDBCA2"), "wall": ("plaster", "E2D3BB"), "ceil": "F6F3EE",
+                     "wood": "BF9A6E", "plaster": "D8C4A6", "metal": "4A4038", "fabric": "B7A68E", "seat": "6B5D4E", "top": "E9E1D3"},
+    "japandi": {"floor": ("plank", "CBAE87"), "wet": ("tile", "ACA69B"), "wall": ("plaster", "E0D4C1"), "ceil": "F3EFE8",
+                "wood": "B78E60", "plaster": "D5C5AB", "metal": "2B2724", "fabric": "9A9484", "seat": "4B463E", "top": "D9CDBA"},
+    "organic_modern": {"floor": ("plank", "B58C60"), "wet": ("tile", "C3B7A3"), "wall": ("plaster", "D3BFA5"), "ceil": "F4F0E8",
+                       "wood": "A97F54", "plaster": "C8AF90", "metal": "5A4A38", "fabric": "7D8062", "seat": "5E6048", "top": "DDD2C0"},
+    "luxury_modern": {"floor": ("marble", "E9E4DA"), "wet": ("marble", "E4DED3"), "wall": ("panel", "4A3527"), "ceil": "F3F0EA",
+                      "wood": "4E3626", "plaster": "CDBFA9", "metal": "B08D4F", "fabric": "8C7B66", "seat": "2F3A3A", "top": "EFEAE2"},
+    "modern_classic": {"floor": ("herringbone", "A97E53"), "wet": ("marble", "E7E2D8"), "wall": ("molding", "EFEAE0"), "ceil": "F7F5F0",
+                       "wood": "5B3E2B", "plaster": "DDD0BB", "metal": "B08D4F", "fabric": "8E99A3", "seat": "3C4A58", "top": "F0ECE4"},
+    "soft_loft": {"floor": ("cement", "97938C"), "wet": ("tile", "8D8B87"), "wall": ("brick", "B98A72"), "ceil": "1D1D1F",
+                  "wood": "9C744B", "plaster": "B5AEA3", "metal": "1E1E20", "fabric": "6C5B4B", "seat": "3B2F28", "top": "7B756C"},
+    "mongolian": {"floor": ("plank", "B07C4C"), "wet": ("tile", "CDBCA2"), "wall": ("plaster", "EFE8DA"), "ceil": "F5F1E9",
+                  "wood": "7A4B2B", "plaster": "DCCBB0", "metal": "A9854A", "fabric": "8C2F2A", "seat": "2F4E6E", "top": "E6DCC9"},
+    "japanese": {"floor": ("plank", "D2B68C"), "wet": ("tile", "9D9A94"), "wall": ("plaster", "DCCDB2"), "ceil": "F1ECE2",
+                 "wood": "C29A68", "plaster": "CDB994", "metal": "2B2724", "fabric": "8F8B76", "seat": "3F4238", "top": "D5C9B4"},
+    "hanok": {"floor": ("plank", "B98F5E"), "wet": ("tile", "A9A7A2"), "wall": ("plaster", "F1EDE4"), "ceil": "F5F2EA",
+              "wood": "6B4429", "plaster": "DDD3C1", "metal": "2C2622", "fabric": "A3A88F", "seat": "5A5347", "top": "D9D2C4"},
+    "trend_2026": {"floor": ("plank", "6A4A34"), "wet": ("tile", "A79D90"), "wall": ("plaster", "D9CDBB"), "ceil": "F3EFE8",
+                   "wood": "573A28", "plaster": "C5AF97", "metal": "8E9093", "fabric": "7C3B32", "seat": "4A4A44", "top": "CFC5B5"},
+    "tech_gaming": {"floor": ("carpet", "31343A"), "wet": ("tile", "3F4247"), "wall": ("paint", "34373E"), "ceil": "18191C",
+                    "wood": "4A4C52", "plaster": "4B4E57", "metal": "15161A", "fabric": "3B4A6B", "seat": "202227", "top": "2B2D33"},
+}
+# Барааны нэрэн дэх өнгө → рендерийн өнгө (дэлгүүр яг өнгийг нь тоогоор бичдэггүй тул ойролцоо)
+TONES = {"board": ((("travertin", "milk"), "DCD2C2"), (("walnut", "хушга"), "6A4830"), (("espresso", "wenge", "венге"), "33241C"), (("black", "хар "), "262527"), (("white", "цагаан"), "EFEDE7"),
+                   (("grey", "gray", "саарал"), "9D9B96"), (("dark", "smoked", "бараан"), "4B3526"), (("oak", "царс"), "BD9A6C"), (("pine", "нарс"), "D3B282")),
+         "stone": ((("black", "nero", "хар "), "2C2B2B"), (("white", "calacatta", "carrara", "statuario", "цагаан"), "E8E5DF"), (("grey", "gray", "саарал", "cement"), "A3A09A"),
+                   (("brown", "emperador", "бор"), "6E5542"), (("beige", "cream", "travertin", "шаргал", "ivory"), "CDBDA2"))}
+EYE = 1.4                                   # камерын өндөр, м
+# Нэрлээгүй үед эхэлж рендерлэх өрөөнүүд
+FIRST = ("dining", "reception", "open", "meeting", "manager", "living", "game", "bedroom", "kitchen", "other", "corridor", "wc")
+WORDS = ["дотор", "dotor", "dotood", "дотоод", "интерьер", "interior", "interier", "интериор", "өрөө", "uruu", "oroo", "uruunii", "өрөөний"]
+OUTSIDE = ["гадна", "gadna", "гадаа", "gadaa", "фасад", "fasad", "facade", "exterior", "барилгын", "barilgiin", "урдаас", "urdaas",
+           "нүүр тал", "nuur tal", "өвөл", "uvul", "ovol", "winter", "цас", "tsas", "snow"]
+ALL = ["бүх", "buh", "bugd", "бүгд", "all!"]
+MORE_ROOMS = {"wc": ["ариун цэвр", "ariun tsevr", "жорлон", "jorlon", "угаалг", "ugaalg"], "other": []}
+
+
+# ---------- Хүсэлт ----------
+def wanted(c, has):
+    """Командад нэрлэсэн өрөөний төрлүүд. Кофе шоп гэдгийг "кофе цэг"-тэй андуурахгүй. has(үгс): main-ийн _has."""
+    for w in sorted(JC.WORDS, key=len, reverse=True):
+        if w in c:
+            return []
+    return [k for k, words in {**FN.ROOMS, **MORE_ROOMS}.items() if words and has(words)]
+
+
+def is_inside(plan, c, has):
+    """Дотор рендер хийх үү: оффис, кофе шоп, ресторанд үндсэн нь дотор тал; айлд нэрлэсэн үед эсвэл өнгөлгөө сонгосон бол."""
+    if has(OUTSIDE):
+        return False
+    if plan.get("purpose") in PR.PUBLIC:
+        return True
+    return has(WORDS) or bool(wanted(c, has)) or any(plan.get(k) for k in ("accent", "decor", "light"))
+
+
+def paint_hex(text):
+    """Будгийн NCS код ("S 0603-Y60R") → ойролцоо өнгө "RRGGBB"; "#RRGGBB" бол тэр нь. Танихгүй бол None."""
+    m = re.search(r"#([0-9A-Fa-f]{6})\b", text or "")
+    if m:
+        return m.group(1).upper()
+    m = re.search(r"\bS? ?(\d\d)(\d\d)-(N|[YRBG](?:(\d\d)[YRBG])?)", text or "")
+    if not m:
+        return None
+    s, c, hue = 0.8 * int(m.group(1)) / 100, min(1.8 * int(m.group(2)), 14 + int(m.group(2))) / 100, m.group(3)
+    s = min(s, 1 - c)
+    pure = {"Y": (255, 211, 0), "R": (196, 2, 51), "B": (0, 135, 189), "G": (0, 159, 107), "N": (255, 255, 255)}
+    f = int(m.group(4) or 0) / 100
+    h = [a + (b - a) * f for a, b in zip(pure[hue[0]], pure[hue[-1]])]
+    return "".join(f"{round((255 * (1 - s - c) + v * c)):02X}" for v in h)
+
+
+def shop(plan, pal):
+    """Дэлгүүрээс сонгосон бараа рендерт: будгийн өнгө, хавтан, чулууны өнгө ба хэмжээ. (палитр, {'panel': .., 'stone': ..})"""
+    have, pal, out = CT.clean(plan.get("products")), dict(pal), {}
+    tint = paint_hex((have.get("paint") or {}).get("color"))
+    if tint:
+        pal["wall"] = (pal["wall"][0] if pal["wall"][0] == "molding" else "paint", tint)
+    tone = lambda kind, name, base: next((h for words, h in TONES[kind] if any(w in name for w in words)), base)
+    if have.get("floor"):
+        name = have["floor"]["name"].lower()
+        stone = re.search(r"плита|керамо|чулуу|гранит|tile|marble|гантиг", name)
+        pal["floor"] = ("tile", tone("stone", name, pal["wet"][1])) if stone else ("plank", tone("board", name, pal["floor"][1]))
+    for kind, mat, base in (("board", "panel", pal["wood"]), ("stone", "stone", "B9AE9C")):
+        r = have.get(kind) or {}
+        name = r.get("name", "").lower()
+        out[mat] = {"c": tone(kind, name, base), "wood": kind == "board" and not re.search(r"travertin|marble|stone|concrete|гантиг|чулуу|цагаан|white|саарал|gr[ea]y|[^a-z]u\d{3}", " " + name), "size": [v / 1000 for v in CT.dims(plan, kind) or ()]}
+    return pal, out
+
+
+# ---------- Геометр ----------
+m = lambda v: round(v / 1000.0, 4)
+
+
+def _side(B, rect, name, box, L):
+    """Тавилга аль хананд наалдсан бэ."""
+    if box in B.sides and B.sides[box] != "center":
+        return B.sides[box]
+    if name == "_frontbar":
+        return B.bar["side"]
+    near = {"back": rect[3] - box[3], "left": box[0] - rect[0], "right": rect[2] - box[2], "front": box[1] - rect[1]}
+    fit = lambda s: abs(((box[2] - box[0]) if s in ("back", "front") else (box[3] - box[1])) - L) < 3
+    return min(near, key=lambda s: (not fit(s), near[s]))
+
+
+def _solids(a0, b0, a1, b1, holes):
+    """Тэгш өнцөгтөөс нүхнүүдийг хассан хэсгүүд: [(a0, b0, a1, b1)]."""
+    out = [(a0, b0, a1, b1)]
+    for h in holes:
+        nxt = []
+        for x0, y0, x1, y1 in out:
+            if h[2] <= x0 or h[0] >= x1 or h[3] <= y0 or h[1] >= y1:
+                nxt.append((x0, y0, x1, y1))
+                continue
+            p, q, r, s = max(x0, h[0]), max(y0, h[1]), min(x1, h[2]), min(y1, h[3])
+            nxt += [t for t in ((x0, y0, p, y1), (r, y0, x1, y1), (p, y0, r, q), (p, s, r, y1)) if t[2] - t[0] > 0.5 and t[3] - t[1] > 0.5]
+        out = nxt
+    return out
+
+
+def _structure(plan, li, H):
+    """Хана, шил, хаалга, цонх: {'walls': [6 тоо], 'glass': [...], 'doors': [...], 'windows': [...]} метрээр."""
+    lv = plan["levels"][li]
+    W, D = plan["w"] * 1000, plan["d"] * 1000
+    T, TI = PR.wall_t(plan)
+    out = {"walls": [], "glass": [], "doors": [], "windows": []}
+    top = min(EL.SILL + PR.WIN_H, EL.ceiling_z(plan) - 50)
+    geo = {"front": lambda a, z0, b, z1: (a, 0, z0, b, T, z1), "back": lambda a, z0, b, z1: (a, D - T, z0, b, D, z1),
+           "left": lambda a, z0, b, z1: (0, a, z0, T, b, z1), "right": lambda a, z0, b, z1: (W - T, a, z0, W, b, z1)}
+    for side, box in geo.items():
+        lo, hi = (0, W) if side in ("front", "back") else (T, D - T)
+        holes = []
+        for o in lv["openings"]:
+            if o["side"] == side:
+                a, b = o["pos"] * 1000, (o["pos"] + o["width"]) * 1000
+                door = o["type"] == "door"
+                holes.append((a, 0 if door else EL.SILL, b, PR.DOOR_H if door else top))
+                out["doors" if door else "windows"].append({"box": [m(v) for v in box(*holes[-1])], "side": side, "ext": True})
+        out["walls"] += [[m(v) for v in box(*q)] for q in _solids(lo, 0, hi, H, holes)]
+    walls, gaps = jarvis_plan.interior_walls(lv, plan["w"], plan["d"])
+    rooms, glass = lv["rooms"], []
+    for i, r in enumerate(rooms):
+        for q in rooms[i + 1:]:
+            if EL.is_glass(plan, r, q):
+                glass += [(o, c * 1000, a * 1000, b * 1000) for o, c, a, b in jarvis_plan._shared(r, q, 0.05)]
+    for o, c, a, b in walls:
+        c, a, b = c * 1000, max(a * 1000, T), min(b * 1000, (W if o == "h" else D) - T)
+        box = (lambda p, z0, q, z1, c=c: (p, c - TI / 2, z0, q, c + TI / 2, z1)) if o == "h" else \
+              (lambda p, z0, q, z1, c=c: (c - TI / 2, p, z0, c + TI / 2, q, z1))
+        gl = [(ga, gb) for go, gc, ga, gb in glass if go == o and abs(gc - c) < 20 and gb > a and ga < b]
+        holes = []
+        for go, gc, ga, gb in gaps:
+            if go == o and abs(gc * 1000 - c) < 20:
+                p, q = ga * 1000, gb * 1000
+                holes.append((p, 0, q, PR.DOOR_H))
+                g = any(x <= (p + q) / 2 <= y for x, y in gl)
+                out["doors"].append({"box": [m(v) for v in box(*holes[-1])], "side": "front" if o == "h" else "left", "ext": False, "glass": g})
+        for p, q in gl:
+            p, q = max(p, a), min(q, b)
+            for s in _solids(p, 0, q, EL.ceiling_z(plan), holes):
+                out["glass"].append({"box": [m(v) for v in box(*s)], "along": "x" if o == "h" else "y"})
+            holes.append((p, 0, q, EL.ceiling_z(plan)))
+        out["walls"] += [[m(v) for v in box(*s)] for s in _solids(a, 0, b, H, holes)]
+    if PR.is_steel(plan):
+        xs, ys = PR.shared_axes(plan)
+        h = PR.STEEL_COL / 2
+        out["columns"] = [[m(x - h), m(y - h), 0, m(x + h), m(y + h), m(H)] for x in xs for y in ys]
+    return out
+
+
+def _lamps(plan, rooms_l, food, B):
+    """[(өрөөний idx, код, x, y, тал)], [(idx, код, тал, x0, y0, x1, y1)]: таазны хуудастай ижил."""
+    fix, strips = [], []
+    if plan.get("light") or plan.get("purpose") not in PR.PUBLIC:
+        for r in rooms_l:
+            fix += [(r["idx"], code, x, y, side) for code, x, y, side in r["fix"]]
+            strips += [(r["idx"], code, side) + tuple(q) for code, side, *q in r["strips"]]
+        return fix, strips
+    for idx, (rect, r, _, _) in enumerate(B.room_rects):          # давхаргат гэрэлгүй хуучин хэлбэр (jarvis_interior._ceiling)
+        k = EL._kind(r["name"])
+        if k in ("wc", "server"):
+            fix.append((idx, "ЦГ-2", (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2, None))
+        elif k == "dining" and food:
+            pend = [p for p in getattr(B, "lights", []) if rect[0] <= p[0] <= rect[2] and rect[1] <= p[1] <= rect[3]]
+            fix += [(idx, "УГ", x, y, None) for x, y in pend]
+            nx, ny = max(1, round((rect[2] - rect[0]) / 2000)), max(1, round((rect[3] - rect[1]) / 2000))
+            for i in range(nx):
+                for j in range(ny):
+                    c = (rect[0] + (rect[2] - rect[0]) * (i + 0.5) / nx, rect[1] + (rect[3] - rect[1]) * (j + 0.5) / ny)
+                    if all(math.dist(c, t) > 700 for t in pend):
+                        fix.append((idx, "ЦГ-1", *c, None))
+        else:
+            fix += [(idx, "ГЛ", x, y, None) for x, y in LT.panel_spots(rect, k)]
+    return fix, strips
+
+
+def scene(plan, li=0, style="scandinavian", evening=False):
+    """Нэг давхрын бүрэн сцен (JSON болох dict)."""
+    fn = LT.furniture_fn(plan)
+    walls = [t for t in EL.collect(plan, fn) if t["level"] == li]
+    B, _ = PR.floor_ops(plan, li, 100, PR.opening_types(plan), grid=PR.shared_axes(plan), furniture_fn=fn, tables=False)
+    ceil, H, food = EL.ceiling_z(plan), plan["storey"] * 1000, JC.is_food(plan)
+    names = EL.finish_names(JI.FINISH.get(style, JI.FINISH["scandinavian"])[2], [t for t in walls if t.get("mat")], plan)
+    design = [r for r in LT.design(plan) if r["level"] == li]
+    fix, strips = _lamps(plan, design, food, B)
+    fin = JI.FINISH.get(style, JI.FINISH["scandinavian"])
+    sc = LT.SCENES[LT.EVENING if evening else 1]
+    out = {"kind": "jarvis_interior", "style": style, "palette": PALETTE.get(style, PALETTE["scandinavian"]), "finish": list(fin),
+           "boards": {},
+           "evening": bool(evening), "ceil": m(ceil), "h": m(H), "size": [plan["w"], plan["d"]], "purpose": plan.get("purpose"),
+           "level": li, "groups": dict(zip(LT.GROUPS, sc[1:])), "rooms": [], "items": [], "things": []}
+    out["palette"], out["boards"] = shop(plan, out["palette"])
+    out.update(_structure(plan, li, H))
+    for idx, (rect, r, num, area) in enumerate(B.room_rects):
+        kind = EL._kind(r["name"])
+        zone = FN.zone(plan, kind, r["name"])
+        stairs = "шат" in PR._fold(r["name"]) or "shat" in PR._fold(r["name"])
+        wet = kind in ("wc", "kitchen")
+        if plan.get("purpose") not in PR.PUBLIC and kind == "kitchen":
+            wet = True
+        grid = LT.panel_room(plan, zone) if plan.get("light") else (plan.get("purpose") in PR.PUBLIC and kind not in ("wc", "server", "dining"))
+        room = {"idx": idx, "num": num, "name": r["name"], "kind": kind, "zone": "stairs" if stairs else zone, "area": round(area, 1),
+                "rect": [m(v) for v in rect], "wet": wet, "grid": bool(grid), "walls": [],
+                "fix": [[c, m(x), m(y), s] for i, c, x, y, s in fix if i == idx],
+                "strips": [[c, s] + [m(v) for v in q] for i, c, s, *q in strips if i == idx]}
+        if food and kind == "dining" and getattr(B, "bar", None):
+            room["bar"] = [m(v) for v in B.bar["box"]]
+            room["bar_side"], room["bar_low"] = B.bar["side"], bool(B.bar["open_low"])
+        for t in walls:
+            if t["idx"] != idx:
+                continue
+            w = t["wall"]
+            top = min(EL.SILL + PR.WIN_H, ceil - 50)
+            holes = [[m(a), 0, m(b), m(PR.DOOR_H)] if k == "door" else [m(a), m(EL.SILL), m(b), m(top)] for k, a, b in w["open"]]
+            code = FN.MATS[t["mat"]]["code"] if t.get("mat") else "ХӨ-2" if t["wet"] else "ХӨ-1"
+            room["walls"].append({"label": code + " " + re.sub(r" \(дэлгээс [^)]*\)", "", names.get(code, "")), "n": t["n"], "side": t["side"], "L": m(w["L"]), "mat": t.get("mat"), "wet": t["wet"], "holes": holes,
+                                  "doors": [[m(a), m(b)] for k, a, b in w["open"] if k == "door"],
+                                  "glass": [[m(a), m(b)] for a, b in w["glass"]],
+                                  "art": [[c] + [m(v) for v in q] for c, *q in t.get("art", [])],
+                                  "dev": [[m(u), m(z), k] for u, z, k in t["dev"]]})
+        out["rooms"].append(room)
+        for name, box, L, D in B.items:
+            c = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+            if rect[0] <= c[0] <= rect[2] and rect[1] <= c[1] <= rect[3]:
+                eq = JC.EQUIP.get(name[1:])
+                out["items"].append({"name": name[1:], "box": [m(v) for v in box], "L": m(L), "D": m(D), "side": _side(B, rect, name, box, L),
+                                     "room": idx, "z": [m(eq[4]), m(eq[3])] if eq else None})
+    n = {"chair": 2, "stool": 2}                     # эхний хэдэн утга нь мм координат
+    out["things"] = [[t[0]] + [m(v) for v in t[1:1 + n.get(t[0], 4)]] + list(t[1 + n.get(t[0], 4):]) for t in B.things]
+    return out
+
+
+# ---------- Камер ----------
+def _spots_in(sc, room):
+    """Камераас халхалж болох тавилга: [(x0, y0, x1, y1, өндөр)]."""
+    tall = {"shelf": 2.0, "rack": 2.0, "wardrobe": 2.1, "fridge": 1.85, "stall": 2.0, "vestibule": 2.4, "shower": 2.0, "highbar": 1.05, "frontbar": 1.3,
+            "backbar": 0.9, "front_desk": 1.1, "counter": 0.9, "kitchen": 0.9, "banquette": 1.1, "bed": 1.0, "sofa_set": 0.85, "couch": 0.85}
+    out = []
+    for it in sc["items"]:
+        if it["room"] == room["idx"] and it["name"] not in ("screen", "hood"):
+            h = it["z"][0] + it["z"][1] if it["z"] else tall.get(it["name"], 0.9)
+            out.append((*it["box"], h))
+    x0, y0, x1, y1 = room["rect"]
+    for t in sc["things"]:
+        if t[0] in ("chair", "stool"):
+            q = (t[1] - 0.26, t[2] - 0.26, t[1] + 0.26, t[2] + 0.26, 0.95)
+        else:
+            q = (t[1], t[2], t[3], t[4], 1.15 if t[0] == "desk" else 0.75)
+        if x0 <= (q[0] + q[2]) / 2 <= x1 and y0 <= (q[1] + q[3]) / 2 <= y1:
+            out.append(q)
+    return out
+
+
+def _hit(p, q, boxes):
+    """p→q шугамыг (план дээр) хаасан хайрцаг байгаа эсэх."""
+    for x0, y0, x1, y1 in boxes:
+        t0, t1 = 0.0, 1.0
+        ok = True
+        for a, d, lo, hi in ((p[0], q[0] - p[0], x0, x1), (p[1], q[1] - p[1], y0, y1)):
+            if abs(d) < 1e-9:
+                if not lo < a < hi:
+                    ok = False
+                    break
+                continue
+            u, v = sorted(((lo - a) / d, (hi - a) / d))
+            t0, t1 = max(t0, u), min(t1, v)
+        if ok and t1 - t0 > 0.01:
+            return True
+    return False
+
+
+def _on(room, side, u):
+    x0, y0, x1, y1 = room["rect"]
+    return {"back": (x0 + u, y1), "right": (x1, y1 - u), "front": (x1 - u, y0), "left": (x0, y0 + u)}[side]
+
+
+def cameras(sc, room, n=1):
+    """Өрөөний хамгийн сайн n өнцөг: [{'pos', 'yaw', 'fov'}]. Онцлох хана, зураг, тавилга хамгийн их харагдах, урдаа том саадгүй цэг."""
+    x0, y0, x1, y1 = room["rect"]
+    W, D = x1 - x0, y1 - y0
+    boxes = _spots_in(sc, room)
+    fov = math.radians(80 if min(W, D) > 5 else 90 if min(W, D) > 2.6 else 98)
+    behind = lambda p: False
+    if room.get("bar"):                              # барны ард, тэр шугамаас цааш биш, зочны талаас харна
+        bar, bs = room["bar"], room["bar_side"]
+        behind = lambda p: {"left": p[0] < bar[2] + 0.5, "right": p[0] > bar[0] - 0.5, "back": p[1] > bar[1] - 0.5, "front": p[1] < bar[3] + 0.5}[bs]
+    goals = []                                       # (x, y, жин)
+    for w in room["walls"]:
+        base = {None: 1.0, "plaster": 1.2}.get(w["mat"], 6.0)
+        k = max(2, int(w["L"] / 0.8))
+        for i in range(k):
+            goals.append((*_on(room, w["side"], w["L"] * (i + 0.5) / k), base * w["L"] / k))
+        goals += [(*_on(room, w["side"], (a[1] + a[3]) / 2), 2.5) for a in w["art"]]
+        goals += [(*_on(room, w["side"], (h[0] + h[2]) / 2), 1.0) for h in w["holes"] if h[1] > 0]
+    goals += [((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, 0.5) for b in boxes]
+    goals += [((i["box"][0] + i["box"][2]) / 2, (i["box"][1] + i["box"][3]) / 2, 3.0) for i in sc["items"]
+              if i["room"] == room["idx"] and i["name"] in ("front_desk", "boss_set", "frontbar", "sofa_set", "bed", "screen")]
+    block = [b[:4] for b in boxes if b[4] > 1.5]
+    cand = []
+    nx, ny = max(2, int(W / 0.45)), max(2, int(D / 0.45))
+    mx, my = (max(0.22, min(0.7, 0.11 * v)) for v in (W, D))          # ханын дэргэдээс биш: цонхны хүрээ, хана зургийн талыг эзлэхгүй
+    for i in range(nx + 1):
+        for j in range(ny + 1):
+            p = (x0 + mx + (W - 2 * mx) * i / nx, y0 + my + (D - 2 * my) * j / ny)
+            if behind(p):
+                continue
+            if any(b[0] - 0.25 < p[0] < b[2] + 0.25 and b[1] - 0.25 < p[1] < b[3] + 0.25 and b[4] > 0.8 for b in boxes):
+                continue
+            if any(b[0] < p[0] < b[2] and b[1] < p[1] < b[3] for b in boxes):
+                continue
+            seen = [(math.atan2(gy - p[1], gx - p[0]), math.dist(p, (gx, gy)), w) for gx, gy, w in goals
+                    if not _hit(p, (gx + (p[0] - gx) * 0.03, gy + (p[1] - gy) * 0.03), block)]
+            for k in range(24):
+                yaw = math.pi * 2 * k / 24
+                s = 0.0
+                for a, dist, w in seen:
+                    da = abs((a - yaw + math.pi) % (2 * math.pi) - math.pi)
+                    if da < fov / 2 and dist > 0.8:
+                        s += w * (1 - 0.5 * da / (fov / 2)) * min(1.0, dist / 2.5)
+                for b in boxes:                       # урд талд хэт ойр тавилга
+                    c = ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+                    near = math.hypot(max(b[0] - p[0], 0, p[0] - b[2]), max(b[1] - p[1], 0, p[1] - b[3]))
+                    da = abs((math.atan2(c[1] - p[1], c[0] - p[0]) - yaw + math.pi) % (2 * math.pi) - math.pi)
+                    if near < 1.2 and da < fov / 2 + 0.2:
+                        s -= (1.2 - near) * (14 if b[4] > 0.8 else 6)
+                depth = min(((x1 - p[0]) / math.cos(yaw) if math.cos(yaw) > 1e-6 else (x0 - p[0]) / math.cos(yaw) if math.cos(yaw) < -1e-6 else 99),
+                            ((y1 - p[1]) / math.sin(yaw) if math.sin(yaw) > 1e-6 else (y0 - p[1]) / math.sin(yaw) if math.sin(yaw) < -1e-6 else 99))
+                cand.append((s + 1.6 * min(depth, 7.0), p, yaw))
+    if not cand:
+        return []
+    cand.sort(key=lambda t: -t[0])
+    out = [cand[0]]
+    for c in cand:                                   # дараагийн өнцөг: эсрэг тал руу
+        if len(out) >= n:
+            break
+        if all(abs((c[2] - o[2] + math.pi) % (2 * math.pi) - math.pi) > math.radians(80) for o in out):
+            out.append(c)
+    return [{"pos": [round(p[0], 3), round(p[1], 3), EYE], "yaw": round(yaw, 4), "fov": round(fov, 4)} for _, p, yaw in out[:n]]
+
+
+def _pick(sc, kinds, everything):
+    """Рендерлэх өрөөнүүд, чухлаас нь. Нэрлэсэн өрөө олдохгүй бол хоосон."""
+    rooms = [r for r in sc["rooms"] if r["zone"] != "stairs"]
+    if kinds:
+        pick = [r for r in rooms if r["zone"] in kinds or r["kind"] in kinds]
+    elif everything:
+        pick = rooms
+    else:
+        good = [r for r in rooms if r["zone"] in FIRST[:8] and r["area"] >= 6]
+        pick = sorted(good, key=lambda r: (FIRST.index(r["zone"]), -r["area"]))
+        seen, one = set(), []
+        for r in pick:                               # төрөл бүрээс нэг, дараа нь үлдсэн нь
+            if r["zone"] not in seen:
+                seen.add(r["zone"])
+                one.append(r)
+        pick = (one + [r for r in pick if r not in one]) or sorted(rooms, key=lambda r: -r["area"])[:2]
+    return pick
+
+
+def views(sc, kinds=(), everything=False, limit=4):
+    """Рендерлэх өнцгүүд: [{'room', 'name', 'pos', 'yaw', 'fov'}]."""
+    pick = _pick(sc, kinds, everything)
+    out = []
+    few = not everything and len(pick) <= 2
+    for r in pick:
+        big = r["area"] > 35 or few and r["area"] > 12
+        for k, c in enumerate(cameras(sc, r, 2 if big else 1)):
+            out.append(dict(c, room=r["idx"], name=r["name"], view=k + 1, rank=k))
+    if not everything:
+        out = sorted(out, key=lambda v: v["rank"])[:limit]
+    return out
+
+
+# ---------- Ханын дэлгээс ----------
+def _cut(sc, room, side):
+    """Дэлгээсний зүсэх хавтгай ханаас хэдэн метрт: ханын дагуух тавилгыг дундуур нь огтлохгүй, өрөөний голын тавилгаар халхлуулахгүй."""
+    x0, y0, x1, y1 = room["rect"]
+    depth = (y1 - y0) if side in ("back", "front") else (x1 - x0)
+    span = lambda b: {"back": (y1 - b[3], y1 - b[1]), "front": (b[1] - y0, b[3] - y0), "left": (b[0] - x0, b[2] - x0), "right": (x1 - b[2], x1 - b[0])}[side]
+    inside = lambda b: x0 <= (b[0] + b[2]) / 2 <= x1 and y0 <= (b[1] + b[3]) / 2 <= y1
+    items = [span(i["box"]) for i in sc["items"] if i["room"] == room["idx"]]
+    free = [span((t[1] - 0.3, t[2] - 0.3, t[1] + 0.3, t[2] + 0.3) if t[0] in ("chair", "stool") else t[1:5]) for t in sc["things"]
+            if inside((t[1], t[2], t[1], t[2]) if t[0] in ("chair", "stool") else t[1:5])]
+    free += [span((f[1] - 0.17, f[2] - 0.17, f[1] + 0.17, f[2] + 0.17)) for f in room["fix"] if f[0] == "УГ"]      # унжсан гэрлийг дундуур нь огтлохгүй
+    best = None
+    for k in range(80):
+        d = 0.9 + 0.04 * k
+        if d > depth - 0.06:
+            break
+        own = 6 * sum(a < 0.07 and b + 0.06 > d for a, b in items)                       # энэ ханын тавилга бүтэн харагдана
+        cost = own + sum(3 for a, b in items if a >= 0.07 and a + 0.01 < d < b - 0.01) + sum(1 if a < d < b else 0.6 if b <= d else 0 for a, b in free)
+        if best is None or cost < best[0] - 1e-6:
+            best = (cost, d)
+    return best[1] if best else max(0.3, depth - 0.1)
+
+
+def elevations(sc, kinds=(), everything=False, limit=4):
+    """Ханын дэлгээсүүд (эгц урдаас, хэтийн төлөвгүй): [{'room', 'wall', 'n', 'pos', 'yaw', 'ortho': (өргөн, өндөр)}]. Дугаар нь зурагтай ижил."""
+    pick = _pick(sc, kinds, everything)
+    out = []
+    for r in pick if everything or kinds else pick[:limit]:
+        x0, y0, x1, y1 = r["rect"]
+        for w in r["walls"]:
+            d, (px, py) = _cut(sc, r, w["side"]), _on(r, w["side"], w["L"] / 2)
+            nx, ny, yaw = {"back": (0, -1, math.pi / 2), "front": (0, 1, -math.pi / 2), "left": (1, 0, math.pi), "right": (-1, 0, 0.0)}[w["side"]]
+            out.append({"room": r["idx"], "name": r["name"], "num": r["num"], "n": w["n"], "side": w["side"], "label": w["label"],
+                        "pos": [round(px + nx * d, 3), round(py + ny * d, 3), round(sc["ceil"] / 2, 3)], "yaw": yaw, "L": w["L"], "ortho": [round(w["L"] - 0.05, 3), sc["ceil"]]})      # захын 25 мм: хажуу ханын плинтус
+    return out
+
+
+def board(shots, out, title="", width=3000):
+    """Нэг өрөөний дэлгээсүүдийг нэг масштабаар нэг зурагт байрлуулна. shots: elevations-ийн мөрүүд, "out" файлтай. Зургийн зам."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    def font(size, bold=False):
+        for f in ("arialbd.ttf" if bold else "arial.ttf", "segoeui.ttf", "DejaVuSans.ttf"):
+            try:
+                return ImageFont.truetype(f, size)
+            except OSError:
+                continue
+        return ImageFont.load_default()
+    pad, gap, head, foot = 90, 80, 70, 120
+    longest = max(v["ortho"][0] for v in shots)
+    k = min(330.0, (width - 2 * pad) / longest)                                  # 1 метр хэдэн цэг
+    rows, x = [[]], pad
+    for v in shots:
+        w = int(v["ortho"][0] * k)
+        need = max(w, 640)
+        if rows[-1] and x + need > width - pad:
+            rows.append([])
+            x = pad
+        rows[-1].append((x, w, v))
+        x += need + gap
+    h = int(shots[0]["ortho"][1] * k)
+    used = max(x + max(w, 640) for r in rows for x, w, _ in r) + pad
+    im = Image.new("RGB", (used, 150 + len(rows) * (head + h + foot)), "white")
+    d = ImageDraw.Draw(im)
+    d.text((pad, 50), title, font=font(46, True), fill="#1c1c1c")
+    y = 150
+    for r in rows:
+        for x, w, v in r:
+            d.text((x, y + 10), f"Дэлгээс {v['n']:02d}  ({EL.SIDE_MN[v['side']]} хана)", font=font(32, True), fill="#1c1c1c")
+            with Image.open(v["out"]) as p:
+                im.paste(p.convert("RGB").resize((w, h), Image.LANCZOS), (x, y + head))
+            d.rectangle((x, y + head, x + w - 1, y + head + h - 1), outline="#8a8a8a")
+            ty, f = y + head + h + 12, font(24)
+            d.text((x, ty), f"{v['L'] * 1000:.0f} x {v['ortho'][1] * 1000:.0f} мм", font=f, fill="#1c1c1c")
+            text, room_w = v["label"], max(w, 640)
+            while d.textlength(text, font=f) > room_w and len(text) > 8:
+                text = text[:-2].rstrip("… ,") + "…"
+            d.text((x, ty + 32), text, font=f, fill="#555555")
+        y += head + h + foot
+    im.save(out)
+    return out

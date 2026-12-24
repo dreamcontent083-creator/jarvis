@@ -88,6 +88,8 @@ class Builder:
         self.winz = []    # цонхны өмнөх зай
         self.exits = []   # гадна хаалганы дотор талын зай
         self.keep = []    # тавилга тавихгүй зай: багана, гарцын өмнөх зай
+        self.sides = {}   # тавилгын хүрээ → аль хананд наасан (3D рендерт)
+        self.things = []  # items-д ордоггүй тавилга: сандал, ажлын ширээ ... (3D рендерт)
 
     def h(self, mm):
         """Хуудасны мм → загварын мм."""
@@ -304,6 +306,7 @@ def _place_items(B, room_rect, items, blocked):
                         B.ellipse(layer, c, (m[0] - o[0], m[1] - o[1]), prim[3])
                 placed.append(box)
                 B.items.append((fn.__name__, box, L, D))
+                B.sides[box] = side
                 done = True
                 break
             if done:

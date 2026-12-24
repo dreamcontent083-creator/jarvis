@@ -201,6 +201,7 @@ def _equip(B, key, loc, p0, q0, L=None, D=None, layer=EQ):
     _glyph(B, key, loc, p0, q0, L, D, layer)
     box = loc.box(p0, q0, p0 + D, q0 + L)
     B.items.append(("_" + key, box, L, D))
+    B.sides[box] = loc.side
     B.equip = getattr(B, "equip", []) + [(key, box)]
     return box
 
@@ -385,6 +386,7 @@ def _table4(B, loc, t, n):
     import jarvis_interior as I
     p0, q0, p1, q1 = t
     B.pl(F, _rc(loc.box(*t)))
+    B.things.append(("table4",) + tuple(loc.box(*t)))
     L = q1 - q0
     spots = [(p, q) for q in ((q0 + L * 0.27, q0 + L * 0.73) if n > 2 else ((q0 + q1) / 2,)) for p in (p0 - 250, p1 + 250)][:n]
     for p, q in spots:
@@ -478,6 +480,7 @@ def _seating(B, loc, pmin, target, kind):
         p0, q0, p1, q1 = c["box"]
         sofa, tab, ch = ((q0 + 600, q0 + 550, q0 + 1250) if c["low"] else (q1 - 600, q1 - 1250, q1 - 550))
         B.pl(F, _rc(loc.box(p0, tab, p1, ch)))
+        B.things.append(("table2",) + tuple(loc.box(p0, tab, p1, ch)))
         if c["n"] == 2:
             I._chair(B, loc.pt((p0 + p1) / 2, (q0 + q1) / 2 + (1 if c["low"] else -1) * (BANQ_CH - 875)), loc.ang(0, -1 if c["low"] else 1))
         _solid(B, loc.box(*c["box"]))
@@ -512,6 +515,7 @@ def _seating(B, loc, pmin, target, kind):
         B.items.append(("_highbar", box, b - a, 400))
         for c in g:
             B.circle(F, loc.pt(p1 - 620, (c["box"][1] + c["box"][3]) / 2), 180)
+            B.things.append(("stool",) + tuple(loc.pt(p1 - 620, (c["box"][1] + c["box"][3]) / 2)))
         _solid(B, loc.box(p1 - 850, a, p1, b))
         _sched(B, ("Цонхны өндөр тавцан", f"{b - a:.0f}x400", 1))
     count = lambda t: sum(c["n"] for c in cand if c["t"] == t)
