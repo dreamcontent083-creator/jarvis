@@ -114,7 +114,7 @@ def review(plan):
     """Архитекторын үнэлгээ: [(status, нэр, тайлбар, зөвлөмж)] status: pass/warn. Тоонууд нь дадлагын зөвлөмж."""
     out = []
     W, D = plan["w"], plan["d"]
-    office = plan.get("purpose") == "office"
+    office = plan.get("purpose") in ("office", "cafe", "restaurant")     # олон нийтийн: тоог jarvis_norms шалгана
     dorm = office or plan.get("purpose") == "dormitory"
 
     def add(ok, name, detail, advice=""):
@@ -206,8 +206,8 @@ def review(plan):
         exits = sum(1 for o in l0["openings"] if o["type"] == "door")
         stairs = sum(1 for r in l0["rooms"] if "шат" in _f(r["name"]))
         add(exits >= 2, "Эвакуацийн 2 гарц (олон хүнтэй барилга)", f"гадна хаалга {exits}, шат {stairs}",
-            ("Олон хүн ажилладаг оффист бие биеэсээ зайтай хоёр гарц хэрэгтэй: нээлттэй ажлын талбайгаас нөөц гарц нэм. "
-             if plan.get("purpose") == "office" else
+            ("Олон хүнтэй байранд бие биеэсээ зайтай хоёр гарц хэрэгтэй: том танхимаас нөөц гарц нэм. "
+             if office else
              "Ажилчдын байр зэрэг олон хүн унтдаг барилгад хоёр тусдаа гарц, коридорын хоёр үзүүрт шат/гарц тавих нь "
              "түгээмэл шаардлага. ") + "Галын нормоор (онцгой байдлын байгууллага) заавал шалгуул.")
     # 10. Айлын/тансаг байшингийн бүрдэл
