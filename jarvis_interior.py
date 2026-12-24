@@ -90,6 +90,7 @@ def _rect(x0, y0, x1, y1):
 def _chair(B, c, ang):
     """Сандал (450x450) c төвтэй, ang: ширээ рүү харах чиглэл."""
     x, y = c
+    B.things.append(("chair", x, y, ang))
     B.pl("I-FURN", _rect(x - 225, y - 225, x + 225, y + 225))
     dx, dy = math.cos(ang), math.sin(ang)
     B.line("I-FURN", (x - dx * 225 - dy * 200, y - dy * 225 + dx * 200), (x - dx * 225 + dy * 200, y - dy * 225 - dx * 200))
@@ -170,6 +171,7 @@ def _workstations(B, rect, target=None):
             x0, y0, x1, y1 = x0 + (g if side < 0 else 0), y0 + e, x1 - (g if side > 0 else 0), y1 - e
         else:
             x0, y0, x1, y1 = x0 + e, y0 + (g if side < 0 else 0), x1 - e, y1 - (g if side > 0 else 0)
+        B.things.append(("desk", x0, y0, x1, y1, side, vert))
         B.pl("I-FURN", _rect(x0, y0, x1, y1))
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
         if vert:
@@ -222,6 +224,7 @@ def _meeting(B, rect, want=None):
         return _meeting(B, rect) if want else 0
     (seats, _), cx, cy, L, S, k, ends, long_x, box = best
     tw, td = (L, S) if long_x else (S, L)
+    B.things.append(("meeting", cx - tw / 2, cy - td / 2, cx + tw / 2, cy + td / 2))
     B.sched = getattr(B, "sched", []) + [("Хурлын ширээ", f"{L:.0f}x{S:.0f}", 1), ("Хурлын сандал", "", seats)]
     B.pl("I-FURN", _rect(cx - tw / 2, cy - td / 2, cx + tw / 2, cy + td / 2))
     for i in range(k):

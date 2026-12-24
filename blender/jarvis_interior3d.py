@@ -1,0 +1,1654 @@
+"""JARVIS: өрөөний дотор өнгөт рендер (Blender + Cycles). Сценийг jarvis_render3d.scene гаргана: хана, материал, чимэглэл,
+гэрэл, тавилга нь зурагтай ижил. Бүх загвар, текстур энд кодоор үүсдэг: гаднын загвар, зураг ашиглахгүй.
+
+Ажиллуулах:  blender -b --factory-startup -P jarvis_interior3d.py -- scene.json [preview|good|final] [зам.blend]
+Зураг бүрийн зам нь scene["views"][i]["out"]. Бэлэн болох бүрд "JARVIS_ROOM_DONE <i> <зам>" гэж хэвлэнэ.
+"""
+import json
+import math
+import os
+import random
+import sys
+
+import bpy
+
+LM = 0.01                       # 1 люменд ногдох ватт (сценийн нэгж); тодыг камер бүрт автоматаар тааруулна
+SLOT = 0.15                     # далд гэрлийн ховил (jarvis_light.SLOT)
+VOID = 0.2                      # таазны дээрх зай
+SPOT_CD = 5000                  # jarvis_light.SPOT_CD
+FLUX = {"ГЛ": 3600, "ЦГ-1": 900, "ЦГ-2": 1800, "ХГ": 600, "ОГ": 900, "ТГ": 900, "УГ": 1200, "ХБ": 500}
+GROUP = {"ГЛ": "Г1", "ЦГ-1": "Г1", "ЦГ-2": "Г1", "ХГ": "Г2", "ОГ": "Г3", "ТГ": "Г3", "УГ": "Г4", "ХБ": "Г4"}
+KELVIN = {2700: (1.0, 0.72, 0.45), 3000: (1.0, 0.78, 0.55), 4000: (1.0, 0.90, 0.79)}
+TEMP = {"ГЛ": 4000, "ЦГ-1": 3000, "ЦГ-2": 3000, "ХГ": 2700, "ОГ": 3000, "ТГ": 3000, "УГ": 2700, "ХБ": 2700}
+
+S = {}                          # сцен
+P = {}                          # өнгө
+MATS = {}
+GEO = {}                        # (материал, ирмэгийн радиус, гөлгөр) → оройнууд ...
+
+
+def rgb(h):
+    """'C4A277' → шугаман өнгө."""
+    if not isinstance(h, str):
+        return h
+    v = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    return tuple(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in v)
+
+
+def shade(c, k):
+    return tuple(min(1.0, v * k) for v in rgb(c))
+
+
+# ---------------------------------------------------------------- материал
+class Nodes:
+    def __init__(self, name):
+        self.m = bpy.data.materials.new(name)
+        self.m.use_nodes = True
+        self.t = self.m.node_tree
+        self.b = self.t.nodes.get("Principled BSDF")
+
+    def n(self, kind, **k):
+        o = self.t.nodes.new("ShaderNode" + kind)
+        for a, v in k.items():
+            if a[0].isupper():
+                o.inputs[a.replace("_", " ")].default_value = v
+            else:
+                setattr(o, a, v)
+        return o
+
+    def l(self, a, b):
+        self.t.links.new(a, b)
+
+    def uv(self, sx=1.0, sy=1.0, rot=0.0):
+        mp = self.n("Mapping")
+        mp.inputs["Scale"].default_value = (sx, sy, 1)
+        mp.inputs["Rotation"].default_value = (0, 0, rot)
+        self.l(self.n("UVMap", uv_map="UV").outputs[0], mp.inputs[0])
+        return mp.outputs[0]
+
+    def mix(self, a, b, fac, kind="MIX"):
+        x = self.n("MixRGB", blend_type=kind)
+        for sock, v in ((x.inputs[0], fac), (x.inputs[1], a), (x.inputs[2], b)):
+            if hasattr(v, "links") or hasattr(v, "is_linked"):
+                self.l(v, sock)
+            else:
+                sock.default_value = (*v, 1) if isinstance(v, tuple) else v
+        return x.outputs[0]
+
+    def ramp(self, src, *stops):
+        r = self.n("ValToRGB")
+        while len(r.color_ramp.elements) < len(stops):
+            r.color_ramp.elements.new(0.5)
+        for e, (p, c) in zip(r.color_ramp.elements, stops):
+            e.position, e.color = p, (*c, 1) if isinstance(c, tuple) else (c, c, c, 1)
+        self.l(src, r.inputs[0])
+        return r.outputs[0]
+
+    def noise(self, vec, scale, detail=6.0, dist=0.0):
+        x = self.n("TexNoise", Scale=scale, Detail=detail, Distortion=dist)
+        self.l(vec, x.inputs["Vector"])
+        return x.outputs[0]
+
+    def bricks(self, vec, w, h, gap, offset, a, b, mortar):
+        x = self.n("TexBrick", offset=offset, squash=1.0, Scale=1.0, Mortar_Size=gap, Mortar_Smooth=0.1, Bias=0.0, Brick_Width=w, Row_Height=h)
+        x.inputs["Color1"].default_value, x.inputs["Color2"].default_value, x.inputs["Mortar"].default_value = (*a, 1), (*b, 1), (*mortar, 1)
+        self.l(vec, x.inputs["Vector"])
+        return x.outputs["Color"], x.outputs["Fac"]
+
+    def var(self, color):
+        """Хэсэг бүрийн өнгөний бага зэргийн зөрүү (mesh attribute "var")."""
+        a = self.n("Attribute", attribute_name="var")
+        return self.mix(color, a.outputs["Color"], 1.0, "MULTIPLY")
+
+    def out(self, color, rough=0.5, metal=0.0, bump=None, height=0.002, spec=None):
+        for sock, v in ((self.b.inputs["Base Color"], color), (self.b.inputs["Roughness"], rough)):
+            if isinstance(v, tuple):
+                sock.default_value = (*v, 1)
+            elif isinstance(v, (int, float)):
+                sock.default_value = v
+            else:
+                self.l(v, sock)
+        self.b.inputs["Metallic"].default_value = metal
+        if spec is not None:
+            self.b.inputs["Specular IOR Level"].default_value = spec
+        if bump is not None:
+            x = self.n("Bump", Strength=1.0, Distance=height)
+            self.l(bump, x.inputs["Height"])
+            self.l(x.outputs[0], self.b.inputs["Normal"])
+        return self.m
+
+
+def grain(N, c, uv=None, k=1.0):
+    """Модны судал U чиглэлд."""
+    uv = uv or N.uv()
+    mp = N.n("Mapping")
+    mp.inputs["Scale"].default_value = (1.3 * k, 22 * k, 1)
+    N.l(uv, mp.inputs[0])
+    a = N.noise(mp.outputs[0], 2.2, 8, 0.6)
+    return N.mix(shade(c, 0.66), shade(c, 1.12), N.ramp(a, (0.32, 0.0), (0.66, 1.0))), a
+
+
+def make(name):
+    """Материалыг нэрээр нь үүсгэнэ. 'wood:HEX' хэлбэрээр өнгө дамжуулна."""
+    kind, _, arg = name.partition(":")
+    N = Nodes(name)
+    c = rgb(arg) if len(arg) == 6 else (0.8, 0.8, 0.8)
+    if kind == "wood":
+        col, g = grain(N, c)
+        return N.out(N.var(col), 0.45, 0, g, 0.0006)
+    if kind == "paint":
+        g = N.noise(N.uv(), 260, 2)
+        return N.out(c, 0.75, 0, g, 0.0003)
+    if kind == "plaster":
+        uv = N.uv()
+        a, b = N.noise(uv, 1.6, 8, 1.2), N.noise(uv, 14, 6)
+        col = N.mix(shade(c, 0.86), shade(c, 1.08), N.ramp(a, (0.3, 0.0), (0.7, 1.0)))
+        return N.out(col, 0.7, 0, b, 0.0025)
+    if kind == "cement":
+        uv = N.uv()
+        a, b = N.noise(uv, 0.9, 9, 1.5), N.noise(uv, 9, 6)
+        return N.out(N.mix(shade(c, 0.78), shade(c, 1.12), N.ramp(a, (0.3, 0.0), (0.7, 1.0))), N.ramp(b, (0.0, 0.32), (1.0, 0.5)), 0, b, 0.0004)
+    if kind == "plank":
+        uv = N.uv()
+        a, f = N.bricks(uv, 1.22, 0.18, 0.0012, 0.37, shade(c, 0.86), shade(c, 1.1), shade(c, 0.35))
+        g, h = grain(N, (1.0, 1.0, 1.0), uv)
+        inv = N.n("Invert")
+        N.l(f, inv.inputs["Color"])
+        return N.out(N.mix(a, g, 0.75, "MULTIPLY"), N.ramp(h, (0.2, 0.34), (0.8, 0.46)), 0, inv.outputs[0], 0.0008)
+    if kind in ("tile", "bigtile"):
+        uv = N.uv()
+        w, h = (0.6, 0.3) if kind == "tile" else (0.6, 0.6)
+        a, f = N.bricks(uv, w, h, 0.0015, 0.0, shade(c, 0.97), shade(c, 1.03), shade(c, 0.6))
+        n = N.noise(uv, 5, 8)
+        inv = N.n("Invert")
+        N.l(f, inv.inputs["Color"])
+        return N.out(N.mix(a, N.ramp(n, (0.3, 0.86), (0.7, 1.0)), 1.0, "MULTIPLY"), 0.28, 0, inv.outputs[0], 0.001)
+    if kind in ("marble", "marblefloor"):
+        uv = N.uv()
+        n = N.noise(uv, 1.1, 9, 2.2)
+        w = N.n("TexWave", Scale=0.55, Distortion=9.0, Detail=5.0, Detail_Scale=1.4, wave_type="BANDS", bands_direction="DIAGONAL")
+        N.l(uv, w.inputs["Vector"])
+        vein = N.ramp(w.outputs["Fac"], (0.0, 0.0), (0.035, 0.85), (0.16, 1.0))
+        soft = N.ramp(n, (0.35, 0.86), (0.6, 1.0))
+        col = N.mix(shade(c, 0.5), c, vein)
+        col = N.mix(col, soft, 1.0, "MULTIPLY")
+        if kind == "marble":
+            return N.out(N.var(col), 0.3)
+        _, f = N.bricks(uv, 1.2, 0.6, 0.001, 0.5, c, c, c)
+        return N.out(N.mix(col, shade(c, 0.45), f), 0.16)
+    if kind == "carpet":
+        uv = N.uv()
+        a, f = N.bricks(uv, 0.5, 0.5, 0.0008, 0.0, shade(c, 0.86), shade(c, 1.14), shade(c, 0.7))
+        n = N.noise(uv, 420, 2)
+        return N.out(N.mix(a, N.ramp(n, (0.3, 0.55), (0.7, 1.0)), 1.0, "MULTIPLY"), 0.95, 0, n, 0.003, 0.1)
+    if kind == "brick":
+        uv = N.uv()
+        a, f = N.bricks(uv, 0.25, 0.075, 0.006, 0.5, shade(c, 0.75), shade(c, 1.12), (0.55, 0.52, 0.48))
+        n = N.noise(uv, 30, 8)
+        inv = N.n("Invert")
+        N.l(f, inv.inputs["Color"])
+        h = N.mix(inv.outputs[0], n, 0.25)
+        return N.out(N.mix(a, N.ramp(n, (0.3, 0.72), (0.7, 1.05)), 1.0, "MULTIPLY"), 0.85, 0, h, 0.008)
+    if kind == "grid":                                    # 600x600 хавтантай тааз
+        uv = N.uv()
+        a, f = N.bricks(uv, 0.6, 0.6, 0.008, 0.0, c, shade(c, 0.985), shade(c, 0.72))
+        n = N.noise(uv, 330, 2)
+        return N.out(N.mix(a, N.ramp(n, (0.36, 0.86), (0.44, 1.0)), 1.0, "MULTIPLY"), 0.9)
+    if kind == "artstone":                                # хиймэл чулуу: хэсэг бүр өөр өнгөтэй, барзгар
+        uv = N.uv()
+        a, b = N.noise(uv, 7, 10, 0.8), N.noise(uv, 38, 8)
+        col = N.mix(shade(c, 0.62), shade(c, 1.15), N.ramp(a, (0.3, 0.0), (0.72, 1.0)))
+        h = N.mix(a, b, 0.35)
+        return N.out(N.var(col), 0.88, 0, h, 0.022)
+    if kind == "stone":
+        uv = N.uv()
+        a, b = N.noise(uv, 2.2, 10, 2.5), N.noise(uv, 60, 6)
+        return N.out(N.var(N.mix(shade(c, 0.74), shade(c, 1.1), N.ramp(a, (0.3, 0.0), (0.7, 1.0)))), 0.55, 0, b, 0.0008)
+    if kind == "bamboo":
+        uv = N.uv()
+        mp = N.n("Mapping")
+        mp.inputs["Scale"].default_value = (0.8, 60, 1)
+        N.l(uv, mp.inputs[0])
+        a = N.noise(mp.outputs[0], 1.6, 5)
+        _, f = N.bricks(uv, 0.42, 0.021, 0.0006, 0.41, c, c, c)
+        col = N.mix(N.mix(shade(c, 0.78), shade(c, 1.1), N.ramp(a, (0.35, 0.0), (0.65, 1.0))), shade(c, 0.55), N.mix((0.0, 0.0, 0.0), f, 0.7))
+        return N.out(N.var(col), 0.38)
+    if kind == "metal":
+        return N.out(c, 0.32, 0.9)
+    if kind == "steel":
+        mp = N.uv(3, 260)
+        a = N.noise(mp, 1.5, 3)
+        return N.out((0.56, 0.57, 0.58), N.ramp(a, (0.3, 0.24), (0.7, 0.4)), 1.0)
+    if kind == "powder":                                  # нунтаг будаг
+        return N.out(c, 0.48, 0.1)
+    if kind == "fabric":
+        uv = N.uv()
+        a = N.noise(uv, 900, 2)
+        b = N.noise(uv, 30, 4)
+        return N.out(N.mix(shade(c, 0.8), shade(c, 1.12), N.mix(a, b, 0.5)), 0.93, 0, a, 0.0012, 0.15)
+    if kind == "leather":
+        a = N.noise(N.uv(), 180, 4)
+        return N.out(c, 0.46, 0, a, 0.0006)
+    if kind == "plastic":
+        return N.out(c, 0.42)
+    if kind == "ceramic":
+        return N.out((0.86, 0.86, 0.85), 0.08)
+    if kind == "mirror":
+        return N.out((0.92, 0.93, 0.93), 0.01, 1.0)
+    if kind == "moss":
+        a = N.noise(N.uv(), 90, 8)
+        return N.out(N.var(N.mix((0.035, 0.09, 0.015), (0.16, 0.27, 0.05), N.ramp(a, (0.3, 0.0), (0.7, 1.0)))), 1.0, 0, a, 0.012, 0.1)
+    if kind == "glass":                                   # нимгэн шил: гэрэл саадгүй нэвтэрнэ (сүүдэр үүсгэхгүй)
+        t = N.t
+        tr, gl = N.n("BsdfTransparent"), N.n("BsdfGlossy", Roughness=0.0)
+        tr.inputs[0].default_value = (0.94, 0.97, 0.96, 1)
+        lw, pw, mx = N.n("LayerWeight", Blend=0.5), N.n("Math", operation="POWER"), N.n("MixShader")     # Fresnel зангилаа арын талдаа толь болдог
+        pw.inputs[1].default_value = 5.0
+        sm = N.n("Math", operation="MULTIPLY_ADD")
+        sm.inputs[1].default_value, sm.inputs[2].default_value = 0.9, 0.035
+        N.l(lw.outputs["Facing"], pw.inputs[0])
+        N.l(pw.outputs[0], sm.inputs[0])
+        N.l(sm.outputs[0], mx.inputs[0])
+        N.l(tr.outputs[0], mx.inputs[1])
+        N.l(gl.outputs[0], mx.inputs[2])
+        N.l(mx.outputs[0], t.nodes.get("Material Output").inputs[0])
+        return N.m
+    if kind == "glow":                                    # гэрлийн харагдах гадаргуу: glow:<K>:<хүч>
+        k, _, e = arg.partition("-")
+        em = N.n("Emission", Strength=float(e))
+        em.inputs[0].default_value = (*KELVIN[int(k)], 1)
+        N.l(em.outputs[0], N.t.nodes.get("Material Output").inputs[0])
+        return N.m
+    if kind == "display":
+        N.b.inputs["Emission Color"].default_value = (*c, 1)
+        N.b.inputs["Emission Strength"].default_value = 0.15 if S["evening"] else 0.7
+        return N.out((0.01, 0.01, 0.012), 0.12)
+    return N.out(c, 0.5)
+
+
+def section(t):
+    """Дэлгээс дээр зүсэгдсэн хайрцгийн дотор тал хар биш, цайвар саарал зүсэлт болж харагдана ("var"-ийн alpha=1 нь хайрцаг)."""
+    n, l = t.nodes, t.links
+    out = n.get("Material Output")
+    was = out.inputs[0].links[0].from_socket
+    geo, ray, at = n.new("ShaderNodeNewGeometry"), n.new("ShaderNodeLightPath"), n.new("ShaderNodeAttribute")
+    at.attribute_name = "var"
+    m1, m2, mx, em = n.new("ShaderNodeMath"), n.new("ShaderNodeMath"), n.new("ShaderNodeMixShader"), n.new("ShaderNodeEmission")
+    m1.operation = m2.operation = "MULTIPLY"
+    em.inputs[0].default_value = (0.42, 0.34, 0.26, 1)
+    for a, b in ((geo.outputs["Backfacing"], m1.inputs[0]), (ray.outputs["Is Camera Ray"], m1.inputs[1]), (m1.outputs[0], m2.inputs[0]), (at.outputs["Alpha"], m2.inputs[1]),
+                 (m2.outputs[0], mx.inputs[0]), (was, mx.inputs[1]), (em.outputs[0], mx.inputs[2]), (mx.outputs[0], out.inputs[0])):
+        l.new(a, b)
+
+
+def mat(name):
+    if name not in MATS:
+        MATS[name] = make(name)
+        MATS[name].cycles.emission_sampling = "NONE"      # гадаргууг гэрлийн эх үүсвэр гэж түүвэрлэхгүй: гэрлийг lamp() өгнө (10 дахин хурдан)
+        if name.partition(":")[0] not in ("glass", "glow") and any(v.get("ortho") for v in S["views"]):
+            section(MATS[name].node_tree)
+    return MATS[name]
+
+
+# ---------------------------------------------------------------- геометр
+rnd = random.Random(7)
+ID = lambda u, v, z: (u, v, z)
+
+
+def _bin(material, bevel, smooth=False):
+    return GEO.setdefault((material, bevel, smooth), {"v": [], "f": [], "uv": [], "c": []})
+
+
+def poly(material, pts, uv, var=1.0, bevel=0.0):
+    g = _bin(material, bevel)
+    n = len(g["v"])
+    g["v"] += pts
+    g["f"].append(tuple(range(n, n + len(pts))))
+    g["uv"] += uv
+    g["c"].append(var)
+
+
+def box(material, u0, v0, z0, u1, v1, z1, T=ID, bevel=0.0, var=1.0, along=None):
+    """Тэгш өнцөгт хайрцаг. Модны судал хамгийн урт ирмэгийн дагуу (along: 'u','v','z' бол заасан зүгт)."""
+    a, b = (min(u0, u1), min(v0, v1), min(z0, z1)), (max(u0, u1), max(v0, v1), max(z0, z1))
+    d = [b[i] - a[i] for i in range(3)]
+    if min(d) <= 0.0002:
+        return
+    g = _bin(material, bevel if bevel < min(d) * 0.45 else 0.0)
+    main = {"u": 0, "v": 1, "z": 2}[along] if along else d.index(max(d))
+    n = len(g["v"])
+    cs = [(x, y, z) for z in (a[2], b[2]) for x, y in ((a[0], a[1]), (b[0], a[1]), (b[0], b[1]), (a[0], b[1]))]
+    g["v"] += [T(*p) for p in cs]
+    o1, o2 = rnd.random() * 7, rnd.random() * 7
+    if material.partition(":")[0] in ("paint", "tile", "plaster", "brick", "bigtile"):
+        o1 = o2 = 0.0
+    for f, ax in (((0, 3, 2, 1), 2), ((4, 5, 6, 7), 2), ((0, 1, 5, 4), 1), ((2, 3, 7, 6), 1), ((1, 2, 6, 5), 0), ((3, 0, 4, 7), 0)):
+        g["f"].append(tuple(n + i for i in f))
+        q = [i for i in (0, 1, 2) if i != ax]
+        if main in q:
+            q = [main] + [i for i in q if i != main]
+        g["uv"] += [(cs[i][q[0]] + o1, cs[i][q[1]] + o2) for i in f]
+        g["c"].append((var, 1.0))
+
+
+def turned(material, prof, c, T=ID, n=28, var=1.0, cap=True):
+    """Эргэлтийн бие: prof = [(радиус, z)]."""
+    g = _bin(material, 0.0, True)
+    k = len(g["v"])
+    for r, z in prof:
+        g["v"] += [T(c[0] + r * math.cos(2 * math.pi * i / n), c[1] + r * math.sin(2 * math.pi * i / n), z) for i in range(n)]
+    for j in range(len(prof) - 1):
+        for i in range(n):
+            a, b = k + j * n + i, k + j * n + (i + 1) % n
+            g["f"].append((a, b, b + n, a + n))
+            r = max(prof[j][0], 0.01)
+            g["uv"] += [(r * 6.28 * i / n, prof[j][1]), (r * 6.28 * (i + 1) / n, prof[j][1]), (r * 6.28 * (i + 1) / n, prof[j + 1][1]),
+                        (r * 6.28 * i / n, prof[j + 1][1])]
+            g["c"].append(var)
+    if cap:
+        for j in (0, len(prof) - 1):
+            if prof[j][0] > 0.002:
+                f = [k + j * n + i for i in range(n)]
+                g["f"].append(tuple(f))
+                g["uv"] += [(prof[j][0] * math.cos(6.28 * i / n), prof[j][0] * math.sin(6.28 * i / n)) for i in range(n)]
+                g["c"].append(var)
+
+
+def cyl(material, c, r, z0, z1, T=ID, n=24, r2=None):
+    turned(material, [(r, z0), (r if r2 is None else r2, z1)], c, T, n)
+
+
+def tube(material, a, b, r, n=10):
+    """a → b нарийн хоолой."""
+    from mathutils import Vector
+    a, b = Vector(a), Vector(b)
+    d = (b - a)
+    if d.length < 1e-5:
+        return
+    q = d.to_track_quat("Z", "Y")
+    g = _bin(material, 0.0, True)
+    k = len(g["v"])
+    for e in (a, b):
+        g["v"] += [tuple(e + q @ Vector((r * math.cos(6.2832 * i / n), r * math.sin(6.2832 * i / n), 0))) for i in range(n)]
+    for i in range(n):
+        g["f"].append((k + i, k + (i + 1) % n, k + n + (i + 1) % n, k + n + i))
+        g["uv"] += [(0, 0), (0.01, 0), (0.01, d.length), (0, d.length)]
+        g["c"].append(1.0)
+
+
+def path(material, pts, r, T=ID):
+    pts = [T(*p) for p in pts]
+    for a, b in zip(pts, pts[1:]):
+        tube(material, a, b, r)
+
+
+def flush():
+    """Цуглуулсан геометрийг материал бүрээр нэг объект болгоно."""
+    import bmesh
+    for (material, bevel, smooth), g in GEO.items():
+        me = bpy.data.meshes.new(material)
+        me.from_pydata(g["v"], [], g["f"])
+        uv = me.uv_layers.new(name="UV")
+        flat = [c for p in g["uv"] for c in p]
+        uv.data.foreach_set("uv", flat)
+        at = me.attributes.new("var", "FLOAT_COLOR", "FACE")
+        at.data.foreach_set("color", [q for c in g["c"] for q in ((c[0],) * 3 + (1.0,) if isinstance(c, tuple) else (c, c, c, 0.0))])
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        bm.to_mesh(me)
+        bm.free()
+        if smooth:
+            me.shade_auto_smooth(angle=math.radians(40)) if hasattr(me, "shade_auto_smooth") else me.shade_smooth()
+        me.materials.append(mat(material))
+        ob = bpy.data.objects.new(material, me)
+        bpy.context.scene.collection.objects.link(ob)
+        if bevel:
+            m = ob.modifiers.new("b", "BEVEL")
+            m.width, m.segments, m.limit_method, m.angle_limit = bevel, 2 if bevel < 0.02 else 4, "ANGLE", math.radians(40)
+            m.harden_normals = False
+            me.shade_smooth()
+        if material.startswith("glow"):
+            ob.visible_diffuse = False
+            ob.visible_shadow = False
+    GEO.clear()
+
+
+def frame(side, b):
+    """Ханын дагуу (u), ханаас (v) координат → ертөнц. jarvis_acadpro._place_items-ийнхтэй ижил."""
+    x0, y0, x1, y1 = b
+    return {"back": lambda u, v, z: (x1 - u, y1 - v, z), "front": lambda u, v, z: (x0 + u, y0 + v, z),
+            "left": lambda u, v, z: (x0 + v, y0 + u, z), "right": lambda u, v, z: (x1 - v, y1 - u, z)}[side]
+
+
+def wall_frame(rect, side):
+    """Дэлгээсийн координат: u зүүнээс баруун (дотроос харахад), v ханаас дотогш."""
+    x0, y0, x1, y1 = rect
+    return {"back": lambda u, v, z: (x0 + u, y1 - v, z), "right": lambda u, v, z: (x1 - v, y1 - u, z),
+            "front": lambda u, v, z: (x1 - u, y0 + v, z), "left": lambda u, v, z: (x0 + v, y0 + u, z)}[side]
+
+
+def facing(x, y, ang):
+    """Сандал зэрэг: u = урагшаа, v = зүүн тийш."""
+    c, s = math.cos(ang), math.sin(ang)
+    return lambda u, v, z: (x + u * c - v * s, y + u * s + v * c, z)
+
+
+def minus(r, holes):
+    out = [r]
+    for h in holes:
+        nxt = []
+        for x0, y0, x1, y1 in out:
+            if h[2] <= x0 or h[0] >= x1 or h[3] <= y0 or h[1] >= y1:
+                nxt.append((x0, y0, x1, y1))
+                continue
+            p, q, a, b = max(x0, h[0]), max(y0, h[1]), min(x1, h[2]), min(y1, h[3])
+            nxt += [t for t in ((x0, y0, p, y1), (a, y0, x1, y1), (p, y0, a, q), (p, b, a, y1)) if t[2] - t[0] > 0.002 and t[3] - t[1] > 0.002]
+        out = nxt
+    return out
+
+
+# ---------------------------------------------------------------- бүтэц
+def structure():
+    white = "paint:" + "E9E6DF"
+    for w in S["walls"]:
+        box(white, *w)
+    for c in S.get("columns", []):
+        box("powder:2A2A2C", *c)
+    dark = "powder:2A2A2C"                                # цонх, шилэн хаалтын хүрээ
+    for g in S["glass"]:
+        x0, y0, z0, x1, y1, z1 = g["box"]
+        ax = g["along"] == "x"
+        L = (x1 - x0) if ax else (y1 - y0)
+        c = (y0 + y1) / 2 if ax else (x0 + x1) / 2
+        T = (lambda u, v, z, x0=x0, c=c: (x0 + u, c + v, z)) if ax else (lambda u, v, z, y0=y0, c=c: (c + v, y0 + u, z))
+        box("glass", 0, -0.005, z0, L, 0.005, z1, T)
+        n = max(1, int(round(L / 1.2)))
+        for k in range(n + 1):
+            u = min(max(L * k / n, 0.02), L - 0.02)
+            box(dark, u - 0.02, -0.03, z0, u + 0.02, 0.03, z1, T)
+        box(dark, 0, -0.03, z1 - 0.05, L, 0.03, z1, T)
+        if z0 < 0.01:
+            box(dark, 0, -0.03, 0, L, 0.03, 0.08, T)
+    for d in S["doors"]:
+        x0, y0, z0, x1, y1, z1 = d["box"]
+        ax = d["side"] in ("front", "back")
+        L, t = ((x1 - x0), (y1 - y0)) if ax else ((y1 - y0), (x1 - x0))
+        T = (lambda u, v, z, x0=x0, y0=y0: (x0 + u, y0 + v, z)) if ax else (lambda u, v, z, x0=x0, y0=y0: (x0 + v, y0 + u, z))
+        fr = dark if d["ext"] or d.get("glass") else "wood:" + P["wood"]
+        f = 0.05
+        for a, b, p, q in ((0, f, 0, z1), (L - f, L, 0, z1), (0, L, z1 - f, z1)):
+            box(fr, a, -0.012, p, b, t + 0.012, q, T, 0.002, along="z" if b - a < 0.1 else "u")
+        m = t / 2
+        box("wood:" + P["wood"] if not d["ext"] else "metal:6E6C68", 0, 0, -0.03, L, t, 0.004, T)          # босго
+        if d["ext"] or d.get("glass"):
+            s = 0.07
+            for a, b, p, q in ((f, f + s, 0.01, z1 - f), (L - f - s, L - f, 0.01, z1 - f), (f, L - f, 0.01, 0.12), (f, L - f, z1 - f - s, z1 - f)):
+                box(dark, a, m - 0.025, p, b, m + 0.025, q, T, 0.002)
+            box("glass", f + s, m - 0.004, 0.12, L - f - s, m + 0.004, z1 - f - s, T)
+        else:
+            box("wood:" + P["wood"], f, m - 0.022, 0.008, L - f, m + 0.022, z1 - f, T, 0.002, along="z")
+        for sg in (-1, 1):
+            v = m + sg * 0.05
+            if d["ext"]:
+                path("steel", [(L - 0.16, m + sg * 0.02, 0.8), (L - 0.16, v + sg * 0.02, 0.8), (L - 0.16, v + sg * 0.02, 1.4), (L - 0.16, m + sg * 0.02, 1.4)], 0.011, T)
+            else:
+                path(dark, [(L - 0.11, m + sg * 0.02, 1.0), (L - 0.11, v + sg * 0.012, 1.0), (L - 0.24, v + sg * 0.012, 1.0)], 0.008, T)
+    for w in S["windows"]:
+        x0, y0, z0, x1, y1, z1 = w["box"]
+        ax = w["side"] in ("front", "back")
+        L, t = ((x1 - x0), (y1 - y0)) if ax else ((y1 - y0), (x1 - x0))
+        inside = {"front": 1, "left": 1, "back": -1, "right": -1}[w["side"]]
+        T = (lambda u, v, z, x0=x0, y0=y0: (x0 + u, y0 + v, z)) if ax else (lambda u, v, z, x0=x0, y0=y0: (x0 + v, y0 + u, z))
+        out = 0.10 if inside > 0 else t - 0.17
+        f, d = 0.06, 0.07
+        bars = [(0, f, z0, z1), (L - f, L, z0, z1), (0, L, z0, z0 + f), (0, L, z1 - f, z1)]
+        if L > 1.1:
+            bars.append((L / 2 - 0.04, L / 2 + 0.04, z0, z1))
+        for a, b, p, q in bars:
+            box(dark, a, out, p, b, out + d, q, T, 0.003)
+        box("glass", f, out + 0.03, z0 + f, L - f, out + 0.036, z1 - f, T)
+        a, b = (out + d, t + 0.05) if inside > 0 else (-0.05, out)
+        box("plastic:EFEDE8", -0.05, a, z0 - 0.03, L + 0.05, b, z0 + 0.001, T, 0.004)          # цонхны тавцан
+
+
+# ---------------------------------------------------------------- шал, тааз, хана
+def clip(pts, r):
+    """Гүдгэр олон өнцөгтийг тэгш өнцөгтөөр хайчилна."""
+    for ax, lim, sg in ((0, r[0], 1), (0, r[2], -1), (1, r[1], 1), (1, r[3], -1)):
+        out = []
+        for a, b in zip(pts, pts[1:] + pts[:1]):
+            da, db = (a[ax] - lim) * sg, (b[ax] - lim) * sg
+            if da >= 0:
+                out.append(a)
+            if da * db < 0:
+                k = da / (da - db)
+                out.append((a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k))
+        pts = out
+        if len(pts) < 3:
+            return []
+    return pts
+
+
+def floor_rect(material, r, z=0.0):
+    long_x = S["size"][0] >= S["size"][1]
+    x0, y0, x1, y1 = r
+    p = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    poly(material, [(*q, z) for q in p], [q if long_x else (q[1], q[0]) for q in p])
+
+
+def floor_mat(spec):
+    kind, c = spec
+    return {"tile": "bigtile:", "marble": "marblefloor:"}.get(kind, kind + ":") + c
+
+
+def herringbone(r, c):
+    """Ёлк паркет: 600x120 банз. Нэгж нь (хэвтээ, босоо) хос; (w, w) ба (2L, 0)-оор давтагдана."""
+    L, w, z = 0.6, 0.12, 0.001
+    k = math.sqrt(0.5)
+    n = int((r[2] - r[0] + r[3] - r[1]) / w) + 12
+    for i in range(-n, n):
+        for j in range(-int(n / 5) - 2, int(n / 5) + 2):
+            for flip in (0, 1):
+                bx, by = i * w + j * 2 * L, i * w
+                q = [(bx, by), (bx + L, by), (bx + L, by + w), (bx, by + w)] if not flip else \
+                    [(bx + L, by + w - L), (bx + L + w, by + w - L), (bx + L + w, by + w), (bx + L, by + w)]
+                pts = [(r[0] + (x - y) * k, r[1] + (x + y) * k) for x, y in q]
+                if max(p[0] for p in pts) < r[0] or min(p[0] for p in pts) > r[2] or max(p[1] for p in pts) < r[1] or min(p[1] for p in pts) > r[3]:
+                    continue
+                pts = clip(pts, r)
+                if pts:
+                    a = math.radians(45 + 90 * flip)
+                    ca, sa, o = math.cos(a), math.sin(a), rnd.random() * 9
+                    poly("wood:" + c, [(*p, z) for p in pts], [(p[0] * ca + p[1] * sa + o, -p[0] * sa + p[1] * ca + o) for p in pts], rnd.uniform(0.8, 1.12))
+
+
+def floors(room):
+    r = room["rect"]
+    spec = P["wet"] if room["wet"] else P["floor"]
+    if spec[0] == "herringbone":
+        floor_rect("paint:" + "3A2A1C", r)
+        herringbone(r, spec[1])
+        return
+    if room.get("bar"):                                   # барын хэсэгт хавтан
+        b = room["bar"]
+        floor_rect(floor_mat(P["wet"]), b)
+        for q in minus(tuple(r), [b]):
+            floor_rect(floor_mat(spec), q)
+        return
+    floor_rect(floor_mat(spec), r)
+
+
+def ceiling(room):
+    x0, y0, x1, y1 = room["rect"]
+    z = S["ceil"]
+    c = P["ceil"]
+    if room["grid"]:
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        p = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        poly("grid:" + c, [(*q, z) for q in p], [(q[0] - cx + 60, q[1] - cy + 60) for q in p])
+        return
+    lit = {s[1] for s in room["strips"]}
+    a0, b0 = x0 + (SLOT if "left" in lit else 0), y0 + (SLOT if "front" in lit else 0)
+    a1, b1 = x1 - (SLOT if "right" in lit else 0), y1 - (SLOT if "back" in lit else 0)
+    box("paint:" + c, a0, b0, z, a1, b1, z + 0.025)
+    if lit:
+        box("paint:F4F2EC", x0, y0, z + VOID, x1, y1, z + VOID + 0.02)
+        for s, q in (("left", (a0, b0, a0 + 0.012, b1)), ("right", (a1 - 0.012, b0, a1, b1)), ("front", (a0, b0, a1, b0 + 0.012)), ("back", (a0, b1 - 0.012, a1, b1))):
+            if s in lit:
+                box("paint:" + c, q[0], q[1], z, q[2], q[3], z + 0.1)
+
+
+def courses(mat_, L, top):
+    """Чулууны өрлөг: jarvis_finish.pattern-ийн бодит (1:50) хуваалттай ижил. [(u0, z0, u1, z1)]"""
+    r = lambda i, j: ((i * 73 + j * 151 + i * j * 37) % 97) / 97
+    out, z, k = [], 0.0, 0
+    z = 0.08
+    while z < top - 0.001:
+        h = (0.15, 0.22, 0.18, 0.25)[k % 4] if mat_ == "artstone" else 0.6
+        t = min(z + h, top)
+        if mat_ == "artstone":
+            cuts, x, i = [0.0], 0.25 + 0.4 * r(k, 3), 0
+            while x < L - 0.001:
+                cuts.append(x)
+                x += 0.38 + 0.42 * r(k, i)
+                i += 1
+        else:
+            cuts, x = [0.0], 0.6 if k % 2 else 1.2
+            while x < L - 0.001:
+                cuts.append(x)
+                x += 1.2
+        cuts.append(L)
+        out += [(a, z, b, t) for a, b in zip(cuts, cuts[1:])]
+        z, k = t, k + 1
+    return out
+
+
+def finish(room, w):
+    """Нэг ханын өнгөлгөө: нүх, шилийг тойрсон хавтгай эсвэл товгор хавтан."""
+    T = wall_frame(room["rect"], w["side"])
+    L, top = w["L"], S["ceil"] + (VOID if any(s[1] == w["side"] for s in room["strips"]) else 0.0)
+    holes = [tuple(h) for h in w["holes"]] + [(a, 0, b, S["ceil"]) for a, b in w["glass"]]
+    e = 0.004
+
+    def flat(material, z0, z1, off=e):
+        for a, p, b, q in minus((0, z0, L, z1), holes):
+            poly(material, [T(a, off, p), T(b, off, p), T(b, off, q), T(a, off, q)], [(a, p), (b, p), (b, q), (a, q)])
+
+    def tiles(material, rects, depth, gap, bevel, vary=0.1, along=None, base=0.0):
+        for a, p, b, q in rects:
+            k, d = rnd.uniform(1 - vary, 1 + vary * 0.6), depth() if callable(depth) else depth
+            for u0, z0, u1, z1 in minus((max(a, 0) + gap / 2, p + gap / 2, min(b, L) - gap / 2, q - gap / 2), holes):
+                box(material, u0, base, z0, u1, base + d, z1, T, bevel, k, along)
+    m = w["mat"]
+    if w["wet"]:
+        flat("tile:" + "ECEAE4", 0, 2.1, 0.008)
+        flat("paint:" + "F1EEE8", 2.1, top)
+    elif m == "plaster":
+        flat("plaster:" + P["plaster"], 0, top)
+    elif m == "artstone":
+        flat("paint:4B443B", 0, top)
+        tiles("artstone:B7A48B", courses("artstone", L, top), lambda: rnd.uniform(0.022, 0.05), 0.005, 0.006, 0.2)
+    elif m in ("stone", "panel"):
+        b = S["boards"][m]
+        size = b["size"] or ([1.035, 2.8] if m == "panel" else [])
+        if m == "panel" or size and size[1] >= 1.5:       # том хавтан: jarvis_finish.pattern-ийн заадас
+            off = (L % size[0]) / 2
+            us = [0.0] + [off + size[0] * k for k in range(int(L / size[0]) + 2) if 0.06 < off + size[0] * k < L - 0.001] + [L]
+            zs = [0.08] + [z for z in (0.08 + size[1] * k for k in range(1, 4)) if z < top] + [top]
+            r = [(a, p, q, t) for a, q in zip(us, us[1:]) for p, t in zip(zs, zs[1:])]
+        else:
+            r = courses("stone", L, top)
+        flat("paint:6A645A" if m == "stone" else "paint:2A241F", 0, top)
+        if m == "panel":
+            tiles(("wood:" if b["wood"] else "plastic:") + b["c"], r, 0.018, 0.003, 0.001, 0.05, "z")
+        else:
+            tiles("stone:" + b["c"], r, 0.016, 0.003, 0.001, 0.07)
+    elif m == "marble":
+        flat("paint:77726A", 0, top)
+        off, r = (L % 1.2) / 2, []
+        us = [0.0] + [off + 1.2 * k for k in range(int(L / 1.2) + 2) if 0.001 < off + 1.2 * k < L - 0.001] + [L]
+        for a, b in zip(us, us[1:]):
+            r += [(a, 0.08, b, min(2.48, top))] + ([(a, 2.48, b, top)] if top > 2.48 else [])
+        tiles("marble:EAE5DB", r, 0.014, 0.002, 0.0008, 0.03, "u")
+    elif m == "bamboo":
+        flat("metal:" + P["metal"], 0, top)
+        off = (L % 1.22) / 2
+        us = [0.0] + [off + 1.22 * k for k in range(int(L / 1.22) + 2) if 0.001 < off + 1.22 * k < L - 0.001] + [L]
+        tiles("bamboo:C9A468", [(a, 0.08, b, top) for a, b in zip(us, us[1:])], 0.012, 0.012, 0.001, 0.06, "z")
+    elif m == "slat":
+        flat("fabric:26241F", 0, top)
+        tiles("wood:" + P["wood"], [(0.02 + 0.08 * k, 0.08, 0.06 + 0.08 * k, top) for k in range(int((L - 0.04) / 0.08) + 1)], 0.024, 0.0, 0.002, 0.12, "z", 0.009)
+    elif m == "wood":
+        flat("paint:1D1611", 0, top)
+        off = (L % 0.6) / 2 % 0.1
+        us = [0.0] + [off + 0.1 * k for k in range(int(L / 0.1) + 2) if 0.001 < off + 0.1 * k < L - 0.001] + [L]
+        tiles("wood:" + P["wood"], [(a, 0.08, b, top) for a, b in zip(us, us[1:])], 0.018, 0.004, 0.002, 0.1, "z")
+    else:
+        kind, c = P["wall"]
+        if kind == "panel":                               # бараан модон хавтан, гуулин зураас
+            flat("metal:" + P["metal"], 0, top)
+            n = max(1, round(L / 0.9))
+            tiles("wood:" + c, [(L * k / n, 0.08, L * (k + 1) / n, top) for k in range(n)], 0.012, 0.008, 0.001, 0.06, "z")
+        else:
+            flat({"molding": "paint", "brick": "brick", "plaster": "plaster"}.get(kind, "paint") + ":" + c, 0, top)
+            if kind == "molding":                         # сонгодог хүрээ
+                n = max(1, round(L / 1.1))
+                for k in range(n):
+                    a, b = L * k / n + 0.12, L * (k + 1) / n - 0.12
+                    if b - a < 0.3 or any(h[0] < b + 0.05 and h[2] > a - 0.05 for h in holes):
+                        continue
+                    for p, q in ((0.18, 0.8), (0.92, S["ceil"] - 0.18)):
+                        for u0, z0, u1, z1 in ((a, p, b, p + 0.03), (a, q - 0.03, b, q), (a, p, a + 0.03, q), (b - 0.03, p, b, q)):
+                            box("paint:" + c, u0, e, z0, u1, e + 0.016, z1, T, 0.005)
+    if not w["wet"]:                                      # плинтус h=80
+        for a, p, b, q in minus((0, 0, L, 0.08), holes):
+            box("paint:F2F0EB" if P["ceil"] > "80" else "paint:" + P["ceil"], a, 0, 0, b, 0.016, 0.08, T, 0.003)
+    for u, z, kind in w["dev"]:
+        d = 0.028 if m in ("bamboo", "wood", "stone", "marble", "panel") else 0.05 if m in ("artstone", "slat") else e + 0.008
+        box("plastic:F3F2EE", u - 0.042, 0.0, z - 0.042, u + 0.042, d, z + 0.042, T, 0.004)
+        if kind == "socket":
+            cyl("plastic:C9C7C1", (0, 0), 0.019, 0, 0.001, lambda a, b, zz, u=u, z=z, d=d: T(u + a, d + zz, z + b), 20)
+        else:
+            box("plastic:FAF9F6", u - 0.030, d, z - 0.032, u + 0.030, d + 0.004, z + 0.032, T, 0.002)
+
+
+def art(room, w):
+    """jarvis_finish.draw_art-ийн чимэглэл, ижил байрлал, хэмжээгээр."""
+    T = wall_frame(room["rect"], w["side"])
+    dark = gold = metal()
+    for code, a, z0, b, z1 in w["art"]:
+        c, m = (a + b) / 2, (z0 + z1) / 2
+        disc = lambda u, v, z: T(c + u, z, m + v)          # хананд босоо дугуй
+        if code == "ТЛ-1":
+            turned(gold, [(0.4, 0.004), (0.4, 0.03), (0.385, 0.03), (0.385, 0.018)], (0, 0), disc, 72, cap=False)
+            cyl("mirror", (0, 0), 0.386, 0.016, 0.018, disc, 72)
+        elif code == "ХЦ-1":
+            cyl("plastic:F5F3EE", (0, 0), 0.195, 0.004, 0.02, disc, 64)
+            turned(dark, [(0.2, 0.004), (0.2, 0.034), (0.188, 0.034), (0.188, 0.02)], (0, 0), disc, 64, cap=False)
+            for h in range(12):
+                q = math.pi * h / 6
+                tube(dark, disc(0.155 * math.cos(q), 0.155 * math.sin(q), 0.021), disc(0.175 * math.cos(q), 0.175 * math.sin(q), 0.021), 0.003)
+            tube(dark, disc(0, 0, 0.026), disc(0, 0.12, 0.026), 0.004)
+            tube(dark, disc(0, 0, 0.026), disc(0.08, 0, 0.026), 0.005)
+        elif code == "НХ-1":
+            box("wood:" + P["wood"], a, 0.004, z0, b, 0.03, z1, T, 0.002)
+            for i in range(420):
+                u, z, r = rnd.uniform(a + 0.05, b - 0.05), rnd.uniform(z0 + 0.05, z1 - 0.05), rnd.uniform(0.03, 0.062)
+                turned("moss", [(r, 0.0), (r * 0.94, r * 0.35), (r * 0.66, r * 0.7), (r * 0.25, r * 0.88), (0.002, r * 0.92)], (0, 0),
+                       lambda p, q, h, u=u, z=z: T(u + p, 0.028 + h, z + q), 9, rnd.uniform(0.6, 1.5), False)
+        elif code == "ХБ":
+            box(dark, a, 0.01, z0, b, 0.09, z1, T, 0.004)
+            for z in (z0 - 0.001, z1 - 0.001):
+                box("glow:2700-14", a + 0.015, 0.02, z, b - 0.015, 0.08, z + 0.002, T)
+        else:                                              # уулын зураг: хүрээ, цаасан хөвөө, давхарласан шугам
+            n, gap = (3 if code == "ЗР-3" else 1), 0.075
+            W = (b - a - (n - 1) * gap) / n
+            hz = [(0, .32), (.22, .5), (.45, .36), (.7, .62), (1, .44)]
+
+            def y(f, k, dz):
+                i = next(i for i in range(4) if f <= hz[i + 1][0] or i == 3)
+                (f0, v0), (f1, v1) = hz[i], hz[i + 1]
+                return z0 + (z1 - z0) * ((v0 + (v1 - v0) * (f - f0) / (f1 - f0)) * k + dz + 0.1)
+            for k in range(n):
+                x0 = a + k * (W + gap)
+                x1, p, q = x0 + W, x0 + 0.035, x0 + W - 0.035
+                for r in ((x0, z0, x1, z0 + 0.022), (x0, z1 - 0.022, x1, z1), (x0, z0, x0 + 0.022, z1), (x1 - 0.022, z0, x1, z1)):
+                    box("wood:" + P["wood"], r[0], 0.004, r[1], r[2], 0.034, r[3], T, 0.002)
+                box("paint:EFE6D6", x0 + 0.02, 0.004, z0 + 0.02, x1 - 0.02, 0.016, z1 - 0.02, T)
+                for dz, sc_, col, off in ((0, 1.0, "A9B2AC", 0.0175), (-0.12, 0.7, P["fabric"], 0.019)):
+                    us = [p] + [a + (b - a) * f for f, _ in hz if p < a + (b - a) * f < q] + [q]
+                    for u0, u1 in zip(us, us[1:]):
+                        g0, g1 = y((u0 - a) / (b - a), sc_, dz), y((u1 - a) / (b - a), sc_, dz)
+                        poly("paint:" + col, [T(u0, off, z0 + 0.035), T(u1, off, z0 + 0.035), T(u1, off, g1), T(u0, off, g0)], [(u0, 0), (u1, 0), (u1, g1), (u0, g0)])
+                sun = a + (b - a) * 0.8
+                if p + 0.07 < sun < q - 0.07:
+                    cyl("paint:C98B5A", (0, 0), 0.06, 0.0165, 0.0172, lambda u, v, h, s=sun: T(s + u, h, z0 + (z1 - z0) * 0.82 + v), 40)
+
+
+# ---------------------------------------------------------------- гэрэл
+def lamp(kind, loc, power, temp, **k):
+    d = bpy.data.lights.new(kind, kind)
+    d.energy, d.color = power, KELVIN[temp]
+    o = bpy.data.objects.new(kind, d)
+    o.location = loc
+    aim = k.pop("aim", None)
+    if aim:
+        from mathutils import Vector
+        o.rotation_euler = Vector(aim).to_track_quat("-Z", k.pop("up", "Y")).to_euler()
+    for a, v in k.items():
+        setattr(d, a, v)
+    bpy.context.scene.collection.objects.link(o)
+    o.visible_camera = False
+    return o
+
+
+def lights(room):
+    z = S["ceil"]
+    N = {"back": (0, 1), "front": (0, -1), "left": (-1, 0), "right": (1, 0)}
+    white, dark = "paint:F2F0EA" if P["ceil"] > "80" else "paint:1B1B1D", metal()
+    for code, x, y, side in room["fix"]:
+        g, t = S["groups"][GROUP[code]] / 100.0, TEMP[code]
+        W = FLUX[code] * g * LM
+        glow = max(0.05, g)
+        T = lambda u, v, h, x=x, y=y: (x + u, y + v, h)
+        if code == "ГЛ":
+            box(white, -0.3, -0.3, z - 0.012, 0.3, 0.3, z - 0.001, T)
+            box(f"glow:4000-{6 * glow:.2f}", -0.285, -0.285, z - 0.0135, 0.285, 0.285, z - 0.0125, T)
+            if W > 0.01:
+                lamp("AREA", (x, y, z - 0.02), W, t, shape="SQUARE", size=0.57)
+        elif code in ("ЦГ-1", "ЦГ-2"):
+            r = 0.045 if code == "ЦГ-1" else 0.075
+            turned(white, [(r + 0.012, z - 0.001), (r + 0.012, z - 0.006), (r, z - 0.006)], (0, 0), T, 32, cap=False)
+            cyl(f"glow:3000-{22 * glow:.2f}", (0, 0), r, z - 0.0035, z - 0.003, T, 32)
+            if W > 0.01:
+                lamp("SPOT", (x, y, z - 0.02), W * 8, t, spot_size=math.radians(105), spot_blend=0.85, shadow_soft_size=r)
+        elif code == "ОГ":                                # чиглүүлэгч: хана руу 30°
+            nx, ny = N[side]
+            r = room["rect"]
+            d = {"back": r[3] - y, "front": y - r[1], "left": x - r[0], "right": r[2] - x}[side]
+            cyl(dark, (0, 0), 0.05, z - 0.018, z - 0.001, T, 28)
+            v = (nx * d, ny * d, 1.5 - (z - 0.07))
+            n = math.sqrt(sum(c * c for c in v))
+            e = tuple(c / n for c in v)
+            tube(dark, (x - e[0] * 0.02, y - e[1] * 0.02, z - 0.06 - e[2] * 0.02), (x + e[0] * 0.1, y + e[1] * 0.1, z - 0.06 + e[2] * 0.1), 0.034, 24)
+            tube(f"glow:3000-{25 * glow:.2f}", (x + e[0] * 0.1, y + e[1] * 0.1, z - 0.06 + e[2] * 0.1), (x + e[0] * 0.101, y + e[1] * 0.101, z - 0.06 + e[2] * 0.101), 0.028, 24)
+            if g > 0.01:
+                lamp("SPOT", (x + e[0] * 0.11, y + e[1] * 0.11, z - 0.06 + e[2] * 0.11), 4 * math.pi * SPOT_CD * g * LM * 0.5, t, aim=e,
+                     spot_size=math.radians(38), spot_blend=0.9, shadow_soft_size=0.03)
+        elif code == "УГ":                                # унжсан гэрэл
+            h = {"dining": 1.62, "meeting": 1.72, "reception": 1.8}.get(room["zone"], 2.05)
+            path(dark, [(0, 0, z), (0, 0, h + 0.2)], 0.003, T)
+            cyl(dark, (0, 0), 0.05, z - 0.02, z, T, 24)
+            turned(dark, [(0.022, h + 0.21), (0.03, h + 0.17), (0.09, h + 0.13), (0.15, h + 0.05), (0.165, h)], (0, 0), T, 48, cap=False)
+            turned("paint:F4EBDD", [(0.028, h + 0.166), (0.086, h + 0.127), (0.146, h + 0.048), (0.162, h)], (0, 0), T, 48, cap=False)
+            turned(f"glow:2700-{16 * glow:.2f}", [(0.002, h + 0.02), (0.028, h + 0.03), (0.038, h + 0.055), (0.028, h + 0.085), (0.014, h + 0.12)], (0, 0), T, 24, cap=False)
+            if W > 0.01:
+                lamp("SPOT", (x, y, h + 0.03), W * 6, t, spot_size=math.radians(125), spot_blend=0.6, shadow_soft_size=0.04)
+                lamp("POINT", (x, y, h - 0.03), W * 0.12, t, shadow_soft_size=0.05)
+        elif code == "ХБ" and W > 0.01:
+            nx, ny = N[side]
+            for zz, up in ((1.58, -1), (1.87, 1)):
+                lamp("SPOT", (x + nx * 0.0, y + ny * 0.0, zz), W * 5, t, aim=(nx * 0.12, ny * 0.12, up), spot_size=math.radians(95), spot_blend=0.8, shadow_soft_size=0.03)
+    for code, side, ax, ay, bx, by in room["strips"]:
+        g, t = S["groups"][GROUP[code]] / 100.0, TEMP[code]
+        L = math.hypot(bx - ax, by - ay)
+        if L < 0.2 or g < 0.01:
+            continue
+        nx, ny = N[side]
+        r = room["rect"]
+        off = 0.115
+        cx, cy = (ax + bx) / 2, (ay + by) / 2
+        if side in ("back", "front"):
+            cy = r[3] - off if side == "back" else r[1] + off
+        else:
+            cx = r[2] - off if side == "right" else r[0] + off
+        aim = (nx * 0.35, ny * 0.35, -1.0) if code == "ТГ" else (nx, ny, -0.45)
+        W = FLUX[code] * L * g * LM
+        o = lamp("AREA", (cx, cy, z + 0.075), W, t, shape="RECTANGLE", size=L, size_y=0.02)
+        from mathutils import Matrix, Vector
+        zax = -Vector(aim).normalized()                   # гэрэл -Z тийш; X тэнхлэг ханын дагуу
+        xax = Vector((1, 0, 0)) if side in ("back", "front") else Vector((0, 1, 0))
+        yax = zax.cross(xax).normalized()
+        o.matrix_world = Matrix.Translation((cx, cy, z + 0.075)) @ Matrix((xax, yax, zax)).transposed().to_4x4()
+        o.visible_glossy = False
+
+
+# ---------------------------------------------------------------- тавилга
+def wood():
+    return "wood:" + P["wood"]
+
+
+def metal():
+    r, g, b = (int(P["metal"][i:i + 2], 16) for i in (0, 2, 4))
+    return ("metal:" if max(r, g, b) > 110 else "powder:") + P["metal"]      # гууль, хром гялалзана; хар төмөр матт
+
+
+def top():
+    return "stone:" + P["top"]
+
+
+def office_chair(T):
+    f, m = "fabric:" + P["seat"], metal()
+    for k in range(5):
+        a = 2 * math.pi * k / 5 + 0.3
+        path(m, [(0, 0, 0.09), (0.26 * math.cos(a), 0.26 * math.sin(a), 0.065)], 0.016, T)
+        cyl("plastic:1A1A1C", (0.26 * math.cos(a), 0.26 * math.sin(a)), 0.026, 0.0, 0.052, T, 14)
+    cyl(m, (0, 0), 0.026, 0.08, 0.42, T, 16)
+    box(f, -0.23, -0.235, 0.43, 0.24, 0.235, 0.505, T, 0.03)
+    tilt = lambda u, v, z: T(u - (z - 0.55) * 0.14, v, z)
+    box(f, -0.265, -0.215, 0.57, -0.215, 0.215, 1.0, tilt, 0.022)
+    path(m, [(-0.1, 0, 0.42), (-0.27, 0, 0.45), (-0.285, 0, 0.75)], 0.017, T)
+    for s in (-1, 1):
+        path(m, [(-0.02, s * 0.24, 0.45), (-0.02, s * 0.28, 0.52), (-0.02, s * 0.28, 0.67)], 0.011, T)
+        box("plastic:1E1E20", -0.13, s * 0.28 - 0.035, 0.67, 0.12, s * 0.28 + 0.035, 0.695, T, 0.01)
+
+
+def side_chair(T):
+    """Модон хөлтэй зөөлөн сандал (кофе шоп, хооллох)."""
+    w, f = wood(), "fabric:" + P["fabric"]
+    for u in (-0.18, 0.18):
+        for v in (-0.18, 0.18):
+            path(w, [(u, v, 0.43), (u * 1.13, v * 1.13, 0.0)], 0.0145, T)
+    box(w, -0.205, -0.205, 0.415, 0.205, 0.205, 0.435, T, 0.006)
+    box(f, -0.21, -0.215, 0.435, 0.215, 0.215, 0.485, T, 0.02)
+    for v in (-0.185, 0.185):
+        path(w, [(-0.19, v, 0.42), (-0.235, v, 0.80)], 0.0135, T)
+    box(f, -0.25, -0.215, 0.62, -0.215, 0.215, 0.82, T, 0.016)
+
+
+def stool(x, y):
+    T = lambda u, v, z: (x + u, y + v, z)
+    cyl("fabric:" + P["fabric"], (0, 0), 0.175, 0.70, 0.755, T, 40)
+    cyl(wood(), (0, 0), 0.17, 0.68, 0.70, T, 40)
+    for k in range(4):
+        a = math.pi / 4 + math.pi / 2 * k
+        path(metal(), [(0.12 * math.cos(a), 0.12 * math.sin(a), 0.68), (0.19 * math.cos(a), 0.19 * math.sin(a), 0)], 0.010, T)
+    ring = [(0.168 * math.cos(6.2832 * i / 24), 0.168 * math.sin(6.2832 * i / 24), 0.27) for i in range(25)]
+    path(metal(), ring, 0.007, T)
+
+
+def desk(t):
+    x0, y0, x1, y1, side, vert = t[1:7]
+    L, D = ((y1 - y0), (x1 - x0)) if vert else ((x1 - x0), (y1 - y0))
+    if vert:
+        T = (lambda u, v, z: (x0 + v, y0 + u, z)) if side < 0 else (lambda u, v, z: (x1 - v, y0 + u, z))
+    else:
+        T = (lambda u, v, z: (x0 + u, y0 + v, z)) if side < 0 else (lambda u, v, z: (x0 + u, y1 - v, z))
+    m = metal()
+    box(wood(), 0.004, 0, 0.725, L - 0.004, D - 0.012, 0.75, T, 0.002, rnd.uniform(0.94, 1.06), "u")
+    for u in (0.03, L - 0.07):
+        for v in (0.04, D - 0.08):
+            box(m, u, v, 0, u + 0.04, v + 0.04, 0.725, T, 0.002)
+        box(m, u, 0.08, 0.685, u + 0.04, D - 0.08, 0.725, T)
+    box(m, 0.07, D - 0.08, 0.685, L - 0.07, D - 0.04, 0.725, T)
+    box("fabric:" + P["fabric"], 0.03, D - 0.012, 0.65, L - 0.03, D - 0.0005, 1.15, T, 0.004)      # дуу намсгах хаалт h=400
+    c = L / 2
+    k = "plastic:17181A"
+    box(k, c - 0.305, D - 0.21, 0.86, c + 0.305, D - 0.19, 1.215, T, 0.005)
+    box("display:BFD2DC", c - 0.297, D - 0.2115, 0.872, c + 0.297, D - 0.2098, 1.205, T)
+    box(k, c - 0.02, D - 0.19, 0.75, c + 0.02, D - 0.175, 1.0, T, 0.003)
+    box(k, c - 0.11, D - 0.26, 0.75, c + 0.11, D - 0.1, 0.757, T, 0.003)
+    box("plastic:DADAD8", c - 0.21, 0.2, 0.75, c + 0.21, 0.32, 0.762, T, 0.004)
+    box("plastic:DADAD8", c + 0.27, 0.22, 0.75, c + 0.33, 0.32, 0.775, T, 0.012)
+
+
+def meeting(t):
+    x0, y0, x1, y1 = t[1:5]
+    lx = x1 - x0 >= y1 - y0
+    box(wood(), x0, y0, 0.72, x1, y1, 0.75, bevel=0.006, along="u" if lx else "v")
+    L = max(x1 - x0, y1 - y0)
+    n = 2 if L < 2.6 else 3
+    for k in range(n):
+        f = 0.2 + 0.6 * k / (n - 1)
+        if lx:
+            c, w = x0 + L * f, (y1 - y0) * 0.28
+            box(metal(), c - 0.04, (y0 + y1) / 2 - w, 0, c + 0.04, (y0 + y1) / 2 + w, 0.72, bevel=0.004)
+        else:
+            c, w = y0 + L * f, (x1 - x0) * 0.28
+            box(metal(), (x0 + x1) / 2 - w, c - 0.04, 0, (x0 + x1) / 2 + w, c + 0.04, 0.72, bevel=0.004)
+
+
+def table(t, two=False):
+    """Кофе шопын ширээ: модон тавцан, ширэм суурь (дэталь зурагтай ижил)."""
+    x0, y0, x1, y1 = t[1:5]
+    lx = x1 - x0 >= y1 - y0
+    box(wood(), x0, y0, 0.72, x1, y1, 0.75, bevel=0.005, along="u" if lx else "v")
+    L = max(x1 - x0, y1 - y0)
+    for f in ((0.5,) if two else (0.21, 0.79)):
+        c = (x0 + L * f, (y0 + y1) / 2) if lx else ((x0 + x1) / 2, y0 + L * f)
+        cyl(metal(), c, 0.21, 0.0, 0.016, n=40)
+        cyl(metal(), c, 0.03, 0.016, 0.70, n=20)
+        cyl(metal(), c, 0.12, 0.70, 0.72, n=24)
+
+
+def cabinet(T, u0, u1, v0, v1, z0, z1, n, material, handles=True, bevel=0.002):
+    """Хаалгатай шүүгээ: их бие, хаалганы хавтан, бариул."""
+    box(material, u0, v0, z0, u1, v1 - 0.02, z1, T, 0, 0.8)
+    w = (u1 - u0) / n
+    for k in range(n):
+        a, b = u0 + w * k + 0.002, u0 + w * (k + 1) - 0.002
+        box(material, a, v1 - 0.019, z0 + 0.002, b, v1, z1 - 0.002, T, bevel, rnd.uniform(0.95, 1.05), "z")
+        if handles:
+            h = b - 0.045 if k % 2 == 0 else a + 0.045
+            zz = z1 - 0.2 if z0 < 1.0 else z0 + 0.06
+            path(metal(), [(h, v1, zz), (h, v1 + 0.024, zz), (h, v1 + 0.024, zz + 0.13), (h, v1, zz + 0.13)], 0.0045, T)
+
+
+def faucet(T, u, v, z, r=0.012):
+    path("steel", [(u, v, z), (u, v, z + 0.24), (u, v + 0.03, z + 0.28), (u, v + 0.12, z + 0.28), (u, v + 0.14, z + 0.24)], r, T)
+
+
+def sink(T, u, v, w, d, z):
+    box("steel", u - w / 2, v - d / 2, z - 0.001, u + w / 2, v + d / 2, z + 0.004, T, 0.001)
+    box("metal:3A3B3C", u - w / 2 + 0.025, v - d / 2 + 0.025, z + 0.002, u + w / 2 - 0.025, v + d / 2 - 0.025, z + 0.0052, T)
+
+
+def windows_on(it):
+    """Тухайн хананд энэ тавилгын дээгүүр цонх байгаа хэсгүүд (тавилгын u)."""
+    b = it["box"]
+    out = []
+    for w in S["windows"] + S["doors"]:
+        q = w["box"]
+        near = {"back": abs(q[1] - b[3]), "front": abs(q[4] - b[1]), "left": abs(q[3] - b[0]), "right": abs(q[0] - b[2])}[it["side"]]
+        if near < 0.12:
+            s = it["side"]
+            a = (b[2] - q[3], b[2] - q[0]) if s == "back" else (q[0] - b[0], q[3] - b[0]) if s == "front" else \
+                (q[1] - b[1], q[4] - b[1]) if s == "left" else (b[3] - q[4], b[3] - q[1])
+            out.append(a)
+    return out
+
+
+def kitchen(it, T, L, D, hob):
+    n = max(1, round(L / 0.6))
+    h = 0.85 if it["name"] == "counter" else 0.88
+    box("plastic:3A3A3A", 0.02, 0.0, 0, L - 0.02, D - 0.05, 0.1, T)
+    cabinet(T, 0, L, 0, D, 0.1, h - 0.038, n, "plastic:E6E2DA" if P["ceil"] > "80" else wood())
+    box(top(), 0, 0, h - 0.038, L, D + 0.02, h, T, 0.003)
+    sink(T, L * 0.3, 0.3, 0.52, 0.4, h)
+    faucet(T, L * 0.3, 0.08, h)
+    busy = windows_on(it)
+    for k in range(n):
+        a, b = L * k / n, L * (k + 1) / n
+        if not any(p < b and q > a for p, q in busy):
+            cabinet(T, a, b, 0, 0.35, 1.45, 2.15, 1, wood())
+    if hob and L >= 1.8:
+        c = L * 0.72
+        box("plastic:0C0C0D", c - 0.29, 0.04, h, c + 0.29, 0.56, h + 0.006, T, 0.002)
+
+
+def shelf(T, L, D):
+    w, n = wood(), max(1, round(L / 0.6))
+    box("plastic:2A2A2A", 0.02, 0, 0, L - 0.02, D - 0.04, 0.1, T)
+    cabinet(T, 0, L, 0, D, 0.1, 0.8, n, w)
+    for u in [0.0] + [L * k / n - 0.009 for k in range(1, n)] + [L - 0.018]:
+        box(w, u, 0, 0.8, u + 0.018, D, 2.0, T, 0.001, along="z")
+    box(w, 0.018, 0, 0.8, L - 0.018, 0.008, 2.0, T, 0, 0.85, "z")
+    for z in (0.8, 1.2, 1.6, 1.982):
+        box(w, 0.0, 0.008, z, L, D, z + 0.018, T, 0.001, along="u")
+    for z in (0.818, 1.218, 1.618):                       # хавтас, ном
+        for k in range(n):
+            u, end = L * k / n + 0.03, L * (k + 1) / n - 0.03
+            stop = u + (end - u) * rnd.uniform(0.35, 0.85)
+            while u < stop - 0.05:
+                t, hh = rnd.uniform(0.022, 0.055), rnd.uniform(0.2, 0.3)
+                box("fabric:" + rnd.choice((P["fabric"], P["seat"], "CFC6B6", "E4DFD5", "A08E78")), u, 0.05, z, u + t, 0.05 + rnd.uniform(0.2, 0.26), z + hh, T, 0.002)
+                u += t + 0.002
+
+
+def sofa(T, L, D, seats=2):
+    f = "fabric:" + P["fabric"]
+    for u in (0.08, L - 0.08):
+        for v in (0.08, D - 0.08):
+            cyl(wood(), (u, v), 0.02, 0, 0.12, T, 14, 0.026)
+    box(f, 0, 0, 0.12, L, D, 0.28, T, 0.02)
+    a = 0.16
+    for u in (0, L - a):
+        box(f, u, 0, 0.2, u + a, D, 0.58, T, 0.04)
+    box(f, a, 0, 0.25, L - a, 0.2, 0.8, T, 0.04)
+    w = (L - 2 * a) / seats
+    for k in range(seats):
+        box(f, a + w * k + 0.004, 0.18, 0.28, a + w * (k + 1) - 0.004, D - 0.005, 0.44, T, 0.04)
+        box(f, a + w * k + 0.01, 0.17, 0.43, a + w * (k + 1) - 0.01, 0.34, 0.79, T, 0.05)
+
+
+def appliance(it, T, L, D):
+    """Кофе шоп, рестораны төхөөрөмж."""
+    k = it["name"]
+    z, H = it["z"]
+    st, bl = "steel", "plastic:141416"
+    if k in ("barsink", "handsink"):
+        h = 0.9
+        if k == "handsink":
+            box("ceramic", 0, 0, 0.75, L, D, 0.9, T, 0.03)
+            cyl("metal:3A3B3C", (L / 2, D / 2 + 0.03), 0.1, 0.9, 0.901, T)
+            cyl("ceramic", (L / 2, 0.1), 0.06, 0.2, 0.75, T)
+        else:
+            sink(T, L / 2, D / 2, L - 0.1, D - 0.1, h)
+        faucet(T, L / 2, 0.05, h)
+        return
+    if k == "espresso":
+        box(st, 0, 0.02, z + 0.06, L, D * 0.72, z + 0.42, T, 0.02)
+        box(st, 0, 0.02, z + 0.36, L, D, z + 0.44, T, 0.015)
+        box(bl, 0.02, D * 0.72, z + 0.03, L - 0.02, D, z + 0.08, T, 0.006)
+        for u in (0.06, L - 0.06):
+            for v in (0.08, D - 0.08):
+                cyl(st, (u, v), 0.018, z, z + 0.07, T, 14)
+        for u in (0.3, 0.7):
+            cyl(st, (L * u, D - 0.09), 0.036, z + 0.27, z + 0.36, T, 24)
+            path(bl, [(L * u, D - 0.09, z + 0.265), (L * u, D + 0.07, z + 0.25)], 0.013, T)
+        for i in range(5):
+            for j in range(2):
+                turned("ceramic", [(0.022, z + 0.44), (0.035, z + 0.475), (0.038, z + 0.5)], (0.1 + i * (L - 0.2) / 4, 0.14 + 0.14 * j), T, 20, cap=False)
+        return
+    if k == "grinder":
+        box(bl, 0.03, 0.06, z, L - 0.03, D - 0.08, z + 0.33, T, 0.02)
+        turned("glass", [(0.05, z + 0.33), (0.085, z + 0.4), (0.085, z + 0.53)], (L / 2, D / 2), T, 28)
+        cyl("wood:3A2417", (L / 2, D / 2), 0.07, z + 0.36, z + 0.45, T, 28)
+        return
+    if k == "waterheater":
+        cyl(st, (L / 2, D / 2), 0.105, z, z + 0.46, T, 36)
+        return
+    if k == "blender":
+        cyl(bl, (L / 2, D / 2), 0.08, z, z + 0.18, T, 28)
+        cyl("glass", (L / 2, D / 2), 0.055, z + 0.18, z + 0.4, T, 28, 0.075)
+        cyl(bl, (L / 2, D / 2), 0.076, z + 0.4, z + 0.43, T, 28)
+        return
+    if k == "pos":
+        z = 0.862
+        box(bl, 0.08, 0.1, z, L - 0.08, 0.28, z + 0.012, T, 0.004)
+        path(bl, [(L / 2, 0.2, z), (L / 2, 0.22, z + 0.2)], 0.014, T)
+        lean = lambda u, v, q: T(u, v + (q - z - 0.2) * 0.25, q)
+        box(bl, 0.04, 0.2, z + 0.12, L - 0.04, 0.215, z + 0.36, lean, 0.004)
+        box("display:BFD2DC", 0.05, 0.1985, z + 0.13, L - 0.05, 0.2, z + 0.35, lean)
+        return
+    if k == "showcase":                                   # амттаны хөргөлттэй тавиур
+        box(wood(), 0, 0, 0, L, D, 0.42, T, 0.002)
+        for q in (0.42, 0.75, 1.02):
+            box(st if q < 0.5 else "glass", 0.01, 0.03, q, L - 0.01, D - 0.05, q + 0.012, T)
+        for a in ((0, 0, L, 0.02), (0, D - 0.012, L, D), (0, 0, 0.012, D), (L - 0.012, 0, L, D)):
+            box("glass", a[0], a[1], 0.42, a[2], a[3], 1.27, T)
+        box(st, 0, 0, 1.27, L, D, 1.3, T, 0.003)
+        box("glow:3000-6", 0.05, D - 0.1, 1.264, L - 0.05, D - 0.08, 1.269, T)
+        x, y, _ = T(L / 2, D * 0.6, 0)
+        lamp("AREA", (x, y, 1.255), 2.4, 3000, shape="DISK", size=0.4)
+        for q in (0.436, 0.764, 1.034):
+            for i in range(int((L - 0.2) / 0.15)):
+                u, c = 0.14 + 0.15 * i, rnd.choice(("5A3520", "D9A066", "EBDCC0", "B5533C"))
+                turned("plaster:" + c, [(0.045, q), (0.048, q + 0.05), (0.03, q + 0.075), (0.002, q + 0.08)], (u, D * 0.6 + 0.04 * (i % 2)), T, 20)
+        return
+    if k == "hood":
+        box(st, 0, 0, 2.0, L, D, 2.2, T, 0.004)
+        box(st, 0.15, 0, 2.2, L - 0.15, D - 0.3, S["ceil"], T, 0.004)
+        return
+    if k == "microwave":
+        box(st, 0, 0.02, z, L, D, z + 0.3, T, 0.006)
+        box(bl, 0.03, D, z + 0.03, L * 0.72, D + 0.006, z + 0.27, T, 0.003)
+        return
+    if k == "sink3":
+        box(st, 0, 0, 0.8, L, D, 0.85, T, 0.004)
+        box(st, 0, 0, 0.85, L, 0.02, 1.0, T, 0.002)
+        for i in range(3):
+            c = L * (i + 0.5) / 3
+            sink(T, c, D / 2 + 0.03, L / 3 - 0.1, D - 0.22, 0.85)
+            box(st, c - L / 6 + 0.05, 0.12, 0.5, c + L / 6 - 0.05, D - 0.06, 0.8, T, 0.01)
+            faucet(T, c, 0.06, 0.85)
+        for u in (0.04, L - 0.04):
+            for v in (0.05, D - 0.05):
+                cyl(st, (u, v), 0.02, 0, 0.8, T, 14)
+        return
+    if k.startswith("worktable"):
+        box(st, 0, 0, 0.86, L, D, 0.9, T, 0.004)
+        box(st, 0.03, 0.03, 0.25, L - 0.03, D - 0.03, 0.27, T, 0.003)
+        for u in (0.04, L - 0.04):
+            for v in (0.05, D - 0.05):
+                cyl(st, (u, v), 0.02, 0, 0.86, T, 14)
+        return
+    box(bl, 0.02, 0.02, z, L - 0.02, D - 0.03, z + 0.1, T)
+    box(st, 0, 0, z + 0.1, L, D - 0.02, z + H, T, 0.004)
+    n = 2 if k == "fridge2" else 2 if k == "ucfridge" else 1
+    for i in range(n):
+        a, b = L * i / n + 0.004, L * (i + 1) / n - 0.004
+        box(st, a, D - 0.02, z + 0.11, b, D, z + H - 0.01, T, 0.004)
+        if k in ("oven", "combi", "dishwasher"):
+            box(bl, a + 0.08, D, z + H * 0.35, b - 0.08, D + 0.004, z + H * 0.8, T, 0.003)
+        h = (b - 0.05) if i == 0 else (a + 0.05)
+        path(st, [(h, D, z + H * 0.42), (h, D + 0.035, z + H * 0.42), (h, D + 0.035, z + H * 0.7), (h, D, z + H * 0.7)], 0.008, T)
+    if k == "range":
+        box(bl, 0.02, 0.04, z + H, L - 0.02, D - 0.05, z + H + 0.006, T)
+    if k == "fryer":
+        box("metal:3A3B3C", 0.06, 0.1, z + H, L - 0.06, D - 0.14, z + H + 0.004, T)
+
+
+def front_bar(it, room):
+    """Барын урд тавцан: зочны тал модон, тавцан чулуун. Касс (намхан хэсэг), амттаны тавиурын хэсгийг орхино."""
+    s, b = room["bar_side"], it["box"]
+    T = frame(s, b)
+    L, D = it["L"], it["D"]
+    loc = lambda q: sorted({"back": (b[2] - q[0], b[2] - q[2]), "front": (q[0] - b[0], q[2] - b[0]), "left": (q[1] - b[1], q[3] - b[1]),
+                            "right": (b[3] - q[1], b[3] - q[3])}[s])
+    show = [loc(i["box"]) for i in S["items"] if i["name"] == "showcase" and i["room"] == room["idx"]]
+    pos = [loc(i["box"]) for i in S["items"] if i["name"] == "pos" and i["room"] == room["idx"]]
+    low = (0.0, 0.92) if not pos or sum(pos[0]) / 2 < L / 2 else (L - 0.92, L)
+    for a, _, e, _ in minus((0, 0, L, 1), [(p, 0, q, 1) for p, q in show]):
+        for p, _, q, _ in minus((a, 0, e, 1), [(low[0], 0, low[1], 1)]) + [(max(a, low[0]), 0, min(e, low[1]), 1)]:
+            if q - p < 0.03:
+                continue
+            is_low = low[0] - 0.01 <= p and q <= low[1] + 0.01
+            h = 0.86 if is_low else 1.1
+            box("steel", p, 0.04, 0, q, D - 0.04, 0.1, T)
+            box("plastic:2A2724", p, 0.0, 0.1, q, D - 0.03, (h if is_low else 0.9) - 0.03, T)
+            n = max(1, round((q - p) / 0.08))             # босоо рейктэй модон нүүр
+            for k in range(n):
+                u = p + (q - p) * k / n
+                box(wood(), u + 0.002, D - 0.03, 0.1, u + (q - p) / n - 0.002, D - 0.004, h - 0.03, T, 0.003, rnd.uniform(0.88, 1.08), "z")
+            box(top(), p, 0.0, (h if is_low else 0.9) - 0.03, q, D - (0.0 if is_low else 0.3), h if is_low else 0.9, T, 0.003)
+            if not is_low:
+                box(wood(), p, D - 0.3, 0.9, q, D - 0.28, 1.07, T, 0, along="u")
+                box(top(), p, D - 0.3, 1.07, q, D + 0.04, 1.1, T, 0.003)
+
+
+def item(it, room):
+    k, b, L, D = it["name"], it["box"], it["L"], it["D"]
+    T = frame(it["side"], b)
+    m, w = metal(), wood()
+    if k == "frontbar":
+        return front_bar(it, room)
+    if k in ("cafetable",):
+        return None                                       # things-д table4-өөр орсон
+    if it["z"]:
+        return appliance(it, T, L, D)
+    if k == "backbar":
+        n = max(1, round(L / 0.6))
+        box("steel", 0, 0.02, 0, L, D - 0.05, 0.1, T)
+        under = []
+        for i in S["items"]:
+            if i["name"] in ("ucfridge", "icemaker", "glasswasher") and i["room"] == it["room"]:
+                q = i["box"]
+                if q[0] >= b[0] - 0.05 and q[2] <= b[2] + 0.05 and q[1] >= b[1] - 0.05 and q[3] <= b[3] + 0.05:
+                    under.append((q[1] - b[1], q[3] - b[1]) if it["side"] == "left" else (b[3] - q[3], b[3] - q[1]) if it["side"] == "right" else
+                                 (q[0] - b[0], q[2] - b[0]) if it["side"] == "front" else (b[2] - q[2], b[2] - q[0]))
+        for a, _, e, _ in minus((0, 0, L, 1), [(p, 0, q, 1) for p, q in under]):
+            if e - a > 0.08:
+                cabinet(T, a, e, 0, D - 0.02, 0.1, 0.87, max(1, round((e - a) / 0.6)), w)
+        box(top(), 0, 0, 0.87, L, D, 0.9, T, 0.003)
+        for z in (1.5, 1.9):
+            box(w, 0.05, 0.0, z, L - 0.05, 0.26, z + 0.04, T, 0.003, along="u")
+            u = 0.14
+            while u < L - 0.16:
+                kind = rnd.random()
+                if kind < 0.55:
+                    turned("ceramic", [(0.024, z + 0.04), (0.038, z + 0.08), (0.04, z + 0.115)], (u, 0.13), T, 22, cap=False)
+                elif kind < 0.8:
+                    cyl("glass", (u, 0.13), 0.045, z + 0.04, z + 0.2, T, 22)
+                    cyl("wood:3A2417", (u, 0.13), 0.041, z + 0.042, z + 0.15, T, 22)
+                else:
+                    turned("plastic:2E3A34", [(0.034, z + 0.04), (0.034, z + 0.2), (0.013, z + 0.25), (0.013, z + 0.3)], (u, 0.13), T, 22)
+                u += rnd.uniform(0.1, 0.17)
+    elif k == "banquette":
+        f = "leather:" + P["seat"]
+        box("plastic:1C1A18", 0.02, 0.03, 0, L - 0.02, D - 0.08, 0.1, T)
+        box(w, 0, 0.0, 0.1, L, D - 0.03, 0.33, T, 0.002, along="u")
+        n = max(1, round(L / 0.7))
+        box(w, 0, 0.0, 0.33, L, 0.03, 1.12, T, 0.002, along="u")
+        for i in range(n):
+            a, e = L * i / n + 0.003, L * (i + 1) / n - 0.003
+            box(f, a, 0.10, 0.33, e, D, 0.45, T, 0.03)
+            box(f, a, 0.03, 0.45, e, 0.12, 1.1, T, 0.03)
+    elif k == "highbar":
+        box(w, 0, 0, 1.01, L, D, 1.05, T, 0.004, along="u")
+        n = max(1, math.ceil(L / 1.5))
+        for i in range(n + 1):
+            u = min(max(L * i / n, 0.04), L - 0.04)
+            box(m, u - 0.02, 0.05, 0, u + 0.02, D - 0.06, 0.03, T)
+            box(m, u - 0.02, D - 0.1, 0, u + 0.02, D - 0.06, 1.01, T, 0.002)
+            box(m, u - 0.02, 0.05, 0, u + 0.02, 0.09, 1.01, T, 0.002)
+    elif k == "vestibule":
+        h = min(2.4, S["ceil"])
+        d0, d1 = L / 2 - 0.5, L / 2 + 0.5
+        for u in (0.0, L):
+            box("glass", u - 0.005 + (0.03 if u == 0 else -0.03), 0, 0.06, u + 0.005 + (0.03 if u == 0 else -0.03), D, h - 0.05, T)
+        for a, e in ((0, d0), (d1, L), (d0 + 0.05, d1 - 0.05)):
+            box("glass", a, D - 0.035, 0.06, e, D - 0.025, h - 0.05, T)
+        for u in (0.03, d0, d1, L - 0.03):
+            box(m, u - 0.025, D - 0.06, 0, u + 0.025, D, h, T, 0.002)
+        for u in (0.03, L - 0.03):
+            box(m, u - 0.025, 0, h - 0.05, u + 0.025, D, h, T)
+            box(m, u - 0.025, 0, 0, u + 0.025, D, 0.06, T)
+        for a, e, z0, z1 in ((0, L, h - 0.05, h), (0, d0, 0, 0.06), (d1, L, 0, 0.06), (d0, d1, 2.1, 2.15)):
+            box(m, a, D - 0.06, z0, e, D, z1, T)
+        path("steel", [(d1 - 0.12, D, 0.85), (d1 - 0.12, D + 0.05, 0.85), (d1 - 0.12, D + 0.05, 1.35), (d1 - 0.12, D, 1.35)], 0.011, T)
+    elif k == "screen":
+        h = L * 0.57 / 2
+        box("plastic:101012", 0, 0.03, 1.4 - h, L, 0.075, 1.4 + h, T, 0.004)
+        box("display:20272C", 0.012, 0.0745, 1.4 - h + 0.012, L - 0.012, 0.0765, 1.4 + h - 0.012, T)
+    elif k == "front_desk":
+        lo = L - 0.92 if L >= 1.6 else L
+        n = max(1, round(lo / 0.5))
+        box("plastic:2A2A2A", 0.04, 0.95, 0, L - 0.04, D - 0.05, 0.1, T)
+        for i in range(n):
+            box(w, lo * i / n + 0.002, D - 0.02, 0.1, lo * (i + 1) / n - 0.002, D, 1.062, T, 0.002, rnd.uniform(0.93, 1.05), "z")
+        for u in (0, lo - 0.018):
+            box(w, u, 0.9, 0.0, u + 0.018, D - 0.02, 1.062, T, 0.001, along="z")
+        box(top(), 0, D - 0.3, 1.062, lo, D + 0.04, 1.1, T, 0.004)
+        box(w, 0, D - 0.3, 0.75, lo, D - 0.282, 1.062, T, 0, along="u")
+        box(w, 0, 0.9, 0.712, lo, D - 0.02, 0.75, T, 0.003, along="u")
+        if lo < L:
+            box(w, lo, D - 0.02, 0.1, L, D, 0.822, T, 0.002, along="u")
+            box(w, L - 0.018, 0.9, 0, L, D - 0.02, 0.822, T, 0.001, along="z")
+            box(top(), lo, 0.9, 0.822, L, D + 0.04, 0.86, T, 0.004)
+        c = lo / 2
+        box("plastic:17181A", c - 0.27, 1.1, 0.85, c + 0.27, 1.12, 1.16, T, 0.004)
+        box("display:BFD2DC", c - 0.262, 1.0985, 0.858, c + 0.262, 1.1, 1.15, T)
+        box("plastic:17181A", c - 0.09, 1.04, 0.75, c + 0.09, 1.16, 0.757, T, 0.002)
+        box("plastic:17181A", c - 0.02, 1.12, 0.757, c + 0.02, 1.13, 0.95, T)
+        x, y, _ = T(L / 2, 0.55, 0)
+        q = T(L / 2, 1.0, 0)
+        office_chair(facing(x, y, math.atan2(q[1] - y, q[0] - x)))
+    elif k in ("boss_set", "desk"):
+        v0, v1 = (0.9, 1.7) if k == "boss_set" else (0, D)
+        box(w, 0, v0, 0.71, L, v1, 0.75, T, 0.004, along="u")
+        for u in (0.04, L - 0.08):
+            box(m if k == "desk" else w, u, v0 + 0.05, 0, u + 0.04, v1 - 0.05, 0.71, T, 0.002, along="v")
+        if k == "boss_set":
+            box(w, 0.08, v1 - 0.14, 0.3, L - 0.08, v1 - 0.12, 0.71, T, 0.001, along="u")
+            box("plastic:C9CACB", L / 2 - 0.17, 1.12, 0.75, L / 2 + 0.17, 1.36, 0.762, T, 0.004)
+            back = lambda u, v, z: T(u, v + (z - 0.76) * 0.3, z)
+            box("plastic:C9CACB", L / 2 - 0.17, 1.36, 0.76, L / 2 + 0.17, 1.367, 0.98, back, 0.003)
+        face = lambda u, v, d: (lambda p, q: facing(p[0], p[1], math.atan2(q[1] - p[1], q[0] - p[0])))(T(u, v, 0), T(u, v + d, 0))
+        if k == "boss_set":
+            office_chair(face(L / 2, 0.55, 1))
+            side_chair(face(L / 2 - 0.4, 2.025, -1))
+            side_chair(face(L / 2 + 0.4, 2.025, -1))
+        else:
+            office_chair(face(L / 2, D + 0.35, -1))
+    elif k in ("counter", "kitchen"):
+        kitchen(it, T, L, D, k == "kitchen")
+    elif k == "fridge":
+        box("steel", 0, 0, 0.03, L, D - 0.05, 1.85, T, 0.006)
+        for a, e in ((0.05, 1.195), (1.205, 1.845)):
+            box("steel", 0.003, D - 0.048, a, L - 0.003, D, e, T, 0.008)
+        path(m, [(0.05, D, 0.8), (0.05, D + 0.035, 0.8), (0.05, D + 0.035, 1.15), (0.05, D, 1.15)], 0.009, T)
+    elif k == "shelf":
+        shelf(T, L, D)
+    elif k == "rack":
+        box("plastic:141416", 0, 0, 0, L, D, 2.0, T, 0.004)
+        for i in range(9):
+            box("plastic:26282B", 0.05, D, 0.15 + 0.2 * i, L - 0.05, D + 0.006, 0.31 + 0.2 * i, T, 0.002)
+    elif k == "wardrobe":
+        cabinet(T, 0, L, 0, D, 0.08, 2.1, max(2, round(L / 0.5)), w)
+        box("plastic:2A2A2A", 0.02, 0, 0, L - 0.02, D - 0.05, 0.08, T)
+    elif k == "couch":
+        sofa(T, L, D)
+    elif k == "sofa_set":
+        sofa(T, L, 0.9, 3)
+        box(w, L / 2 - 0.6, 1.3, 0.38, L / 2 + 0.6, 1.9, 0.41, T, 0.006, along="u")
+        for u in (L / 2 - 0.52, L / 2 + 0.52):
+            for v in (1.38, 1.82):
+                path(m, [(u, v, 0.38), (u, v, 0)], 0.012, T)
+    elif k == "tv":
+        cabinet(T, 0, L, 0, D, 0.08, 0.45, max(2, round(L / 0.6)), w, False)
+        box("plastic:101012", L * 0.15, 0.02, 0.8, L * 0.85, 0.06, 1.5, T, 0.004)
+        box("display:20272C", L * 0.15 + 0.01, 0.0595, 0.81, L * 0.85 - 0.01, 0.0612, 1.49, T)
+    elif k == "round_table":
+        c = L / 2
+        cyl(w, (c, c), 0.4, 0.72, 0.75, T, 64)
+        cyl(m, (c, c), 0.03, 0.016, 0.72, T)
+        cyl(m, (c, c), 0.23, 0, 0.016, T, 40)
+        o = T(c, c, 0)
+        for u, v in ((c, 0.225), (c, L - 0.225), (0.225, c), (L - 0.225, c)):
+            x, y, _ = T(u, v, 0)
+            side_chair(facing(x, y, math.atan2(o[1] - y, o[0] - x)))
+    elif k == "dining":
+        box(w, 0.45, 0.55, 0.72, L - 0.45, D - 0.55, 0.75, T, 0.006, along="u")
+        for u in (0.52, L - 0.52):
+            for v in (0.62, D - 0.62):
+                box(w, u - 0.03, v - 0.03, 0, u + 0.03, v + 0.03, 0.72, T, 0.003, along="z")
+        for i in range(3):
+            u = 0.45 + (L - 0.9) * (i + 0.5) / 3
+            for v, q in ((0.27, D / 2), (D - 0.27, D / 2)):
+                x, y, _ = T(u, v, 0)
+                e = T(u, q, 0)
+                side_chair(facing(x, y, math.atan2(e[1] - y, e[0] - x)))
+    elif k == "bed":
+        box(w, 0, 0, 0.1, L, D, 0.3, T, 0.01, along="v")
+        box("fabric:" + P["fabric"], 0, 0, 0.1, L, 0.09, 1.0, T, 0.03)
+        box("fabric:EDEAE3", 0.03, 0.09, 0.3, L - 0.03, D - 0.02, 0.5, T, 0.05)
+        box("fabric:" + P["fabric"], 0.0, 0.75, 0.36, L, D + 0.005, 0.54, T, 0.045)
+        n = 2 if L > 1.2 else 1
+        for i in range(n):
+            a = L * i / n
+            box("fabric:F6F4EF", a + 0.07, 0.12, 0.49, a + L / n - 0.07, 0.5, 0.62, T, 0.055)
+    elif k == "toilet":
+        c = L / 2
+        box("ceramic", c - 0.19, 0, 0.38, c + 0.19, 0.17, 0.8, T, 0.02)
+        oval = lambda u, v, z: T(c + u * 0.18, 0.42 + v * 0.25, z)
+        turned("ceramic", [(0.55, 0.0), (0.5, 0.15), (0.75, 0.3), (1.0, 0.38), (1.0, 0.4)], (0, 0), oval, 40)
+        turned("plastic:F4F3F0", [(1.03, 0.4), (1.03, 0.425), (0.9, 0.435)], (0, 0), oval, 40)
+        box("ceramic", c - 0.12, 0.1, 0, c + 0.12, 0.35, 0.36, T, 0.03)
+    elif k == "basin":
+        box("ceramic", 0, 0, 0.7, L, D, 0.85, T, 0.025)
+        oval = lambda u, v, z: T(L / 2 + u * L * 0.36, D / 2 + 0.02 + v * L * 0.23, z)
+        cyl("plastic:BDBDBB", (0, 0), 1.0, 0.8505, 0.852, oval, 40)
+        cyl("ceramic", (L / 2, D * 0.4), 0.07, 0, 0.7, T, 28)
+        faucet(T, L / 2, 0.05, 0.85, 0.01)
+        if not any(p < L and q > 0 for p, q in windows_on(it)):
+            box("mirror", 0, 0.012, 1.05, L, 0.018, 1.85, T)
+    elif k == "stall":
+        n = max(1, int(L / 0.95 + 0.01))
+        pn = "plastic:C9CCCB"
+        for i in range(n + 1):
+            u = min(max(L * i / n, 0.01), L - 0.01)
+            box(pn, u - 0.01, 0, 0.15, u + 0.01, D, 2.0, T, 0.001)
+        for i in range(n):
+            a, e = L * i / n, L * (i + 1) / n
+            box(pn, a, D - 0.02, 0.15, a + 0.14, D, 2.0, T)
+            box(pn, e - 0.14, D - 0.02, 0.15, e, D, 2.0, T)
+            box(w, a + 0.143, D - 0.02, 0.15, e - 0.143, D, 1.95, T, 0.001, along="z")
+            cyl("steel", (0, 0), 0.02, 0, 0.03, lambda x, y, z, e=e: T(e - 0.22 + x, D + z, 1.0 + y), 20)
+    elif k == "shower":
+        box("ceramic", 0, 0, 0, L, D, 0.1, T, 0.01)
+        box("glass", 0, D - 0.008, 0.1, L, D, 2.0, T)
+        box("glass", L - 0.008, 0, 0.1, L, D, 2.0, T)
+        path("steel", [(L / 2, 0.03, 1.0), (L / 2, 0.03, 2.05), (L / 2, 0.3, 2.05)], 0.012, T)
+        cyl("steel", (L / 2, 0.3), 0.1, 2.02, 2.04, T)
+    elif k == "bath":
+        box("ceramic", 0, 0, 0, L, 0.07, 0.58, T, 0.02)
+        box("ceramic", 0, D - 0.07, 0, L, D, 0.58, T, 0.02)
+        box("ceramic", 0, 0, 0, 0.07, D, 0.58, T, 0.02)
+        box("ceramic", L - 0.07, 0, 0, L, D, 0.58, T, 0.02)
+        box("ceramic", 0.05, 0.05, 0.1, L - 0.05, D - 0.05, 0.16, T)
+        faucet(T, L - 0.2, 0.06, 0.58)
+    elif k == "car":
+        box("metal:5B6470", 0.05, 0.1, 0.3, L - 0.05, D - 0.1, 0.95, T, 0.12)
+        box("plastic:101214", 0.2, 1.3, 0.9, L - 0.2, D - 0.7, 1.45, T, 0.15)
+    return None
+
+
+def stairs(room):
+    x0, y0, x1, y1 = room["rect"]
+    vert = y1 - y0 >= x1 - x0
+    L = (y1 - y0) if vert else (x1 - x0)
+    n = max(3, round(S["h"] / 0.17))
+    k = min(n, int((L - 1.0) / 0.28))
+    for i in range(max(k, 0)):
+        a, z = 0.3 + 0.28 * i, S["h"] / n * (i + 1)
+        if z > S["ceil"] - 0.1:
+            break
+        r = (x0 + 0.05, y0 + a, x1 - 0.05, y0 + a + 0.28) if vert else (x0 + a, y0 + 0.05, x0 + a + 0.28, y1 - 0.05)
+        box("wood:" + P["wood"], r[0], r[1], max(0, z - 0.18), r[2], r[3], z, bevel=0.004)
+
+
+def things():
+    food = S["purpose"] in ("cafe", "restaurant")
+    desks = [t for t in S["things"] if t[0] == "desk"]
+    conf = [t for t in S["things"] if t[0] == "meeting"]
+    for t in S["things"]:
+        if t[0] == "desk":
+            desk(t)
+        elif t[0] == "meeting":
+            meeting(t)
+        elif t[0] in ("table4", "table2"):
+            table(t, t[0] == "table2")
+        elif t[0] == "stool":
+            stool(t[1], t[2])
+        elif t[0] == "chair":
+            T = facing(*t[1:4])
+            near = any(d[1] - 0.8 < t[1] < d[3] + 0.8 and d[2] - 0.8 < t[2] < d[4] + 0.8 for d in desks + conf)
+            office_chair(T) if near and not food else side_chair(T)
+
+
+# ---------------------------------------------------------------- гадна орчин
+def world():
+    ev = S["evening"]
+    wd = bpy.data.worlds.new("Тэнгэр")
+    bpy.context.scene.world = wd
+    wd.use_nodes = True
+    nt = wd.node_tree
+    bg = nt.nodes.get("Background")
+    tc, sep, ramp = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeSeparateXYZ"), nt.nodes.new("ShaderNodeValToRGB")
+    nt.links.new(tc.outputs["Generated"], sep.inputs[0])
+    nt.links.new(sep.outputs[2], ramp.inputs[0])
+    nt.links.new(ramp.outputs[0], bg.inputs[0])
+    el = ramp.color_ramp.elements
+    el[0].position, el[1].position = 0.0, 0.55
+    el[0].color, el[1].color = ((0.30, 0.24, 0.30, 1), (0.03, 0.06, 0.16, 1)) if ev else ((1.0, 0.95, 0.88, 1), (0.62, 0.70, 0.82, 1))
+    bg.inputs[1].default_value = 0.5 if ev else 7.0
+    g = "cement:9A9184"
+    w, d = S["size"]
+    for r in ((-80, -80, w + 80, 0), (-80, d, w + 80, d + 80), (-80, 0, 0, d), (w, 0, w + 80, d)):
+        poly(g, [(r[0], r[1], -0.1), (r[2], r[1], -0.1), (r[2], r[3], -0.1), (r[0], r[3], -0.1)], [(r[0], r[1]), (r[2], r[1]), (r[2], r[3]), (r[0], r[3])])
+    far = random.Random(3)                                # цонхоор харагдах хотын дүрс
+    for i in range(46):
+        a, q = 6.2832 * i / 46, far.uniform(45, 75)
+        x, y, e = w / 2 + q * math.cos(a), d / 2 + q * math.sin(a), far.uniform(5, 9)
+        box("paint:" + far.choice(("B5AC9E", "C2B6A4", "A8A296", "CDC3B4")), x - e, y - e, -0.1, x + e, y + e, far.uniform(6, 22))
+    if not ev:
+        s = lamp("SUN", (0, 0, 20), 16.0, 4000, angle=math.radians(1.2))
+        s.data.color = (1.0, 0.90, 0.76)
+        s.rotation_euler = (math.radians(52), 0, math.radians(32))
+    box("paint:DAD7D0", -0.05, -0.05, S["h"], w + 0.05, d + 0.05, S["h"] + 0.25)      # дээд хучилт
+
+
+# ---------------------------------------------------------------- рендер
+def device(cpu=False):
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    ad = bpy.context.preferences.addons.get("cycles")
+    if ad and not cpu:
+        cp = ad.preferences
+        for kind in ("OPTIX", "CUDA", "HIP", "ONEAPI", "METAL"):
+            try:
+                cp.compute_device_type = kind
+                cp.get_devices()
+                if any(x.type == kind for x in cp.devices):
+                    for x in cp.devices:
+                        x.use = x.type == kind
+                    sc.cycles.device = "GPU"
+                    return "GPU"
+            except Exception:
+                continue
+    sc.cycles.device = "CPU"
+    return "CPU"
+
+
+QUALITY = "good"
+SIZES = {"preview": (960, 540, 64), "good": (1920, 1080, 128), "final": (2560, 1440, 512)}
+
+
+def setup(quality):
+    global QUALITY
+    QUALITY = quality
+    sc = bpy.context.scene
+    cy = sc.cycles
+    w, h, n = SIZES[quality]
+    sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = w, h, 100
+    cy.samples, cy.use_adaptive_sampling, cy.adaptive_threshold = n, True, {"preview": 0.03, "good": 0.03, "final": 0.01}[quality]
+    cy.use_denoising = True
+    cy.max_bounces, cy.diffuse_bounces, cy.glossy_bounces, cy.transparent_max_bounces, cy.transmission_bounces = 10, 5, 4, 16, 6
+    cy.sample_clamp_indirect, cy.sample_clamp_direct = 6.0, 0.0
+    cy.caustics_reflective = cy.caustics_refractive = False
+    cy.blur_glossy = 0.5
+    for a, v in (("denoiser", "OPENIMAGEDENOISE"), ("denoising_use_gpu", True), ("use_light_tree", True)):
+        try:
+            setattr(cy, a, v)
+        except (AttributeError, TypeError):
+            pass
+    sc.render.use_persistent_data = True
+    sc.render.film_transparent = False
+    sc.render.image_settings.file_format = "PNG"
+    sc.render.image_settings.color_mode = "RGB"
+    try:
+        sc.view_settings.view_transform = "AgX"
+        sc.view_settings.look = "AgX - Medium High Contrast"
+    except TypeError:
+        pass
+
+
+def shoot(path_):
+    """Нэг зураг. Видео картны санах ой хүрэхгүй бол процессороор дахин оролдоно."""
+    sc = bpy.context.scene
+    sc.render.filepath = path_
+    try:
+        bpy.ops.render.render(write_still=True)
+    except RuntimeError as e:
+        if sc.cycles.device != "GPU":
+            raise
+        print(f"JARVIS_ROOM gpu failed: {str(e)[:200]}", flush=True)
+        device(cpu=True)
+        print("JARVIS_ROOM device=CPU", flush=True)
+        bpy.ops.render.render(write_still=True)
+
+
+def expose(tmp, warm=4500, fixed=None):
+    """Камерын тодыг жижиг туршилтын зургаар тааруулна (өрөө бүр өөр гэрэлтэй)."""
+    sc = bpy.context.scene
+    if fixed is not None:
+        sc.view_settings.exposure = fixed
+        return fixed
+    keep = (sc.render.resolution_percentage, sc.cycles.samples, sc.view_settings.view_transform, sc.view_settings.look)
+    sc.render.resolution_percentage = max(4, int(100 * 192 / max(sc.render.resolution_x, sc.render.resolution_y)))
+    sc.cycles.samples = 24
+    sc.view_settings.view_transform, sc.view_settings.look, sc.view_settings.exposure = "Raw", "None", 0.0
+    im = sc.render.image_settings
+    im.file_format, im.color_depth = "OPEN_EXR", "32"
+    try:
+        shoot(tmp)
+        img = bpy.data.images.load(tmp)
+        px = list(img.pixels)
+        bpy.data.images.remove(img)
+        lum = sorted(0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2] for i in range(0, len(px), 4))
+        body = lum[int(len(lum) * 0.05):int(len(lum) * 0.92)]      # цонх, гэрлийн толбыг тооцохгүй
+        avg = math.exp(sum(math.log(max(v, 1e-4)) for v in body) / max(1, len(body)))
+        ev = math.log2((0.22 if S["evening"] else 0.34) / max(avg, 1e-4))
+    finally:
+        im.file_format, im.color_depth = "PNG", "8"
+        sc.render.resolution_percentage, sc.cycles.samples, sc.view_settings.view_transform, sc.view_settings.look = keep
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    sc.view_settings.exposure = max(-8.0, min(8.0, ev))
+    try:                                                  # цагааны тэнцвэр: дулаан гэрлийн шарыг багасгана (бүрэн арилгахгүй)
+        sc.view_settings.use_white_balance = True
+        sc.view_settings.white_balance_temperature = warm
+    except AttributeError:
+        pass
+    return ev
+
+
+def camera(v):
+    d, r = bpy.data.cameras.new("Камер"), bpy.context.scene.render
+    r.resolution_x, r.resolution_y = SIZES[QUALITY][:2]
+    if v.get("ortho"):                                    # ханын дэлгээс: эгц урдаас, 1 метр = тогтмол цэг
+        w, h = v["ortho"]
+        for ob in bpy.data.objects:
+            if ob.name.startswith("glow"):
+                ob.visible_glossy = False                 # зүссэн хавтгайн ард үлдсэн чийдэн цонхонд тусахгүй
+        k = min({"preview": 150, "good": 240, "final": 400}[QUALITY], 4096 / w)
+        r.resolution_x, r.resolution_y = round(w * k), round(h * k)
+        d.type, d.ortho_scale, d.clip_start = "ORTHO", max(w, h), 0.001
+    else:
+        d.sensor_width, d.angle, d.clip_start = 36, v["fov"], 0.05
+    o = bpy.data.objects.new("Камер", d)
+    o.location = v["pos"]
+    o.rotation_euler = (math.radians(90), 0, v["yaw"] - math.pi / 2)       # түвшин: босоо шугам шулуун
+    d.shift_y = 0.0 if v.get("ortho") else -0.02
+    bpy.context.scene.collection.objects.link(o)
+    bpy.context.scene.camera = o
+
+
+def build(scene):
+    S.update(scene)
+    P.update(scene["palette"])
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    structure()
+    for room in S["rooms"]:
+        floors(room)
+        ceiling(room)
+        for w in room["walls"]:
+            finish(room, w)
+            art(room, w)
+        if room["zone"] == "stairs":
+            stairs(room)
+        lights(room)
+    by = {r["idx"]: r for r in S["rooms"]}
+    for it in S["items"]:
+        item(it, by[it["room"]])
+    things()
+    world()
+    flush()
+
+
+def warmth(v):
+    return 5400 if any(f[0] == "ГЛ" for r in S["rooms"] if r["idx"] == v["room"] for f in r["fix"]) else 4700
+
+
+def main(argv):
+    with open(argv[0], encoding="utf-8") as f:
+        scene = json.load(f)
+    quality = argv[1] if len(argv) > 1 and argv[1] in SIZES else "good"
+    build(scene)
+    setup(quality)
+    print(f"JARVIS_ROOM device={device()} quality={quality} views={len(S['views'])}", flush=True)
+    if len(argv) > 2:
+        camera(S["views"][0])
+        bpy.ops.wm.save_as_mainfile(filepath=argv[2])
+    same = {}                                             # нэг өрөөний дэлгээсүүд ижил тодтой
+    for room in {v["room"] for v in S["views"] if v.get("ortho")}:
+        evs = []
+        for v in [v for v in S["views"] if v["room"] == room]:
+            camera(v)
+            evs.append(expose(os.path.splitext(v["out"])[0] + "_t.exr", warmth(v)))
+        same[room] = sorted(evs)[len(evs) // 2]
+    for i, v in enumerate(S["views"]):
+        camera(v)
+        ev = expose(os.path.splitext(v["out"])[0] + "_t.exr", warmth(v), same.get(v["room"]))
+        print(f"JARVIS_ROOM_START {i} exposure={ev:.2f}", flush=True)
+        shoot(v["out"])
+        if os.path.exists(v["out"]):
+            print(f"JARVIS_ROOM_DONE {i} {v['out']}", flush=True)
+
+
+if __name__ == "__main__":
+    args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if args:
+        main(args)
