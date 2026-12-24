@@ -18,6 +18,9 @@ LIB = {
     "wood_floor": ("Модон шал", (150, 104, 66), 1.0, "planks", 1.8),
     "wood_cladding": ("Модон өнгөлгөө", (120, 80, 50), 1.0, "planks_v", 1.8),
     "wood_dark": ("Бараан мод (хаалга, тавилга)", (78, 50, 32), 1.0, "grain", 1.0),
+    "wood_light": ("Цайвар царс мод (Скандинав)", (205, 172, 128), 1.0, "planks", 1.8),
+    "plaster_clay": ("Шавар өнгийн шавардлага", (190, 150, 120), 1.0, "plaster", 1.5),
+    "brass": ("Гуулин", (181, 148, 80), 1.0, None, 1.0),
     "tile_floor": ("Шалны хавтан", (200, 196, 188), 1.0, "tiles", 1.2),
     "marble": ("Гантиг", (232, 230, 226), 1.0, "marble", 1.5),
     "roof_dark": ("Бараан төмөр дээвэр", (45, 46, 50), 1.0, "seams", 2.0),
@@ -63,18 +66,21 @@ NAME_HINTS = [
 ]
 
 
-def guess(unit):
-    """AI-гүй таамаг: нэрээр, эс бөгөөс гадаргуугийн чиглэлээр."""
+def guess(unit, mats=None):
+    """AI-гүй таамаг: нэрээр, эс бөгөөс гадаргуугийн чиглэлээр. mats: хэв маягийн (хана, шал, мод, онцлох) материал."""
     name = (unit.get("label") or "") + " " + unit.get("key", "")
     for rx, kind in NAME_HINTS:
         if re.search(rx, name, re.I):
+            if mats:
+                kind = {"plaster_white": mats[0], "wood_floor": mats[1], "wood_cladding": mats[2],
+                        "metal_steel": mats[3] if mats[3] in ("metal_steel", "brass") else kind}.get(kind, kind)
             return kind
     if unit.get("textured"):
         return "keep"
     up, side, down = unit.get("up", 0), unit.get("side", 0), unit.get("down", 0)
     total = max(1, up + side + down)
     if side / total > 0.6:
-        return "plaster_white"
+        return mats[0] if mats else "plaster_white"
     if up / total > 0.6:
         return "paving"
     return "plaster_grey"

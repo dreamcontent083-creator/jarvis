@@ -12,7 +12,7 @@ import re
 PLAN_PROMPT = """You are an architect. Design a FLOOR PLAN for a house and output ONLY JSON (no text), in METERS.
 Schema:
 {"w": width_x, "d": depth_y, "floors": N, "storey": 3.0, "wall": 0.25, "roof": "gable" | "hip" | "flat",
- "purpose": "house" | "dormitory" | "office", "structure": "masonry" | "steel_sandwich", "occupants": 0,
+ "purpose": "house" | "apartment" | "dormitory" | "office" | "gaming", "structure": "masonry" | "steel_sandwich", "occupants": 0,
  "notes": ["Mongolian: any part of the request this JSON cannot show"],
  "levels": [  // one entry per floor, ground floor first
    {"rooms": [{"name": "Mongolian Cyrillic room name", "x": 0, "y": 0, "w": 4, "d": 3, "beds": 0}, ...],
@@ -37,6 +37,24 @@ Rules:
   total beds >= occupants. Sanitary per floor: showers ("Шүршүүр") 1 per 8-10 people and toilets ("Ариун цэврийн өрөө")
   1 per 10 people, as separate rooms; plus kitchen/dining ("Гал тогоо, хоолны танхим") sized ~1 m2 per person,
   and any rooms the user listed (meeting room "Хурлын өрөө", laundry "Угаалга", etc.).
+- Design like a senior architect for Mongolia's cold climate: living room and bedrooms on the sunny front/south side
+  (front = y=0 = south), kitchen/bathrooms/stairs/storage toward the north/back; a vestibule/entrance hall at the front
+  door; group wet rooms together and put upper-floor bathrooms directly above lower-floor bathrooms or the kitchen;
+  habitable rooms with proportions no longer than 1:2; corridors >= 1.2 m (>= 1.4 m in dormitories/public buildings);
+  window width roughly 1/8-1/6 of the room floor area; stairs room about 2.4-2.7 x 5 m for a 3 m storey; short, efficient
+  circulation; day zone (living, kitchen) on the ground floor, night zone (bedrooms) upstairs in houses; dormitories with
+  many people need exits/stairs at both corridor ends.
+- Condo / apartment (condo, кондо, орон сууц, байрны айл, N өрөө байр): purpose "apartment", floors 1, NO stairs room,
+  the entry door on one side opens into an entrance hall ("Үүдний хэсэг") with wardrobe; rooms reached from the hall or
+  a short corridor; windows only on the outer walls that face outside (usually front and back).
+- PC game center (гейм төв, game center, PC bang): purpose "gaming"; one big hall ("Тоглоомын заал (N PC)") with
+  stations at 1.2-1.4 m pitch and aisles >= 1.2 m, a VIP/stream room, cashier/lobby ("Касс, лобби") at the entrance,
+  a server/technical room, WC, small snack bar; few windows on the screen walls (glare). The number of PCs is NOT
+  fixed: use exactly the count the client asked for; if none was given, fit what the space allows at that pitch and
+  write that count in the hall name and in notes as "захиалагчтай тохирох".
+- Family house: a boiler/technical room ("Техникийн өрөө"), storage, a guest WC near the day zone when 3+ bedrooms.
+  Luxury house (тансаг, lux, премиум): set "luxury": true; master suite (bedroom + own bathroom + walk-in wardrobe
+  "Хувцасны өрөө"), open kitchen-dining-living, guest WC, garage or mudroom, terrace, generous sizes (living 30-50 m2).
 - notes: list (in Mongolian) anything the user asked that the plan cannot show (e.g. foundation, heating, roof details).
 Respect every size and room the user asked for."""
 
@@ -71,9 +89,10 @@ def normalize(plan):
     p["wall"] = _num(plan.get("wall"), 0.25, 0.15, 0.6)
     p["roof"] = plan.get("roof") if plan.get("roof") in ("gable", "hip", "flat") else "gable"
     p["structure"] = plan.get("structure") if plan.get("structure") in ("masonry", "steel_sandwich") else "masonry"
-    p["purpose"] = plan.get("purpose") if plan.get("purpose") in ("house", "dormitory", "office") else "house"
+    p["purpose"] = plan.get("purpose") if plan.get("purpose") in ("house", "dormitory", "office", "apartment", "gaming") else "house"
     p["occupants"] = int(_num(plan.get("occupants"), 0, 0, 2000))
     p["notes"] = [str(n)[:200] for n in (plan.get("notes") or []) if str(n).strip()][:6]
+    p["luxury"] = bool(plan.get("luxury"))
     levels = list(plan.get("levels") or [])
     out = []
     for i in range(p["floors"]):

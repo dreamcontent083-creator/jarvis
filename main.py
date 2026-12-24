@@ -35,6 +35,7 @@ import jarvis_keys
 import jarvis_dream
 import jarvis_acad
 import jarvis_acadpro
+import jarvis_arch
 import jarvis_dxf
 import jarvis_struct
 import jarvis_code
@@ -48,7 +49,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "18.0"
+APP_VERSION = "18.1"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -1887,6 +1888,15 @@ class JarvisApp:
                 and getattr(self, "_acad_last_status", None):
             self.reply("Одоо засвар явахгүй байна. Сүүлийнх: " + self._acad_last_status)
             return
+        # Норм шалгах: "БНбД 31-01-01 нээ" → албан эх сурвалжийг хайна (JARVIS заалтыг өөрөө зохиохгүй)
+        m_norm = re.search(r"(?i)(бнбд|bnbd|бд|bd|mns|мнс)\s*([\d][\d\-\.]*\d)", command)
+        if m_norm and self._has(c, ["нээ", "nee!", "харуул", "haruul", "шалга", "shalga", "хай", "hai!", "olj", "ол!"]):
+            code = {"bnbd": "БНбД", "bd": "БД", "mns": "MNS", "мнс": "MNS"}.get(m_norm.group(1).lower(), m_norm.group(1).upper()
+                                                                               .replace("БНБД", "БНбД"))
+            q = f"{code} {m_norm.group(2)} site:legalinfo.mn"
+            webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote(q))
+            self.reply(f"{code} {m_norm.group(2)}-ийг албан эх сурвалж legalinfo.mn-ээс хайлаа. Заалт, тоог тэндээс шалгаарай.")
+            return
         # JARVIS дахин асаасан ч AutoCAD-д JARVIS-ийн зураг нээлттэй бол засварыг тэнд хийнэ
         if self.last_app is None and not self._is_capability_question(c) and self._is_plan_edit(c) \
                 and jarvis_system.is_running("acad"):
@@ -3546,6 +3556,10 @@ class JarvisApp:
             self.reply(data)
             return
         units = [u for u in data.get("units", []) if u.get("faces")]
+        style = jarvis_arch.detect_style(command)
+        mats = jarvis_arch.STYLES[style][3]
+        self.reply(f"Хэв маяг: {jarvis_arch.STYLES[style][0]}" + (" (үндсэн)" if style == jarvis_arch.DEFAULT_STYLE else "")
+                   + ". Өөр хэв маяг хүсвэл нэрийг нь хэлээрэй (Japandi, органик модерн, тансаг модерн, сонгодог, лофт, тех).")
         if not units:
             self.reply("Нээлттэй загварт гадаргуу (face) олдсонгүй. Загвараа нээсэн эсэхээ шалгаарай.")
             return
@@ -3557,13 +3571,15 @@ class JarvisApp:
             self.reply("Материалын санал гаргаж байна...")
             try:
                 prompt = (f"User request: {command}\nModel size (m): {data.get('size_m')}\n"
+                          f"Interior style to follow (unless the request names another): {jarvis_arch.style_text(style)}. "
+                          f"Preferred kinds: walls {mats[0]}, floors {mats[1]}, wood {mats[2]}, accents {mats[3]}.\n"
                           f"Units (data): {json.dumps(units, ensure_ascii=False)}")
                 mapping = jarvis_sumat.parse_ai(self.ask_ai(prompt, system=jarvis_sumat.PROMPT), units)
             except Exception as e:
                 log(f"sumat ai: {e!r}")
                 mapping = None
         if mapping is None:
-            mapping = {u["key"]: jarvis_sumat.guess(u) for u in units}
+            mapping = {u["key"]: jarvis_sumat.guess(u, mats) for u in units}
         lines = jarvis_sumat.describe(units, mapping)
         if not lines:
             self.reply("Өөрчлөх материал олдсонгүй (бүгд аль хэдийн бэлтгэл зурагтай байна).")
@@ -4553,6 +4569,11 @@ class JarvisApp:
         if issues:
             lines.append(f"⚠️ {len(issues)} жижиг тохиргоо амжсангүй, эхнийх нь: {issues[0][:200]}")
         lines.append(checks)
+        if self._last_plan and self._last_plan.get("plan"):
+            tips = [t for t in jarvis_arch.review(self._last_plan["plan"]) if t[0] != "pass"]
+            if tips:
+                lines.append("Архитекторын зөвлөмж:\n" + jarvis_arch.review_text(tips))
+            lines.append(jarvis_arch.NORM_NOTE)
         lines.append("Загвар (Model) бүхэлдээ нэг Undo-д орсон, Ctrl+Z нэг дарахад арилна.")
         bad = [c for c in res["checks"] if c[0] != "pass"]
         self._acad_last_status = lines[0]
@@ -4743,6 +4764,8 @@ class JarvisApp:
         if self._has(c, ["метал", "metal", "төмөр рам", "tumur ram", "каркас", "karkas", "сэндвич", "sendvich", "sendwich",
                          "sandwich", "steel"]):
             plan["structure"] = "steel_sandwich"
+        if self._has(c, ["тансаг", "tansag", "lux", "люкс", "премиум", "premium", "villa", "вилла"]):
+            plan["luxury"] = True
         return plan
 
     def _acad_dims(self):
@@ -4787,6 +4810,31 @@ class JarvisApp:
         jarvis_acad.open_file(app, dxf)
         self.reply(f"DREAM-ийн \"{last.get('name', 'layout')}\" layout-ыг AutoCAD-д нээлээ: {dxf}")
 
+    def _arch_improve(self, command, plan):
+        """AI-ийн гаргасан планыг архитекторын үнэлгээгээр шалгаж, сайжруулсан хувилбар илүү бол түүнийг авна."""
+        try:
+            base, _, _ = jarvis_plan.repair(plan)
+            before = jarvis_arch.review(base)
+            req = jarvis_arch.improvement_request(before)
+            if not req:
+                return plan
+            self.reply("Архитекторын нүдээр шалгаад планыг сайжруулж байна...")
+            new = self._ai_plan(command, plan, req)
+            if new is None or jarvis_plan.coverage_problems(new):
+                return plan
+            new = self._force_structure(command, new)
+            fixed, _, _ = jarvis_plan.repair(new)
+            after = jarvis_arch.review(fixed)
+            if jarvis_arch.score(after) > jarvis_arch.score(before):
+                was = {n: st for st, n, *_ in before}
+                gained = [n for st, n, *_ in after if st == "pass" and was.get(n) not in (None, "pass")]
+                if gained:
+                    self.reply("Сайжруулсан: " + "; ".join(gained) + ".")
+                return new
+        except Exception as e:
+            log(f"arch improve: {e}")
+        return plan
+
     def _plan_loop(self, command, draw_label="🏗 SketchUp-д зурах", render=None, start=None, fix=None, review=True):
         """План гаргаж, хэрэглэгчээр харуулж засуулна. (plan, text, job) эсвэл цуцалбал None.
         start: засах гэж буй бэлэн план. fix: план бүрт хэрэглэгчийн шаардлагыг заавал тусгах функц."""
@@ -4801,11 +4849,15 @@ class JarvisApp:
             if has_ai:
                 self.reply("AI план гаргаж чадсангүй, энгийн загвар планаар эхэллээ.")
         job = datetime.now().strftime("house_%Y%m%d_%H%M%S")
+        improved = False
         pdir = DATA_DIR / "sketchup_plans"
         pdir.mkdir(exist_ok=True)
         while True:
             if fix:
                 plan = fix(plan) or plan
+            if start is None and has_ai and not improved:  # архитекторын үнэлгээгээр нэг удаа өөрөө сайжруулна
+                improved = True
+                plan = self._arch_improve(command, plan)
             try:  # шат, сул зай, цонхгүй өрөөг зурахаас өмнө автоматаар засна
                 plan, fixes, unresolved = jarvis_plan.repair(plan)
             except Exception as e:
@@ -4819,6 +4871,8 @@ class JarvisApp:
             if unresolved:
                 text += "\n⚠️ Засаж чадаагүй (та өөрчлөх хэсэгт бичээрэй): " + "; ".join(unresolved) + "."
             self.ui(lambda: self.set_hud("idle"))
+            arch = jarvis_arch.review(plan)
+            text += "\nАрхитекторын үнэлгээ (дадлагын зөвлөмж):\n" + jarvis_arch.review_text(arch)
             self._append("📐 " + text.replace("\n", "\n   "))
             if not review:  # засвар: цонхгүйгээр шууд (нэг Undo, нөөц DWG хамгаална)
                 break
@@ -5322,6 +5376,8 @@ class JarvisApp:
             system += HISTORY_RULE
             if self.persona != "kiti":
                 system += NO_OFFER_RULE
+                if self.mode == "chat" and self._has(prompt.lower(), jarvis_arch.ARCH_WORDS):
+                    system += jarvis_arch.ARCH_PROMPT
                 if self.last_app:
                     system += MODE_RULE.format(app=self.MODE_NAMES.get(self.last_app, self.last_app))
         mongolian = chat and self.mode != "tutor" and self._is_mongolian(prompt)

@@ -1,0 +1,269 @@
+"""JARVIS: архитекторын мэдлэг ба планы мэргэжлийн үнэлгээ.
+
+Анхаар: JARVIS лицензтэй архитектор биш. Энд байгаа тоо бол олон улсын дадлагад түгээмэл зөвлөмж; Монголын
+норм (БНбД, MNS)-ын заалтыг JARVIS бүрэн эхээр нь уншаагүй тул заалтын дугаар, яг тоог legalinfo.mn-ээс заавал
+шалгана. Барилгын зураг төслийг мэргэжлийн эрхтэй архитектор, инженер баталгаажуулна.
+"""
+import math
+
+import jarvis_plan
+
+# Нэр, кодыг нь албан эх сурвалжаас (legalinfo.mn-ийн жагсаалт, төрийн байгууллагын баримт) шалгасан нормууд.
+# Заалтын агуулгыг JARVIS уншиж баталгаажуулаагүй: зөвхөн "аль нормыг харах вэ" гэдгийг заана.
+KNOWN_NORMS = [
+    ("БНбД 31-01-01", "Орон сууцны барилгын зураг төсөл төлөвлөлт", "орон сууц, өрөөний талбай, өндөр, гэрэлтүүлэг"),
+    ("БНбД 31-03-03", "Олон нийтийн барилга (ангилал)", "олон нийтийн барилга, дотуур байр"),
+    ("БНбД 30-01-04", "Хот байгуулалт, суурин газрын төлөвлөлт, барилгажилт", "газрын төлөвлөлт, зай"),
+    ("БНбД 21-04-05", "Барилга байгууламжийн гал унтраах автомат төхөөрөмж, дохиоллын хэрэгсэл", "галын дохиолол, унтраалт"),
+    ("MNS 5825", "Орон сууц, олон нийтийн барилга. Өрөөний бичил уур амьсгалын үзүүлэлт", "дулаан, чийг, агаар"),
+]
+NORM_NOTE = ("Норм: JARVIS БНбД-ийн бүрэн эхийг уншаагүй тул тоо, заалтыг legalinfo.mn-ээс шалгаарай. "
+             "Зураг төслийг эрх бүхий архитектор, инженер баталгаажуулна.")
+
+ARCH_WORDS = ["архитектур", "arhitektur", "architect", "төлөвлөлт", "tuluvlult", "tolovlolt", "норм", "norm!", "bnbd",
+              "бнбд", "фасад", "fasad", "дулаалга", "dulaalga", "нарны", "narnii", "гэрэлтүүлэг", "gereltuuleg",
+              "өрөөний байрлал", "zoning", "зонинг", "эвакуаци", "evakuats", "галын", "galiin", "шат", "давхрын өндөр",
+              "таазны өндөр", "taaznii", "тамбур", "tambur", "барилгын зураг", "barilgiin zurag", "дизайн", "dizain",
+              "интерьер", "interier", "ландшафт", "landshaft", "хийц", "hiits", "материал", "material"]
+
+# Интерьерийн хэв маяг: түлхүүр -> (нэр, таних үгс, тайлбар, материал: хана, шал, мод, онцлох)
+STYLES = {
+    "scandinavian": ("Скандинав", ("скандинав", "skandinav", "scandi", "nordic", "нордик"),
+                     "цагаан, цайвар саарал хана; цайвар царс мод; энгийн, ашиглалтад тохирсон тавилга; ноос, маалинган "
+                     "даавуу; их байгалийн гэрэл, дулаан өнгийн гэрэлтүүлэг; хар металлын жижиг онцлол",
+                     ("white_paint", "wood_light", "wood_light", "metal_dark")),
+    "warm_minimal": ("Дулаан минимализм", ("минимал", "minimal"),
+                     "цөөн тавилга, шаргал, бор өнгө, мод, шавардлага; нуугдмал хадгалах шүүгээ; зөөлөн гэрэл",
+                     ("plaster_beige", "wood_light", "wood_floor", "plaster_beige")),
+    "japandi": ("Japandi", ("japandi", "жапанди", "японди"),
+                "Япон, Скандинавын хослол: намхан тавилга, цайвар мод, байгалийн даавуу, тайван саармаг өнгө, бага зүйл",
+                ("plaster_beige", "wood_light", "wood_light", "wood_dark")),
+    "organic_modern": ("Органик модерн", ("органик", "organic"),
+                       "муруй хэлбэр, байгалийн чулуу, мод, том цонх, ургамал, шавар, олив өнгө",
+                       ("plaster_clay", "wood_floor", "wood_light", "stone")),
+    "luxury_modern": ("Тансаг модерн", ("тансаг модерн", "luxury modern", "lux modern", "люкс"),
+                      "гантиг, хар модон хавтан, гуулин, далд гэрэлтүүлэг, өндөр чанартай даавуу",
+                      ("plaster_white", "marble", "wood_dark", "brass")),
+    "modern_classic": ("Орчин үеийн сонгодог", ("сонгодог", "songodog", "classic", "неоклассик"),
+                       "ханын хүрээ (молдинг), тэгш хэм, сонгодог гэрэлтүүлэг (лааны дэнлүү), цайвар өнгө, загварлаг шал",
+                       ("plaster_white", "wood_floor", "wood_dark", "brass")),
+    "soft_loft": ("Зөөлөн лофт", ("лофт", "loft"),
+                  "металл, бетон, тоосгыг мод, даавуугаар зөөлрүүлнэ; өндөр тааз, задгай орон зай",
+                  ("brick_light", "wood_floor", "wood_light", "metal_dark")),
+    "tech_gaming": ("Тех / гейм төв", ("гейм", "game", "gaming", "кибер", "cyber", "pc ", "hi-tech", "хай тек", "хайтек", "tech style", "тех хэв"),
+                    "бараан (хар, гүн саарал) хана, тааз; RGB/LED туузан гэрэл, неон онцлол; акустик хавтан; металл, "
+                    "шил; эргономик сандал; кабель далд суваг; хүчтэй агааржуулалт",
+                    ("plaster_grey", "tile_floor", "metal_dark", "metal_steel")),
+}
+DEFAULT_STYLE = "scandinavian"
+
+
+def detect_style(text):
+    """Хэрэглэгчийн нэрлэсэн хэв маяг, эс бөгөөс үндсэн (Скандинав)."""
+    t = _f(text or "")
+    for key, (_, words, _, _) in STYLES.items():
+        if any(_f(w) in t for w in words):
+            return key
+    return DEFAULT_STYLE
+
+
+def style_text(key):
+    name, _, desc, _ = STYLES[key]
+    return f"{name}: {desc}"
+
+
+STYLE_PROMPT = ("Interior styles JARVIS knows (default Scandinavian unless the user names another): "
+                + "; ".join(f"{v[0]} = {v[2]}" for v in STYLES.values()) + ".")
+
+ARCH_PROMPT = (
+    "\nARCHITECT MODE: the user asks about architecture/building design. Answer like a senior practising architect with "
+    "deep expertise (design theory, Mongolian cold climate, building physics, codes): think through site and climate "
+    "(Mongolia: very cold winters, -30..-40 C, strong NW winds, high heating demand, much sun), orientation (living rooms "
+    "and bedrooms to the south/SE/SW, service rooms north), compact form, entrance vestibule (тамбур) against cold, "
+    "zoning (day/night, wet rooms stacked and grouped), circulation efficiency, daylight (window ≈1/8-1/6 of floor), "
+    "ventilation, thermal envelope, accessibility, fire escape, structure and cost. Give concrete numbers, reasons and "
+    "trade-offs, and a clear recommendation. " + STYLE_PROMPT + " Mongolian norms you may name ONLY by these verified codes: "
+    + "; ".join(f"{c} ({t})" for c, t, _ in KNOWN_NORMS) +
+    ". You have not read their full text: never invent clause numbers or exact values; say the value is common "
+    "practice and should be checked at legalinfo.mn. Never claim to be a licensed architect; final drawings need a "
+    "licensed architect's and engineer's approval. Answer in Mongolian Cyrillic, structured but concise.")
+
+WET = ("угаал", "ариун цэвр", "шүршүүр", "душ", "жорлон", "ванн", "санузел", "бие засах")
+HABIT = ("зочн", "унтлаг", "хүүхд", "ажлын", "хоолн", "хурл", "амрах")
+
+
+def _f(s):
+    return jarvis_plan._f(s)
+
+
+def _is(r, keys):
+    n = _f(r["name"])
+    return any(_f(k) in n for k in keys)
+
+
+def _inter(a, b):
+    w = min(a["x"] + a["w"], b["x"] + b["w"]) - max(a["x"], b["x"])
+    d = min(a["y"] + a["d"], b["y"] + b["d"]) - max(a["y"], b["y"])
+    return max(0.0, w) * max(0.0, d)
+
+
+def review(plan):
+    """Архитекторын үнэлгээ: [(status, нэр, тайлбар, зөвлөмж)] status: pass/warn. Тоонууд нь дадлагын зөвлөмж."""
+    out = []
+    W, D = plan["w"], plan["d"]
+    dorm = plan.get("purpose") in ("dormitory", "office")
+
+    def add(ok, name, detail, advice=""):
+        out.append(("pass" if ok else "warn", name, detail, "" if ok else advice))
+    # 1. Өрөөний харьцаа
+    bad = [f"{r['name']} {max(r['w'], r['d']) / min(r['w'], r['d']):.1f}:1"
+           for lv in plan["levels"] for r in lv["rooms"] if _is(r, HABIT) and max(r["w"], r["d"]) > 2.2 * min(r["w"], r["d"])]
+    add(not bad, "Амьдрах өрөөний харьцаа (≤ 1:2)", "; ".join(bad[:3]) or "тохиромжтой",
+        "Хэт урт өрөөнд тавилга тавихад хэцүү, гүн хэсэг нь харанхуй. Хуваах эсвэл өргөсгөх.")
+    # 2. Коридорын өргөн
+    need = 1.4 if dorm else 1.1
+    bad = [f"{i + 1}-р давхар {min(r['w'], r['d']):.2f} м" for i, lv in enumerate(plan["levels"]) for r in lv["rooms"]
+           if jarvis_plan.is_circulation(r["name"]) and "шат" not in _f(r["name"]) and min(r["w"], r["d"]) < need]
+    add(not bad, f"Коридорын өргөн (≥ {need:g} м)", "; ".join(bad[:3]) or "хангалттай",
+        "Нүүрэлдэн өнгөрөх, эвакуацид өргөн коридор хэрэгтэй. Галын нормоор шалгах.")
+    # 3. Нойтон өрөө давхар дамжин босоо шугаман дээр
+    if len(plan["levels"]) > 1:
+        miss = []
+        for i, lv in enumerate(plan["levels"][1:], start=2):
+            below = [r for r in plan["levels"][i - 2]["rooms"] if _is(r, WET) or "гал тогоо" in _f(r["name"])]
+            for r in lv["rooms"]:
+                if _is(r, WET) and not any(_inter(r, b) > 0.3 * r["w"] * r["d"] for b in below):
+                    miss.append(f"{i}-р давхрын {r['name']}")
+        add(not miss, "Нойтон өрөөнүүд давхар дамжин давхцсан", "; ".join(miss[:3]) or "давхцсан",
+            "Сантехникийн босоо шугам богино, ус алдалт, дуу чимээний эрсдэл бага болно. Доорх нойтон өрөөний дээр байрлуул.")
+    # 4. Тамбур (хүйтэн уур амьсгал)
+    l0 = plan["levels"][0]
+    door = next((o for o in l0["openings"] if o["type"] == "door"), None)
+    entry = None
+    if door:
+        for r in l0["rooms"]:
+            for s, a, b in jarvis_plan._outer_sides(r, W, D):
+                if s == door["side"] and a <= door["pos"] + door["width"] / 2 <= b:
+                    entry = r
+    ok = entry is not None and (jarvis_plan.is_circulation(entry["name"]) or "тамбур" in _f(entry["name"]))
+    add(ok, "Гадна хаалга танхим/тамбур руу нээгдэнэ",
+        (entry["name"] if entry else "гадна хаалга алга") if not ok else entry["name"],
+        "Монголын өвөлд гадна хаалганы ард давхар хаалгатай тамбур (≥1.5 м гүн) хийж дулаан алдагдлыг багасгана.")
+    # 5. Чиг баримжаа: урд тал (y=0) = өмнө (зураг дээр хойд сум дээшээ)
+    north_only = []
+    for i, lv in enumerate(plan["levels"]):
+        for r in lv["rooms"]:
+            if not _is(r, HABIT):
+                continue
+            sides = {o["side"] for o in lv["openings"] if o["type"] == "window" and any(
+                s == o["side"] and a < o["pos"] + o["width"] and o["pos"] < b for s, a, b in jarvis_plan._outer_sides(r, W, D))}
+            if sides and sides <= {"back"}:
+                north_only.append(f"{i + 1}.{r['name']}")
+    add(not north_only or dorm, "Амьдрах өрөө нарны тал руу (урд тал = өмнө гэж үзэв)",
+        ("хоёр талдаа өрөөтэй коридорын төлөвлөлт: хойд талын өрөөнүүдийг зөвшөөрөгдөх гэж үзэв" if north_only and dorm
+         else "; ".join(north_only[:4]) or "өмнө/зүүн/баруун тийш"),
+        "Хойд зүгт харсан унтлага, зочны өрөө хүйтэн, нар тусахгүй. Боломжтой бол өмнө тал руу шилжүүл, эсвэл "
+        "хажуугийн цонх нэм.")
+    # 6. Цонхны талбай ≈ шалны 1/8-аас их
+    low = []
+    for i, lv in enumerate(plan["levels"]):
+        for r in lv["rooms"]:
+            if not _is(r, HABIT):
+                continue
+            area_w = sum(o["width"] * 1.5 for o in lv["openings"] if o["type"] == "window" and any(
+                s == o["side"] and a < o["pos"] + o["width"] and o["pos"] < b for s, a, b in jarvis_plan._outer_sides(r, W, D)))
+            if area_w and area_w < r["w"] * r["d"] / 8:
+                low.append(f"{i + 1}.{r['name']} 1:{r['w'] * r['d'] / area_w:.0f}")
+    add(not low, "Байгалийн гэрэл (цонх ≥ шалны 1/8)", "; ".join(low[:4]) or "хангалттай",
+        "Цонхыг өргөсгө эсвэл нэм. Яг харьцааг БНбД 31-01-01-ээс шалга.")
+    # 7. Ариун цэврийн өрөө гал тогоо руу шууд нээгдэхгүй
+    bad = []
+    for i, lv in enumerate(plan["levels"]):
+        rs = lv["rooms"]
+        for a, b, _ in jarvis_plan.door_links(lv, W, D):
+            pair = (rs[a], rs[b])
+            if any(_is(x, WET) for x in pair) and any("гал тогоо" in _f(x["name"]) for x in pair):
+                bad.append(f"{i + 1}-р давхар")
+    add(not bad, "Ариун цэврийн өрөө гал тогоо руу нээгдээгүй", "; ".join(bad) or "тийм",
+        "Эрүүл ахуйн хувьд ариун цэврийн өрөөг коридор, танхимаас ор.")
+    # 8. Шатны хэмжээ: давхрын өндөр / 0.17 м гишгүүр, 0.28 м гишгэх
+    st = [r for r in l0["rooms"] if "шат" in _f(r["name"])]
+    if len(plan["levels"]) > 1:
+        risers = math.ceil(plan["storey"] / 0.17)
+        run = (risers / 2 - 1) * 0.28 + 1.0 + 0.6  # хоёр маршт, талбай
+        ok = bool(st) and max(st[0]["w"], st[0]["d"]) >= run and min(st[0]["w"], st[0]["d"]) >= 2.2
+        add(ok, f"Шатны өрөө хангалттай ({risers} гишгүүр, ~{run:.1f} м урт, ≥2.2 м өргөн)",
+            (f"{st[0]['w']:g}×{st[0]['d']:g} м" if st else "шат алга"),
+            "Гишгүүрийн өндөр ~150-170 мм, гишгэх 280-300 мм, маршийн өргөн ≥1.0-1.2 м. Шатны өрөөг томруул.")
+    # 9. Эвакуаци: олон хүнтэй барилгад 2 гарц
+    if dorm and (plan.get("occupants", 0) > 15 or len(plan["levels"]) > 1):
+        exits = sum(1 for o in l0["openings"] if o["type"] == "door")
+        stairs = sum(1 for r in l0["rooms"] if "шат" in _f(r["name"]))
+        add(exits >= 2, "Эвакуацийн 2 гарц (олон хүнтэй байр)", f"гадна хаалга {exits}, шат {stairs}",
+            "Ажилчдын байр зэрэг олон хүн унтдаг барилгад хоёр тусдаа гарц, коридорын хоёр үзүүрт шат/гарц тавих нь "
+            "түгээмэл шаардлага. Галын нормоор (онцгой байдлын байгууллага) заавал шалгуул.")
+    # 10. Айлын/тансаг байшингийн бүрдэл
+    if plan.get("purpose") == "gaming":
+        names = [_f(r["name"]) for lv in plan["levels"] for r in lv["rooms"]]
+        want = (("Сервер / техникийн өрөө (агааржуулалттай)", ("сервер", "техник")),
+                ("Касс, хүлээлгийн хэсэг", ("касс", "ресепшн", "хүлээлг", "лобби")),
+                ("Ариун цэврийн өрөө", ("ариун цэвр", "жорлон", "угаал")),
+                ("VIP / стрим өрөө", ("vip", "вип", "стрим", "тусгай")))
+        miss = [w for w, keys in want if not any(any(_f(k) in n for k in keys) for n in names)]
+        add(not miss, "PC гейм төвийн бүрдэл", "; ".join(miss) or "бүрэн",
+            "Компьютер бүр ~0.5-0.8 кВт дулаан ялгаруулна: агааржуулалт, хөргөлтийг инженерээр тооцуул. Суудлын алхам "
+            "1.2-1.4 м, гарцын өргөн ≥1.2 м, кабелийг шалан доор/суваг дотор, дуу шингээх хавтан хэрэглэнэ.")
+    if plan.get("purpose", "house") == "apartment":
+        names = [_f(r["name"]) for lv in plan["levels"] for r in lv["rooms"]]
+        miss = [w for w, keys in (("Үүдний хэсэг (хувцасны шүүгээтэй)", ("үүдний", "коридор")),
+                                  ("Хадгалах шүүгээ / агуулах", ("хадгал", "агуулах", "гардероб")))
+                if not any(any(_f(k) in n for k in keys) for n in names)]
+        add(not miss, "Орон сууцны (condo) бүрдэл", "; ".join(miss) or "бүрэн",
+            "Орон сууцанд үүдэнд гадуур хувцас, гутлын шүүгээтэй үүдний хэсэг, хадгалах зай заавал хэрэгтэй.")
+    if plan.get("purpose", "house") == "house":
+        names = [_f(r["name"]) for lv in plan["levels"] for r in lv["rooms"]]
+
+        def have(*keys):
+            return any(any(_f(k) in n for k in keys) for n in names)
+        lux = plan.get("luxury")
+        want = [("Техникийн (бойлер, халаалтын) өрөө", ("техник", "бойлер", "котел", "халаалт")),
+                ("Хадгалах өрөө / агуулах", ("хадгал", "агуулах", "гардероб", "шүүгээ"))]
+        bedrooms = sum(1 for n in names if "унтлаг" in n or "мастер" in n)
+        if bedrooms >= 3 or lux:
+            want.append(("Зочны жорлон (өдрийн бүсэд)", ("жорлон", "ариун цэвр", "угаал")))
+        if lux:
+            want += [("Мастер унтлагын өрөө (өөрийн угаалгын өрөө, хувцасны өрөөтэй)", ("мастер", "эзэн")),
+                     ("Хувцасны өрөө (walk-in)", ("гардероб", "хувцасны")),
+                     ("Гараж эсвэл гутал тайлах өрөө", ("гараж", "гутал", "тамбур")),
+                     ("Террас / тагт", ("террас", "тагт", "веранда"))]
+        miss = [w for w, keys in want if not have(*keys)]
+        add(not miss, "Айлын байшингийн бүрдэл" + (" (тансаг)" if lux else ""), "; ".join(miss) or "бүрэн",
+            "Монголд халаалтын зуух/бойлер, хүйтэн улиралд гутал, хувцас хадгалах зай заавал хэрэгтэй. "
+            + ("Тансаг байшинд мастер унтлагын хэсэг (унтлага + угаалга + хувцасны өрөө), зочны жорлон, гараж, "
+               "террас нь стандарт бүрдэл." if lux else "Дутуу өрөөнүүдийг нэмэхийг санал болгож байна."))
+    # 11. Гадна хана/цонхны дулаан
+    if plan.get("structure") == "steel_sandwich":
+        out.append(("warn", "Гадна хана: сэндвич хавтангийн зузаан", "150 мм",
+                   "Улаанбаатарын уур амьсгалд 150 мм эрдэс хөвөн/PIR хавтан дулааны хувьд хүрэлцэх эсэхийг дулаан "
+                   "техникийн тооцоогоор шалга (ихэвчлэн 150-200 мм хэрэглэдэг). Хүйтний гүүрээс (метал рам) сэргийл."))
+    return out
+
+
+def review_text(items):
+    mark = {"pass": "✅", "warn": "💡"}
+    lines = [f"{mark[s]} {n}: {d}" + (f"\n     → {a}" if a else "") for s, n, d, a in items]
+    return "\n".join(lines)
+
+
+def improvement_request(items):
+    """AI-д өгөх засварын хүсэлт (зөвхөн планаар засагдах зүйлс)."""
+    fix = [f"{n}: {d}. {a}" for s, n, d, a in items if s == "warn" and not n.startswith("Гадна хана")
+           and not n.startswith("Эвакуацийн")]
+    if not fix:
+        return None
+    return ("As a senior architect, improve the plan to fix these review findings while keeping every room the user "
+            "asked for and the outer size: " + " | ".join(fix))
+
+
+def score(items):
+    return sum(1 for s, *_ in items if s == "pass")
