@@ -1107,7 +1107,8 @@ def home_sheets(res, plan, sc, project, author):
     made += LT.sheets(plan, max(PR._bbox(m[1].ops)[2] for m in made) + 15000 + 200 * sc)
     for title, D, center, s in made:
         info = {"project": project, "sheet_title": title, "scale": f"1:{s}", "sheet": "1/1", "date": date.today().strftime("%Y.%m.%d"), "author": author}
-        res["sheets"].append({"name": f"01 {re.sub(r'[^\w ]', '', title)}"[:30], "center": center, "sc": s, "paper": PR.title_block(info),
+        clean = re.sub(r"[^\w ]", "", title)          # f-string дотор "\\" бичвэл Python 3.11 ба түүнээс доош ажиллахгүй
+        res["sheets"].append({"name": f"01 {clean}"[:30], "center": center, "sc": s, "paper": PR.title_block(info),
                               "bbox": PR._bbox(D.ops), "ops": D.ops})
         res["model"] = res["model"] + D.ops
         bad = PR.text_overlaps(D.ops)

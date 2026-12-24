@@ -42,6 +42,7 @@ import jarvis_light
 import jarvis_planview
 import jarvis_interior
 import jarvis_cafe
+import jarvis_check
 import jarvis_dxf
 import jarvis_struct
 import jarvis_code
@@ -55,7 +56,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "19.2"
+APP_VERSION = "19.3"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -90,6 +91,7 @@ DEFAULT_CONFIG = {
     "tts_rate": 0,
     "start_minimized": False,
     "confirm_file_send": True,
+    "check_ai": True,  # хянагч AI зургийн хуудсыг Gemini-д үзүүлэх эсэх (эхний удаа асууна)
     "sketchup_path": ""
 }
 
@@ -760,6 +762,8 @@ class JarvisApp:
         self.mode = "chat"  # "chat" эсвэл "tutor" (англи хэлний багш)
         self._last_app = None  # сүүлд ажилласан програм (контекст) — цонхонд "горим" болж харагдана
         self._last_plan = None  # AutoCAD-д сүүлд зурсан план: {'plan', 'command', 'cols', 'time'}
+        self._plan_changes = []
+        self._acad_dxf = None
         self._acad_job = None  # явж буй засвар: {'stage', 'start'}
         self.awaiting_topic = None  # Word/Excel-д юуны тухай бичихийг хүлээж байна
         self.file_context = None  # уншсан файл: {'path', 'text', 'truncated'}
@@ -1884,6 +1888,21 @@ class JarvisApp:
         # Горимоос гарах: "gar", "autocad aas gar" (програмыг хаахгүй, JARVIS-ийг хаахгүй)
         if self.EXIT_MODE_RE.match(c):
             self.exit_mode()
+            return
+        # Хянагч: "zurgaa shalga", "hyanagch ai untraa / asaa"
+        what = None if self._is_capability_question(c) else jarvis_check.request(c, lambda ws: self._has(c, ws))
+        if what in ("on", "off"):
+            CONFIG["check_ai"] = what == "on"
+            CONFIG["check_ai_ok"] = what == "on"
+            save_config()
+            self.reply("Хянагч AI аслаа. Зураг зурах бүрт хуудсуудыг Google Gemini руу илгээж, нүдээр шалгуулна." if what == "on" else
+                       "Хянагч AI унтарлаа. Зургийн хуудас Gemini руу илгээхгүй, зөвхөн код шалгалт үлдэнэ.")
+            return
+        if what == "check" and (self.last_app == "autocad" or self._last_plan or self._has(c, jarvis_check.WORDS + jarvis_acad.WORDS)):
+            if self._acad_job:
+                self.reply(f"Одоо ажил явж байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.acad_check, daemon=True).start()
             return
         # Засвар явж байхад "zasaj bain uu" → бодит явц
         job = self._acad_job
@@ -4627,7 +4646,7 @@ class JarvisApp:
                                "огтлол, арматурын хүснэгтийг зурах уу?"):
             self.reply("За, зурсангүй.")
             return
-        self._acad_run(res, "К-1 баганын зураг")
+        self._checked_run(None, lambda p: res, "К-1 баганын зураг", None, (command, (), False), False)
 
     def _acad_elevations(self):
         """"haniin delgees garga": сүүлд зурсан (эсвэл нээлттэй JARVIS-ийн) планд өрөө бүрийн ханын дэлгээсийг нэмж,
@@ -4652,15 +4671,157 @@ class JarvisApp:
         else:
             self._acad_pro(plan, "план, ханын дэлгээс", "Ханын дэлгээс", elevations=True)
 
-    def _acad_pro(self, plan, what, project, columns=None, edit=None, interior=False, style=None, elevations=False):
+    def _acad_pro(self, plan, what, project, columns=None, edit=None, interior=False, style=None, elevations=False, asked=None,
+                  autofix=True):
         """Мэргэжлийн план: шинэ зураг → загвар → A3 хуудас, штамп → PDF, DWG → шалгалт.
         AutoCAD-тай COM-оор холбогдож чадахгүй бол DXF файл гаргаж AutoCAD-д нээнэ.
-        edit: өмнө зурсан зураг ({'dwg', 'out_dir', 'handles', 'layouts'}) — тэр файл дээрээ засна."""
-        if interior:
-            res = jarvis_interior.build_office(plan, project=project, style=style)
-            res["describe"] = jarvis_interior.describe(res)
-            return self._acad_run(res, what, edit=edit)
-        return self._acad_run(jarvis_acadpro.build(plan, project=project, columns=columns, elevations=elevations), what, edit=edit)
+        edit: өмнө зурсан зураг ({'dwg', 'out_dir', 'handles', 'layouts'}) — тэр файл дээрээ засна.
+        asked: (хүсэлт, [дараагийн өөрчлөлт], засвар эсэх) — хянагч зургийг үүнтэй тулгана. autofix: хянагч планыг засаж болох эсэх."""
+        def build(p):
+            if interior:
+                res = jarvis_interior.build_office(p, project=project, style=style)
+                res["describe"] = jarvis_interior.describe(res)
+                return res
+            return jarvis_acadpro.build(p, project=project, columns=columns, elevations=elevations)
+        return self._checked_run(plan, build, what, edit, asked or ("", (), False), autofix and asked is not None)
+
+    def _checked_run(self, plan, build, what, edit, asked, autofix):
+        """Хянагчаар шалгуулж (шаардлагатай бол засуулж) байж AutoCAD-д зурна, дараа нь богино дүн хэлнэ."""
+        try:
+            out, off = self._check_drawing(plan, build, asked, autofix)
+        except Exception as e:          # хянагч эвдэрсэн ч зураг зурагдана, харин "шалгасан" гэж хэлэхгүй
+            log(f"checker: {type(e).__name__}: {e}")
+            self.reply(f"⚠️ Хянагч ажиллаж чадсангүй ({type(e).__name__}). Зургийг хянагчгүйгээр зурж байна.")
+            return self._acad_run(build(plan), what, edit=edit)
+        res = out["res"]
+        res["checks"] = list(res["checks"]) + [r[:3] for r in out["rows"]]
+        if out["plan"] is not plan and self._last_plan is not None:
+            self._last_plan["plan"] = out["plan"]
+        self._acad_dxf = None
+        done = self._acad_run(res, what, edit=edit)
+        if done or self._acad_dxf:
+            self._check_report(out, res["checks"], off, self._last_plan.get("out_dir") if done and self._last_plan else self._acad_dxf, done)
+        return done
+
+    # ---------- Хянагч (jarvis_check) ----------
+    def _check_look(self, system, prompt, images):
+        """Хянагч AI-ийн нүд: зургуудыг Gemini-д үзүүлж хариуг буцаана. Бүх загвар бүтэлгүйтвэл Exception."""
+        import base64
+        content = [{"type": "text", "text": prompt}] + [
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(b).decode()}} for b in images]
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
+        last = RuntimeError("Gemini түлхүүр алга")
+        for provider, base, key, model in [a for a in self._ai_attempts(False) if a[0] == "gemini"][:3]:
+            try:
+                return self._chat_call(provider, base, key, model, messages, temperature=0.1)
+            except urllib.error.HTTPError as e:
+                body = getattr(e, "jarvis_body", "") or ""
+                log(f"checker {model}: {e.code} {body[:200]}")
+                last = RuntimeError(f"Gemini алдаа {e.code}" + (" (хязгаар хэтэрсэн)" if e.code == 429 else ""))
+                if e.code in (401, 403):
+                    break
+            except Exception as e:
+                log(f"checker {model}: {e!r}")
+                last = e
+        raise last
+
+    def _check_eyes(self, text):
+        """(jarvis_check.Eyes эсвэл None, хийгээгүй шалтгаан). Зураг илгээх зөвшөөрлийг зөвхөн нэг удаа асууна."""
+        if not CONFIG.get("check_ai", True):
+            return None, "off"
+        if self._has((text or "").lower(), jarvis_check.SECRET_WORDS):
+            return None, "secret"
+        if not any(a[0] == "gemini" for a in self._ai_attempts(False)):
+            return None, "nokey"
+        if not CONFIG.get("check_ai_ok"):
+            ok = self.ask_yes_no("JARVIS - хянагч AI", "Зураг зурах бүрт хуудсуудын зургийг Google Gemini руу илгээж, тусдаа AI-аар "
+                                 "нүдээр шалгуулах уу?\n\nБичиг давхцсан, тавилга буруу, хүссэн зүйл дутуу эсэхийг хайна.\n"
+                                 "Нууцтай төсөлд хүсэлтдээ \"нууц\" гэж бичвэл илгээхгүй. Дараа нь \"hyanagch ai untraa\" эсвэл "
+                                 "Тохиргооноос унтрааж болно.\n\nҮүнийг дахин асуухгүй.")
+            CONFIG["check_ai"] = CONFIG["check_ai_ok"] = bool(ok)
+            save_config()
+            if not ok:
+                return None, "declined"
+        return jarvis_check.Eyes(self._check_look, self._check_stage), ""
+
+    def _check_stage(self, text):
+        if self._acad_job:
+            self._acad_job["stage"] = text
+        self.ui(lambda: self.status_label.config(text="● " + text[:60], fg="#b48cff"))
+
+    def _check_drawing(self, plan, build, asked, autofix=True):
+        """Хуудсуудыг зурахаас өмнө шалгаж, шаардлагатай бол планыг ихдээ 2 удаа засна. (jarvis_check.run-ийн дүн, AI хийгээгүй шалтгаан)."""
+        command, changes, is_edit = asked
+        first = (self._last_plan or {}).get("command", "") if plan is not None else ""
+        want = jarvis_check.wishes(command, self._has, changes, is_edit)
+        ask = "\n".join([command, *changes])
+        eyes, off = self._check_eyes(first + " " + ask)
+        self.reply("🔎 Хянагч хуудсуудыг шалгаж байна" + (", AI нүдээр харахад 1-4 минут болно..." if eyes else "..."), speak="")
+
+        def fix(p, todo):
+            text = ("An independent checker found these problems in the finished drawing. Fix ONLY these by changing the plan as little as "
+                    "possible. Unless a problem below says otherwise, keep the outer size, floors, purpose, occupants and every existing "
+                    "room with its exact name:\n- " +
+                    "\n- ".join(todo[:8]))
+            new = self._ai_plan(command or first, p, text)
+            if new is None:
+                return None
+            for k in ("purpose", "occupants", "structure", "luxury"):      # AI хариундаа орхисон талбар өөрчлөлт биш
+                if k in p:
+                    new[k] = p[k]
+            return jarvis_plan.repair(new)[0]
+        can = autofix and off != "secret" and bool(self._ai_attempts(False))
+        self.ui(lambda: self.set_hud("thinking"))
+        return jarvis_check.run(plan, build, want, ask, eyes, fix if can else None, self._check_stage,
+                                kinds=("missing",) if is_edit else jarvis_check.FIXABLE), off
+
+    def _check_report(self, out, checks, off, folder, drawn=True):
+        text, speak, full = jarvis_check.report(out, checks, off, drawn)
+        if folder:
+            try:
+                path = Path(folder) / "hyanagch.txt"
+                path.write_text(full, encoding="utf-8")
+                text += f"\nТайлан: {path}"
+            except OSError as e:
+                log(f"checker report: {e}")
+        self.reply(text, speak=speak)
+
+    def acad_check(self):
+        """"zurgaa shalga": сүүлийн (эсвэл нээлттэй JARVIS-ийн) зургийг шалгана. Зурагт юу ч өөрчлөхгүй."""
+        found = self._plan_from_open_drawing()
+        if found and (not self._last_plan or os.path.normcase(found["dwg"]) != os.path.normcase(str(self._last_plan.get("dwg")))):
+            self._last_plan = found
+        last = self._last_plan
+        if not last or not last.get("plan"):
+            self.reply("Шалгах JARVIS-ийн зураг олдсонгүй. JARVIS-ийн зурсан DWG-ээ AutoCAD-д нээгээд дахин бичээрэй.")
+            return
+        plan, command = last["plan"], last.get("command", "")
+        self._acad_job = {"stage": "хянагч зургийг шалгаж байна", "start": time.time()}
+        try:
+            interior = plan.get("purpose") == "office" and any("жагсаалт" in n for n in last.get("layouts", [])) or jarvis_cafe.is_food(plan)
+            elev = any("Дэлгээс" in n for n in last.get("layouts", []))
+
+            def build(p):
+                if interior:
+                    return jarvis_interior.build_office(p, style=jarvis_arch.detect_style(command))
+                return jarvis_acadpro.build(p, elevations=elev)
+            # Дараа нь хийсэн засварууд анхны хүсэлтийг өөрчилсөн байж болох тул хүсэлттэй нь тулгахгүй
+            out, off = self._check_drawing(plan, build, ("", (), False), autofix=False)
+            checks = list(out["res"]["checks"]) + [r[:3] for r in out["rows"]]
+            if found:
+                app, _ = jarvis_acad.connect(start=False)
+                have = jarvis_acad.layout_names(jarvis_acad.active_document(app))
+                lack = [n for n in last.get("layouts", []) if n not in have]
+                checks.append(("fail" if lack else "pass", "JARVIS-ийн хуудсууд нээлттэй зурагт бүгд байгаа",
+                               "алга: " + ", ".join(lack[:5]) if lack else f"{len(last.get('layouts', []))} хуудас"))
+            self._check_report(out, checks, off, last.get("out_dir"))
+            self.reply("Зураг өөрчлөгдөөгүй. JARVIS-ийн хадгалсан планаар шалгасан, таны гараар зурсан зүйлийг хараагүй.", speak="")
+        except Exception as e:
+            log(f"acad_check: {type(e).__name__}: {e}")
+            self.reply(f"Шалгаж чадсангүй: {type(e).__name__}: {str(e)[:200]}. Зураг өөрчлөгдөөгүй.")
+        finally:
+            self._acad_job = None
+            self.ui(lambda: self.set_hud("idle"))
 
     def _acad_edit_doc(self, app, edit):
         """Засах зургаа олно (нээлттэй эсвэл дискнээс нээнэ). Хэрэглэгч зөвшөөрөхгүй бол False, олдохгүй бол None."""
@@ -4717,6 +4878,7 @@ class JarvisApp:
             handles = list(jarvis_acad.CREATED)
             replaced = jarvis_acad.REPLACED[0]
             issues = list(jarvis_acad.ISSUES)
+            planned = len(res["model"])
             info = None
             if self._last_plan is not None:  # зургийн дотор хадгална: дараа нээсэн ч JARVIS танина
                 info = {"plan": self._last_plan["plan"], "command": self._last_plan["command"], "handles": handles,
@@ -4755,8 +4917,14 @@ class JarvisApp:
         text = res.get("describe") or jarvis_acadpro.describe(res)
         if missing:
             text = re.sub(rf"(?<!\d){total} хуудас", f"{total} хуудаснаас {total - len(missing)} нь", text, count=1)
-        res["checks"].append(("warn" if missing else "pass", "Төлөвлөсөн хуудас бүгд AutoCAD-д үүссэн",
+        res["checks"].append(("fail" if missing else "pass", "Төлөвлөсөн хуудас бүгд AutoCAD-д үүссэн",
                               f"{total - len(missing)}/{total}" + (f", дутуу: {', '.join(missing)}" if missing else "")))
+        # Объект, хуудасны агуулгыг ч AutoCAD-ийн буцаасан тоогоор шалгана
+        res["checks"].append(("warn" if n < planned else "pass", "Төлөвлөсөн объект бүр AutoCAD-д зурагдсан", f"{n}/{planned}"))
+        thin = sheets.get("thin", [])
+        if sheets.get("layouts"):
+            res["checks"].append(("fail" if thin else "pass", "Хуудас бүр хүрээ, штамп, зурагтай", "дутуу: " + ", ".join(thin[:4]) if thin
+                                  else f"{len(sheets['layouts'])} хуудас"))
         checks = self._acad_checks(res)
         if edit:
             lines = [f"Нээлттэй зураг дээрээ засварлалаа: JARVIS-ийн өмнөх {replaced} объектыг сольж, {n} объект зурлаа; "
@@ -4800,6 +4968,7 @@ class JarvisApp:
         """COM бүтэлгүйтвэл: бүх зургийг DXF болгож AutoCAD-аар нээнэ."""
         dxf = out_dir / "plan.dxf"
         jarvis_dxf.write(res, str(dxf))
+        self._acad_dxf = str(out_dir)
         opened = False
         exe = (jarvis_acad.installs()["full"] or [None])[0]
         try:
@@ -4829,9 +4998,9 @@ class JarvisApp:
                                "Таны нээлттэй зурагт хүрэхгүй."):
             self.reply("За, зурсангүй.")
             return
-        self._acad_pro(plan, f"{w:g}x{d:g} м өрөөний план", f"Өрөө {w:g}x{d:g} м", columns=cols)
+        self._acad_pro(plan, f"{w:g}x{d:g} м өрөөний план", f"Өрөө {w:g}x{d:g} м", columns=cols, asked=(command, (), False), autofix=False)
 
-    def _acad_house(self, command, start=None, edit=None, direct=False):
+    def _acad_house(self, command, start=None, edit=None, direct=False, change=None):
         if jarvis_acad.lt_only():
             raise jarvis_acad.AcadError(jarvis_acad.LT_MSG)
 
@@ -4850,6 +5019,7 @@ class JarvisApp:
         if not got:
             return
         plan, text, job = got
+        asked = (change, (), True) if change else (command, tuple(self._plan_changes), False)
         self._remember(command, ("Оффисын план: " if plan.get("purpose") == "office" else
                                  jarvis_cafe.MN.get(plan.get("purpose"), "Байшингийн план") + ": ") + text.splitlines()[0])
         keep = {k: v for k, v in (self._last_plan or {}).items() if k in ("dwg", "out_dir", "handles", "layouts")} if edit else {}
@@ -4862,14 +5032,15 @@ class JarvisApp:
             self._has(command.lower(), jarvis_interior.INTERIOR_WORDS) or plan.get("purpose") == "office")
         if interior:
             style = jarvis_arch.detect_style(command)
-            done = self._acad_pro(plan, "оффисын интерьерийн зураг", "Оффисын интерьер", edit=edit, interior=True, style=style)
+            done = self._acad_pro(plan, "оффисын интерьерийн зураг", "Оффисын интерьер", edit=edit, interior=True, style=style,
+                                  asked=asked)
             self.reply("Засвар шууд бичээрэй (жишээ: \"хурлын өрөөг томруул\", \"хананд хиймэл чулуу оруул\", \"гэрэлтүүлгийг тансаг болго\"). "
                        "PDF хэрэгтэй бол \"pdf garga\".", speak="")
             return done
         if jarvis_cafe.is_food(plan):
             name = jarvis_cafe.MN[plan["purpose"]]
             done = self._acad_pro(plan, f"{jarvis_cafe.GEN[plan['purpose']]} интерьерийн зураг", name, edit=edit, interior=True,
-                                  style=jarvis_arch.detect_style(command))
+                                  style=jarvis_arch.detect_style(command), asked=asked)
             self.reply("Засвар шууд бичээрэй (жишээ: \"гал тогоог томруул\"). PDF хэрэгтэй бол \"pdf garga\".", speak="")
             return done
         if plan.get("purpose") == "dormitory":
@@ -4879,7 +5050,8 @@ class JarvisApp:
         else:
             project = f"{floors} давхар орон сууцны байшин" if floors > 1 else "Орон сууцны байшин"
         done = self._acad_pro(plan, "байшингийн план", project, columns=cols, edit=edit,
-                              elevations=self._has(command.lower(), jarvis_elev.WORDS) or any(plan.get(k) for k in ("accent", "decor", "light")))
+                              elevations=self._has(command.lower(), jarvis_elev.WORDS) or any(plan.get(k) for k in ("accent", "decor", "light")),
+                              asked=asked)
         self.reply("Зургийг засах бол шууд бичээрэй (жишээ: \"унтлагын өрөөнүүдийг 3 ортой болго\"), AutoCAD горимоос "
                    "гарах бол \"gar\" гэж бичнэ.", speak=False)
         return done
@@ -5047,14 +5219,16 @@ class JarvisApp:
         try:
             self._last_plan = dict(last, plan=plan, time=time.time())
             edit = dict(last, direct=True) if last.get("handles") else None
+            told = (command, (), True)
             if home:
-                ok = bool(self._acad_pro(plan, "план, ханын дэлгээс, гэрэлтүүлэг", "Орон сууцны байшин", edit=edit, elevations=True,
+                ok = bool(self._acad_pro(plan, "план, ханын дэлгээс, гэрэлтүүлэг", "Орон сууцны байшин", edit=edit, elevations=True, asked=told, autofix=False,
                                          columns=self._acad_columns(first, plan["storey"] * 1000)))
             else:
                 food = jarvis_cafe.is_food(plan)
                 name = jarvis_cafe.MN[plan["purpose"]] if food else "Оффисын интерьер"
                 what = (jarvis_cafe.GEN[plan["purpose"]] if food else "оффисын") + " интерьерийн зураг"
-                ok = bool(self._acad_pro(plan, what, name, interior=True, edit=edit, style=jarvis_arch.detect_style(first)))
+                ok = bool(self._acad_pro(plan, what, name, interior=True, edit=edit, style=jarvis_arch.detect_style(first),
+                                         asked=told, autofix=False))
             if ok:
                 text = self._finish_text(plan, walls) or "Онцлох материал, чимэглэлийг хасаж, ханыг будгаар нь буцаалаа."
                 if picked:
@@ -5110,7 +5284,7 @@ class JarvisApp:
                 return False
             self._acad_job["stage"] = "AutoCAD дээр зурж байна"
             ok = bool(self._acad_house(last["command"], start=new, edit=dict(last, direct=True) if last.get("handles") else None,
-                                       direct=True))
+                                       direct=True, change=command))
             if not ok:
                 self._last_plan = last      # зураг өөрчлөгдөөгүй: дараагийн засвар бодит зургаас эхэлнэ
         except jarvis_acad.AcadError as e:
@@ -5291,6 +5465,7 @@ class JarvisApp:
             if has_ai:
                 self.reply("AI план гаргаж чадсангүй, энгийн загвар планаар эхэллээ.")
         job = datetime.now().strftime("house_%Y%m%d_%H%M%S")
+        self._plan_changes = []      # цонхонд бичсэн өөрчлөлтүүд: хянагч эцсийн зургийг эдгээртэй тулгана
         improved = ready
         pdir = DATA_DIR / "sketchup_plans"
         pdir.mkdir(exist_ok=True)
@@ -5347,6 +5522,7 @@ class JarvisApp:
                     self.reply("Ингэж өөрчилж чадсангүй. Өөрөөр тайлбарлаад үзээрэй.")
                 else:
                     plan = new
+                    self._plan_changes.append(change)
                 continue
             break
         return plan, text, job
@@ -5715,7 +5891,7 @@ class JarvisApp:
     class EmptyReply(Exception):
         pass
 
-    def _chat_call(self, provider, base, key, model, messages):
+    def _chat_call(self, provider, base, key, model, messages, temperature=0.6):
         """OpenAI-тэй ижил форматтай /chat/completions дуудлага (NVIDIA болон Gemini хоёуланд)."""
         def post(payload):
             req = urllib.request.Request(
@@ -5734,7 +5910,7 @@ class JarvisApp:
             except Exception:
                 return ""
 
-        payload = {"model": model, "messages": messages, "temperature": 0.6}
+        payload = {"model": model, "messages": messages, "temperature": temperature}
         if provider == "gemini":
             # Gemini-ийн "бодох" токен хариуны хязгаарт тооцогддог тул илүү зай өгч, бодолтыг багасгана
             payload["max_tokens"] = 32768 if self.mode == "code" else 8192
@@ -6448,6 +6624,9 @@ Rules:
         ttk.Checkbutton(win, text="Асахдаа жижигрэж, зөвхөн цагираг гаргах", variable=min_var).pack(anchor="w", padx=18, pady=4)
         fsend_var = tk.BooleanVar(value=CONFIG.get("confirm_file_send", True))
         ttk.Checkbutton(win, text="Файлыг AI руу илгээхийн өмнө надаас асуух", variable=fsend_var).pack(anchor="w", padx=18, pady=4)
+        check_var = tk.BooleanVar(value=CONFIG.get("check_ai", True))
+        ttk.Checkbutton(win, text="Хянагч AI: зургийн хуудсуудыг Google Gemini руу илгээж шалгуулах", variable=check_var).pack(
+            anchor="w", padx=18, pady=4)
         tk.Label(win, text="Blender-ийн зам (олдохгүй бол blender.exe-ийн бүтэн зам)", fg="#c6e8f3",
                  bg="#0b2030").pack(anchor="w", padx=18, pady=(10, 5))
         blender_var = tk.StringVar(value=CONFIG.get("blender_path", ""))
@@ -6475,6 +6654,8 @@ Rules:
                 except Exception as e:
                     self.reply(f"Автоматаар асах тохиргоог хийж чадсангүй: {e}")
             CONFIG["confirm_file_send"] = fsend_var.get()
+            if check_var.get() != CONFIG.get("check_ai", True):
+                CONFIG["check_ai"] = CONFIG["check_ai_ok"] = check_var.get()
             CONFIG["blender_path"] = blender_var.get().strip().strip('"')
             save_config()
             top.destroy()
@@ -6653,7 +6834,7 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
         assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
-        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_code and jarvis_office and jarvis_tts
+        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_code and jarvis_office and jarvis_tts
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     HIDDEN = "--hidden" in sys.argv
