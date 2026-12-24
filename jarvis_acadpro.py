@@ -805,9 +805,9 @@ def _north(B, c):
     B.text("A-ANNO-SYMB", "Х", (x, y + r + B.h(3)), 3.5)
 
 
-def _table(B, x, y, title, cols, rows):
+def _table(B, x, y, title, cols, rows, row_mm=7):
     """Дээд зүүн булангаас (x, y) доош хүснэгт. Доод ирмэгийн y-г буцаана."""
-    rh = B.h(7)
+    rh = B.h(row_mm)
     widths = [B.h(w) for _, w in cols]
     total = sum(widths)
     B.text("A-ANNO-TABL", title, (x + total / 2, y + B.h(4)), 3.5)
@@ -1297,7 +1297,7 @@ def checks_text(res):
 # ---------- Урьдчилсан зураг (PNG, AutoCAD-гүйгээр) ----------
 _COLORS = {"A-WALL-HATCH": (110, 110, 110), "A-GRID": (190, 40, 40), "A-GRID-IDEN": (190, 40, 40), "A-DOOR": (200, 110, 0),
            "A-GLAZ": (0, 120, 200), "A-FURN": (130, 130, 130), "A-FLOR-SANT": (130, 130, 130), "A-ANNO-DIMS": (0, 130, 60),
-           "P-SANR": (130, 80, 20), "P-DOMW-COLD": (0, 70, 200), "P-DOMW-HOTW": (210, 30, 30)}
+           "I-WALL-WOOD": (176, 112, 48), "I-WALL-STON": (120, 128, 140), "P-SANR": (130, 80, 20), "P-DOMW-COLD": (0, 70, 200), "P-DOMW-HOTW": (210, 30, 30)}
 
 
 def _font(size):
