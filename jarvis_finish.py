@@ -44,6 +44,8 @@ AUTO = {
     "scandinavian": ["artstone", "slat", "bamboo", "plaster"], "warm_minimal": ["stone", "slat", "bamboo", "plaster"],
     "japandi": ["slat", "bamboo", "plaster"], "organic_modern": ["stone", "bamboo", "slat", "plaster"],
     "luxury_modern": ["marble", "slat", "wood", "plaster"], "modern_classic": ["marble", "wood", "plaster"],
+    "mongolian": ["wood", "slat", "plaster"], "japanese": ["slat", "bamboo", "plaster"], "hanok": ["wood", "stone", "plaster"],
+    "trend_2026": ["stone", "wood", "slat", "plaster"],
     "soft_loft": ["artstone", "wood", "slat", "plaster"], "tech_gaming": ["stone", "slat", "plaster"],
 }
 STONES = ("stone", "marble", "artstone")
