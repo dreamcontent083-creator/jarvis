@@ -22,6 +22,8 @@ MATS = {
                "name": "Гантиг хээтэй том хавтан 1200x2400, матт"},
     "plaster": {"code": "ХӨ-10", "layer": "I-WALL-PLAS", "short": "чимэглэлийн шавардлага",
                 "name": "Чимэглэлийн эрдэс шавардлага, элсэн өнгө"},
+    "panel": {"code": "ХӨ-11", "layer": "I-WALL-PANL", "short": "тавилгын хавтан",
+              "name": "Тавилгын хавтан (Egger, Hansol г.м.), загвар, код сонгоогүй"},
 }
 LAYERS = {
     "I-WALL-WOOD": (34, 13, "Continuous", "Ханын модон хавтан"),
@@ -31,6 +33,7 @@ LAYERS = {
     "I-WALL-SLAT": (32, 13, "Continuous", "Ханын модон рейк"),
     "I-WALL-MARB": (253, 13, "Continuous", "Ханын гантиг хээтэй хавтан"),
     "I-WALL-PLAS": (43, 9, "Continuous", "Ханын чимэглэлийн шавардлага"),
+    "I-WALL-PANL": (30, 13, "Continuous", "Ханын тавилгын хавтан"),
     "I-DECO": (14, 25, "Continuous", "Ханын зураг, толь, чимэглэл"),
 }
 CODES = {m["code"]: k for k, m in MATS.items()}
@@ -52,6 +55,7 @@ STONES = ("stone", "marble", "artstone")
 # (өрөөний төрөл, хэдэн өрөөнд); чулуунд эхний тохирсон нэг нь
 STONE_ROOMS = ("reception", "dining", "living", "game", "open", "corridor", "meeting", "manager", "other")
 PANEL_ROOMS = {"slat": (("meeting", 2), ("bedroom", 2), ("open", 1), ("dining", 1)), "bamboo": (("manager", 2), ("living", 1), ("dining", 1)),
+               "panel": (("meeting", 1), ("manager", 1), ("living", 1), ("bedroom", 1), ("dining", 1)),
                "wood": (("manager", 2), ("meeting", 2), ("bedroom", 2), ("living", 1))}
 PLASTER_ROOMS = ("reception", "corridor", "dining", "living", "manager", "meeting")
 
@@ -64,7 +68,8 @@ BAMBOO = ["хулс", "huls", "khuls", "bamboo", "бамбук", "bambuk"]
 SLAT = ["рейк", "reik", "slat", "рейх", "reih"]
 MARBLE = ["гантиг", "gantig", "marble", "мрамор", "mramor"]
 PLASTER = ["чимэглэлийн шавардлага", "chimegleliin shavardlaga", "декоратив", "dekorativ", "микроцемент", "mikrotsement", "travertin"]
-MAT_WORDS = {"wood": WOOD, "stone": STONE, "artstone": ARTSTONE, "bamboo": BAMBOO, "slat": SLAT, "marble": MARBLE, "plaster": PLASTER}
+PANEL_MAT = ["egger", "эггер", "hansol", "хансол", "cleaf", "тавилгын хавтан", "tavilgiin havtan", "tavilgyn havtan"]
+MAT_WORDS = {"panel": PANEL_MAT, "wood": WOOD, "stone": STONE, "artstone": ARTSTONE, "bamboo": BAMBOO, "slat": SLAT, "marble": MARBLE, "plaster": PLASTER}
 ALL_MATS = [w for words in MAT_WORDS.values() for w in words]
 DECOR = ["декор", "dekor", "decor", "чимэглэл!", "чимэглэлтэй", "чимэглэлийг", "chimeglel!", "chimegleltei", "chimegleliig", "картин", "kartin", "панно", "panno", "толь!", "toli!", "толийг",
          "toliig", "зураг өлг", "zurag ulg", "zurag olg", "зураг чимэг", "zurag chimeg", "хөвдөн", "huvdun"]
@@ -111,12 +116,14 @@ def parse(c, has):
     mats = [m for m, words in MAT_WORDS.items() if has(words)]
     if "artstone" in mats and "stone" in mats and not re.search(r"(чулуу|chuluu).*(чулуу|chuluu)", c):
         mats.remove("stone")                # "хиймэл чулуу" гэдгийн "чулуу"
+    if "panel" in mats and "wood" in mats:  # "egger modon havtan" гэдгийн "modon" нь хээ
+        mats.remove("wood")
     if has(OTHER) and not has(WALL):        # шал, тааз, хаалганы материал
         mats = []
         wall = False
     if mats and drop:
         out["remove"] = mats
-    elif act and mats and (wall or has(NICE) or decor or any(m in ("artstone", "bamboo", "slat") for m in mats)):
+    elif act and mats and (wall or has(NICE) or decor or any(m in ("artstone", "bamboo", "slat", "panel") for m in mats)):
         rooms = [k for k, words in ROOMS.items() if has(words)]
         out["add"] = [f"{m}:{r}" for m in mats for r in rooms] if rooms else mats
     elif act and not mats and wall and not drop and (has(NICE) or has(PANEL_WORDS) or has(["материал", "material"])):
@@ -157,6 +164,8 @@ def apply(plan, req, style="scandinavian"):
     for k in ("decor", "light"):
         if req[k] is not None:
             new[k] = req[k]
+    if "board" in (new.get("products") or {}) and not any(v.split(":")[0] == "panel" for v in acc):
+        new["products"] = {k: v for k, v in new["products"].items() if k != "board"}      # хавтангаа хасуулсан
     return new
 
 
@@ -463,7 +472,7 @@ def _cut(line_a, line_b, fixed, boxes, vertical):
     return [(a, b) for a, b in jarvis_plan._subtract(line_a, line_b, busy) if b - a > 1]
 
 
-def pattern(S, mat, L, ceil, boxes, sc):
+def pattern(S, mat, L, ceil, boxes, sc, dims=None):
     """Дэлгээс дээр хавтангийн бодит заадлыг зурна. boxes: хаалга, цонх, тавилга, бичгийн эзлэх хэсэг."""
     lay = MATS[mat]["layer"]
 
@@ -493,6 +502,16 @@ def pattern(S, mat, L, ceil, boxes, sc):
             if x > 1:
                 v(x, SKIRT, ceil)
             x += step
+        return
+    if mat == "panel" or (mat == "stone" and dims and dims[1] >= 1500):      # том хавтан: босоо заадас, хавтангийн өндрөөс дээш хэвтээ заадас
+        pw, ph = dims or (1035, 2800)
+        x = (L % pw) / 2 or pw
+        while x < L - 1:
+            if x > 60:
+                v(x, SKIRT, ceil)
+            x += pw
+        for z in range(SKIRT + ph, int(ceil), ph):
+            h(z, 0, L)
         return
     if mat == "slat":                                      # рейк: хосолсон босоо шугам
         step, x = (160 if sc <= 50 else 400), 0

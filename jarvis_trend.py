@@ -93,7 +93,8 @@ def named_style(text):
     """Хүсэлтэд нэрлэсэн хэв маяг, үгүй бол None."""
     import jarvis_arch as AR
     t = jarvis_plan._f(text or "")
-    return next((k for k, v in AR.STYLES.items() if any(jarvis_plan._f(w) in t for w in v[1])), None)
+    key = AR.detect_style(t)
+    return key if key != AR.DEFAULT_STYLE or any(jarvis_plan._f(w) in t for w in AR.STYLES[key][1]) else None
 
 
 def request(c, has):
@@ -103,7 +104,7 @@ def request(c, has):
         return None if sized or has(MAKE) else "pinterest"
     if sized or has(MAKE):
         return None                        # шинэ зураг: хэв маягийг detect_style таньж хэрэглэнэ
-    if has(CHANGE) and named_style(c) and (has(TREND_WORDS + TRAD_WORDS) or has(["загвар", "zagvar", "хэв маяг", "hev mayag", "стиль", "stil", "style"])):
+    if has(CHANGE) and not has(["нэм", "nem"]) and named_style(c) and (has(TREND_WORDS + TRAD_WORDS) or has(["загвар", "zagvar", "хэв маяг", "hev mayag", "стиль", "stil", "style"])):
         return "restyle"
     if has(TREND_WORDS) and has(DESIGN) or has(TRAD_WORDS) and has(DESIGN) and has(IDEA_WORDS + TREND_WORDS + ["ямар", "yamar", "харуул", "haruul"]):
         return "live" if has(LIVE_WORDS) else "ideas"
