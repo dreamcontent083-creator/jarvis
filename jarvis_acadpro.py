@@ -1293,7 +1293,8 @@ def checks_text(res):
 
 # ---------- Урьдчилсан зураг (PNG, AutoCAD-гүйгээр) ----------
 _COLORS = {"A-WALL-HATCH": (110, 110, 110), "A-GRID": (190, 40, 40), "A-GRID-IDEN": (190, 40, 40), "A-DOOR": (200, 110, 0),
-           "A-GLAZ": (0, 120, 200), "A-FURN": (130, 130, 130), "A-FLOR-SANT": (130, 130, 130), "A-ANNO-DIMS": (0, 130, 60)}
+           "A-GLAZ": (0, 120, 200), "A-FURN": (130, 130, 130), "A-FLOR-SANT": (130, 130, 130), "A-ANNO-DIMS": (0, 130, 60),
+           "P-SANR": (130, 80, 20), "P-DOMW-COLD": (0, 70, 200), "P-DOMW-HOTW": (210, 30, 30)}
 
 
 def _font(size):

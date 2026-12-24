@@ -169,9 +169,12 @@ def _item(D, name, a, b, face, w, ceil):
                 ln((a + L / 2, 80), (a + L / 2, top))
                 ln((a, 80), (b, 80))
             else:
-                for k in range(1, 5 if name == "_shelf" else 9):
-                    z = top * k / (5 if name == "_shelf" else 9)
-                    ln((a, z), (b, z))
+                for z in (100, 800, 1200, 1600) if name == "_shelf" else [top * k / 9 for k in range(1, 9)]:
+                    ln((a, z), (b, z))      # шүүгээ: дэталь зурагтай (jarvis_detail) ижил түвшин
+                if name == "_shelf":
+                    n = max(1, round(L / 600))
+                    for k in range(1, n):
+                        ln((a + L * k / n, 100), (a + L * k / n, top))
     elif name == "_fridge":
         pl(a, 0, b, 1850)
         if face:
@@ -233,8 +236,12 @@ def _item(D, name, a, b, face, w, ceil):
         if face:
             pl(a + L * 0.15, 800, b - L * 0.15, 1500)
     elif name == "_front_desk" and face:
-        pl(a, 0, b, 1100)
-        ln((a, 1050), (b, 1050))
+        low = a + 920 if L >= 1600 else a      # тэргэнцэртэй зочны намхан хэсэг, дэталь зурагтай ижил
+        pl(low, 0, b, 1100)
+        ln((low, 1062), (b, 1062))
+        if low > a:
+            pl(a, 0, low, 860)
+            ln((a, 822), (low, 822))
     elif name in ("_boss_set", "_desk") and face:
         pl(a, 710, b, 750)
         pl(a + 40, 0, a + 80, 710)
