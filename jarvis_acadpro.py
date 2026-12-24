@@ -1041,6 +1041,9 @@ def build(plan, project="Орон сууцны байшин", sc=None, author="J
     res = {"model": model, "sheets": sheets, "sc": s, "types": types, "checks": chk}
     if elevations:      # өрөө бүрийн ханын дэлгээс (хэрэглэгч хүссэн үед)
         import jarvis_elev
+        import jarvis_interior
+        if plan.get("light"):
+            jarvis_interior.home_sheets(res, plan, s, project, author)
         jarvis_elev.append(res, plan, project=project, author=author)
     return res
 
@@ -1297,7 +1300,8 @@ def checks_text(res):
 # ---------- Урьдчилсан зураг (PNG, AutoCAD-гүйгээр) ----------
 _COLORS = {"A-WALL-HATCH": (110, 110, 110), "A-GRID": (190, 40, 40), "A-GRID-IDEN": (190, 40, 40), "A-DOOR": (200, 110, 0),
            "A-GLAZ": (0, 120, 200), "A-FURN": (130, 130, 130), "A-FLOR-SANT": (130, 130, 130), "A-ANNO-DIMS": (0, 130, 60),
-           "I-WALL-WOOD": (176, 112, 48), "I-WALL-STON": (120, 128, 140), "P-SANR": (130, 80, 20), "P-DOMW-COLD": (0, 70, 200), "P-DOMW-HOTW": (210, 30, 30)}
+           "I-WALL-WOOD": (176, 112, 48), "I-WALL-STON": (120, 128, 140), "I-WALL-ARTS": (150, 125, 100), "I-WALL-BAMB": (150, 150, 60), "I-WALL-SLAT": (165, 95, 40),
+           "I-WALL-MARB": (140, 140, 155), "I-WALL-PLAS": (205, 180, 140), "I-DECO": (150, 40, 70), "I-LITE-ACNT": (230, 130, 0), "I-LITE-COVE": (240, 175, 40), "P-SANR": (130, 80, 20), "P-DOMW-COLD": (0, 70, 200), "P-DOMW-HOTW": (210, 30, 30)}
 
 
 def _font(size):
@@ -1336,7 +1340,7 @@ def preview(res, path, px=4):
                 if o[0] == "pline" and len(o) > 4 and o[4]:
                     pts = [T(p) for p in o[2]]
                     if o[4][1] == "SOLID":
-                        d.polygon(pts, fill=(0, 0, 0))
+                        d.polygon(pts, fill=_COLORS.get(o[4][0], (0, 0, 0)))
                         continue
                     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
                     x0, x1, y0, y1 = int(min(xs)), int(max(xs)) + 1, int(min(ys)), int(max(ys)) + 1

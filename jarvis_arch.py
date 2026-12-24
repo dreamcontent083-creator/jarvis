@@ -85,7 +85,11 @@ ARCH_PROMPT = (
     "and bedrooms to the south/SE/SW, service rooms north), compact form, entrance vestibule (тамбур) against cold, "
     "zoning (day/night, wet rooms stacked and grouped), circulation efficiency, daylight (window ≈1/8-1/6 of floor), "
     "ventilation, thermal envelope, accessibility, fire escape, structure and cost. Give concrete numbers, reasons and "
-    "trade-offs, and a clear recommendation. " + STYLE_PROMPT + " Mongolian norms you may name ONLY by these verified codes: "
+    "trade-offs, and a clear recommendation. " + STYLE_PROMPT + " LIGHTING: plan light in four dimmable layers: general, cove (indirect), accent, decorative. Graze textured walls (stone, slats) "
+    "from within 30 cm; wash smooth walls from 75-90 cm; aim art spots about 30 degrees from vertical and make art about 3x brighter "
+    "than the room; 2700-3000K and CRI 90+ for guest, dining and home areas, 4000K UGR<19 for desks (500 lx, EN 12464-1); propose scenes "
+    "(work, welcome, presentation, evening, night). Do not cover every wall: one feature wall per room, calm plaster on the rest; "
+    "combustible panels off escape routes. Mongolian norms you may name ONLY by these verified codes: "
     + "; ".join(f"{c} ({t})" for c, t, _ in KNOWN_NORMS) +
     ". You have not read their full text: never invent clause numbers or exact values; say the value is common "
     "practice and should be checked at legalinfo.mn. Never claim to be a licensed architect; final drawings need a "

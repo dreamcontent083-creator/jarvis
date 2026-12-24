@@ -18,6 +18,7 @@ import jarvis_cafe as JC
 import jarvis_elev as EL
 import jarvis_finish as FN
 import jarvis_interior as JI
+import jarvis_light as LT
 import jarvis_mep as MEP
 import jarvis_plan
 
@@ -86,8 +87,11 @@ def wishes(command, has, changes=(), edit=False):
 
     def finish_in(c):
         req = FN.parse(re.sub(r"\d+\s*[*xх×]\s*\d+", " ", c), lambda ws: has(c, ws))
-        if not req or not (has(c, FN.WOOD + FN.STONE) or edit):
+        if not req:
             return
+        for k in ("decor", "light"):
+            if req[k] is not None:
+                out[k] = req[k]
         out["finish"] = [f for f in out["finish"] if f.split(":")[0] not in req["remove"]] + [f for f in req["add"] if f not in out["finish"]]
 
     c = (command or "").lower()
@@ -176,9 +180,13 @@ def asked_rows(plan, res, want):
         drawn = any(o[1] == layer for sh in res["sheets"] if sh.get("elev") for o in sh["ops"])
         listed = any(code in t for sh in res["sheets"] if not sh.get("elev") for t in _texts(sh))
         if room and drawn:
-            drawn = any(t.get("mat") == mat and t["kind"] == room for t in EL.collect(plan, JI.furniture))
+            drawn = any(t.get("mat") == mat and t["zone"] == room for t in EL.collect(plan, LT.furniture_fn(plan)))
         detail = "дэлгээс, материалын жагсаалтад орсон" if drawn and listed else "зурагт ороогүй" if not drawn else "зурсан ч материалын жагсаалтад алга"
         add(drawn and listed, f"Хүссэн өнгөлгөө: {m['short']}{where}", detail)
+    for k, name, layers in (("decor", "Хүссэн ханын чимэглэл", ("I-DECO",)), ("light", "Хүссэн онцлох гэрэлтүүлэг", (LT.ACC, LT.COVE))):
+        if want.get(k):
+            n = sum(1 for sh in res["sheets"] for o in sh.get("ops", ()) if o[1] in layers)
+            add(n > 0, name, "зурагдсан" if n else "зурагт ороогүй")
     return out
 
 
@@ -222,7 +230,7 @@ def sheet_rows(plan, res):
         add(not lost, "Зургийн жагсаалт хуудсуудтай таарсан", "зөв", "жагсаалтад алга: " + ", ".join(lost[:4]), warn=True)
     if any(s.get("elev") for s in sheets):
         got = {int(m.group(1)) for s in sheets if s.get("elev") for t in _texts(s) if (m := re.fullmatch(r"Дэлгээс (\d+)", t))}
-        want = {t["n"] for t in EL.collect(plan, JI.furniture if interior else None)}
+        want = {t["n"] for t in EL.collect(plan, LT.furniture_fn(plan))}
         lack = sorted(want - got)
         add(not lack, "Өрөө бүрийн хана дэлгээстэй", f"{len(want)} хана", "алга: дэлгээс " + ", ".join(f"{n:02d}" for n in lack[:8]))
     return out
@@ -251,7 +259,7 @@ def item_rows(plan):
     out.append(("fail" if bad else "pass", "Чадлын жагсаалт планд байгаа төхөөрөмжтэй таарсан", "; ".join(bad[:3]) or "зөрүүгүй"))
     # Планд ханын дагуу байрласан тавилга бүр дэлгээс дээр дүрстэй юу
     blank, ceil = set(), EL.ceiling_z(plan)
-    for t in EL.collect(plan, JI.furniture):
+    for t in EL.collect(plan, LT.furniture_fn(plan)):
         for name, a, b, face in [i for i in t["wall"]["items"] if i[3]]:      # нүүрээрээ харагдах нь
             D = EL._Elev(50)
             EL._item(D, name, a, b, face, t["wall"], ceil)
@@ -352,8 +360,11 @@ def facts(plan, res):
     for i, lv in enumerate(plan["levels"]):
         rows.append(f"- floor {i + 1} rooms: " + ", ".join(f"{r['name']} {r['w']:g}x{r['d']:g}" for r in lv["rooms"]))
     if plan.get("accent"):
-        mats = sorted({FN.MATS[t["mat"]]["short"] for t in EL.collect(plan, JI.furniture) if t.get("mat") in FN.MATS})
+        mats = sorted({FN.MATS[t["mat"]]["short"] for t in EL.collect(plan, LT.furniture_fn(plan)) if t.get("mat") in FN.MATS})
         rows.append("- feature wall materials drawn: " + (", ".join(mats) or "none"))
+    for k, name in (("decor", "wall art and decor"), ("light", "layered accent lighting")):
+        if plan.get(k):
+            rows.append(f"- {name}: drawn")
     rows.append("- sheets: " + ", ".join(title(s) for s in res["sheets"]))
     if plan.get("notes"):
         rows.append("- the drawing program itself said it could not show: " + "; ".join(plan["notes"]))

@@ -9,6 +9,7 @@ import math
 
 import jarvis_acadpro as PR
 import jarvis_elev as EL
+import jarvis_light as LT
 
 LAYERS = {
     "P-SANR": (30, 60, "Continuous", "Бохирын хоолой К1"),
@@ -536,6 +537,7 @@ def water_sheets(plan, floors, x0):
 # ---------- Чадлын жагсаалт ----------
 WATT = {   # нэр: (Вт, эх сурвалж)
     "desk": ("Ажлын байр (компьютер, дэлгэц)", 300), "panel": ("LED хавтан 600x600", 36), "spot": ("Цэгэн LED гэрэл", 10),
+    **{"lt_" + k: (v[0], v[1]) for k, v in LT.FIX.items() if k != "ГЛ"},
     "printer": ("Лазер принтер, олшруулагч", 800), "tv": ("Дэлгэц/проектор (хурлын өрөө)", 150), "kettle": ("Ус буцалгагч", 2000),
     "coffee": ("Кофе чанагч", 1200), "micro": ("Богино долгионы зуух", 1300), "fridge": ("Хөргөгч", 150),
     "rack": ("Серверийн тавиур, сүлжээ", 1500), "boiler": ("Ус халаагуур (төвийн халуун усгүй бол)", 2000),
@@ -568,7 +570,9 @@ def loads(plan, floors, panels):
             if kind != "meeting":
                 add("desk", num, pts)
             w, d = (rect[2] - rect[0]) / 1000, (rect[3] - rect[1]) / 1000
-            if kind in ("wc", "server"):
+            if plan.get("light"):
+                pass                       # доор: jarvis_light-ийн яг тоо
+            elif kind in ("wc", "server"):
                 add("spot", num)
             else:
                 add("panel", num, panels(w, d, kind))
@@ -590,6 +594,13 @@ def loads(plan, floors, panels):
                 add("rack", num, max(1, inside.count("_rack")))
             if kind == "wc" and "boiler" not in n:
                 add("boiler", num)
+    if plan.get("light"):
+        for room in LT.design(plan):
+            for k, q in LT.counts([room]).items():
+                add("panel" if k == "ГЛ" else "lt_" + k, room["num"], q)
+        for k in LT.LINEAR:                # метрээр
+            if "lt_" + k in n:
+                n["lt_" + k][0] = math.ceil(n["lt_" + k][0] - 1e-6)
     if food:
         n.update(_food().loads(floors))
     return [(k, ", ".join(n[k][1]), n[k][0]) for k in WATT if k in n]
@@ -616,7 +627,7 @@ def groups(rows):
         else:
             for i in range(n):
                 out.append((name + (f" {i + 1}/{n}" if n > 1 else ""), w / n))
-    split("Гэрэлтүүлэг", ("panel", "spot"))
+    split("Гэрэлтүүлэг", ("panel", "spot") + tuple(k for k in WATT if k.startswith("lt_")))
     split("Ажлын байр", ("desk",))
     split("Ханын залгуур", ("outlet",))
     for k in ("printer", "tv", "kettle", "coffee", "micro", "fridge", "rack", "boiler") + tuple(k for k in by if k.startswith("eq_")):
@@ -649,15 +660,16 @@ def power_sheets(plan, floors, panels, x0):
     if food:
         notes[:2] = ["Чадал нь ердийн загварын жишиг утга (KitchenAll, IPEC). Гэрлийн чадал, Кс нь таамаг.",
                      "Худалдаж авах загварын паспортын чадлаар солино. 3ф: гурван фаз, 400 В."]
-    for i, s in enumerate(notes):
-        D.text("A-ANNO-TABL", s, (x0 + 400, y - D.h(6 + 5 * i)), 2.2, "l")
     gr = [(f"Гр. {i + 1}", s, f"{w / 1000:.2f}", f"{a:.1f}") for i, (s, w, a) in enumerate(groups(rows))]
     cols = [("Групп", 14), ("Хэрэглэгч", 60), ("кВт", 13), ("А, 230В", 15)]
     if len(gr) > 20:                                  # олон бүлэг: хоёр баганад
         cols[3] = ("А", 11)
         half = math.ceil(len(gr) / 2)
-        PR._table(D, x0 + 18400, top, "Групп шугамын санал", cols, gr[:half])
+        nx, y2 = x0 + 18400, PR._table(D, x0 + 18400, top, "Групп шугамын санал", cols, gr[:half])
         PR._table(D, x0 + 28500, top, "Үргэлжлэл", cols, gr[half:])
     else:
-        PR._table(D, x0 + 19600, top, "Групп шугамын санал", cols, gr)
+        nx, y2 = x0 + 19600, PR._table(D, x0 + 19600, top, "Групп шугамын санал", cols, gr)
+    at = (x0 + 400, y) if y - D.h(28) > 0 else (nx, y2)       # урт жагсаалт: тайлбар баруун талд
+    for i, s in enumerate(notes):
+        D.text("A-ANNO-TABL", s, (at[0], at[1] - D.h(6 + 5 * i)), 2.2, "l")
     return [("Чадлын жагсаалт", D, (x0 + vw * sc / 2, vh * sc / 2), sc)]
