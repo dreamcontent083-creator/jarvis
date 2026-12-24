@@ -49,7 +49,7 @@ def request(text):
         return None
     if re.search(r"\b([2-9]|\d\d+)\s*(?:-?н\s*)?(?:давхар|davhar)", t) and re.search(r"орон сууц|oron suuts|апартмент|apartment|condo|байр\b|\bbair\b", t):
         return None
-    office = re.search(r"(?:оффис|офис|offis|office|ofis)(?!-?\s?(?:ийн|ын|iin|iyn))", t)
+    office = re.search(r"(?:оффис|офис|offis|office|offic(?!e)|ofic|ofis)(?!-?\s?(?:ийн|ын|iin|iyn))", t)
     first = min((m.start() for w in WORDS for m in [re.search(r"(?<![a-zа-яёөү])" + re.escape(w), t)] if m), default=10 ** 6)
     first = min(first, COFFEE_RE.search(t).start() if COFFEE_RE.search(t) else 10 ** 6)
     return None if office and office.start() < first else kind

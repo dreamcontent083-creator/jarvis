@@ -82,7 +82,7 @@ TREND_WORDS = ["чиг хандлаг", "chig handlag", "chig khandlag", "тре
 TRAD_WORDS = ["уламжлал", "ulamjlal", "ulamjilal", "traditional", "tradional", "tradition"]
 IDEA_WORDS = ["санаа", "sanaa", "idea"]
 DESIGN = ["загвар", "zagvar", "дизайн", "dizain", "design", "интерьер", "interier", "interior", "план", "plan", "өрөө", "uruu", "oroo", "байшин",
-          "baishin", "оффис", "ofis", "offis", "office", "кофе", "kofe", "coffee", "кафе", "kafe", "cafe", "ресторан", "restoran", "restaurant",
+          "baishin", "оффис", "офис", "ofis", "offis", "offic", "ofic", "кофе", "kofe", "coffee", "кафе", "kafe", "cafe", "ресторан", "restoran", "restaurant",
           "архитектур", "arhitektur", "architect", "гал тогоо", "gal togoo", "унтлаг", "untlag", "хана", "hana", "тавилга", "tavilga", "орон сууц", "oron suuts"]
 LIVE_WORDS = ["интернэт", "internet", "хай!", "hai!", "хайгаад", "haigaad", "хайж", "haij", "шинэ", "shine", "хамгийн сүүлийн", "hamgiin suuliin", "одоо", "odoo", "google"]
 MAKE = ["зур!", "zur!", "зураад", "zuraad", "зуруул", "zuruul", "зураарай", "zuraarai", "зурж", "zurj", "draw"]
@@ -113,7 +113,7 @@ def request(c, has):
 
 def topic(c, has):
     """Ямар барилгын тухай: 'office' | 'food' | 'home'."""
-    if has(["оффис", "ofis", "offis", "office"]):
+    if has(["оффис", "офис", "ofis", "offis", "offic", "ofic"]):
         return "office"
     if has(["кофе", "kofe", "coffee", "кафе", "kafe", "cafe", "ресторан", "restoran", "restaurant"]):
         return "food"
@@ -122,7 +122,7 @@ def topic(c, has):
 
 QUERY = [   # монгол үг -> англи хайлтын үг
     (["кофе", "kofe", "coffee", "кафе", "kafe", "cafe"], "coffee shop"), (["ресторан", "restoran", "restaurant"], "restaurant"),
-    (["оффис", "ofis", "offis", "office"], "office"), (["гал тогоо", "gal togoo", "kitchen"], "kitchen"), (["унтлаг", "untlag", "bedroom"], "bedroom"),
+    (["оффис", "офис", "ofis", "offis", "offic", "ofic"], "office"), (["гал тогоо", "gal togoo", "kitchen"], "kitchen"), (["унтлаг", "untlag", "bedroom"], "bedroom"),
     (["угаалга", "ugaalg", "ариун цэвр", "bathroom"], "bathroom"), (["зочны", "zochn", "living"], "living room"), (["хүүхд", "huuhd"], "kids room"),
     (["орон сууц", "oron suuts", "apartment"], "apartment"), (["байшин", "baishin", "house"], "house"),
 ]

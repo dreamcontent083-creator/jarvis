@@ -23,7 +23,7 @@ LAYOUT_WORDS = ["layout", "лэйаут", "leiaut", "ресторан", "restora
                 "tavilga", "байрлал", "bairlal", "суши", "sushi"]
 SAVE_WORDS = ["хадгал", "hadgal", "save"]
 STUDIO_WORDS = ["studio", "студио", "студи"]
-PLAN_WORDS = ["план", "plan", "байшин", "baishin", "оффис", "offis", "ofis", "office", "орон сууц", "oron suuts"]
+PLAN_WORDS = ["план", "plan", "байшин", "baishin", "оффис", "офис", "offis", "ofis", "offic", "ofic", "орон сууц", "oron suuts"]
 
 
 class DreamError(Exception):
