@@ -115,6 +115,10 @@ def normalize(plan):
     for k in ("decor", "light"):               # ханын чимэглэл, давхаргат гэрэлтүүлэг
         if isinstance(plan.get(k), bool):
             p[k] = plan[k]
+    if isinstance(plan.get("products"), dict):  # хэрэглэгчийн сонгосон бодит бараа (jarvis_catalog)
+        import jarvis_catalog
+        if jarvis_catalog.clean(plan["products"]):
+            p["products"] = jarvis_catalog.clean(plan["products"])
     levels = list(plan.get("levels") or [])
     out = []
     for i in range(p["floors"]):

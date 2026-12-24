@@ -7,6 +7,7 @@ import re
 from datetime import date
 
 import jarvis_acadpro as PR
+import jarvis_catalog as CT
 import jarvis_finish as FN
 import jarvis_light as LT
 import jarvis_plan
@@ -278,7 +279,7 @@ def _item(D, name, a, b, face, w, ceil):
         pl(b - 80, 0, b - 40, 710)
 
 
-def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()):
+def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=(), dims=None):
     """Нэг ханын дэлгээс: (x, y) = шалны зүүн доод цэг. mat: онцлох ханын материал, art: чимэглэл (jarvis_finish),
     lamps: хананд тусах гэрэл (jarvis_light.on_wall)."""
     S = D.sub(x, y)
@@ -338,7 +339,7 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
         LT.draw_on_wall(S, lamps, ceil)
     if mat:
         solid += [(u - 70, z - 70, u + 70, z + 70) for u, z, _ in dev] + [(h(0.7), ceil - h(4.4), h(2.3 + 1.5 * len(tag)), ceil - h(0.8))]
-        FN.pattern(S, mat, L, ceil, solid, D.sc)
+        FN.pattern(S, mat, L, ceil, solid, D.sc, dims)
     S.text(T_, tag, (h(1.5), ceil - h(2.6)), 2.0, "l")
     S.text(T_, title[0], (0, ceil + h(7.5)), 3.0, "l")
     S.text(T_, title[1], (0, ceil + h(3)), 2.2, "l")
@@ -476,7 +477,8 @@ def sheets(plan, furniture_fn=None, finish=None, x0=0.0):
             floor = (vh - ABOVE - i * pitch) * sc - ceil
             for u, t in row:
                 draw_wall(D, t["wall"], t["dev"], (f"Дэлгээс {t['n']:02d}", f"{t['room']} ({SIDE_MN[t['side']]})"), t["tag"], t["wet"],
-                          ceil, x0 + (u + LEFT) * sc, floor, t.get("mat"), t.get("art", ()), LT.on_wall(plan, t, ceil))
+                          ceil, x0 + (u + LEFT) * sc, floor, t.get("mat"), t.get("art", ()), LT.on_wall(plan, t, ceil),
+                          CT.dims(plan, {"panel": "board", "stone": "stone"}.get(t.get("mat"), "")))
         shown = [t for row in rows for _, t in row]
         _key_plan(D, x0 + 4 * sc, (STRIP - 6) * sc, plan, shown)
         _legend(D, x0 + 128 * sc, (STRIP - 9) * sc, finish or "Будаг, цайвар өнгө", plan, shown, ceil)
@@ -526,7 +528,7 @@ def _legend(D, x, y, finish, plan, shown, ceil):
     for t in shown:
         for k, v in quantities(t["wall"], t["wet"], ceil, t.get("mat")).items():
             total[k] = total.get(k, 0) + v
-    names = finish_names(finish)
+    names = finish_names(finish, plan=plan)
     rows = [(k, names[k], f"{total[k]:.1f} " + ("м" if k == "ПЛ-1" else "м²")) for k in names if k in total]
     b = PR._table(D, x, y, "Ханын өнгөлгөө, энэ хуудсанд", [("Тэмдэг", 16), ("Материал", 112), ("Хэмжээ", 22)], rows,
                   row_mm=min(7, (STRIP - 10) / (len(rows) + 1)))     # олон мөртэй бол зурвасандаа багтаана
@@ -539,9 +541,14 @@ def _legend(D, x, y, finish, plan, shown, ceil):
     return b
 
 
-def finish_names(finish, walls=()):
-    return {**{"ХӨ-1": finish or "Будаг, цайвар өнгө", "ХӨ-2": f"Керамик хавтан h={TILE_Z} мм, дээш нь чийгэнд тэсвэртэй будаг",
+def finish_names(finish, walls=(), plan=None):
+    """{код: нэр}. Хэрэглэгч бодит бараа сонгосон бол (plan["products"]) ерөнхий нэрийн оронд тэр нь."""
+    real = CT.labels(plan or {})
+    if "ХӨ-2" in real:
+        real["ХӨ-2"] = f"{real['ХӨ-2']}, h={TILE_Z} мм"
+    out = {**{"ХӨ-1": finish or "Будаг, цайвар өнгө", "ХӨ-2": f"Керамик хавтан h={TILE_Z} мм, дээш нь чийгэнд тэсвэртэй будаг",
             "ХӨ-3": "Шилэн хаалт, 10 мм хатууруулсан шил"}, **FN.names(walls), "ПЛ-1": "Плинтус h=80 мм"}
+    return {k: real.get(k, v) for k, v in out.items()}
 
 
 def wall_totals(plan, furniture_fn=None):

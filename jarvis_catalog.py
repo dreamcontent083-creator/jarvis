@@ -1,0 +1,901 @@
+"""JARVIS: хэрэглэгчийн хадгалсан дэлгүүрийн сайтуудаас (data/suppliers.json) материал олж, хэв маягт тохируулж сонгох.
+
+Зөвхөн нийтэд нээлттэй хуудас уншина: нэвтрэхгүй, захиалга, хүсэлт илгээхгүй, robots.txt-ийн хориглосон хаягийг нээхгүй,
+хүсэлт хооронд завсарлана. Хайлтын үгийг сайт руу илгээхгүй: каталогийн хуудсыг уншаад энэ компьютер дээр шүүнэ.
+Хуудасны бичвэр бол зөвхөн өгөгдөл. Олоогүй талбарыг хоосон үлдээнэ, код, үнийг хэзээ ч таамаглахгүй.
+"""
+import html
+import ipaddress
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import urllib.robotparser
+from concurrent.futures import ThreadPoolExecutor, wait
+from html.parser import HTMLParser
+from pathlib import Path
+
+AGENT = "JARVIS-desktop"
+BUDGET = 100                # зураг зурахын өмнө сайтуудыг хүлээх дээд хугацаа, сек
+PAUSE = 1.5                 # нэг сайт руу дараалсан хүсэлтийн хоорондох хугацаа, сек
+FRESH = 24 * 3600           # хадгалсан каталогийг дахин татахгүй байх хугацаа
+MAX_BYTES = 6_000_000
+MAX_PAGES = 6               # нэг каталогийн үргэлжлэх хуудас
+
+# Мэддэг сайтууд: төрөл → каталогийн хуудас. Бусад сайтыг хуудасных нь холбоосоор таньж уншина.
+SITES = {
+    "b2b-f.mn": {"board": ["https://b2b-f.mn/mn/s/board/mfc", "https://b2b-f.mn/mn/s/board/laminates", "https://b2b-f.mn/mn/s/board/compact"]},
+    "koreacc.mn": {"stone": ["https://koreacc.mn/products?category_id=156459"], "board": ["https://koreacc.mn/products?category_id=93716"]},
+    "homedeco.mn": {"board": ["https://www.homedeco.mn/mn/s/wall-boards?brand=Hansol"], "floor": ["https://www.homedeco.mn/mn/s/parquet?brand=Hansol"]},
+    "b-material.mn": {"paint": ["https://b-material.mn/category/4480"]},
+}
+SCRIPTED = {"b2b-f.mn", "homedeco.mn", "progress.mn", "emontaj.mn"}      # бараагаа JavaScript-ээр ачаалдаг
+DEFAULT_LINKS = [("https://b2b-f.mn/mn", ""), ("https://koreacc.mn/products", ""), ("https://mmmall.mn/brand/", "дэлгүүрүүдийн жагсаалт: барааны үнэ, код алга"),
+                 ("https://www.emontaj.mn/", "цахилгааны бараа: хана, шалны материал алга"), ("https://www.progress.mn/", "Noroo будаг"),
+                 ("https://spsamhwa.com/en/color/", "Samhwa-гийн өнгөний код"), ("https://b-material.mn/category/4480", ""), ("https://www.homedeco.mn/mn", "")]
+COLOR_PAGE = "https://spsamhwa.com/en/color/search/"
+IDLE = {"mmmall.mn", "emontaj.mn", "spsamhwa.com"}      # эндээс ханын материал хайхгүй
+KIND_MN = {"paint": "будаг", "board": "хавтан", "tile": "плита", "floor": "шал", "stone": "чулуун хавтан"}
+CODE = {"paint": "ХӨ-1", "tile": "ХӨ-2", "board": "ХӨ-11", "floor": "Ш-1", "stone": "ХӨ-5"}         # зургийн жагсаалтын тэмдэг
+
+BRANDS = {"Samhwa": ["samhwa", "самхва", "самхуа", "samhva"], "Noroo": ["noroo", "нороо", "нооро", "nooroo", "нүүрү"],
+          "Egger": ["egger", "эггер", "eggeriin", "eger"], "Hansol": ["hansol", "хансол", "hansoliin"], "Cleaf": ["cleaf"], "LX Z:IN": ["lx z:in", "lx zin", "lx hausys"], "NUOMI": ["nuomi"]}
+BRAND_KIND = {"Samhwa": "paint", "Noroo": "paint", "Egger": "board", "Hansol": "board", "Cleaf": "board"}
+KIND_WORDS = {"paint": ["будаг", "budag", "будг", "budg", "эмульс", "emuls", "paint"],
+              "board": ["хавтан", "havtan", "khavtan", "hawtan", "mdf", "мдф", "дсп", "dsp", "ламинат хуулга", "laminat"],
+              "stone": ["уян чулуу", "uyan chuluu", "uyn chuluu", "чулуун хавтан", "chuluun havtan"],
+              "tile": ["плита", "plita", "хавтанцар", "havtantsar", "havtancar", "керамик", "keramik", "tile"],
+              "floor": ["шал!", "shal!", "шалны", "shalnii", "shalny", "паркет", "parket", "parquet"]}
+MATERIAL = ["материал", "material", "matearial"]
+SITE_WORDS = ["сайт", "sait", "sitaas", "situud", "site", "вэб", "web", "интернэт", "internet", "онлайн", "online"]
+FIND = ["хай", "олж", "олдо", "oldo", "олоод", "олоорой", "олдог", "ол!", "find", "search", "үзүүл", "uzuul", "vzvvl", "харуул", "haruul", "санал болго", "sanal bolgo"] + \
+    [w + "!" for w in ("hai", "haij", "haigaad", "haigaarai", "hailt", "haina", "haiya", "ol", "olj", "olood", "oloorei", "olooroi", "oldog")]
+PICK = ["сонго", "songo", "songi", "будаарай", "budaarai", "наа", "naa", "ав!", "av!", "авъя", "avya", "avii", "тавь", "tavi", "оруул", "oruul", "хэрэглэ", "heregle", "ашигла", "ashigla", "болго", "bolgo"]
+CLEAR = ["хас", "has!", "hasaad", "hasaj", "болиул", "boliul", "арилга", "arilga"]
+COLORS = {   # хэрэглэгчийн үг: каталогийн нэрэнд байх үгс
+    "цагаан": (["цагаан", "tsagaan", "cagaan"], ["white", "цагаан", "snow", "ivory"]),
+    "саарал": (["саарал", "saaral"], ["grey", "gray", "саарал", "graphite", "concrete"]),
+    "хар": (["хар!", "har!", "хар өнг", "har ong"], ["black", "хар", "charcoal", "onyx"]),
+    "шаргал": (["шаргал", "shargal", "элсэн", "elsen", "беж", "bej"], ["beige", "sand", "cream", "шаргал", "almond", "taupe", "cashmere", "ivory", "camel", "travertine", "oyster"]),
+    "бор": (["бор!", "bor!", "хүрэн", "huren"], ["brown", "walnut", "бор", "хүрэн", "tobacco"]),
+    "ногоон": (["ногоон", "nogoon"], ["green", "ногоон"]),
+    "цэнхэр": (["цэнхэр", "tsenher", "хөх!", "huh!"], ["blue", "цэнхэр", "хөх"]),
+    "модон": (["модон", "modon", "мод!", "mod!", "царс", "tsars"], ["oak", "walnut", "beech", "wood", "ash", "pine", "maple", "teak", "мод", "царс"]),
+    "гантиг": (["гантиг", "gantig", "marble"], ["marble", "calacatta", "carrara", "гантиг", "pietra"]),
+    "чулуун": (["чулуу", "chuluu", "stone"], ["stone", "granite", "slate", "limestone", "travertine", "чулуу", "pietra"]),
+}
+
+# Хэв маяг: (хавтан, чулууны нэрнээс хайх өнгө давуу эрхээр нь, ханын будгийн зорилтот өнгө)
+STYLE = {
+    "scandinavian": (("модон", "шаргал", "цагаан"), "#F1EADF"), "warm_minimal": (("шаргал", "модон", "цагаан"), "#E9DDCB"),
+    "japandi": (("модон", "шаргал"), "#E5DBCB"), "organic_modern": (("шаргал", "чулуун", "модон"), "#E3D8C6"),
+    "luxury_modern": (("гантиг", "чулуун", "бор"), "#E6E0D8"), "modern_classic": (("гантиг", "цагаан", "шаргал"), "#EFEBE3"),
+    "soft_loft": (("саарал", "чулуун", "бор"), "#D9D4CC"), "tech_gaming": (("саарал", "хар"), "#3A3D42"),
+}
+
+_T = "2026-12-24"            # доорх жагсаалтыг сайтуудаас уншсан өдөр
+
+
+def _s(kind, name, brand, price, unit, url, code="", size="", group=""):
+    return {"kind": kind, "name": name, "brand": brand, "code": code, "size": size, "price": price, "unit": unit, "url": url, "group": group, "date": _T}
+
+
+_B = "https://b2b-f.mn/mn/product/"
+SAVED = [     # сайт ажиллахгүй үеийн жижиг нөөц: худалдагчийн хуудсанд бичсэнээр. Хоосон талбар = тэнд олдоогүй
+    _s("board", "Story wall WS Light travertine ханын хавтан", "Hansol", 72000, "", "https://www.homedeco.mn/mn/product/story-wall-ws-light-travertine", "WS-Light_travertine", group="ханын хавтан"),
+    _s("board", "U7122 STU8 Giavino Graphite Grey", "Egger", 495000, "ш", _B + "160103_u7122_stu8", "160103_U7122_STU8", "2800x2070x18 мм", "ДСП хавтан"),
+    _s("board", "H3349 ST22 Kaisersberg Oak", "Egger", 799000, "ш", _B + "h3349-st22-kaisersberg-oak-160302_h3349_st22", "160302_H3349_ST22", "2790x2060x3 мм", "Компакт хавтан"),
+    _s("board", "U156 ST9 Sand Beige", "Egger", 330000, "", _B + "u156-st9-sand-beige-laminate", group="Ламинат/Хуулга"),
+    _s("stone", "Travertine", "", 60500, "", "https://koreacc.mn/products/156459/408962", group="уян чулуун хавтан"),
+    _s("stone", "Rough Granite", "", 198000, "", "https://koreacc.mn/products/156459/666320", group="уян чулуун хавтан"),
+    _s("paint", "Эмульс Samhwa 18л /дотор/", "Samhwa", 170000, "", "https://b-material.mn/product/22670"),
+    _s("paint", "Эмульс 18л Noroo", "Noroo", 140000, "", "https://b-material.mn/product/22506"),
+    _s("floor", "FL Monte carrara", "Hansol", 81000, "м²", "https://www.homedeco.mn/mn/product/fl-monte-carrara-fl-1205-53b9", "FL-1205", "1200x390x8 мм"),
+]
+
+
+class CatalogError(Exception):
+    pass
+
+
+# ---------- Хүсэлт ----------
+FILES = {"pdf", "dwg", "dxf", "docx", "doc", "xlsx", "xls", "csv", "pptx", "png", "jpg", "jpeg", "txt", "json", "skp", "zip", "rar", "exe", "psd", "py", "js",
+         "html", "css", "bat", "mp3", "mp4", "blend", "stl", "obj", "rvt", "ifc", "cs", "cpp", "log", "ini", "xml"}
+ADD = ["нэм", "nem", "хадгал", "hadgal", "бүртг", "burtg", "оруулж ав", "oruulj av"]
+SHOW = ["жагсаалт", "jagsaalt", "харуул", "haruul", "ямар", "yamar"]
+SHOPS = ["дэлгүүр", "delguur", "delgvvr", "холбоос", "holboos", "нийлүүлэгч", "niiluulegch"]
+OTHER = ["өөр", "uur", "oor", "ondoo", "ондоо", "соль", "soli", "сольё"]
+TINT = ["өнгө", "ongo", "ungu", "ungo", "ongi", "unguu"]
+
+
+def link_in(c):
+    """Бичвэрт байгаа сайтын хаяг: (сайт, бүтэн хаяг) эсвэл None."""
+    m = re.search(r"(?<![@\w])(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,})(/[^\s\"')\]]*)?", c)
+    if not m or m.group(1).rsplit(".", 1)[1] in FILES:
+        return None
+    return re.sub(r"^www\.", "", m.group(1)), "https://" + m.group(1) + (m.group(2) or "/")
+
+
+def request(c, has, listed=0):
+    """Хүсэлт: {'do': 'search'|'pick'|'use'|'clear'|'add'|'remove'|'links', ...} эсвэл None. listed: сүүлд харуулсан жагсаалтын урт.
+    use: JARVIS өөрөө хамгийн тохирохыг сонгож зурна ("budgiig Noroo bolgo")."""
+    kind = next((k for k in ("paint", "stone", "tile", "floor", "board") if has(KIND_WORDS[k])), None)
+    brand = [b for b, words in BRANDS.items() if has(words)]
+    kind = kind or (BRAND_KIND.get(brand[0]) if brand else None)
+    brand = brand[0] if len(brand) == 1 else None         # хэд хэдэн брэнд нэрлэвэл бүгдийг нь харуулна
+    kind = BRAND_KIND.get(brand) if brand and kind not in ("floor", "tile") else kind
+    size = re.search(r"\d+\s*[*xх]\s*\d+", c)
+    m = re.match(r"\s*(?:№\s*)?(\d{1,2})(?:\s*[-.]?\s*(?:р|r|ыг|ийг|г|iig|iiig|yg|g|дугаар\w*|dugaar\w*|дахь\w*|dahi\w*)(?=[\s.,!]|$)|\s+(?:сонго|songo|songi|ав|av)\w*)", c)
+    if listed and m and has(PICK) and not size and len(c.split()) <= 8:
+        return {"do": "pick", "n": int(m.group(1)), "color": color_code(c)}
+    link = link_in(c)
+    if link and has(ADD) and not has(FIND):
+        return {"do": "add", "site": link[0], "url": link[1]}
+    if link and has(CLEAR + ["устга", "ustga"]):
+        return {"do": "remove", "site": link[0]}
+    if has(SHOW) and has(MATERIAL) and has(SHOPS + SITE_WORDS):
+        return {"do": "links"}
+    if has(CLEAR) and has(["сонгосон", "songoson", "сонголт", "songolt"]) and (kind or has(MATERIAL + ["бараа", "baraa"])):
+        return {"do": "clear", "kind": kind}
+    out = {"kind": kind, "brand": brand, "site": link[0] if link else None, "url": link[1] if link and link[0] not in SITES else None,
+           "colors": [k for k, (words, _) in COLORS.items() if has(words)], "codes": re.findall(r"\b[uhwf]\d{3,4}\b", c), "color": color_code(c)}
+    named = any(has(w) for w in BRANDS.values())
+    if has(FIND) or (has(OTHER) and has(["санал", "sanal"])):
+        if named or ((kind or has(MATERIAL)) and (link or has(SITE_WORDS + MATERIAL + OTHER))):
+            return dict(out, do="search")
+        return None
+    if size or not has(PICK + ["соль", "soli"]) or has(CLEAR):
+        return None
+    if brand or (kind == "paint" and (out["color"] or (out["colors"] and has(TINT)))):
+        return dict(out, do="use")
+    return None
+
+
+def color_code(text):
+    """Хэрэглэгчийн өөрөө бичсэн өнгөний код (NCS: S 1010-R, RAL 9010). JARVIS өөрөө код зохиохгүй."""
+    m = re.search(r"(?i)\b(?:ncs\s*|sh\s*)?s\s?(\d{4})\s?-\s?([nrgyb](?:\d{2}[rgyb])?)(?![\w])", text)
+    if m:
+        return f"S {m.group(1)}-{m.group(2).upper()}"
+    m = re.search(r"(?i)\bral\s?(\d{4})\b", text)
+    return f"RAL {m.group(1)}" if m else ""
+
+
+# ---------- Хуудас татах ----------
+def _host(url):
+    return re.sub(r"^www\.", "", (urllib.parse.urlsplit(url).hostname or "").lower())
+
+
+def _public(url):
+    """Зөвхөн нийтийн https сайт: дотоод сүлжээ, IP, нууц үгтэй хаяг нээхгүй."""
+    u = urllib.parse.urlsplit(url)
+    host = u.hostname or ""
+    try:
+        ipaddress.ip_address(host)
+        return False
+    except ValueError:
+        pass
+    return u.scheme == "https" and "." in host and not u.username and u.port in (None, 443) and \
+        not host.endswith((".local", ".lan", ".internal", ".home", ".localhost"))
+
+
+class _Redirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _public(newurl) or _host(newurl) != _host(req.full_url):
+            raise CatalogError(f"{_host(req.full_url)} өөр сайт руу шилжүүлж байна")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open(url, timeout=25):
+    if not _public(url):
+        raise CatalogError("энэ хаягийг нээхгүй")
+    req = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept-Language": "mn,en;q=0.7"})
+    with urllib.request.build_opener(_Redirect()).open(req, timeout=timeout) as r:
+        return r.read(MAX_BYTES).decode(r.headers.get_content_charset() or "utf-8", errors="replace")
+
+
+def _browser():
+    """Edge (Windows 10/11-д бэлэн) эсвэл Chrome."""
+    for env in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
+        for tail in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"):
+            p = os.path.join(os.environ.get(env) or "", tail)
+            if os.environ.get(env) and os.path.isfile(p):
+                return p
+    return shutil.which("msedge") or shutil.which("chromium") or shutil.which("google-chrome")
+
+
+def _render(url, timeout=60):
+    """JavaScript-ээр бараагаа ачаалдаг хуудсыг харагдахгүй цонхонд нээж уншина. Түр хоосон профайл: таны нэвтрэлт, күүки орохгүй."""
+    exe = _browser()
+    if not exe or not _public(url):
+        return ""
+    tmp = tempfile.mkdtemp(prefix="jarvis_web_")
+    try:
+        r = subprocess.run([exe, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", "--mute-audio",
+                            "--blink-settings=imagesEnabled=false", f"--user-data-dir={tmp}", "--virtual-time-budget=12000", "--dump-dom", url],
+                           capture_output=True, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return r.stdout[:MAX_BYTES].decode("utf-8", errors="replace")
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+class Web:
+    """Нэг хайлтын татагч: robots.txt, завсарлага."""
+
+    def __init__(self, opener=_open, render=_render, pause=PAUSE):
+        self.opener, self.render, self.pause = opener, render, pause
+        self.robots, self.last = {}, {}
+
+    def _wait(self, host):
+        gap = self.last.get(host, 0) + self.pause - time.time()
+        if gap > 0:
+            time.sleep(gap)
+        self.last[host] = time.time()
+
+    def allowed(self, url):
+        u = urllib.parse.urlsplit(url)
+        root = f"https://{u.netloc}"
+        if root not in self.robots:
+            rp = urllib.robotparser.RobotFileParser()
+            try:
+                self._wait(_host(url))
+                text = self.opener(root + "/robots.txt")
+            except urllib.error.HTTPError as e:
+                if e.code in (401, 403) or e.code >= 500:
+                    raise CatalogError(f"{_host(url)} уншихыг зөвшөөрсөнгүй ({e.code})")
+                text = ""
+            rp.parse([] if "<html" in text[:2000].lower() else text.splitlines())
+            self.robots[root] = rp
+        return self.robots[root].can_fetch(AGENT, url)
+
+    def get(self, url, rendered=False):
+        if not self.allowed(url):
+            raise CatalogError(f"{_host(url)}-ийн дүрэм (robots.txt) энэ хуудсыг автоматаар уншихыг хориглосон")
+        self._wait(_host(url))
+        return self.render(url) if rendered else self.opener(url)
+
+
+# ---------- Хуудас унших ----------
+PRICE = re.compile(r"₮\s*(\d{1,3}(?:[,' ]\d{3})+|\d{3,9})|(\d{1,3}(?:[,' \u00a0]\d{3})+|\d{3,9})\s*(?:₮|төг|MNT)", re.I)
+BARE = re.compile(r"^\d{1,3}(?:,\d{3})+$")
+SIZE = re.compile(r"\d{2,4}\s*[*xхXХ×]\s*\d{2,4}(?:\s*[*xхXХ×]\s*\d+(?:[.,]\d+)?)?(?:\s*(?:мм|mm))?")
+WLT = re.compile(r"(\d{2,4})\s*W\s*x\s*(\d{2,4})\s*L(?:\s*x\s*(\d+(?:\.\d+)?)\s*T)?")
+DECOR = re.compile(r"\b[UHWF]\d{3,4}\b")
+_ITEM = re.compile(r"/(?:products?|item|baraa)/[^/?#]+", re.I)
+
+
+class _Page(HTMLParser):
+    """Хуудсыг (холбоос, бичвэр) дараалал болгоно."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.flow, self.links, self.ld, self.h1 = [], [], [], None
+        self._href, self._skip, self._ld, self._h = None, 0, False, False
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "a":
+            self._href = a.get("href")
+            if self._href:
+                self.links.append(self._href)
+        elif tag == "script":
+            self._ld = (a.get("type") or "") == "application/ld+json"
+            self._skip += 1
+        elif tag in ("style", "noscript", "svg"):
+            self._skip += 1
+        elif tag == "h1":
+            self._h = self.h1 is None
+        elif tag == "img" and a.get("alt") and self._href:
+            self.flow.append((self._href, a["alt"].strip(), True))
+
+    def handle_endtag(self, tag):
+        if tag == "a":
+            self._href = None
+        elif tag in ("script", "style", "noscript", "svg"):
+            self._skip, self._ld = max(0, self._skip - 1), False
+        elif tag == "h1":
+            self._h = False
+
+    def handle_data(self, data):
+        if self._ld:
+            self.ld.append(data)
+        t = " ".join(data.split())
+        if self._skip or not t:
+            return
+        if self._h:
+            self.h1 = f"{self.h1} {t}" if self.h1 else t
+            if not hasattr(self, "h1_at"):
+                self.h1_at = len(self.flow)
+        self.flow.append((self._href, t, False))
+
+
+def _page(text):
+    p = _Page()
+    p.feed(text)
+    p.close()
+    return p
+
+
+def _price(t):
+    m = PRICE.search(t)
+    if m:
+        return int(re.sub(r"\D", "", m.group(1) or m.group(2)))
+    return int(t.replace(",", "")) if BARE.match(t) else None
+
+
+def _dims(t):
+    m = WLT.search(t)
+    if m:
+        return "x".join(x for x in m.groups() if x) + " мм"
+    m = SIZE.search(t)
+    return "x".join(re.findall(r"\d+(?:[.,]\d+)?", m.group(0))) + " мм" if m else ""
+
+
+def brand_of(text):
+    low = text.lower()
+    return next((b for b, words in BRANDS.items() if any(re.search(r"(?<!\w)" + re.escape(w), low) for w in words)), "")
+
+
+def kind_of(row):
+    """Барааны төрөл: ангилал, нэрээр нь. '' = хана, шалны материал биш (ирмэг, цавуу, нугас ...), None = мэдэгдэхгүй."""
+    g, n = row.get("group", "").lower(), row["name"].lower()
+    t = f"{g} {n}"
+    if any(w in t for w in ("ирмэг", "цавуу", "холбогч", "worktop", "ажлын тавцан", "грунт", "олифа", "edging", "плинтус", "хүрээ", "угсралт", "цэвэрлэгч", "ширээ", "сандал", "унтраалга", "бариул")):
+        return ""
+    if re.search(r"\b(?:22|23|28)\s*[*xх]\s*[\d.]+\s*мм\]", n):
+        return ""                         # ирмэгний хэмжээ
+    if any(w in t for w in ("эмульс", "будаг", "paint")):
+        return "" if any(w in t for w in ("төмрийн", "гадна", "шүршдэг", "резин", "лак")) else "paint"     # дотор хананых биш
+    if "чулуун хавтан" in t:
+        return "stone"
+    if "ханын хавтан" in t or "ханын гоёл" in t:
+        return "board"
+    if any(w in t for w in ("плита", "керамогранит")) or re.search(r"\btiles?\b", t) and "хавтан" not in g:
+        return "tile"
+    if any(w in t for w in ("шал", "паркет", "floor", "parquet")):
+        return "floor"
+    if any(w in g for w in ("хавтан", "ламинат", "хуулга", "аргиллит", "chipboard", "дсп", "mdf")) or DECOR.search(row["name"]) or "хавтан" in n:
+        return "board"
+    return None
+
+
+def _categories(text):
+    """Хуудсан дотор байгаа ангиллын дугаар → нэр ({"id":156459,"name":"УЯН ЧУЛУУН ХАВТАН"...})."""
+    return {a: b.lower() for a, b in re.findall(r'\\?"id\\?":(\d{3,9}),\\?"name\\?":\\?"([^"\\]{2,50})\\?",\\?"uid', text)}
+
+
+def parse_list(text, base):
+    """Каталогийн хуудас → [{'name','group','price','url'}]. Сайтын бүтцээс үл хамааран /product/ холбоосоор нь бүлэглэнэ."""
+    p, rows, cur, cats = _page(text), {}, None, _categories(text)
+    for href, t, alt in p.flow:
+        if href and _ITEM.search(href):
+            url = urllib.parse.urljoin(base, href).split("#")[0]
+            cur = rows.setdefault(url, {"texts": [], "alt": "", "price": None, "after": 0, "sold": False, "code": "", "size": "", "unit": "", "digits": ""}) if _host(url) == _host(base) else None
+        elif href:
+            cur = None if cur and cur["texts"] and cur["price"] else cur
+        if cur is None:
+            continue
+        if alt:
+            cur["alt"] = cur["alt"] or t
+            continue
+        if re.fullmatch(r"\d{1,3}", t) and not cur["price"] and href:          # "170" "000" гэж тусдаа бичсэн үнэ
+            cur["digits"] = cur["digits"] + t if cur["digits"] and len(t) == 3 else t
+            if len(cur["digits"]) > 3:
+                cur["split"] = int(cur["digits"])
+            continue
+        v = _price(t)
+        if v is not None:
+            cur["price"] = cur["price"] or v
+        elif t.lower() == "үйлдвэрээс захиалах":
+            cur["order"] = True
+        elif t.lower() in ("дууссан", "дуусcан", "sold out", "out of stock"):
+            cur["sold"] = True
+        elif t.lower() in ("ш", "ширхэг", "м²", "м2", "мкв", "/мкв", "/ш"):
+            cur["unit"] = cur["unit"] or ("м²" if "м" in t.lower() else "ш")
+        elif re.fullmatch(r"#\S{3,}", t):
+            cur["code"] = t[1:]
+        elif len(t) > 2 and cur["after"] < 6 and not re.match(r"^[-\d.,%\s]+$", t):
+            cur["texts"].append(t)
+        cur["after"] += 0 if href and _ITEM.search(href) else 1
+    out = []
+    for url, r in rows.items():
+        texts = list(dict.fromkeys(r["texts"]))
+        dims = next((d for d in map(_dims, texts) if d), "")
+        plain = [t for t in texts if not re.match(r"[^:]{3,20}: ", t)] or texts
+        slug = set(re.findall(r"[a-zа-я0-9]{3,}", urllib.parse.unquote(url).lower()))
+        score = lambda s: (len(slug & set(re.findall(r"[a-zа-я0-9]{3,}", s.lower()))), bool(DECOR.search(s)), min(len(s), 60))
+        name = r["alt"] if len(r["alt"]) > 3 and (not plain or score(r["alt"]) >= max(map(score, plain))) else max(plain, key=score, default="")
+        if not name:
+            continue
+        group = next((s for s in texts if s != name and re.search(r"(?i)хавтан|ламинат|хуулга|аргиллит|chipboard|ирмэг|worktop|плита|шал|паркет|будаг|эмульс", s)), "")
+        group = group or next((cats[seg] for seg in urllib.parse.urlsplit(url).path.split("/") if seg in cats), "")
+        out.append({"name": html.unescape(name)[:90], "group": group.split(": ")[-1][:40], "price": r["price"] or r.get("split"), "url": url, "size": dims,
+                    "sold": r["sold"], "order": bool(r.get("order")), "code": r["code"], "unit": r["unit"], "brand": brand_of(" ".join(texts + [name]))})
+    return out
+
+
+def parse_cards(text, base):
+    """Барааны холбоосгүй хуудас (товчоор нээгддэг дэлгүүр): нэр, дараа нь ₮-тэй үнэ, үлдэгдэл гэсэн дараалал."""
+    p, out, name = _page(text), {}, ""
+    brands = {b for b in map(brand_of, (t for _, t, _ in p.flow)) if b}
+    last = None
+    for _, t, alt in p.flow:
+        if alt:
+            continue
+        if (m := re.search(r"(?i)үлдэгдэл\W*(\d+)", t)):
+            if last:
+                last["sold"] = m.group(1) == "0"
+            continue
+        v = _price(t) if "₮" in t else None
+        if v is None:
+            name = t if re.search(r"[^\W\d_]{3}", t) and len(t) <= 90 else name
+        elif name:
+            last = out.setdefault(name, {"name": name, "group": "", "price": v, "url": base.split("#")[0] + "#" + urllib.parse.quote(name), "size": "",
+                                         "sold": False, "code": "", "unit": "", "brand": brand_of(name) or (next(iter(brands)) if len(brands) == 1 else "")})
+            name = ""
+    return list(out.values())
+
+
+def pages(text, base):
+    """Каталогийн үргэлжлэх хуудсууд (?page=2 ...): холбоосноос хамгийн сүүлийн дугаарыг олж, завсрыг нь нөхнө."""
+    here, last, sample = urllib.parse.urlsplit(base), 1, None
+    for href in _page(text).links:
+        u = urllib.parse.urlsplit(urllib.parse.urljoin(base, href))
+        m = re.search(r"(?:^|&)page=(\d+)", u.query)
+        if m and u.netloc == here.netloc and u.path == here.path and int(m.group(1)) > last:
+            last, sample = int(m.group(1)), u
+    return [urllib.parse.urlunsplit(sample._replace(query=re.sub(r"(^|&)page=\d+", rf"\g<1>page={k}", sample.query), fragment=""))
+            for k in range(2, min(last, MAX_PAGES) + 1)] if sample else []
+
+
+def branches(text, base):
+    """Танихгүй сайтын нүүрнээс материалын ангилал, барааны жагсаалт руу орох холбоосууд: [(хаяг, төрөл)]."""
+    out = {}
+    for href, t, _ in _page(text).flow:
+        if not href or len(t) > 60:
+            continue
+        url, low = urllib.parse.urljoin(base, href).split("#")[0], t.lower()
+        if _host(url) != _host(base) or url.rstrip("/") == base.rstrip("/") or _ITEM.search(href):
+            continue
+        kind = kind_of({"name": t, "group": t})
+        if kind or any(w in low for w in ("бүтээгдэхүүн", "бүх бараа", "каталог", "products", "shop", "интерьер")):
+            out.setdefault(url, kind or None)
+    return sorted(out.items(), key=lambda kv: kv[1] is None)[:5]
+
+
+def parse_product(text):
+    """Барааны хуудсаас олдсон талбарууд; байхгүй бол түлхүүр нь ч байхгүй."""
+    p, out = _page(text), {}
+    try:
+        for block in p.ld:
+            data = json.loads(block)
+            for d in data if isinstance(data, list) else [data]:
+                if isinstance(d, dict) and d.get("@type") == "Product":
+                    offer = d.get("offers") or {}
+                    offer = offer[0] if isinstance(offer, list) and offer else offer
+                    brand = d.get("brand")
+                    out = {"name": d.get("name"), "code": d.get("sku"), "brand": brand.get("name") if isinstance(brand, dict) else brand,
+                           "price": int(float(offer["price"])) if isinstance(offer, dict) and offer.get("price") else None}
+    except (ValueError, TypeError, KeyError):
+        pass
+    out = {k: v for k, v in out.items() if v}
+    at = max(0, getattr(p, "h1_at", 0) - 3)          # брэнд нь гарчгийн дээр байдаг
+    texts = [t for _, t, alt in p.flow[at:at + 160] if not alt]
+    stop = next((i for i, t in enumerate(texts) if i > 45 and re.search(r"(?i)төстэй|холбоотой бараа|санал болгох", t) or re.fullmatch(r"(?i)төстэй бүтээгдэхүүн", t)), len(texts))
+    texts = texts[:stop]
+    body = " | ".join(texts)
+    if p.h1:
+        out.setdefault("name", p.h1)
+    if (m := re.search(r"(?:#[\s|]*|код:?[\s|]*)([A-Za-z0-9][\w./-]{3,})", body)):
+        out.setdefault("code", m.group(1))
+    if (d := next((d for d in map(_dims, texts) if d), "")):
+        out["size"] = d
+    if (m := re.search(r"(?i)үлдэгдэл[\W_]{0,8}(\d+)", body)):
+        out["stock"] = int(m.group(1))
+    if (b := brand_of(body)):
+        out.setdefault("brand", b)
+    if (v := next((v for v in map(_price, texts) if v), None)):
+        out.setdefault("price", v)
+    return out
+
+
+# ---------- Каталог, хайлт ----------
+class Catalog:
+    """Хадгалсан холбоосууд (suppliers.json) ба сүүлд уншсан каталог (materials.json). Хоёулаа data/ дотор тул шинэчлэлтэд хадгалагдана."""
+
+    def __init__(self, data_dir, web=None):
+        self.dir = Path(data_dir)
+        self.web = web or Web()
+        self.lock = threading.Lock()
+        self.cache = self._read("materials.json")
+        self.links_data = self._read("suppliers.json")
+
+    def _read(self, name):
+        try:
+            d = json.loads((self.dir / name).read_text(encoding="utf-8"))
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _write(self, name, data):
+        tmp = (self.dir / name).with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(self.dir / name)
+
+    # ----- дэлгүүрийн холбоос -----
+    def links(self):
+        """[{'url','site','note'}]: анхны жагсаалт + хэрэглэгчийн нэмсэн, хассаныг нь оруулахгүй."""
+        gone = set(self.links_data.get("removed") or [])
+        out = {_host(u): {"url": u, "site": _host(u), "note": n} for u, n in DEFAULT_LINKS if _host(u) not in gone}
+        for r in self.links_data.get("links") or []:
+            if isinstance(r, dict) and r.get("url") and _public(r["url"]):
+                out[_host(r["url"])] = {"url": r["url"], "site": _host(r["url"]), "note": str(r.get("note") or "")}
+        return list(out.values())
+
+    def add(self, url):
+        """Холбоос хадгалаад, уншиж болох эсэхийг шууд шалгана. Хэрэглэгчид хэлэх нэг мөр."""
+        url = url.strip()
+        url = url if "://" in url else "https://" + url
+        url = re.sub(r"^http://", "https://", url)
+        if not _public(url):
+            raise CatalogError("Зөв сайтын хаяг биш байна (жишээ: https://b2b-f.mn/mn).")
+        site = _host(url)
+        self._keep(url, "")                          # эхлээд хадгална: шалгалт удаан байж болно
+        if site in IDLE:
+            note = dict((_host(u), n) for u, n in DEFAULT_LINKS)[site]
+            self._keep(url, note)
+            return f"{site} хадгаллаа. {note[0].upper() + note[1:]}."
+        rows, errors = [], []
+        for u, kind in self._sources(site, url, None):
+            got, err = self._load(u, kind)
+            rows += got
+            errors += [err] if err else []
+        good = [r for r in rows if r.get("kind")]
+        kinds = sorted({KIND_MN[r["kind"]] for r in good})
+        note = f"{len(good)} материал уншигдсан: {', '.join(kinds)}" if good else \
+            (errors[0] if errors and not rows else "хана, шалны материал олдсонгүй" if rows else "бараа уншигдсангүй")
+        self._keep(url, note)
+        return f"{site} хадгаллаа. " + (note[0].upper() + note[1:] + "." if good else f"⚠️ Гэхдээ одоогоор эндээс материал сонгож чадахгүй: {note}.")
+
+    def _keep(self, url, note):
+        site = _host(url)
+        rows = [r for r in self.links_data.get("links") or [] if _host(r.get("url", "")) != site]
+        self.links_data = {"links": rows + [{"url": url, "note": note}], "removed": [h for h in self.links_data.get("removed") or [] if h != site]}
+        self._write("suppliers.json", self.links_data)
+
+    def remove(self, site):
+        if site not in {r["site"] for r in self.links()}:
+            return False
+        self.links_data = {"links": [r for r in self.links_data.get("links") or [] if _host(r.get("url", "")) != site],
+                           "removed": sorted(set(self.links_data.get("removed") or []) | {site})}
+        self._write("suppliers.json", self.links_data)
+        return True
+
+    # ----- унших -----
+    def _sources(self, site, url, kind):
+        """[(каталогийн хуудас, төрөл)]"""
+        if site in SITES:
+            return [(u, k) for k, us in SITES[site].items() if kind in (None, k) for u in us]
+        return [(url, None)]
+
+    def _load(self, url, kind=None):
+        """Нэг каталог: (мөрүүд, алдаа). Сүлжээ тасарвал, сайт унавал өмнөх хуулбар."""
+        with self.lock:
+            old = self.cache.get(url) or {}
+        if old.get("rows") and time.time() - old.get("time", 0) < FRESH:
+            return old["rows"], ""
+        web, site = self.web, _host(url)
+        try:
+            rows, seen = {}, ""
+            for rendered in (True, False) if site in SCRIPTED else (False, True):
+                text = web.get(url, rendered)
+                seen = seen or text
+                for r in parse_list(text, url):
+                    rows[r["url"]] = r
+                if rows:
+                    for nxt in pages(text, url):
+                        more = parse_list(web.get(nxt, rendered), nxt)
+                        if not {r["url"] for r in more} - set(rows):
+                            break                    # хуудаслалт ажиллахгүй байна
+                        rows.update({r["url"]: r for r in more})
+                    break
+                if site not in SITES and rendered:   # холбоосгүй карт
+                    rows = {r["url"]: r for r in parse_cards(text, url)}
+                    if rows:
+                        break
+                if site not in SITES:                # нүүр хуудас: материалын ангиллууд руу нь орно
+                    for sub, k in branches(text, url):
+                        for r in parse_list(web.get(sub, rendered), sub):
+                            rows.setdefault(r["url"], dict(r, hint=k))
+                    if rows:
+                        break
+            if not rows:
+                raise CatalogError(f"{site} дээр бараа уншигдсангүй" + (" (робот шалгалттай)" if re.search(r"(?i)security checkpoint|verify (?:your browser|you are human)|just a moment", seen) else ""))
+            day, out = time.strftime("%Y-%m-%d"), []
+            for r in rows.values():
+                k = kind_of(r)
+                r = dict(r, date=day, kind=r.pop("hint", None) or kind if k is None else k)
+                if kind == "stone" and k is not None and k != "":
+                    r["kind"] = "stone"
+                if site == "homedeco.mn":
+                    r["brand"] = r["brand"] or "Hansol"
+                if site == "b2b-f.mn" and not r["brand"] and EGGER.match(r["name"]):
+                    r["brand"], r["guess"] = "Egger", True
+                out.append(r)
+            with self.lock:
+                self.cache[url] = {"time": time.time(), "rows": out}
+                self._write("materials.json", self.cache)
+            return out, ""
+        except CatalogError as e:
+            return old.get("rows") or [], str(e)
+        except (OSError, ValueError) as e:         # URLError, timeout, SSL бүгд OSError
+            return old.get("rows") or [], f"{site} нээгдсэнгүй ({type(e).__name__})"
+
+    def rows(self, kinds=None, site=None, url=None, budget=BUDGET):
+        """Хадгалсан сайтуудыг зэрэг уншина (сайт бүрт нэг урсгал). (мөрүүд, алдаанууд, амжсан сайтууд)"""
+        if site:
+            url = url or next((r["url"] for r in self.links() if r["site"] == site), f"https://{site}/")
+            todo = {site: self._sources(site, url, None)}
+        else:
+            todo = {r["site"]: self._sources(r["site"], r["url"], None) for r in self.links() if r["site"] not in IDLE}
+        if kinds:
+            todo = {h: [(u, k) for u, k in us if k in kinds or k is None] for h, us in todo.items()}
+        todo = {h: us for h, us in todo.items() if us}
+
+        def work(us):
+            return [self._load(u, k) for u, k in us]
+        pool = ThreadPoolExecutor(max_workers=max(1, len(todo)))
+        jobs = {pool.submit(work, us): h for h, us in todo.items()}
+        done, late = wait(jobs, timeout=budget)
+        pool.shutdown(wait=False)                    # удаан сайт цаанаа дуусаад дараагийн удаад бэлэн болно
+        out, errors, read = {}, [f"{jobs[j]} удаан байна, энэ удаад хүлээсэнгүй" for j in late], []
+        for j in jobs:
+            if j not in done:
+                continue
+            for got, err in j.result():
+                if err:
+                    errors.append(err)
+                else:
+                    read.append(jobs[j])
+                for r in got:
+                    out.setdefault(r["url"], dict(r, old=bool(err)))
+        for r in SAVED:                        # сайт уншигдаагүй бол л нөөц жагсаалт
+            h = _host(r["url"])
+            if h in todo and h not in read and r["url"] not in out:
+                out[r["url"]] = dict(r, old=True, sold=False)
+        return [r for r in out.values() if r["kind"] and (not kinds or r["kind"] in kinds)], sorted(set(errors)), sorted(set(read))
+
+    def search(self, req, limit=6, style="scandinavian"):
+        """{'rows', 'errors', 'loose': өнгө таараагүй, 'total'}"""
+        kind = req.get("kind")
+        rows, errors, _ = self.rows({kind} if kind else None, req.get("site"), req.get("url"))
+        rows, loose = narrow(rows, req)
+        rows = rank(rows, style, bool(req.get("colors")))
+        return {"rows": _mix(rows)[:limit], "errors": errors, "loose": loose, "total": len(rows)}
+
+    # ----- өөрөө сонгох -----
+    def colors(self):
+        """Samhwa-гийн өнгөний хуудас: [(hex, код, нэр, хуудас)]. (мөрүүд, алдаа)"""
+        with self.lock:
+            old = self.cache.get(COLOR_PAGE) or {}
+        if old.get("rows") and time.time() - old.get("time", 0) < 30 * FRESH:
+            return old["rows"], ""
+        try:
+            rows = parse_colors(self.web.get(COLOR_PAGE))
+            if not rows:
+                raise CatalogError("spsamhwa.com-оос өнгөний код уншигдсангүй")
+            with self.lock:
+                self.cache[COLOR_PAGE] = {"time": time.time(), "rows": rows, "date": time.strftime("%Y-%m-%d")}
+                self._write("materials.json", self.cache)
+            return rows, ""
+        except CatalogError as e:
+            return old.get("rows") or [], str(e)
+        except (OSError, ValueError) as e:
+            return old.get("rows") or [], f"spsamhwa.com нээгдсэнгүй ({type(e).__name__})"
+
+    def color(self, style, words=(), code=""):
+        """Ханын будгийн код: хэрэглэгч хэлсэн бол тэр нь, үгүй бол Samhwa-гийн хуудаснаас хэв маягийн зорилтот өнгөтэй хамгийн ойр нь."""
+        if "spsamhwa.com" not in {r["site"] for r in self.links()}:
+            return code, ""
+        rows, err = self.colors()
+        if code:
+            r = next((r for r in rows if r[1].upper().endswith(code.upper())), None)
+            return (f"{r[1]} {r[2]}" if r else code), ""
+        goal = STYLE.get(style, STYLE["scandinavian"])[1]
+        if words:
+            goal = PAINT_GOAL.get(words[0], goal)
+        rgb = lambda h: [int(h[i:i + 2], 16) for i in (1, 3, 5)]
+        g = rgb(goal)
+        r = min(rows, key=lambda r: (sum((a - b) ** 2 for a, b in zip(rgb(r[0]), g)), r[1]), default=None)
+        return (f"{r[1]} {r[2]}" if r else ""), err
+
+    def auto(self, kinds, style, req=None):
+        """Хэрэглэгчээс асуухгүйгээр төрөл бүрээс нэгийг сонгоно. ({төрөл: бараа}, анхааруулга)"""
+        rows, errors, _ = self.rows(set(kinds), (req or {}).get("site"), (req or {}).get("url"))
+        out = {}
+        for k in kinds:
+            some = [r for r in rows if r["kind"] == k]
+            if req:
+                some, loose = narrow(some, req)
+                if loose:
+                    errors.append(f"\"{', '.join(req['colors'])}\" гэсэн нэртэй {KIND_MN[k]} олдсонгүй, ойролцоог авлаа")
+            best = pick(some, style, bool(req and req.get("colors")))
+            if not best:
+                errors.append(f"{KIND_MN[k]}: тохирох бараа олдсонгүй")
+                continue
+            best, err = (best, "") if best["old"] else self.detail(best)
+            errors += [err] if err else []
+            if k == "paint" and best["brand"] in ("Samhwa", ""):
+                best["color"], err = self.color(style, (req or {}).get("colors") or (), (req or {}).get("color") or "")
+                errors += [err] if err else []
+            elif k == "paint":
+                best["color"] = (req or {}).get("color") or ""
+            out[k] = best
+        return clean(out), errors
+
+    def detail(self, row):
+        """Сонгосон барааны хуудсыг нээж код, хэмжээ, үлдэгдлийг нөхнө. (мөр, алдаа)"""
+        if "#" in row["url"]:                          # барааны тусдаа хуудасгүй дэлгүүр
+            return row, ""
+        try:
+            got = parse_product(self.web.get(row["url"]))
+        except CatalogError as e:
+            return row, str(e)
+        except (OSError, ValueError) as e:
+            return row, f"{_host(row['url'])} нээгдсэнгүй ({type(e).__name__})"
+        out = {k: v for k, v in row.items() if not (k == "brand" and row.get("guess") and got.get("brand"))}
+        for k in ("code", "size", "brand", "price", "stock"):       # жагсаалтын үнэ нь үндсэн хавтангийнх: хуудсанд ирмэгийн үнэ ч бий
+            if not out.get(k) and got.get(k):
+                out[k] = got[k]
+        return out, ""
+
+
+PAINT_GOAL = {"цагаан": "#F4F2EE", "саарал": "#CFCFCC", "хар": "#2B2B2C", "шаргал": "#E9DDC8", "бор": "#8A6F58", "ногоон": "#A9B8A2", "цэнхэр": "#B4C6D3"}
+
+
+def parse_colors(text):
+    """Samhwa-NCS 950 хуудасны товчнууд: өнгө, NCS код, нэр, номын хуудас."""
+    out = {}
+    for tag in re.findall(r"<button[^>]*data-colorcode=[^>]*>", text):
+        a = dict(re.findall(r'data-(colorcode|colorcodename|colorname|pageinfo)="([^"]*)"', tag))
+        if re.fullmatch(r"#[0-9A-Fa-f]{6}", a.get("colorcode", "")) and re.search(r"S \d{4}-[A-Z]", a.get("colorcodename", "")) and a.get("colorname"):
+            out.setdefault(a["colorcodename"], [a["colorcode"].upper(), html.unescape(a["colorcodename"])[:20], html.unescape(a["colorname"])[:30], a.get("pageinfo", "")[:8]])
+    return list(out.values())
+
+
+DARK = re.compile(r"(?i)walnut|espresso|dark|black|brown|smoked|charcoal|burgundy|хар|хүрэн")
+EGGER = re.compile(r"^[UHWF]\d{3,5} (?:ST|PM|PG|STU)")          # b2b-f.mn: Egger-ийн загварын код; сонгоход барааны хуудаснаас брэндийг нь уншина
+
+
+def _hits(r, color):
+    return any(re.search(r"(?<!\w)" + re.escape(w) + r"(?!\w)", r["name"].lower()) for w in COLORS[color][1])
+
+
+def narrow(rows, req):
+    """Брэнд, код, өнгөөр шүүнэ. (мөрүүд, өнгө таараагүй эсэх)"""
+    if req.get("brand"):
+        rows = [r for r in rows if r["brand"] == req["brand"]]
+    if req.get("codes"):
+        rows = [r for r in rows if any(k in r["name"].lower() for k in req["codes"])]
+    colors = req.get("colors") or []
+    if not colors or req.get("kind") == "paint":
+        return rows, False
+    hit = [r for r in rows if all(_hits(r, c) for c in colors)]
+    return hit or rows, bool(rows) and not hit
+
+
+def rank(rows, style, any_color=False):
+    """Хэв маягт хамгийн тохирох: байгаа бараа > ханын зориулалттай > өнгө > үнэтэй, хямд нь. Ижил өгөгдөлд үргэлж ижил сонголт."""
+    want = STYLE.get(style, STYLE["scandinavian"])[0]
+    prices = sorted(r["price"] for r in rows if r["price"])
+    mid = prices[len(prices) // 2] if prices else 0
+
+    def key(r):
+        tone = 0 if any_color else next((len(want) - i for i, c in enumerate(want) if _hits(r, c)), 0)
+        low = f"{r['name']} {r.get('group', '')}".lower()
+        wall = ("дотор" in low) + ("18л" in low.replace(" ", "")) if r["kind"] == "paint" else "ханын" in low
+        gloom = style not in ("luxury_modern", "tech_gaming") and not any_color and bool(DARK.search(r["name"]))
+        return (r["old"], not r["price"], r["kind"] == "paint" and r["brand"] != "Samhwa", -wall, gloom, bool(r.get("order")), -tone, abs((r["price"] or 0) - mid), r["name"])
+    return sorted(rows, key=lambda r: (r.get("sold", False), key(r)))
+
+
+def pick(rows, style, any_color=False):
+    return next((dict(r) for r in rank(rows, style, any_color) if not r.get("sold")), None)
+
+
+def _mix(rows):
+    """Брэнд бүрээс ээлжлэн: эхний хэдэд нэг л брэнд дүүрэхгүй."""
+    groups = {}
+    for r in rows:
+        groups.setdefault((r["old"], r["kind"], r["brand"]), []).append(r)
+    out = []
+    for old in (False, True):
+        gs = [g for k, g in groups.items() if k[0] == old]
+        while any(gs):
+            out += [g.pop(0) for g in gs if g]
+    return out
+
+
+# ---------- Хэрэглэгчид харуулах, планд хадгалах ----------
+def money(r):
+    return f"{r['price']:,}₮" + (f"/{r['unit']}" if r.get("unit") else "") if r.get("price") else "үнэ бичээгүй"
+
+
+def text(res, req):
+    if not res["rows"]:
+        return "Тохирох бараа олдсонгүй." + ("\n" + "\n".join(f"⚠️ {e}" for e in res["errors"]) if res["errors"] else "") + \
+            "\nӨөр брэнд, өнгө хэлж болно. Каталог, үнийн санал файлаар байвал надад уншуулж болно."
+    out = []
+    if res["loose"]:
+        out.append(f"\"{', '.join(req['colors'])}\" гэсэн нэртэй нь олдсонгүй, ойролцоог харуулъя.")
+    for i, r in enumerate(res["rows"]):
+        extra = ", ".join(x for x in (r["brand"] if r["brand"].lower() not in r["name"].lower() else "", r.get("group"), r.get("size")) if x)
+        out.append(f"{i + 1}. {r['name']}" + (f" ({extra})" if extra else "") + f", {money(r)}\n   {r['url'].split('#')[0]}\n   " +
+                   ("ДУУССАН. " if r.get("sold") else "Үйлдвэрээс захиалдаг. " if r.get("order") else "") + ("⚠️ хадгалсан мэдээлэл, " if r["old"] else "Сайтаас уншсан: ") + r["date"])
+    if res.get("total", 0) > len(res["rows"]):
+        out.append(f"Нийт {res['total']} олдсоноос эхнийх нь. Брэнд, өнгө, кодоор нарийсгаж болно.")
+    out += [f"⚠️ {e}" for e in res["errors"]]
+    out.append("Аль нь вэ? \"1-iig songo\" гэвэл зурагт оруулна." +
+               (" Будгийн өнгөний кодоо мэдэж байвал цуг бичээрэй (\"1-iig songo, S 1010-R\")." if any(r["kind"] == "paint" for r in res["rows"]) else ""))
+    return "\n".join(out)
+
+
+KEEP = {"name": 90, "brand": 20, "code": 40, "size": 30, "group": 30, "unit": 6, "url": 300, "date": 10, "color": 50}
+
+
+def clean(products):
+    """Планд хадгалах хэсэг: зөвхөн таньдаг төрөл, богино бичвэр."""
+    out = {}
+    for k, r in products.items() if isinstance(products, dict) else ():
+        if k in CODE and isinstance(r, dict) and str(r.get("name") or "").strip():
+            out[k] = {f: re.sub(r"[\x00-\x1f{}\\;]+", " ", str(r.get(f) or ""))[:n].strip() for f, n in KEEP.items()}
+            out[k]["price"] = int(r["price"]) if isinstance(r.get("price"), (int, float)) else None
+    return out
+
+
+def _cut(s, n):
+    return s if len(s) <= n else s[:n - 1].rstrip(" ,") + "…"
+
+
+def label(kind, r, n=74):
+    """Зургийн жагсаалтын нэр."""
+    name = r["name"] if r["brand"].lower() in r["name"].lower() else f"{r['brand']} {r['name']}"
+    tail = [r["color"] or "өнгөний код сонгоогүй"] if kind == "paint" else [r["size"]] if r["size"] and r["size"].split(" ")[0].lower() not in r["name"].lower() else []
+    if kind == "stone" and r["group"]:
+        tail.insert(0, r["group"])
+    tail = "".join(", " + t for t in tail)
+    return _cut(name, n - len(tail)) + tail
+
+
+def labels(plan):
+    """{'ХӨ-1': 'Эмульс Samhwa ...'}: сонгосон барааны нэрээр ерөнхий нэрийг солино."""
+    return {CODE[k]: label(k, r) for k, r in clean(plan.get("products")).items()}
+
+
+def dims(plan, kind):
+    """Сонгосон хавтангийн (өргөн, өндөр) мм, мэдэгдэхгүй бол None: дэлгээсний заадас бодит хэмжээгээр."""
+    m = re.match(r"(\d{3,4})x(\d{3,4})", (clean(plan.get("products")).get(kind) or {}).get("size", ""))
+    return tuple(sorted(map(int, m.groups()))) if m else None
+
+
+def notes(plan):
+    """Түүврийн хүснэгтийн эх сурвалжийн мөрүүд: [(сайт, огноо, барааны код; үнэ)]."""
+    return [(f"{CODE[k]}: {_host(r['url'])}, {r['date']}" + (f", код {r['code']}" if r["code"] else ""), money(r).replace("₮", " төг") if r["price"] else "")
+            for k, r in clean(plan.get("products")).items()]
+
+
+def report(plan):
+    return [f"• {CODE[k]} {label(k, r, 110)}, {money(r)}, {_host(r['url'])} ({r['date']})\n  {r['url'].split('#')[0]}" for k, r in clean(plan.get("products")).items()]
+
+
+def links_text(links):
+    return "Материал хайдаг дэлгүүрүүд:\n" + "\n".join(f"• {r['url']}" + (f" ({r['note']})" if r["note"] else "") for r in links) + \
+        "\nНэмэх: \"https://... sait nem\". Хасах: \"koreacc.mn sait has\". Эсвэл 🏬 товч."

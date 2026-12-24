@@ -523,6 +523,8 @@ def plan_diff(old, new):
             out.append(f"Гадна хаалга, цонх{fl}: байрлал, тоо өөрчлөгдсөн")
     if sorted(old.get("accent") or []) != sorted(new.get("accent") or []):
         out.append("Онцлох ханын өнгөлгөө: " + ", ".join(FN.MATS[v.split(":")[0]]["short"] for v in new.get("accent") or [] if v.split(":")[0] in FN.MATS))
+    if (old.get("products") or {}) != (new.get("products") or {}):
+        out.append("Сонгосон бараа: " + (", ".join(p["name"] for p in (new.get("products") or {}).values()) or "хассан"))
     return out
 
 
