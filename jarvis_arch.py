@@ -31,6 +31,19 @@ ARCH_WORDS = ["архитектур", "arhitektur", "architect", "төлөвлө
 
 # Интерьерийн хэв маяг: түлхүүр -> (нэр, таних үгс, тайлбар, материал: хана, шал, мод, онцлох)
 STYLES = {
+    "mongolian": ("Монгол уламжлалт", ("монгол хэв", "mongol hev", "монгол загвар", "mongol zagvar", "монгол уламжлал", "mongol ulamjlal", "монгол маяг", "mongol mayag",
+                                        "монгол стил", "mongol stil", "монгол интерьер", "mongol inter", "mongolian", "монгол сонгодог", "mongol songodog"),
+                  "шинэс мод, эсгий, ноос; цагаан, хүрэн суурь дээр улаан, хөх, алтан шаргалыг цөөн онцлолд; хоймор буюу хаалганы эсрэг талын "
+                  "хүндэтгэлийн хэсэг, төвд нь тооно санагдуулах дугуй гэрэл; хээг нэг онцлох зүйлд л",
+                  ("plaster_white", "wood_floor", "wood_dark", "brass")),
+    "japanese": ("Япон уламжлалт", ("япон хэв", "yapon hev", "япон загвар", "yapon zagvar", "япон уламжлал", "yapon ulamjlal", "япон маяг", "yapon mayag", "япон стил", "yapon stil",
+                                    "япон интерьер", "yapon inter", "traditional japan", "япон ресторан", "yapon restoran", "япон хоол", "yapon hool"),
+                 "гулсдаг цаасан хаалт, гутал тайлах үүд, татами өнгийн шал, цайвар хиноки мод, шавар хана, хоосон зай, ганц чимэглэл",
+                 ("plaster_beige", "wood_light", "wood_light", "wood_dark")),
+    "hanok": ("Солонгос ханок", ("ханок", "hanok", "солонгос хэв", "solongos hev", "солонгос загвар", "solongos zagvar", "солонгос уламжлал", "solongos ulamjlal", "солонгос маяг",
+                                 "solongos mayag", "солонгос стил", "solongos stil", "солонгос ресторан", "solongos restoran", "солонгос хоол", "solongos hool"),
+              "ил модон дам нуруу, цагаан цаасан гэрэл, модон тор хээтэй цонх, төвийн танхим, намхан тавилга, шалны халаалт",
+              ("plaster_white", "wood_floor", "wood_dark", "stone")),
     "scandinavian": ("Скандинав", ("скандинав", "skandinav", "scandi", "nordic", "нордик"),
                      "цагаан, цайвар саарал хана; цайвар царс мод; энгийн, ашиглалтад тохирсон тавилга; ноос, маалинган "
                      "даавуу; их байгалийн гэрэл, дулаан өнгийн гэрэлтүүлэг; хар металлын жижиг онцлол",
@@ -57,8 +70,13 @@ STYLES = {
                     "бараан (хар, гүн саарал) хана, тааз; RGB/LED туузан гэрэл, неон онцлол; акустик хавтан; металл, "
                     "шил; эргономик сандал; кабель далд суваг; хүчтэй агааржуулалт",
                     ("plaster_grey", "tile_floor", "metal_dark", "metal_steel")),
+    # Доорх ерөнхий үгс: өөр хэв маяг нэрлээгүй үед л таарна (жагсаалтын төгсгөлд)
+    "trend_2026": ("2026 оны чиг хандлага", ("чиг хандлаг", "chig handlag", "chig khandlag", "тренд", "trend", "сүүлийн үеийн", "suuliin ueiin", "suuliin uyiin", "suuluun ueiin"),
+                   "тайван, давхаргатай орчин; бараан мод, товгор чулуу, шохойн шавардлага; эрдэс өнгө дээр ганц тод онцлол; хром; далд гэрэл",
+                   ("plaster_clay", "wood_floor", "wood_dark", "metal_steel")),
 }
 DEFAULT_STYLE = "scandinavian"
+TRADITION_WORDS = ("уламжлал", "ulamjlal", "ulamjilal", "traditional", "tradional")
 
 
 def detect_style(text):
@@ -67,7 +85,15 @@ def detect_style(text):
     for key, (_, words, _, _) in STYLES.items():
         if any(_f(w) in t for w in words):
             return key
+    if any(_f(w) in t for w in TRADITION_WORDS):        # аль ардынх гэж хэлээгүй уламжлалт
+        return "mongolian"
     return DEFAULT_STYLE
+
+
+def style_of(plan, command):
+    """Зургийн хэв маяг: дараа нь сольсон бол планд хадгалсан нь, үгүй бол анхны хүсэлтээс."""
+    key = (plan or {}).get("style")
+    return key if key in STYLES else detect_style(command)
 
 
 def style_text(key):
