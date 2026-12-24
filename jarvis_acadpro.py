@@ -84,6 +84,8 @@ class Builder:
         self.furn = []    # тавилгын хүрээ (шалгалтад)
         self.chains = []  # (тал, эгнээ, [цэгүүд]) хэмжээсийн гинж (шалгалтад)
         self.col_count = 0
+        self.exits = []   # гадна хаалганы дотор талын зай
+        self.keep = []    # тавилга тавихгүй зай: багана, гарцын өмнөх зай
 
     def h(self, mm):
         """Хуудасны мм → загварын мм."""
@@ -401,6 +403,22 @@ def shared_axes(plan):
     return xs, ys
 
 
+def _swing_order(plan, lv, o, c, mid):
+    """Хаалга аль тал руу нээгдэхийг эхэлж туршихыг хэлнэ (+1/-1). Оффист өрөө рүүгээ, коридороос өргөн тал руу."""
+    if plan.get("purpose") != "office":
+        return (1, -1)
+
+    def room(sgn):
+        x, y = (mid, c + sgn * 0.2) if o == "h" else (c + sgn * 0.2, mid)
+        return next((r for r in lv["rooms"] if r["x"] <= x <= r["x"] + r["w"] and r["y"] <= y <= r["y"] + r["d"]), None)
+
+    def weight(r):
+        if r is None:
+            return 0
+        return (1000 if not jarvis_plan.is_circulation(r["name"]) else 0) + r["w"] * r["d"]
+    return (1, -1) if weight(room(1)) >= weight(room(-1)) else (-1, 1)
+
+
 def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=None, tables_below=False,
               furnish=True, furniture_fn=None, overlay=None, tables=True):
     """furnish: тавилга тавих эсэх; furniture_fn(B, rect, room, door_zones) True буцаавал өөрийн тавилгыг тавьсан;
@@ -440,6 +458,12 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
                 B.tag(tag, P(mid[0] - nx * B.h(3.5), mid[1] - ny * B.h(3.5)), 2.5)
                 q0, q1 = P(p0[0] + nx * (T + 700), p0[1] + ny * (T + 700)), P(*p1)
                 door_zones.append((min(q0[0], q1[0]), min(q0[1], q1[1]), max(q0[0], q1[0]), max(q0[1], q1[1])))
+            elif plan.get("purpose") == "office":  # олон хүнтэй байр: гадна хаалга гарах зүгт (гадагш) нээгдэнэ
+                door_zones.append(_door(B, P(p0[0] + nx * T, p0[1] + ny * T), (dx, dy), (-nx, -ny), b - a, T))
+                q0, q1 = P(p0[0] + nx * T, p0[1] + ny * T), P(p1[0] + nx * (T + 1200), p1[1] + ny * (T + 1200))
+                B.keep.append((min(q0[0], q1[0]), min(q0[1], q1[1]), max(q0[0], q1[0]), max(q0[1], q1[1])))
+                B.exits.append(B.keep[-1])
+                B.tag(tag, P(mid[0] + nx * (T + B.h(3)), mid[1] + ny * (T + B.h(3))), 2.5)
             else:
                 z = _door(B, P(*p0), (dx, dy), (nx, ny), b - a, T)
                 door_zones.append(z)
@@ -464,7 +488,7 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
             face, along, n = (c - TI / 2, a), (0, 1), (1, 0)
         # 4 хувилбар: нээгдэх тал (2) x нугас (2) — бусад хаалгатай мөргөлдөхгүйг сонгоно
         opts = []
-        for sgn in (1, -1):
+        for sgn in _swing_order(plan, lv, o, c / 1000, (a + b) / 2000):
             base = face if sgn == 1 else (face[0] + n[0] * TI, face[1] + n[1] * TI)
             nn = (n[0] * sgn, n[1] * sgn)
             opts.append((base, along, nn))
@@ -497,6 +521,7 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
                       (-a_, a_), (-a_, a_ - tf), (-tw / 2, a_ - tf), (-tw / 2, -a_ + tf), (-a_, -a_ + tf)]
                 B.pl("S-COLS", [P(x + u, y + v) for u, v in hs], hatch=("S-COLS", "SOLID", 1))
                 B.boxes.append((ox + x - a_ - 100, oy + y - a_ - 100, ox + x + a_ + 100, oy + y + a_ + 100))
+                B.keep.append((ox + x - a_, oy + y - a_, ox + x + a_, oy + y + a_))
                 B.col_count += 1
         B.tag("МК-1", P(xs[0] + a_ + B.h(5), ys[0] + a_ + B.h(3)), 2.5)
     if cols and not is_steel(plan):
@@ -566,6 +591,10 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
         rx0, ry0, rx1, ry1 = net_rect(r, plan)
         spots += [(rx0 + B.h(3), ry0 + B.h(3)), (rx1 - B.h(17), ry0 + B.h(3)), (rx0 + B.h(3), ry1 - B.h(8)),
                   (rx1 - B.h(17), ry1 - B.h(8))]
+    big = max(lv["rooms"], key=lambda r: r["w"] * r["d"])
+    rx0, ry0, rx1, ry1 = net_rect(big, plan)
+    spots += [(rx0 + B.h(3) + (rx1 - rx0 - B.h(20)) * i / 12, ry0 + B.h(1) + (ry1 - ry0 - B.h(8)) * j / 12)
+              for j in range(13) for i in range(13)]
     spot = spots[0]
     for x, y in spots:
         box = (ox + x - B.h(2), oy + y, ox + x + B.h(14), oy + y + B.h(5))
@@ -738,6 +767,8 @@ def _room_label(B, rect, num, name, area, avoid=()):
     for fx in (0.5, 0.3, 0.7):
         for fy in (0.5, 0.3, 0.7, 0.2, 0.8):
             cands.append((x0 + (x1 - x0) * fx, y0 + (y1 - y0) * fy))
+    cands += [(x0 + (x1 - x0) * i / 20, y0 + (y1 - y0) * j / 20) for i in range(2, 19) for j in range(2, 19)
+              if x0 + w / 2 <= x0 + (x1 - x0) * i / 20 <= x1 - w / 2 and y0 + hh / 2 <= y0 + (y1 - y0) * j / 20 <= y1 - hh / 2]
     pos = cands[0]
     for c in cands:
         box = (c[0] - w / 2, c[1] - hh / 2, c[0] + w / 2, c[1] + hh / 2)
@@ -808,7 +839,7 @@ def _bbox(ops):
             ys += [o[2][1] - o[3], o[2][1] + o[3]]
         elif o[0] == "text":
             w = len(o[2]) * o[4] * 0.6
-            xs += [o[3][0] - (0 if o[5] == "l" else w / 2), o[3][0] + w]
+            xs += [o[3][0] - (0 if o[5] == "l" else w / 2), o[3][0] + (w if o[5] == "l" else w / 2)]
             ys += [o[3][1] - o[4], o[3][1] + o[4]]
         elif o[0] == "dim":
             xs += [o[4][0]]

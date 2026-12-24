@@ -47,10 +47,13 @@ Rules:
 - Condo / apartment (condo, кондо, орон сууц, байрны айл, N өрөө байр): purpose "apartment", floors 1, NO stairs room,
   the entry door on one side opens into an entrance hall ("Үүдний хэсэг") with wardrobe; rooms reached from the hall or
   a short corridor; windows only on the outer walls that face outside (usually front and back).
-- Office / office interior (оффис): purpose "office", usually floors 1; rooms named "Ресепшн" (at the entrance),
-  "Нээлттэй ажлын талбай" (open space, 6-8 m2 per person, desks 1400x700 in pairs), "Хурлын өрөө" (~2 m2 per seat),
-  "Захирлын өрөө", "Кофе цэг, гал тогоо", "Ариун цэврийн өрөө", "Сервер өрөө", "Агуулах". Use the headcount the client
-  gives; enclosed rooms are entered from the open space, reception or a corridor; open space gets the most daylight.
+- Office / office interior (оффис): purpose "office", occupants = the headcount the client gives, usually floors 1, roof flat;
+  rooms named "Ресепшн" (at the entrance), "Нээлттэй ажлын талбай" (one compact open space with windows, never longer than
+  2:1, at least 4.5 m2 and ideally 6+ m2 per desk; it must be by far the largest room), "Хурлын өрөө" (~2 m2 per seat,
+  12-25 m2), "Захирлын өрөө" (10-16 m2, always smaller than the meeting room), "Кофе цэг", "Сервер, агуулах" (4-8 m2) and
+  toilets: one "Ариун цэврийн өрөө" up to 15 people, otherwise separate "Ариун цэврийн өрөө (эр)" and "(эм)". Toilets
+  open to a corridor, not to the open space. More than 15 people: a second outside "door" (width 1.0) from the open space,
+  far from the main entrance. Every small room at least 1.8 m wide.
 - PC game center (гейм төв, game center, PC bang): purpose "gaming"; one big hall ("Тоглоомын заал (N PC)") with
   stations at 1.2-1.4 m pitch and aisles >= 1.2 m, a VIP/stream room, cashier/lobby ("Касс, лобби") at the entrance,
   a server/technical room, WC, small snack bar; few windows on the screen walls (glare). The number of PCs is NOT
@@ -59,7 +62,9 @@ Rules:
 - Family house: a boiler/technical room ("Техникийн өрөө"), storage, a guest WC near the day zone when 3+ bedrooms.
   Luxury house (тансаг, lux, премиум): set "luxury": true; master suite (bedroom + own bathroom + walk-in wardrobe
   "Хувцасны өрөө"), open kitchen-dining-living, guest WC, garage or mudroom, terrace, generous sizes (living 30-50 m2).
-- notes: list (in Mongolian) anything the user asked that the plan cannot show (e.g. foundation, heating, roof details).
+- notes: list (in Mongolian) ONLY things the user explicitly asked for that the plan cannot show (e.g. foundation, heating,
+  roof details). Never describe what you did or improved. Empty list if nothing.
+- structure is "masonry" unless the user explicitly asked for metal/steel or sandwich panels.
 Respect every size and room the user asked for."""
 
 MODIFY_PROMPT = """Here is the current floor plan JSON:
@@ -231,6 +236,10 @@ def is_circulation(name):
     return any(k.replace("ө", "о").replace("ү", "у") in n for k in CIRCULATION)
 
 
+def _open_space(name):
+    return "нээлттэй ажлын" in _f(name) or "open space" in _f(name)
+
+
 def door_links(level, w, d, door=0.9):
     """Өрөө хоорондын хаалганууд: [(i, j, (orient, c, a, b))]. Өрөө бүр НЭГ хаалгатай: коридор/танхимтай
     хиллэдэг бол түүн рүү, үгүй бол аль хэдийн холбогдсон хөрш рүү (модон бүтэц). Коридор, танхим, шат
@@ -238,6 +247,7 @@ def door_links(level, w, d, door=0.9):
     eps = 0.05
     rooms = level["rooms"]
     n = len(rooms)
+    office = any(_open_space(r["name"]) for r in rooms)
     shared = {}
     for i in range(n):
         for j in range(i + 1, n):
@@ -251,6 +261,9 @@ def door_links(level, w, d, door=0.9):
     def gap(i, j):
         o, c, a, b = shared[(i, j)]
         mid = (a + b) / 2
+        if office and b - a >= 2.4 and any(k in _f(rooms[q]["name"]) for q in (i, j) for k in ("хурл", "захир")):
+            # хурал, захирлын өрөөний хаалгыг хананы төв рүү ойр үзүүрт: голд нь ширээ бүтэн багтана
+            mid = a + 0.25 + door / 2 if mid > (w if o == "h" else d) / 2 else b - 0.25 - door / 2
         return (o, round(c, 2), mid - door / 2, mid + door / 2)
     circ = [i for i in range(n) if is_circulation(rooms[i]["name"])]
     links, done = [], set()
@@ -271,6 +284,10 @@ def door_links(level, w, d, door=0.9):
             root = max(range(n), key=lambda i: rooms[i]["w"] * rooms[i]["d"])
         if root is not None:
             done.add(root)
+    def rank(j):  # оффис: туслах өрөө коридороос орно, нээлттэй ажлын талбай руу шууд нээгдэхгүй (өөр зам байвал)
+        if not office:
+            return 0
+        return 0 if "коридор" in _f(rooms[j]["name"]) else (2 if _open_space(rooms[j]["name"]) else 1)
     # Өрөөнүүдийг нэг нэгээр холбоно: эхлээд коридор/танхимтай хиллэдэг, дараа нь бусад
     while True:
         cand = []
@@ -279,7 +296,7 @@ def door_links(level, w, d, door=0.9):
                 continue
             for j in done:
                 if (i, j) in shared:
-                    sc = (0 if j in circ else 1, -(rooms[j]["w"] * rooms[j]["d"]))
+                    sc = (0 if j in circ else 1, rank(j), -(rooms[j]["w"] * rooms[j]["d"]))
                     cand.append((sc, i, j))
         if not cand:
             break
@@ -393,7 +410,9 @@ def summary(plan):
     if plan.get("structure") == "steel_sandwich":
         lines[0] += ", метал рам + сэндвич хавтан хана"
     beds = sum(r.get("beds", 0) for lv in plan["levels"] for r in lv["rooms"])
-    if beds or plan.get("occupants"):
+    if plan.get("purpose") == "office":
+        lines[0] = "Оффис, " + lines[0] + (f", {plan['occupants']} ажилтанд" if plan.get("occupants") else "")
+    elif beds or plan.get("occupants"):
         need = plan.get("occupants") or 0
         lines[0] += f", нийт {beds} ор" + (f" ({need} хүнд)" if need else "")
     for i, lv in enumerate(plan["levels"]):

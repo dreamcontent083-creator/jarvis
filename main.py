@@ -50,7 +50,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "18.2"
+APP_VERSION = "18.3"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -4326,6 +4326,8 @@ class JarvisApp:
             prompt += ("\nRoom numbers shown on the drawing (floor.index in the rooms list): " + nums +
                        "\nTo merge rooms, replace them with one rectangle covering both (only if together they form a "
                        "rectangle). Keep every other room, size and opening unchanged unless the change needs it.")
+        steel = self._has(f"{command} {change or ''}".lower(), self.STEEL_WORDS) or (
+            current is not None and current.get("structure") == "steel_sandwich")
         problems, last = None, None
         for _ in range(2):
             if problems:
@@ -4337,6 +4339,8 @@ class JarvisApp:
                 problems = [f"invalid JSON: {e}"]
                 log(f"Plan parse error: {e}: {answer[:300]}")
                 continue
+            if not steel:  # хүсээгүй метал рам, сэндвич ханыг AI дур мэдэн нэмэхээс сэргийлнэ
+                plan["structure"] = "masonry"
             problems = jarvis_plan.coverage_problems(plan)
             if not problems:
                 return plan
@@ -4351,7 +4355,8 @@ class JarvisApp:
             try:
                 from PIL import Image, ImageTk
                 win = tk.Toplevel(self.root)
-                win.title("JARVIS - Байшингийн план")
+                office = plan.get("purpose") == "office"
+                win.title("JARVIS - Оффисын план" if office else "JARVIS - Байшингийн план")
                 win.configure(bg="#04101a")
                 img = Image.open(image_path)
                 maxw, maxh = int(self.root.winfo_screenwidth() * 0.85), int(self.root.winfo_screenheight() * 0.6)
@@ -4364,8 +4369,9 @@ class JarvisApp:
                 lbl.pack(padx=10, pady=10)
                 tk.Label(win, text=text, bg="#04101a", fg="#c6e8f3", justify="left", wraplength=maxw,
                          font=("Segoe UI", 10)).pack(anchor="w", padx=12)
-                tk.Label(win, text="Өөрчлөх зүйл байвал бичээд \"Өөрчлөх\" дарна (жишээ: унтлагын өрөөг томруул, "
-                         "угаалгын өрөө нэм, гал тогоог хойд тал руу):", bg="#04101a", fg="#8fb8c8",
+                tk.Label(win, text="Өөрчлөх зүйл байвал бичээд \"Өөрчлөх\" дарна (жишээ: " +
+                         ("хурлын өрөөг томруул, агуулах нэм, захирлын өрөөг жижигрүүл):" if office else
+                          "унтлагын өрөөг томруул, угаалгын өрөө нэм, гал тогоог хойд тал руу):"), bg="#04101a", fg="#8fb8c8",
                          font=("Segoe UI", 9)).pack(anchor="w", padx=12, pady=(8, 0))
                 entry = ttk.Entry(win, font=("Segoe UI", 11))
                 entry.pack(fill="x", padx=12, pady=6)
@@ -4638,6 +4644,8 @@ class JarvisApp:
             return
 
         def render(plan, path):
+            if plan.get("purpose") == "office":  # батлах цонхонд яг зурагдах тавилгын планыг харуулна
+                return jarvis_interior.preview(plan, path, style=jarvis_arch.detect_style(command))
             return jarvis_acadpro.preview(jarvis_acadpro.build(plan, columns=cols), path, px=3)
         label = "📐 Нээлттэй зураг дээр засах" if edit else "📐 AutoCAD-д зурах"
         got = self._plan_loop(command, draw_label=label, render=render, start=start, review=not direct,
@@ -4645,7 +4653,7 @@ class JarvisApp:
         if not got:
             return
         plan, text, job = got
-        self._remember(command, "Байшингийн план: " + text.splitlines()[0])
+        self._remember(command, ("Оффисын план: " if plan.get("purpose") == "office" else "Байшингийн план: ") + text.splitlines()[0])
         keep = {k: v for k, v in (self._last_plan or {}).items() if k in ("dwg", "out_dir", "handles", "layouts")} if edit else {}
         self._last_plan = dict(keep, plan=plan, command=command, time=time.time())
         floors = len(plan["levels"])
@@ -4772,11 +4780,37 @@ class JarvisApp:
             self.ui(lambda: self.set_hud("idle"))
         return ok
 
+    STEEL_WORDS = ["метал", "metal", "төмөр рам", "tumur ram", "каркас", "karkas", "сэндвич", "sendvich", "sendwich",
+                   "sandwich", "steel"]
+
+    def _office_start(self, command, has_ai):
+        """Оффисын план: хүний тоо, хэмжээгээр тавилгыг нь тавьж шалгасан төлөвлөлт (AI-гүй). Нэмэлт өрөө, нөхцөл хэлсэн бол
+        AI түүнд тохируулна. Энэ аргаар болохгүй (олон давхар, хэт жижиг/том) бол None."""
+        c = command.lower()
+        p = jarvis_sketchup.parse_house(command)
+        sized = re.search(r"\d\s*(?:m|м|metr|метр)?\s*[xх×*]\s*\d", c)
+        if p["floors"] > 1 or not sized:
+            return None
+        plan = jarvis_interior.office_plan(p["w"], p["d"], jarvis_interior.headcount(command))
+        if plan is None:
+            return None
+        self._force_structure(command, plan)
+        rest = re.sub(r"хурлын суудал|ажлын байр|ajliin bair", " ", c)
+        if self._has(rest, jarvis_interior.EXTRA_WORDS):
+            if not has_ai:
+                self.reply("Нэмэлт шаардлагыг тусгахад AI түлхүүр хэрэгтэй, стандарт бүрдлээр эхэллээ.")
+                return plan
+            new = self._ai_plan(command, plan, "This is a checked standard office layout. Change only what this request asks "
+                                "beyond it, keep the desks area as large as possible: " + command)
+            if new is not None and not jarvis_plan.coverage_problems(new):
+                return new
+            self.reply("Нэмэлт шаардлагыг планд тусгаж чадсангүй, стандарт бүрдлээр эхэллээ. Өөрчлөх хэсэгт бичээрэй.")
+        return plan
+
     def _force_structure(self, command, plan):
         """Хэрэглэгч метал рам / сэндвич гэж хэлсэн бол заавал тусгана."""
         c = command.lower()
-        if self._has(c, ["метал", "metal", "төмөр рам", "tumur ram", "каркас", "karkas", "сэндвич", "sendvich", "sendwich",
-                         "sandwich", "steel"]):
+        if self._has(c, self.STEEL_WORDS):
             plan["structure"] = "steel_sandwich"
         if self._has(c, ["тансаг", "tansag", "lux", "люкс", "премиум", "premium", "villa", "вилла"]):
             plan["luxury"] = True
@@ -4855,17 +4889,24 @@ class JarvisApp:
         """План гаргаж, хэрэглэгчээр харуулж засуулна. (plan, text, job) эсвэл цуцалбал None.
         start: засах гэж буй бэлэн план. fix: план бүрт хэрэглэгчийн шаардлагыг заавал тусгах функц."""
         has_ai = bool(self._ai_attempts(False))
+        office = self._has(command.lower(), jarvis_interior.OFFICE_WORDS)
         if start is None:
-            self.reply("Эхлээд байшингийн планыг гаргаж байна...")
+            self.reply(f"Эхлээд {'оффисын' if office else 'байшингийн'} планыг гаргаж байна...")
         self.ui(lambda: self.set_hud("thinking"))
-        plan = start if start is not None else (self._ai_plan(command) if has_ai else None)
+        plan = start
+        ready = False
+        if plan is None and office:
+            plan = self._office_start(command, has_ai)
+            ready = plan is not None  # тавилгаар нь шалгасан: AI-аар дахин өөрчлөхгүй
+        if plan is None and has_ai:
+            plan = self._ai_plan(command)
         if plan is None:
             p = jarvis_sketchup.parse_house(command)
             plan = jarvis_plan.default_plan(p["floors"], p["w"], p["d"], p["roof"])
             if has_ai:
                 self.reply("AI план гаргаж чадсангүй, энгийн загвар планаар эхэллээ.")
         job = datetime.now().strftime("house_%Y%m%d_%H%M%S")
-        improved = False
+        improved = ready
         pdir = DATA_DIR / "sketchup_plans"
         pdir.mkdir(exist_ok=True)
         while True:
@@ -4889,10 +4930,15 @@ class JarvisApp:
             self.ui(lambda: self.set_hud("idle"))
             arch = jarvis_arch.review(plan)
             text += "\nАрхитекторын үнэлгээ (дадлагын зөвлөмж):\n" + jarvis_arch.review_text(arch)
+            if plan.get("purpose") == "office":
+                try:
+                    text += "\n" + jarvis_interior.capacity_text(plan)
+                except Exception as e:
+                    log(f"office capacity: {e}")
             self._append("📐 " + text.replace("\n", "\n   "))
             if not review:  # засвар: цонхгүйгээр шууд (нэг Undo, нөөц DWG хамгаална)
                 break
-            self.reply("План бэлэн боллоо. Цонхонд харж, засах зүйл байвал бичээрэй, эсвэл SketchUp-д зурахыг дараарай.",
+            self.reply(f"План бэлэн боллоо. Цонхонд харж, засах зүйл байвал бичээрэй, эсвэл \"{draw_label.split(' ', 1)[-1]}\" товчийг дараарай.",
                        speak="План бэлэн боллоо. Харж байгаад зөвшөөрнө үү.")
             action, change = self.plan_review(plan, str(img), text, draw_label)
             if action == "cancel":

@@ -111,14 +111,15 @@ def review(plan):
     """Архитекторын үнэлгээ: [(status, нэр, тайлбар, зөвлөмж)] status: pass/warn. Тоонууд нь дадлагын зөвлөмж."""
     out = []
     W, D = plan["w"], plan["d"]
-    dorm = plan.get("purpose") in ("dormitory", "office")
+    office = plan.get("purpose") == "office"
+    dorm = office or plan.get("purpose") == "dormitory"
 
     def add(ok, name, detail, advice=""):
         out.append(("pass" if ok else "warn", name, detail, "" if ok else advice))
     # 1. Өрөөний харьцаа
     bad = [f"{r['name']} {max(r['w'], r['d']) / min(r['w'], r['d']):.1f}:1"
            for lv in plan["levels"] for r in lv["rooms"] if _is(r, HABIT) and max(r["w"], r["d"]) > 2.2 * min(r["w"], r["d"])]
-    add(not bad, "Амьдрах өрөөний харьцаа (≤ 1:2)", "; ".join(bad[:3]) or "тохиромжтой",
+    add(not bad, ("Өрөөний харьцаа (≤ 1:2)" if office else "Амьдрах өрөөний харьцаа (≤ 1:2)"), "; ".join(bad[:3]) or "тохиромжтой",
         "Хэт урт өрөөнд тавилга тавихад хэцүү, гүн хэсэг нь харанхуй. Хуваах эсвэл өргөсгөх.")
     # 2. Коридорын өргөн
     need = 1.4 if dorm else 1.1
@@ -159,11 +160,12 @@ def review(plan):
                 s == o["side"] and a < o["pos"] + o["width"] and o["pos"] < b for s, a, b in jarvis_plan._outer_sides(r, W, D))}
             if sides and sides <= {"back"}:
                 north_only.append(f"{i + 1}.{r['name']}")
-    add(not north_only or dorm, "Амьдрах өрөө нарны тал руу (урд тал = өмнө гэж үзэв)",
-        ("хоёр талдаа өрөөтэй коридорын төлөвлөлт: хойд талын өрөөнүүдийг зөвшөөрөгдөх гэж үзэв" if north_only and dorm
-         else "; ".join(north_only[:4]) or "өмнө/зүүн/баруун тийш"),
-        "Хойд зүгт харсан унтлага, зочны өрөө хүйтэн, нар тусахгүй. Боломжтой бол өмнө тал руу шилжүүл, эсвэл "
-        "хажуугийн цонх нэм.")
+    if not office:
+        add(not north_only or dorm, "Амьдрах өрөө нарны тал руу (урд тал = өмнө гэж үзэв)",
+            ("хоёр талдаа өрөөтэй коридорын төлөвлөлт: хойд талын өрөөнүүдийг зөвшөөрөгдөх гэж үзэв" if north_only and dorm
+             else "; ".join(north_only[:4]) or "өмнө/зүүн/баруун тийш"),
+            "Хойд зүгт харсан унтлага, зочны өрөө хүйтэн, нар тусахгүй. Боломжтой бол өмнө тал руу шилжүүл, эсвэл "
+            "хажуугийн цонх нэм.")
     # 6. Цонхны талбай ≈ шалны 1/8-аас их
     low = []
     for i, lv in enumerate(plan["levels"]):
@@ -199,9 +201,11 @@ def review(plan):
     if dorm and (plan.get("occupants", 0) > 15 or len(plan["levels"]) > 1):
         exits = sum(1 for o in l0["openings"] if o["type"] == "door")
         stairs = sum(1 for r in l0["rooms"] if "шат" in _f(r["name"]))
-        add(exits >= 2, "Эвакуацийн 2 гарц (олон хүнтэй байр)", f"гадна хаалга {exits}, шат {stairs}",
-            "Ажилчдын байр зэрэг олон хүн унтдаг барилгад хоёр тусдаа гарц, коридорын хоёр үзүүрт шат/гарц тавих нь "
-            "түгээмэл шаардлага. Галын нормоор (онцгой байдлын байгууллага) заавал шалгуул.")
+        add(exits >= 2, "Эвакуацийн 2 гарц (олон хүнтэй барилга)", f"гадна хаалга {exits}, шат {stairs}",
+            ("Олон хүн ажилладаг оффист бие биеэсээ зайтай хоёр гарц хэрэгтэй: нээлттэй ажлын талбайгаас нөөц гарц нэм. "
+             if plan.get("purpose") == "office" else
+             "Ажилчдын байр зэрэг олон хүн унтдаг барилгад хоёр тусдаа гарц, коридорын хоёр үзүүрт шат/гарц тавих нь "
+             "түгээмэл шаардлага. ") + "Галын нормоор (онцгой байдлын байгууллага) заавал шалгуул.")
     # 10. Айлын/тансаг байшингийн бүрдэл
     if plan.get("purpose") == "gaming":
         names = [_f(r["name"]) for lv in plan["levels"] for r in lv["rooms"]]
