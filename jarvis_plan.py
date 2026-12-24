@@ -112,6 +112,9 @@ def normalize(plan):
     p["luxury"] = bool(plan.get("luxury"))
     if isinstance(plan.get("accent"), list):    # онцлох ханын материал (jarvis_finish): байвал л хадгална
         p["accent"] = [str(a)[:30] for a in plan["accent"]][:20]
+    for k in ("decor", "light"):               # ханын чимэглэл, давхаргат гэрэлтүүлэг
+        if isinstance(plan.get(k), bool):
+            p[k] = plan[k]
     levels = list(plan.get("levels") or [])
     out = []
     for i in range(p["floors"]):

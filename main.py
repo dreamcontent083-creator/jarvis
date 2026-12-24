@@ -38,6 +38,7 @@ import jarvis_acadpro
 import jarvis_arch
 import jarvis_elev
 import jarvis_finish
+import jarvis_light
 import jarvis_planview
 import jarvis_interior
 import jarvis_cafe
@@ -54,7 +55,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "19.1"
+APP_VERSION = "19.2"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -1924,7 +1925,7 @@ class JarvisApp:
                 threading.Thread(target=self.acad_command, args=("autocad " + command,), daemon=True).start()
                 return
             if self._has(c, ["ороогүй", "oroogui", "oroogvi", "orson bhgui", "алга", "alga", "байхгүй", "baihgui", "bahgui", "bhgui"]) and \
-                    self._has(c, jarvis_finish.WALL + jarvis_finish.WOOD + jarvis_finish.STONE) and not job:
+                    self._has(c, jarvis_finish.WALL + jarvis_finish.ALL_MATS + jarvis_finish.DECOR + jarvis_finish.LIGHT) and not job:
                 self.acad_finish_status()      # "haniin delgees deer oroogui": гомдол, шинэ зураг гаргах хүсэлт биш
                 return
             if self._finish_request(c):     # "haniig goyo bolgo, mod chuluu oruul"
@@ -2495,7 +2496,7 @@ class JarvisApp:
         if self.last_app not in self.DRAW_APPS:
             return answer
         app = self.MODE_NAMES.get(self.last_app, self.last_app)
-        how = (" Дахин бичихдээ өрөө, ханыг нь нэрлээрэй, жишээ нь \"хурлын өрөөг томруул\", \"хананд мод, чулуун хавтан оруул\"."
+        how = (" Дахин бичихдээ өрөө, ханыг нь нэрлээрэй, жишээ нь \"хурлын өрөөг томруул\", \"хананд хиймэл чулуу оруул\", \"гэрэлтүүлгийг тансаг болго\"."
                if self.last_app == "autocad" else f" {app} дээр хийлгэх бол \"{self.last_app} deer ...\" гэж эхлүүлж, юуг яаж өөрчлөхөө бичээрэй.")
         c = command.lower()
         asked = self._has(c, self.CHANGE_VERBS) and not self._is_capability_question(c) and not re.search(
@@ -4506,8 +4507,9 @@ class JarvisApp:
                 continue
             if not steel:  # хүсээгүй метал рам, сэндвич ханыг AI дур мэдэн нэмэхээс сэргийлнэ
                 plan["structure"] = "masonry"
-            if current is not None and current.get("accent"):      # онцлох ханын материалыг AI-ийн хариу хаяхгүй
-                plan["accent"] = list(current["accent"])
+            for k in ("accent", "decor", "light"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
+                if current is not None and current.get(k) is not None:
+                    plan[k] = current[k]
             problems = jarvis_plan.coverage_problems(plan)
             if not problems:
                 return plan
@@ -4637,6 +4639,7 @@ class JarvisApp:
                 return
             self._last_plan = found
         plan, command = self._last_plan["plan"], self._last_plan.get("command", "")
+        plan = jarvis_finish.defaults(dict(plan), jarvis_arch.detect_style(command))     # материал, чимэглэл, гэрэлтүүлэг сонгоогүй бол өөрөө
         self._last_plan = {"plan": plan, "command": command, "time": time.time()}
         self.reply("Сүүлийн планаар өрөө бүрийн ханын дэлгээстэй иж бүрдлийг шинэ зурагт гаргаж байна...")
         if plan.get("purpose") == "office":
@@ -4860,7 +4863,7 @@ class JarvisApp:
         if interior:
             style = jarvis_arch.detect_style(command)
             done = self._acad_pro(plan, "оффисын интерьерийн зураг", "Оффисын интерьер", edit=edit, interior=True, style=style)
-            self.reply("Засвар шууд бичээрэй (жишээ: \"хурлын өрөөг томруул\", \"хананд мод, чулуун хавтан оруул\"). "
+            self.reply("Засвар шууд бичээрэй (жишээ: \"хурлын өрөөг томруул\", \"хананд хиймэл чулуу оруул\", \"гэрэлтүүлгийг тансаг болго\"). "
                        "PDF хэрэгтэй бол \"pdf garga\".", speak="")
             return done
         if jarvis_cafe.is_food(plan):
@@ -4876,7 +4879,7 @@ class JarvisApp:
         else:
             project = f"{floors} давхар орон сууцны байшин" if floors > 1 else "Орон сууцны байшин"
         done = self._acad_pro(plan, "байшингийн план", project, columns=cols, edit=edit,
-                              elevations=self._has(command.lower(), jarvis_elev.WORDS))
+                              elevations=self._has(command.lower(), jarvis_elev.WORDS) or any(plan.get(k) for k in ("accent", "decor", "light")))
         self.reply("Зургийг засах бол шууд бичээрэй (жишээ: \"унтлагын өрөөнүүдийг 3 ортой болго\"), AutoCAD горимоос "
                    "гарах бол \"gar\" гэж бичнэ.", speak=False)
         return done
@@ -4949,7 +4952,7 @@ class JarvisApp:
         """Хоёр план зурагт ижил гарах эсэх (AI хүсэлтийг ойлгоогүй буцаавал "засварлалаа" гэж хэлэхгүйн тулд)."""
         def key(p):
             p = jarvis_plan.repair(jarvis_plan.normalize(p))[0]
-            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent")},
+            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light")},
                                [[sorted(json.dumps(x, sort_keys=True, ensure_ascii=False) for x in lv[k]) for k in ("rooms", "openings")]
                                 for lv in p["levels"]]], sort_keys=True, ensure_ascii=False)
         try:
@@ -4959,84 +4962,115 @@ class JarvisApp:
             return False
 
     def _finish_request(self, c):
-        """Ханын мод, чулуун хавтангийн хүсэлт бол задалсан нь, үгүй бол None."""
+        """Ханын өнгөлгөө, чимэглэл, гэрэлтүүлгийн хүсэлт бол задалсан нь, үгүй бол None."""
         return jarvis_finish.parse(c, lambda ws: self._has(c, ws))
 
     def _office_finish(self, command, plan):
-        """Эхний хүсэлтэд ханын материал дурдсан оффист тэр материалыг оруулна."""
-        if plan.get("purpose") == "office" and "accent" not in plan:
-            c = re.sub(r"\d+\s*[*xх]\s*\d+", " ", command.lower())
-            req = self._finish_request(c)
-            if req and req["add"] and self._has(c, jarvis_finish.WOOD + jarvis_finish.STONE):
-                plan["accent"] = jarvis_finish.merge([], req)
+        """Шинэ интерьерийн зурагт ханын материал, чимэглэл, гэрэлтүүлгийг өгнө: нэрлэсэн бол тэр нь, үгүй бол хэв маягаар нь."""
+        c = re.sub(r"\d+\s*[*xх]\s*\d+", " ", command.lower())
+        req = self._finish_request(c)
+        if plan.get("purpose") == "office" or jarvis_cafe.is_food(plan) or req or self._has(c, jarvis_elev.WORDS):
+            jarvis_finish.defaults(plan, jarvis_arch.detect_style(command), req)      # айлд: дэлгээс, өнгөлгөө хүссэн үед
         return plan
 
+    @staticmethod
+    def _plan_walls(plan):
+        """Планы бүх хана, сонгогдсон материал, чимэглэлтэй нь."""
+        return jarvis_elev.collect(plan, jarvis_light.furniture_fn(plan))
+
+    @staticmethod
+    def _finish_text(plan, walls):
+        """Зурагт байгаа материал, чимэглэл, гэрэлтүүлгийн жагсаалт (зурсан тоогоор)."""
+        out = []
+        rows = jarvis_finish.report([t for t in walls if t.get("mat")], jarvis_elev.ceiling_z(plan), jarvis_elev.quantities, jarvis_elev.SIDE_MN)
+        if rows:
+            out.append("Ханын материал:\n" + "\n".join(rows))
+        rows = jarvis_finish.art_report(walls)
+        if rows:
+            out.append("Ханын чимэглэл:\n" + "\n".join(rows))
+        if plan.get("light"):
+            out.append("Гэрэлтүүлэг:\n" + jarvis_light.report(jarvis_light.design(plan)))
+        return "\n".join(out)
+
     def acad_finish_status(self):
-        """Зурагт яг одоо ямар онцлох хана байгааг планаас нь хэлнэ."""
+        """Зурагт яг одоо ямар материал, чимэглэл, гэрэл байгааг планаас нь хэлнэ."""
         last = self._last_plan or self._plan_from_open_drawing()
-        picked = [] if not last or last["plan"].get("purpose") != "office" else \
-            [t for t in jarvis_elev.collect(last["plan"], jarvis_interior.furniture) if t.get("mat")]
-        if picked:
-            self.reply("Миний тэмдэглэлээр зурагт эдгээр онцлох хана байгаа:\n" + "\n".join(jarvis_finish.report(
-                picked, jarvis_elev.ceiling_z(last["plan"]), jarvis_elev.quantities, jarvis_elev.SIDE_MN)) +
-                "\nХарагдахгүй байвал өөр DWG нээлттэй эсэхээ шалгаарай.", raw=True)
+        plan = last["plan"] if last else {}
+        text = self._finish_text(plan, self._plan_walls(plan)) if plan else ""
+        if text and plan.get("purpose") in jarvis_finish.HOME and not any("Дэлгээс" in n for n in last.get("layouts") or []):
+            text = ""                      # байшингийн зурагт дэлгээс, таазны хуудас хараахан гараагүй
+        if text:
+            self.reply("Миний тэмдэглэлээр зурагт эдгээр байгаа:\n" + text +
+                       "\nХарагдахгүй байвал өөр DWG нээлттэй эсэхээ шалгаарай.", raw=True)
         else:
-            self.reply("Тийм, мод, чулуун хавтан зурагт ороогүй байна. \"хананд мод, чулуун хавтан оруул\" гэж бичвэл дэлгээс дээр нь зурна.")
+            self.reply("Тийм, ханын материал, чимэглэл, онцлох гэрэл зурагт ороогүй байна. \"haniig goyo bolgo\" гэвэл өөрөө сонгож зурна.")
 
     def acad_finish_edit(self, command):
-        """"haniig goyo bolgo, mod chuluu havtan oruul": сүүлийн оффисын зургийн онцлох ханыг сонгож, дэлгээс, өнгөлгөөний
-        план, материалын хүснэгтийг цуг шинэчилнэ. "Орууллаа" гэж зөвхөн AutoCAD-д зурагдсаны дараа хэлнэ."""
+        """"haniig goyo bolgo", "hanand hiimel chuluu oruul", "gereltuulgiig luxury bolgo": сүүлийн зургийн материал, чимэглэл,
+        гэрэлтүүлгийг өөрчилж бүх холбогдох хуудсыг цуг шинэчилнэ. "Зурлаа" гэж зөвхөн AutoCAD-д зурагдсаны дараа хэлнэ."""
         self.last_app = "autocad"
         found = self._plan_from_open_drawing()
         if found and (not self._last_plan or os.path.normcase(found["dwg"]) != os.path.normcase(str(self._last_plan.get("dwg")))):
             self._last_plan = found
         last = self._last_plan
         if not last or not last.get("plan"):
-            self.reply("Ханыг нь өөрчлөх JARVIS-ийн зураг олдсонгүй, юу ч өөрчлөөгүй. JARVIS-ийн зурсан DWG-ээ AutoCAD-д нээгээд дахин бичээрэй.")
+            self.reply("Өөрчлөх JARVIS-ийн зураг олдсонгүй, юу ч өөрчлөөгүй. JARVIS-ийн зурсан DWG-ээ AutoCAD-д нээгээд дахин бичээрэй.")
             return False
-        if last["plan"].get("purpose") != "office":
-            self.reply("Ханын мод, чулуун хавтанг одоогоор зөвхөн оффисын иж бүрдэлд оруулж чадна. Энэ зураг өөрчлөгдөөгүй.")
-            return False
+        F = jarvis_finish
         req = self._finish_request(command.lower())
-        old = jarvis_finish.clean(last["plan"].get("accent"))
-        new = jarvis_finish.merge(old, req)
-        plan = dict(last["plan"], accent=new)
-        ceil = jarvis_elev.ceiling_z(plan)
-        picked = [t for t in jarvis_elev.collect(plan, jarvis_interior.furniture) if t.get("mat")]
-        if new == old:
-            self.reply("Зураг өөрчлөгдөөгүй: " + ("эдгээр хана аль хэдийн ийм өнгөлгөөтэй байна.\n" + "\n".join(
-                jarvis_finish.report(picked, ceil, jarvis_elev.quantities, jarvis_elev.SIDE_MN)) if picked else
-                "хасах мод, чулуун хавтан энэ зурагт алга."))
+        c = command.lower()
+        first = last.get("command", "")
+        style = jarvis_arch.detect_style(command)
+        if style == jarvis_arch.DEFAULT_STYLE:
+            style = "luxury_modern" if self._has(c, F.LUX_WORDS) else jarvis_arch.detect_style(first)
+        old = F.apply(last["plan"], {"add": [], "remove": [], "auto": False, "decor": None, "light": None})
+        plan = F.apply(old, req, style)
+        walls = self._plan_walls(plan)
+        picked = [t for t in walls if t.get("mat")]
+        home = plan.get("purpose") in F.HOME
+        shown = not home or any("Дэлгээс" in n for n in last.get("layouts") or [])
+        same = shown and all((old.get(k) or None) == (plan.get(k) or None) for k in ("accent", "decor", "light"))
+        if same:
+            text = self._finish_text(plan, walls)
+            self.reply("Зураг өөрчлөгдөөгүй: " + ("аль хэдийн ийм байна.\n" + text if text else "хасах зүйл энэ зурагт алга."), raw=True)
             return False
-        lack = [v for v in new if not any(t["mat"] == v.split(":")[0] and v.partition(":")[2] in ("", t["kind"]) for t in picked)]
-        if new and len(lack) == len(new):
-            self.reply("Мод, чулуун хавтан тавих тохиромжтой хана олдсонгүй (хаалга, цонх, шил, шүүгээгүй хана хэрэгтэй). Зураг өөрчлөгдөөгүй.")
+        asked = req["add"]
+        lack = [v for v in asked if not any(t["mat"] == v.split(":")[0] and v.partition(":")[2] in ("", t["zone"]) for t in picked)]
+        if asked and len(lack) == len(asked) and not (req["remove"] or req["auto"] or req["decor"] is not None or req["light"] is not None):
+            self.reply("Энэ материалыг тавих тохиромжтой хана олдсонгүй (хаалга, цонх, шил, шүүгээгүй, өөр материалгүй хана хэрэгтэй). "
+                       "Зураг өөрчлөгдөөгүй. Өрөөг нь нэрлэж болно, эсвэл өмнөх материалыг эхлээд хасуулаарай.")
             return False
-        self._acad_job = {"stage": "ханын өнгөлгөөг зурж байна", "start": time.time()}
-        self.reply("Ханын өнгөлгөөг зурагт оруулж байна...")
+        self._acad_job = {"stage": "ханын өнгөлгөө, гэрэлтүүлгийг зурж байна", "start": time.time()}
+        self.reply("Ханын материал, чимэглэл, гэрэлтүүлгийг зурагт оруулж байна...")
         self.ui(lambda: self.set_hud("thinking"))
         ok = False
         try:
             self._last_plan = dict(last, plan=plan, time=time.time())
-            ok = bool(self._acad_pro(plan, "оффисын интерьерийн зураг", "Оффисын интерьер", interior=True,
-                                     edit=dict(last, direct=True) if last.get("handles") else None,
-                                     style=jarvis_arch.detect_style(last.get("command", ""))))
+            edit = dict(last, direct=True) if last.get("handles") else None
+            if home:
+                ok = bool(self._acad_pro(plan, "план, ханын дэлгээс, гэрэлтүүлэг", "Орон сууцны байшин", edit=edit, elevations=True,
+                                         columns=self._acad_columns(first, plan["storey"] * 1000)))
+            else:
+                food = jarvis_cafe.is_food(plan)
+                name = jarvis_cafe.MN[plan["purpose"]] if food else "Оффисын интерьер"
+                what = (jarvis_cafe.GEN[plan["purpose"]] if food else "оффисын") + " интерьерийн зураг"
+                ok = bool(self._acad_pro(plan, what, name, interior=True, edit=edit, style=jarvis_arch.detect_style(first)))
             if ok:
-                rows = jarvis_finish.report(picked, ceil, jarvis_elev.quantities, jarvis_elev.SIDE_MN)
-                msg = ("Онцлох хана:\n" + "\n".join(rows) + "\nДэлгээс, \"Шал, ханын өнгөлгөө\" план, материалын түүвэрт гурвууланд нь орсон. "
-                       "Өөр өрөөнд бол нэрлээрэй (\"ажлын талбайн хананд мод оруул\"), болиулах бол \"модон хавтанг хас\". "
-                       "Коридор, үүдний хананд модыг өөрөө сонгоогүй: гарах замын өнгөлгөөг галын инженер зөвшөөрөх ёстой."
-                       if rows else "Мод, чулуун хавтанг хасаж, ханыг будгаар нь буцаалаа.")
+                text = self._finish_text(plan, walls) or "Онцлох материал, чимэглэлийг хасаж, ханыг будгаар нь буцаалаа."
+                if picked:
+                    text += ("\nХасуулах бол \"хулсан хавтанг хас\" гэх мэт, өөр өрөөнд бол нэрлээрэй (\"хурлын өрөөний хананд гантиг оруул\"). "
+                             "Мод, хулсыг гарах зам (коридор, хүлээн авах)-д өөрөө тавиагүй: тэндхийн өнгөлгөөг галын инженер зөвшөөрөх ёстой.")
+                if plan.get("light"):
+                    text += "\nГэрлийн тоо, лк нь урьдчилсан, инженер тооцоолж батална."
                 if lack:
-                    msg += "\n⚠️ Тохирох хана олдоогүй: " + ", ".join(
-                        jarvis_finish.MATS[v.split(":")[0]]["short"] + (f" ({jarvis_finish.ROOM_MN[v.split(':')[1]]})" if ":" in v else "")
-                        for v in lack)
-                self.reply(msg, raw=True)
+                    text += "\n⚠️ Тохирох хана олдоогүй: " + ", ".join(
+                        F.MATS[v.split(":")[0]]["short"] + (f" ({F.ROOM_MN[v.split(':')[1]]})" if ":" in v else "") for v in lack)
+                self.reply(text, raw=True)
         except jarvis_acad.AcadError as e:
-            self.reply(f"Ханын өнгөлгөөг зурж чадсангүй: {e}")
+            self.reply(f"Ханын өнгөлгөө, гэрэлтүүлгийг зурж чадсангүй: {e}")
         except Exception as e:
             log(f"acad_finish_edit: {e}")
-            self.reply(f"Ханын өнгөлгөөг зурж чадсангүй: {type(e).__name__}: {e}")
+            self.reply(f"Ханын өнгөлгөө, гэрэлтүүлгийг зурж чадсангүй: {type(e).__name__}: {e}")
         finally:
             if not ok:
                 self._last_plan = last
