@@ -1152,6 +1152,15 @@ def make_sheets(app, doc, res, out_dir=None, pdf=False):
             pass
     out["layouts"] = there
     out["missing"] = [n for n in (layout_name(sh["name"]) for sh in res["sheets"]) if n not in there]
+    out["thin"] = []        # хуудас байгаа ч хүрээ, штамп, харах цонх нь дутуу
+    for sh in res["sheets"]:
+        name = layout_name(sh["name"])
+        if name in there:
+            try:
+                if int(get(get(call(layouts, "Item", name), "Block"), "Count")) <= 0.9 * len(sh["paper"]):
+                    out["thin"].append(name)
+            except AcadError as e:
+                _issue(f"{name} агуулга шалгах: {e}")
     # AutoCAD-ийн хоосон Layout1, Layout2-ыг устгана (буруу хуудас нээхгүйн тулд)
     if out["layouts"]:
         for name in ("Layout1", "Layout2"):
@@ -1177,6 +1186,12 @@ def make_sheets(app, doc, res, out_dir=None, pdf=False):
         except AcadError as e:
             out["errors"].append(f"DWG хадгалах: {e}")
     return out
+
+
+def layout_names(doc):
+    """Зургийн хуудсуудын нэр (Model-оос бусад)."""
+    layouts = get(doc, "Layouts")
+    return [n for n in (str(get(call(layouts, "Item", i), "Name")) for i in range(int(get(layouts, "Count")))) if n != "Model"]
 
 
 def export_pdfs(app, doc, out_dir, names=None):
