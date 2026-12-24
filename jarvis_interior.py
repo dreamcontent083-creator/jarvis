@@ -220,6 +220,33 @@ def _meeting(B, rect):
     return seats
 
 
+def _screen(B, rect, room):
+    """Хурлын дэлгэц: цонх, хаалга, шилгүй хананд, аль болох богино талд (ширээний үзүүрт), ханын голд."""
+    idx = next((i for i, r in enumerate(B.plan_lv["rooms"]) if r is room), None)
+    if idx is None:
+        return
+    best = None
+    for side, w in EL.room_walls(B, B.plan, B.plan_lv, idx, rect).items():
+        busy = [(a, b) for _, a, b in w["open"]] + list(w["glass"]) + [(a, b) for n, a, b, _ in w["items"]]
+        for a, b in jarvis_plan._subtract(0, w["L"], busy):
+            for size in (1450, 1230):       # 65", 55"
+                if b - a < size + 200:
+                    continue
+                m = min(max(w["L"] / 2, a + 100 + size / 2), b - 100 - size / 2)
+                (px, py), (qx, qy) = EL.world(rect, side, m - size / 2, 0), EL.world(rect, side, m + size / 2, 80)
+                box = (min(px, qx), min(py, qy), max(px, qx), max(py, qy))
+                if any(PR._overlap(box, z) for z in B.doorz):
+                    continue
+                key = (size, abs(m - w["L"] / 2) < 300, -w["L"])
+                if best is None or key > best[0]:
+                    best = (key, box, size)
+    if best:
+        _, box, size = best
+        B.pl("I-FURN", _rect(*box))
+        B.items.append(("_screen", box, size, 80))
+        B.boxes.append(box)
+
+
 def _sq(u, v, s=225):
     return ("pl", _rect(u - s, v - s, u + s, v + s))
 
@@ -315,6 +342,7 @@ def furniture(B, rect, room, door_zones):
         return True
     if k == "meeting":
         B.mseats += _meeting(B, rect)
+        _screen(B, rect, room)
         return True
     if k == "manager":
         got = _put(B, rect, [(_boss_set, 1600, 2250, True)])
@@ -635,7 +663,7 @@ def _side_note(B, tx, ty, lines, beside=False):
 
 FURN_MN = {"_backbar": "Барын ар тавцан", "_frontbar": "Барын урд тавцан", "_boss_set": "Захирлын ширээ, 3 сандалтай", "_front_desk": "Ресепшний тавцан, сандалтай", "_counter": "Цайны тавцан, угаалтууртай",
            "_round_table": "Дугуй ширээ, 4 сандалтай", "_rack": "Серверийн тавиур", "_shelf": "Тавиур, шүүгээ", "_couch": "Буйдан",
-           "_fridge": "Хөргөгч", "_toilet": "Суултуур", "_basin": "Угаалтуур", "_stall": "Ариун цэврийн тасалгаа, суултууртай"}
+           "_screen": "Ханын дэлгэц (хурлын өрөө)", "_fridge": "Хөргөгч", "_toilet": "Суултуур", "_basin": "Угаалтуур", "_stall": "Ариун цэврийн тасалгаа, суултууртай"}
 
 
 def schedule(floors):
@@ -815,7 +843,7 @@ def _legend(B, key, rooms, fin, plan):
                    ("", "5 кВт-аас их төхөөрөмж тусдаа 3 фазын шугамтай"), ("", "Ачаалал, кабель, автоматыг цахилгааны инженер тооцно")])
     elif key == "power":
         PR._table(B, tx, ty, "Залгуур, сүлжээ", [("Тэмдэг", 16), ("Тайлбар", 104)],
-                  [("ШХ", "Шалны хайрцаг: 2 залгуур 230В + RJ45 (ажлын байр)"), ("ЗЛ", "Ханын залгуур 230В, h=300 мм"),
+                  [("ШХ", "Шалны хайрцаг: 2 залгуур 230В + RJ45 (ажлын байр)"), ("ЗЛ", f"Ханын залгуур 230В, h=300 мм (хурлын дэлгэцийн ард {EL.SCREEN_Z})"),
                    ("", "Ачаалал, кабель, автоматыг цахилгааны инженер тооцно")])
 
 

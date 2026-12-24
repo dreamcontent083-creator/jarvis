@@ -573,7 +573,7 @@ def loads(plan, floors, panels):
             else:
                 add("panel", num, panels(w, d, kind))
             dev = EL.devices(EL.room_walls(B, plan, B.plan_lv, idx, rect), kind)
-            sockets = sum(1 for *_, what in dev if what == "socket")
+            sockets = sum(1 for _, _, z, what in dev if what == "socket" and z != EL.SCREEN_Z)     # дэлгэц тусдаа мөртэй
             if food:
                 eq = sum(1 for x in _food().devices(EL.room_walls(B, plan, B.plan_lv, idx, rect), EL.ORDER))
                 add("outlet", num, max(0, sockets - eq))

@@ -15,6 +15,7 @@ SIDE_MN = {"back": "А", "right": "Б", "front": "В", "left": "Г"}   # пла�
 ORDER = ("back", "right", "front", "left")
 SILL = 900                       # цонхны тавцангийн өндөр
 SOCKET_Z, COUNTER_Z, SWITCH_Z = 300, 1100, 900
+SCREEN_Z = 1400                  # хурлын өрөөний дэлгэцийн төв ба ардах залгуур
 TILE_Z = 2100                    # нойтон өрөөний хавтангийн өндөр
 F, E_, T_ = "I-FURN", "I-ELEC", "A-ANNO-TEXT"
 TALL = {"_shelf", "_rack", "_fridge", "_wardrobe", "_stall", "_fridge2", "_freezer", "_combi", "_oven", "_dishwasher"}
@@ -135,6 +136,8 @@ def devices(walls, kind, first_door=True):
                 if u is not None and all(abs(u - v) > 500 for v in seen):
                     seen.append(u)
                     out.append((s, u, SOCKET_Z, "socket"))
+    for s in ORDER:      # хурлын дэлгэцийн ард; шалны залгуурын тэмдэгтэй план дээр давхцуулахгүй зайтай
+        out += [(s, (a + b) / 2 + 300, SCREEN_Z, "socket") for n, a, b, face in walls[s]["items"] if n == "_screen" and face]
     import jarvis_cafe
     out += jarvis_cafe.devices(walls, ORDER)
     for s in ORDER:  # унтраалга: эхний хаалганы хажууд
@@ -213,6 +216,13 @@ def _item(D, name, a, b, face, w, ceil):
                 p, q = a + L * k / n, a + L * (k + 1) / n
                 if not _hit(p, q, busy):
                     pl(p, 1450, q, 2150)
+    elif name == "_screen":
+        if face:
+            hh = L * 0.57 / 2
+            pl(a, SCREEN_Z - hh, b, SCREEN_Z + hh)
+            pl(a + 25, SCREEN_Z - hh + 25, b - 25, SCREEN_Z + hh - 25)
+        else:
+            pl(a, SCREEN_Z - 410, b, SCREEN_Z + 410)
     elif name in ("_couch", "_sofa_set"):
         pl(a, 100, b, 800)
         if face:
@@ -513,7 +523,8 @@ def _legend(D, x, y, finish, plan, shown, ceil):
     b = PR._table(D, x, y, "Ханын өнгөлгөө, энэ хуудсанд", [("Тэмдэг", 16), ("Материал", 112), ("Хэмжээ", 22)], rows,
                   row_mm=min(7, (STRIP - 10) / (len(rows) + 1)))     # олон мөртэй бол зурвасандаа багтаана
     nx = x + D.h(156)
-    for i, s in enumerate((f"○ залгуур h={SOCKET_Z} (тавцан дээр {COUNTER_Z})", f"□ унтраалга h={SWITCH_Z}",
+    tv = any(n == "_screen" for t in shown for n, *_ in t["wall"]["items"])
+    for i, s in enumerate((f"○ залгуур h={SOCKET_Z} (тавцан {COUNTER_Z}" + (f", дэлгэц {SCREEN_Z})" if tv else ")"), f"□ унтраалга h={SWITCH_Z}",
                            "А дээд, Б баруун, В доод, Г зүүн хана", "Хэмжээ цэвэр, хаягдал ороогүй.", "Бүх хэмжээг газар дээр нь",
                            "хэмжиж баталгаажуулна.")):
         D.text(T_, s, (nx, y - D.h(2 + 4.6 * i)), 2.0, "l")
