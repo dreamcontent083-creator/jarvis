@@ -13,6 +13,7 @@ import jarvis_acadpro as PR
 import jarvis_arch as AR
 import jarvis_detail as DT
 import jarvis_elev as EL
+import jarvis_finish as FN
 import jarvis_mep as MEP
 import jarvis_norms as NM
 import jarvis_plan
@@ -25,6 +26,7 @@ LAYERS = {
     "I-ELEC": (7, 25, "Continuous", "Залгуур, сүлжээ"),
     "I-PART-TYPE": (7, 25, "Continuous", "Хаалт хананы төрөл"),
 }
+LAYERS.update(FN.LAYERS)
 PR.LAYERS.update(LAYERS)  # AutoCAD, DXF-д бүх давхарга үүснэ
 ALL_LAYERS = PR.LAYERS
 
@@ -421,6 +423,30 @@ def _floor(B, P, rects, door_zones):
         pat = ("I-FLOR-PATT", "_USER_X", 0.9 * B.sc) if wet else ("I-FLOR-PATT", "_USER", 1.6 * B.sc)
         x0, y0, x1, y1 = rect
         B.pl("I-FLOR-PATT", _rect(x0, y0, x1, y1), hatch=pat)
+    if not B.plan.get("accent"):
+        return
+    lv = next(i for i, v in enumerate(B.plan["levels"]) if v is B.plan_lv)
+    q = max(60, B.h(1.0))
+    for t in EL.collect(B.plan, furniture):      # онцлох хана: ханын дагуу өнгөт зурвас, код нь
+        if t["level"] != lv or not t.get("mat"):
+            continue
+        rect, lay = rects[t["idx"]][0], FN.MATS[t["mat"]]["layer"]
+        for a, b in jarvis_plan._subtract(0, t["wall"]["L"], [(p, e) for _, p, e in t["wall"]["open"]]):
+            (ax, ay), (bx, by) = EL.world(rect, t["side"], a, 0), EL.world(rect, t["side"], b, q)
+            B.pl(lay, _rect(min(ax, bx), min(ay, by), max(ax, bx), max(ay, by)), hatch=(lay, "SOLID", 1))
+        w, h = B.h(4.6), B.h(1.7)
+        off = q + B.h(1) + (h if t["side"] in ("back", "front") else w)
+        best = None
+        for k, more in [(k, e) for e in (0, 5) for k in (0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9)]:    # бичиг, хаалгатай давхцахгүй цэг
+            p = EL.world(rect, t["side"], t["wall"]["L"] * k, off + B.h(more))
+            box = (p[0] - w, p[1] - h, p[0] + w, p[1] + h)
+            n = 3 * sum(PR._overlap(box, z) for z in B.boxes) + sum(PR._overlap(box, z) for z in B.doorz) + \
+                (box[0] < rect[0] or box[1] < rect[1] or box[2] > rect[2] or box[3] > rect[3])
+            if best is None or n < best[0]:
+                best = (n, p, box)
+        B.boxes.append(best[2])
+        B.pl(lay, _rect(*best[2]))
+        B.text("A-ANNO-TEXT", t["tag"], best[1], 2.2)
 
 
 def _power(B, P, rects, door_zones):
@@ -499,6 +525,8 @@ def build_office(plan, project="Оффисын интерьер", style=None, au
         sheets_out, model, all_floors, ok, ox = [], [], [], True, 0.0
         for li in range(len(plan["levels"])):
             for key, title, ffn, ov in SHEETS:
+                if key == "floor" and plan.get("accent"):
+                    title = "Шал, ханын өнгөлгөө"
                 name = (f"{li + 1}-р давхар: " if len(plan["levels"]) > 1 else "") + title
                 B, rooms = PR.floor_ops(plan, li, s, types, ox=ox, title=name, grid=grid,
                                         furnish=key in ("furniture", "power"), furniture_fn=ffn, overlay=ov,
@@ -628,7 +656,7 @@ def _front_sheets(res, plan, fin, floors, project, author):
     # 2: түүвэр
     B = sheet("Материал, тавилгын түүвэр", x2)
     total = EL.wall_totals(plan, furniture)
-    names = EL.finish_names(fin[2])
+    names = EL.finish_names(fin[2], [t for t in EL.collect(plan, furniture) if t.get("mat")] if plan.get("accent") else ())
     dry = sum(a for lv in floors for rect, r, _, a in lv[0].room_rects if _kind(r["name"]) not in ("wc", "kitchen"))
     wet = sum(a for lv in floors for rect, r, _, a in lv[0].room_rects if _kind(r["name"]) in ("wc", "kitchen"))
     gyp = sum(a for lv in floors for rect, r, _, a in lv[0].room_rects if _kind(r["name"]) in ("wc", "server"))
@@ -726,8 +754,10 @@ def _legend(B, key, rooms, fin, plan):
                    ("ГТ", "Гипсэн тааз (нойтон, техникийн өрөө)"), ("ЦГ", "Цэгэн гэрэл (дугуй)")])
         _side_note(B, tx, ty, [f"Таазны цэвэр өндөр +{EL.ceiling_z(plan) / 1000:.3f}", "Гэрлийн тоог инженер тооцоолж батална."], beside)
     elif key == "floor":
-        PR._table(B, tx, ty, "Шалны өнгөлгөө", [("Тэмдэг", 16), ("Материал", 104)],
-                  [("Ш-1", fin[0][:60] + " (налуу штрих)"), ("Ш-2", fin[1][:60] + " (тор штрих)")])
+        rows = [("Ш-1", fin[0][:60] + " (налуу штрих)"), ("Ш-2", fin[1][:60] + " (тор штрих)")]
+        used = {t["mat"] for t in EL.collect(plan, furniture) if t.get("mat")} if plan.get("accent") else ()
+        rows += [(m["code"], m["name"]) for k, m in FN.MATS.items() if k in used]
+        PR._table(B, tx, ty, "Шал, онцлох ханын өнгөлгөө" if used else "Шалны өнгөлгөө", [("Тэмдэг", 16), ("Материал", 104)], rows)
     elif key == "power":
         PR._table(B, tx, ty, "Залгуур, сүлжээ", [("Тэмдэг", 16), ("Тайлбар", 104)],
                   [("ШХ", "Шалны хайрцаг: 2 залгуур 230В + RJ45 (ажлын байр)"), ("ЗЛ", "Ханын залгуур 230В, h=300 мм"),

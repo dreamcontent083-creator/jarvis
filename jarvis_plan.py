@@ -103,6 +103,8 @@ def normalize(plan):
     p["occupants"] = int(_num(plan.get("occupants"), 0, 0, 2000))
     p["notes"] = [str(n)[:200] for n in (plan.get("notes") or []) if str(n).strip()][:6]
     p["luxury"] = bool(plan.get("luxury"))
+    if isinstance(plan.get("accent"), list):    # онцлох ханын материал (jarvis_finish): байвал л хадгална
+        p["accent"] = [str(a)[:30] for a in plan["accent"]][:20]
     levels = list(plan.get("levels") or [])
     out = []
     for i in range(p["floors"]):

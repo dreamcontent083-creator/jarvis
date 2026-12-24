@@ -1023,6 +1023,24 @@ def _page_setup(app, doc, lay):
     return probs, facts
 
 
+def layout_name(name):
+    """AutoCAD-ийн хуудасны (layout) нэр: < > / \\ " : ; ? * | , = ` тэмдэгт орж болохгүй (Layouts.Add "Invalid input" өгдөг),
+    командын мөрөнд хоосон зай асуудалгүй байхаар доогуур зураас."""
+    return re.sub(r"\s+", "_", re.sub(r'[<>/\\":;?*|,=`]+', " ", str(name)).strip())[:200]
+
+
+def _clear_layout(lay):
+    """Ижил нэртэй хуудас үлдсэн бол хуучин агуулгыг нь арилгана (шинэ зураг дээр нь давхарлахгүй)."""
+    try:
+        block = get(lay, "Block")
+        for i in range(int(get(block, "Count")) - 1, -1, -1):
+            ent = call(block, "Item", i)
+            if i > 0 or get(ent, "ObjectName") != "AcDbViewport":
+                call(ent, "Delete")
+    except AcadError as e:
+        _issue(f"хуучин хуудас цэвэрлэх: {e}")
+
+
 def make_sheets(app, doc, res, out_dir=None, pdf=False):
     """Хуудас бүрт A3 layout: хүрээ, штамп, 1:N харах цонх. out_dir өгвөл DWG ба PDF хадгална.
     {'layouts': [...], 'pdf': [...], 'dwg': path, 'errors': [...]}"""
@@ -1038,10 +1056,11 @@ def make_sheets(app, doc, res, out_dir=None, pdf=False):
     layouts = get(doc, "Layouts")
     vx0, vy0, vx1, vy1 = PR.VIEW
     for sh in res["sheets"]:
-        name = re.sub(r"\s+", "_", sh["name"])  # командын мөрөнд хоосон зай асуудалгүй
+        name = layout_name(sh["name"])
         try:
             try:
                 lay = call(layouts, "Item", name)
+                _clear_layout(lay)
             except AcadError:
                 lay = call(layouts, "Add", name)
             # Layout-ыг командаар идэвхжүүлбэл AutoCAD түүнийг бүрэн эхлүүлнэ (харах цонх асах боломжтой болно)
@@ -1123,6 +1142,16 @@ def make_sheets(app, doc, res, out_dir=None, pdf=False):
                     out["errors"].append(f"{name} PDF: {e}")
         except Exception as e:
             out["errors"].append(f"{name}: {err_text(e) if not isinstance(e, AcadError) else e}")
+    # Үнэхээр үүссэн хуудсыг AutoCAD-аас нь дахин шалгана: зөвхөн түүнийг "зурсан" гэж хэлнэ
+    there = []
+    for name in out["layouts"]:
+        try:
+            call(layouts, "Item", name)
+            there.append(name)
+        except AcadError:
+            pass
+    out["layouts"] = there
+    out["missing"] = [n for n in (layout_name(sh["name"]) for sh in res["sheets"]) if n not in there]
     # AutoCAD-ийн хоосон Layout1, Layout2-ыг устгана (буруу хуудас нээхгүйн тулд)
     if out["layouts"]:
         for name in ("Layout1", "Layout2"):
