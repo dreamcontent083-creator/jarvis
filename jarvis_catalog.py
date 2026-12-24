@@ -400,7 +400,7 @@ def parse_list(text, base):
             cur["order"] = True
         elif t.lower() in ("дууссан", "дуусcан", "sold out", "out of stock"):
             cur["sold"] = True
-        elif t.lower() in ("ш", "ширхэг", "м²", "м2", "мкв", "/мкв", "/ш"):
+        elif t.lower() in ("ш", "ширхэг", "м²", "м2", "мкв", "/мкв", "/ш", "метр квадрат"):
             cur["unit"] = cur["unit"] or ("м²" if "м" in t.lower() else "ш")
         elif re.fullmatch(r"#\S{3,}", t):
             cur["code"] = t[1:]
@@ -491,7 +491,7 @@ def parse_product(text):
     out = {k: v for k, v in out.items() if v}
     at = max(0, getattr(p, "h1_at", 0) - 3)          # брэнд нь гарчгийн дээр байдаг
     texts = [t for _, t, alt in p.flow[at:at + 160] if not alt]
-    stop = next((i for i, t in enumerate(texts) if i > 45 and re.search(r"(?i)төстэй|холбоотой бараа|санал болгох", t) or re.fullmatch(r"(?i)төстэй бүтээгдэхүүн", t)), len(texts))
+    stop = next((i for i, t in enumerate(texts) if i > 45 and re.search(r"(?i)төстэй|холбоотой бараа|санал болгох", t) or re.fullmatch(r"(?i)төстэй (?:бүтээгдэхүүн|бараанууд)", t)), len(texts))
     texts = texts[:stop]
     body = " | ".join(texts)
     if p.h1:
@@ -502,6 +502,12 @@ def parse_product(text):
         out["size"] = d
     if (m := re.search(r"(?i)үлдэгдэл[\W_]{0,8}(\d+)", body)):
         out["stock"] = int(m.group(1))
+    if re.search(r"(?i)метр квадрат|/\s*(?:мкв|м²|м2)(?!\w)", body):
+        out["unit"] = "м²"
+    elif re.search(r"(?i)\d[\s|]*(?:ш|ширхэг)(?!\w)", body) or (out.get("stock") and out.get("size", "").count("x") == 2):
+        out["unit"] = "ш"                  # "/ 1 ш", "20ш дээш", эсвэл бүтэн хавтангийн хэмжээ + үлдэгдлийн тоо
+    if (m := re.search(r"(?i)(\d{1,3})(?:\s*-\s*\d{1,3})?\s*мкв", body)):
+        out["cover"] = int(m.group(1))     # 1 сав будаг хүрэх талбай: худалдагчийн бичсэний бага нь
     if (b := brand_of(body)):
         out.setdefault("brand", b)
     if (v := next((v for v in map(_price, texts) if v), None)):
@@ -744,17 +750,29 @@ class Catalog:
         return clean(out), errors
 
     def detail(self, row):
-        """Сонгосон барааны хуудсыг нээж код, хэмжээ, үлдэгдлийг нөхнө. (мөр, алдаа)"""
+        """Сонгосон барааны хуудсыг нээж код, хэмжээ, нэгж, үлдэгдлийг нөхнө. (мөр, алдаа)"""
         if "#" in row["url"]:                          # барааны тусдаа хуудасгүй дэлгүүр
             return row, ""
+        key = "detail " + row["url"]
+        with self.lock:
+            old = self.cache.get(key) or {}
         try:
-            got = parse_product(self.web.get(row["url"]))
+            if time.time() - old.get("time", 0) < FRESH:
+                got = old["got"]
+            else:
+                page = self.web.get(row["url"])
+                if re.search(r"(?i)security checkpoint", page[:20000]):
+                    raise CatalogError(f"{_host(row['url'])} барааны хуудсаа автоматаар уншуулсангүй")
+                got = parse_product(page)
+                with self.lock:
+                    self.cache[key] = {"time": time.time(), "got": got}
+                    self._write("materials.json", self.cache)
         except CatalogError as e:
             return row, str(e)
         except (OSError, ValueError) as e:
             return row, f"{_host(row['url'])} нээгдсэнгүй ({type(e).__name__})"
         out = {k: v for k, v in row.items() if not (k == "brand" and row.get("guess") and got.get("brand"))}
-        for k in ("code", "size", "brand", "price", "stock"):       # жагсаалтын үнэ нь үндсэн хавтангийнх: хуудсанд ирмэгийн үнэ ч бий
+        for k in ("code", "size", "brand", "price", "stock", "unit") + (("cover",) if row["kind"] == "paint" else ()):       # жагсаалтын үнэ нь үндсэн хавтангийнх: хуудсанд ирмэгийн үнэ ч бий
             if not out.get(k) and got.get(k):
                 out[k] = got[k]
         return out, ""
@@ -850,7 +868,7 @@ def text(res, req):
     return "\n".join(out)
 
 
-KEEP = {"name": 90, "brand": 20, "code": 40, "size": 30, "group": 30, "unit": 6, "url": 300, "date": 10, "color": 50}
+KEEP = {"name": 90, "brand": 20, "code": 40, "size": 30, "group": 30, "unit": 6, "url": 300, "date": 10, "color": 50, "own": 1}
 
 
 def clean(products):
@@ -859,7 +877,8 @@ def clean(products):
     for k, r in products.items() if isinstance(products, dict) else ():
         if k in CODE and isinstance(r, dict) and str(r.get("name") or "").strip():
             out[k] = {f: re.sub(r"[\x00-\x1f{}\\;]+", " ", str(r.get(f) or ""))[:n].strip() for f, n in KEEP.items()}
-            out[k]["price"] = int(r["price"]) if isinstance(r.get("price"), (int, float)) else None
+            for f in ("price", "cover"):               # cover: 1 сав будаг хүрэх м²
+                out[k][f] = int(r[f]) if isinstance(r.get(f), (int, float)) else None
     return out
 
 
@@ -890,12 +909,12 @@ def dims(plan, kind):
 
 def notes(plan):
     """Түүврийн хүснэгтийн эх сурвалжийн мөрүүд: [(сайт, огноо, барааны код; үнэ)]."""
-    return [(f"{CODE[k]}: {_host(r['url'])}, {r['date']}" + (f", код {r['code']}" if r["code"] else ""), money(r).replace("₮", " төг") if r["price"] else "")
+    return [(f"{CODE[k]}: {_host(r['url'])}, {r['date']}" + (", үнийг захиалагч өгсөн" if r["own"] else "") + (f", код {r['code']}" if r["code"] else ""), money(r).replace("₮", " төг") if r["price"] else "")
             for k, r in clean(plan.get("products")).items()]
 
 
 def report(plan):
-    return [f"• {CODE[k]} {label(k, r, 110)}, {money(r)}, {_host(r['url'])} ({r['date']})\n  {r['url'].split('#')[0]}" for k, r in clean(plan.get("products")).items()]
+    return [f"• {CODE[k]} {label(k, r, 110)}, {money(r)}{' (таны өгсөн үнэ)' if r['own'] else ''}, {_host(r['url'])} ({r['date']})\n  {r['url'].split('#')[0]}" for k, r in clean(plan.get("products")).items()]
 
 
 def links_text(links):

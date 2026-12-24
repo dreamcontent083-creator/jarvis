@@ -39,6 +39,7 @@ import jarvis_arch
 import jarvis_trend
 import jarvis_elev
 import jarvis_catalog
+import jarvis_cost
 import jarvis_finish
 import jarvis_light
 import jarvis_planview
@@ -58,7 +59,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "19.5"
+APP_VERSION = "19.6"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -1917,6 +1918,15 @@ class JarvisApp:
         if not job and self.last_app == "autocad" and len(c.split()) <= 6 and self._has(c, self.STATUS_WORDS) \
                 and getattr(self, "_acad_last_status", None):
             self.reply("Одоо засвар явахгүй байна. Сүүлийнх: " + self._acad_last_status)
+            return
+        # Материалын үнийн дүн: бодох, багасгах, үнийг засах ("uniin dung bagasga", "5 sayad bagtaa")
+        want = None if self._is_capability_question(c) else jarvis_cost.request(
+            c, lambda ws: self._has(c, ws), self.last_app == "autocad" or bool(self._last_plan))
+        if want:
+            if job:
+                self.reply(f"Өмнөх засвар дуусаагүй байна ({job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.cost_command, args=(command, want), daemon=True).start()
             return
         # Дэлгүүрийн сайтаас бодит материал хайх, жагсаалтаас сонгох ("b2b-f.mn-ees egger havtan hai", "2-iig songo")
         want = None if self._is_capability_question(c) else jarvis_catalog.request(c, lambda ws: self._has(c, ws), len(self._materials))
@@ -5237,6 +5247,62 @@ class JarvisApp:
         rows = jarvis_catalog.report(plan) if done else []
         if rows:
             self.reply("Материалыг дэлгүүрүүдийн сайтаас сонголоо:\n" + "\n".join(rows) + "\n" + self.SWAP_HINT, speak="Материалыг сонголоо.", raw=True)
+            self._tell_cost(plan)
+
+    def _tell_cost(self, plan):
+        """Сонгосон барааны урьдчилсан дүн. Бодож чадаагүй ч зураг зурсан ажил хэвээр."""
+        try:
+            self.reply(jarvis_cost.text(plan, jarvis_cost.areas(plan)) + "\n" + jarvis_cost.HINT, speak="", raw=True)
+        except Exception as e:
+            log(f"cost: {type(e).__name__}: {e}")
+
+    def cost_command(self, command, want):
+        """Материалын дүн бодох ("cost"), багасгах, дүнд багтаах ("cheaper"), нэг барааны үнийг засах ("price")."""
+        K, CT = jarvis_cost, jarvis_catalog
+        try:
+            found = self._plan_from_open_drawing() or self._last_plan
+            plan = (found or {}).get("plan")
+            have = CT.clean((plan or {}).get("products"))
+            if not have:
+                self.reply("Үнийг нь бодох бараа алга: дэлгүүрээс материал сонгосон JARVIS-ийн зураг хэрэгтэй. "
+                           "Зургаа AutoCAD-д нээгээд, эсвэл \"egger havtan hanand oruul\" гэж бараа сонгуулаад дахин бичээрэй.")
+                return
+            kind = want.get("kind")
+            if kind and kind not in have:
+                self.reply(f"Энэ зурагт дэлгүүрээс сонгосон {CT.KIND_MN[kind]} алга. Сонгосон нь: " + ", ".join(CT.KIND_MN[k] for k in have) + ".")
+                return
+            if want["do"] == "price":
+                new = dict(have[kind], price=want["amount"], own="1", unit=want["unit"] or have[kind]["unit"])
+                if self.acad_finish_edit(command, products={kind: new}, swap=True):
+                    self._tell_cost(self._last_plan["plan"])
+                return
+            shops, areas = self._catalog(), K.areas(plan)
+            have, errors = K.fill(shops, have)
+            before = K.lines(have, areas)
+            if want["do"] == "cost":
+                self.reply(K.text(dict(plan, products=have), areas) + "\n" + K.HINT, speak="Материалын дүнг бодлоо.", raw=True)
+                return
+            self.reply("Хямд хувилбарыг дэлгүүрүүдээс хайж байна, 1-2 минут болж магадгүй...", speak="Хямд хувилбар хайж байна.")
+            self.ui(lambda: self.set_hud("thinking"))
+            got, more = K.cheaper(shops, have, areas, jarvis_arch.style_of(plan, found.get("command", "")), kind, want.get("limit"))
+            errors += more
+            if errors:
+                self.reply("⚠️ " + "; ".join(list(dict.fromkeys(errors))[:4]) + ".", speak="", raw=True)
+            if not got:
+                self.reply(K.verdict(before, before, kind, want.get("limit")) + "\n" + K.text(dict(plan, products=have), areas), raw=True)
+                return
+            if not self.acad_finish_edit(command, products={**have, **got}, swap=True):
+                return
+            plan = self._last_plan["plan"]
+            areas = K.areas(plan)
+            now = CT.clean(plan.get("products"))
+            self.reply(K.verdict(before, K.lines(now, areas), kind, want.get("limit")) + "\n" + K.swaps(have, now) + "\n" + K.text(plan, areas) +
+                       "\nСольсон барааны өнгө, хээг дэлгүүр дээр нь үзээрэй.", speak="Материалын дүнг багасгалаа.", raw=True)
+        except Exception as e:
+            log(f"cost: {type(e).__name__}: {e}")
+            self.reply(f"Үнийн дүнг бодож чадсангүй: {type(e).__name__}: {e}")
+        finally:
+            self.ui(lambda: self.set_hud("idle"))
 
     SWAP_HINT = ("Солих бол: \"өөр хавтан санал болго\", \"будгийг Noroo болго\", \"будгийн өнгийг саарал болго\".\n"
                  "Үнэ, үлдэгдэл, өнгө найруулах эсэхийг захиалахын өмнө дэлгүүрээс нь лавлаарай.")
@@ -5394,10 +5460,10 @@ class JarvisApp:
         else:
             self.reply("Тийм, ханын материал, чимэглэл, онцлох гэрэл зурагт ороогүй байна. \"haniig goyo bolgo\" гэвэл өөрөө сонгож зурна.")
 
-    def acad_finish_edit(self, command, products=None, restyle=None):
+    def acad_finish_edit(self, command, products=None, restyle=None, swap=False):
         """"haniig goyo bolgo", "hanand hiimel chuluu oruul", "gereltuulgiig luxury bolgo": сүүлийн зургийн материал, чимэглэл,
         гэрэлтүүлгийг өөрчилж бүх холбогдох хуудсыг цуг шинэчилнэ. "Зурлаа" гэж зөвхөн AutoCAD-д зурагдсаны дараа хэлнэ.
-        products: сонгосон бодит бараа {төрөл: ...}, эсвэл хасах төрлийн нэр ("all" = бүгд).
+        products: сонгосон бодит бараа {төрөл: ...}, эсвэл хасах төрлийн нэр ("all" = бүгд). swap: байгаа барааг нь л орлуулна.
         restyle: шинэ хэв маягийн түлхүүр; материал, бараа, чимэглэл, гэрлийг бүхэлд нь тэр хэв маягаар дахин сонгоно."""
         self.last_app = "autocad"
         found = self._plan_from_open_drawing()
@@ -5423,7 +5489,7 @@ class JarvisApp:
             plan["style"] = restyle
             plan.pop("products", None)
         if isinstance(products, dict):
-            self._use_products(plan, products)
+            self._use_products(plan, products, auto=swap)
             if plan.get("purpose") in F.HOME and "floor" in products:
                 self.reply("Байшингийн зурагт шалны өнгөлгөөний жагсаалт хараахан гардаггүй тул шалны барааг оруулах газар алга. Зураг өөрчлөгдөөгүй.")
                 return False
@@ -5472,17 +5538,17 @@ class JarvisApp:
                 ok = bool(self._acad_pro(plan, what, name, interior=True, edit=edit, style=jarvis_arch.style_of(plan, first),
                                          asked=told, autofix=False))
             if ok:
-                text = self._finish_text(plan, walls) or "Онцлох материал, чимэглэлийг хасаж, ханыг будгаар нь буцаалаа."
+                text = "Барааг зургийн бүх холбогдох хуудсанд шинэчиллээ." if swap else self._finish_text(plan, walls) or "Онцлох материал, чимэглэлийг хасаж, ханыг будгаар нь буцаалаа."
                 if restyle:
                     text = f"Хэв маяг: {jarvis_arch.STYLES[restyle][0]}. Өрөөний байрлал хэвээр, материал, чимэглэл, гэрэл солигдлоо.\n" + text
-                if picked:
+                if picked and not swap:
                     text += ("\nХасуулах бол \"хулсан хавтанг хас\" гэх мэт, өөр өрөөнд бол нэрлээрэй (\"хурлын өрөөний хананд гантиг оруул\"). "
                              "Мод, хулсыг гарах зам (коридор, хүлээн авах)-д өөрөө тавиагүй: тэндхийн өнгөлгөөг галын инженер зөвшөөрөх ёстой.")
                 if plan.get("products"):
                     text += "\n" + self.SWAP_HINT
                     if "board" in plan["products"]:
                         text += " Тавилгын хавтанг хананд өнгөлгөө болгоход галын ангиллыг нь худалдагчаас асууж, инженерээр зөвшөөрүүлнэ."
-                if plan.get("light"):
+                if plan.get("light") and not swap:
                     text += "\nГэрлийн тоо, лк нь урьдчилсан, инженер тооцоолж батална."
                 if lost:
                     text += "\n⚠️ Тохирох сул хана үлдээгүй тул зурагт ороогүй: " + ", ".join(lost) + "."
@@ -7119,7 +7185,7 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
         assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
-        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_code and jarvis_office and jarvis_tts
+        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_cost.MONEY and jarvis_code and jarvis_office and jarvis_tts
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     HIDDEN = "--hidden" in sys.argv

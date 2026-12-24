@@ -753,6 +753,7 @@ def _front_sheets(res, plan, fin, floors, project, author):
     dry, wet = dry - bars, wet + bars          # барын доор хавтан
     if plan.get("light"):
         gyp = sum(r["area"] for r in LT.design(plan) if LT.gypsum(plan, r["zone"]))
+    res["areas"] = {**total, "Ш-1": dry, "Ш-2": wet}       # үнийн дүн (jarvis_cost) яг энэ хэмжээгээр бодогдоно
     rows = [(k, names[k], f"{total[k]:.1f} " + ("м" if k == "ПЛ-1" else "м²")) for k in names if k in total]
     rows += [("Ш-1", floor1, f"{dry:.1f} м²"), ("Ш-2", fin[1], f"{wet:.1f} м²"), ("АХ", "Акустик хавтан 600x600" if plan.get("light") else fin[3], f"{dry + wet - gyp:.1f} м²"),
              ("ГТ", "Гипсэн тааз" + (", далд гэрлийн ховилтой" if plan.get("light") else ""), f"{gyp:.1f} м²")]
