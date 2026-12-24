@@ -2,12 +2,14 @@
 DREAM AI-г асаах, өрөөний хүрээ (space model) үүсгэх, ресторан layout гаргах (SVG + DXF), Layout Studio-д хадгалах,
 DREAM-ийн өөрийн автомат шалгалтыг ажиллуулж шалгалт бүрийн нэр, үр дүнг хэлэх. DREAM AI-ийн өгөгдөлд зөвхөн
 API-гаар хандана; файлыг нь өөрчлөхгүй."""
+import io
 import json
 import re
 import subprocess
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 
 URL = "http://127.0.0.1:8000"
@@ -28,10 +30,23 @@ class DreamError(Exception):
     pass
 
 
-def api(path, data=None, timeout=30):
+def api(path, data=None, timeout=30, form=None):
+    """data: JSON бие. form: multipart талбарууд {нэр: утга эсвэл (файлын нэр, bytes, төрөл)}."""
+    ctype = "application/json"
     body = json.dumps(data).encode() if data is not None else None
+    if form is not None:
+        mark = uuid.uuid4().hex
+        ctype = f"multipart/form-data; boundary={mark}"
+        out = []
+        for key, v in form.items():
+            head = f'--{mark}\r\nContent-Disposition: form-data; name="{key}"'
+            if isinstance(v, tuple):
+                out += [f'{head}; filename="{v[0]}"\r\nContent-Type: {v[2]}\r\n\r\n'.encode(), v[1], b"\r\n"]
+            else:
+                out.append(f"{head}\r\n\r\n{v}\r\n".encode())
+        body = b"".join(out) + f"--{mark}--\r\n".encode()
     req = urllib.request.Request(URL + path, data=body, method="POST" if body is not None else "GET",
-                                 headers={"Content-Type": "application/json"})
+                                 headers={"Content-Type": ctype})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8"))
@@ -287,3 +302,150 @@ def send_plan(plan, name, wall=None):
                 if c["status"] != "pass" and not (i and c["name"] == "Орох хаалга")]
     return {"id": r.get("id"), "floors": len(floors), "skipped": len(levels) - len(floors),
             "rooms": sum(len(la["rooms"]) for _, _, la in floors), "problems": problems}
+
+
+# ---------------------------------------------------------------- PDF план → Layout Studio
+PDF_WORDS = ["pdf", "пдф"]
+PDF_VERBS = ["унш", "unsh", "оруул", "oruul", "нээ", "nee!", "neeg", "neej", "хөрвүүл", "hurvuul", "import", "импорт", "таниул",
+             "taniul"]
+PDF_NOT = ["гарга", "garga", "хадгал", "hadgal", "тайлбар", "tailbar", "хураангуй", "huraangui", "юу бичсэн", "yu bichsen",
+           "хэвл", "hevl"]
+SCALES = (10, 20, 25, 30, 40, 50, 60, 75, 80, 100, 125, 150, 200, 250, 300, 400, 500)
+PLAN_TITLES = ("план", "байгуулалт", "floor plan", "layout plan")
+NOT_PLAN_TITLES = ("нүүр тал", "огтлол", "дэлгээс", "elevation", "section", "ceiling plan", "таазны", "жагсаалт")
+MAX_TRY = 6  # автоматаар сонгохдоо оролдох хуудасны тоо
+MAX_SCAN = 120
+
+
+def is_pdf_plan_request(has, named_file=False):
+    """PDF планыг геометрээр нь Studio-д оруулах хүсэлт мөн эсэх. named_file: файлын нэр хэлсэн (энгийн уншуулалт байж болно)."""
+    if not has(PDF_WORDS) or has(PDF_NOT):
+        return False
+    if has(WORDS + STUDIO_WORDS):
+        return has(PDF_VERBS + PLAN_WORDS[:2])
+    return has(PLAN_WORDS[:2]) and has(PDF_VERBS) and not named_file
+
+
+def parse_page(text):
+    m = re.search(r"(\d{1,3})\s*-?\s*(?:р|r|dugaar|дугаар|dahi|дахь)?\s*(?:хуудас|huudas|huudsiig|хуудсыг|page)", text, re.I) or \
+        re.search(r"(?:хуудас|huudas|page)\s*(\d{1,3})", text, re.I)
+    return int(m.group(1)) if m else None
+
+
+def parse_scale(text):
+    """'1:50', 'A3 : 1/50', 'M1:100' → 50. Стандарт бус тоо (1:1, 1/3 гэх мэт) тоохгүй. Хэд хэд бол хамгийн олон давтагдсан нь."""
+    found = [int(x) for x in re.findall(r"(?<![\d.,])1\s*[:/]\s*(\d{2,3})(?!\d)", text)]
+    found = [x for x in found if x in SCALES]
+    return max(found, key=found.count) if found else None
+
+
+def _page_score(text):
+    t = text.lower()
+    score = 100 * any(k in t for k in PLAN_TITLES) - 150 * any(k in t for k in NOT_PLAN_TITLES)
+    return score + min(len(re.findall(r"(?<!\d)\d{1,2}[ ,]?\d{3}(?!\d)", text)), 90)  # хэмжээсийн тоо олон бол план байх магадлалтай
+
+
+def doubtful(space, rooms):
+    """Зөвхөн хүрээ гарсан, тэр нь найдваргүй эсэх: зурагт бичсэн талбайтай таарахгүй, эсвэл олон ирмэг таамаг (фасад, огтлол байж болно)."""
+    if rooms > 1:
+        return False
+    said = space.get("declared_area_m2")
+    if said:
+        return abs(space["area_m2"] - said) / said > 0.1
+    total = sum(e["length_m"] for e in space["edges"]) or 1
+    return sum(e["length_m"] for e in space["edges"] if e["kind"] == "inferred_closure") / total > 0.35
+
+
+def import_pdf(path, page=None, scale=None, progress=None):
+    """Вектор PDF-ийн нэг хуудсыг DREAM-ээр (энэ компьютер дээр, AI-гүй) уншуулна.
+    → {page, pages, scale, space, layout, report}. Зөвхөн тэр хуудсыг таслаж илгээдэг тул том файл ч болно."""
+    try:
+        from pypdf import PdfReader, PdfWriter
+    except ImportError:
+        raise DreamError("PDF уншихад pypdf сан хэрэгтэй (run_jarvis.bat автоматаар суулгана).")
+    try:
+        reader = PdfReader(str(path))
+        if reader.is_encrypted and not reader.decrypt(""):
+            raise DreamError("PDF нууц үгээр хамгаалагдсан байна.")
+        count = len(reader.pages)
+    except DreamError:
+        raise
+    except Exception as e:
+        raise DreamError(f"PDF нээж чадсангүй: {e}")
+    if page is not None and not 1 <= page <= count:
+        raise DreamError(f"Энэ PDF {count} хуудастай, {page}-р хуудас алга.")
+
+    def text_of(n):
+        try:
+            return reader.pages[n - 1].extract_text() or ""
+        except Exception:
+            return ""
+    if page or count == 1:
+        order = [page or 1]
+    else:
+        scores = {n: _page_score(text_of(n)) for n in range(1, min(count, MAX_SCAN) + 1)}
+        order = sorted(scores, key=lambda n: (-scores[n], n))[:MAX_TRY]
+    best, errors, need_scale = None, [], []
+    for n in order:
+        if progress:
+            progress(n, count)
+        sc = scale or parse_scale(text_of(n))
+        w = PdfWriter()
+        w.add_page(reader.pages[n - 1])
+        buf = io.BytesIO()
+        w.write(buf)
+        form = {"file": ("plan.pdf", buf.getvalue(), "application/pdf"), "page": 1, "name": Path(path).stem[:100]}
+        if sc:
+            form["scale_denominator"] = sc
+        try:
+            r = api("/api/plan/import-pdf", form=form, timeout=180)
+        except DreamError as e:
+            if "холбогдсонгүй" in str(e):
+                raise
+            (need_scale if "Масштаб" in str(e) and not sc else errors).append((n, str(e)))
+            continue
+        rep, sm = r["report"], r["space_model"]
+        if sm["area_m2"] < 4:
+            errors.append((n, "өрөөний хүрээ танигдсангүй"))
+            continue
+        if page is None and count > 1 and doubtful(sm, len(rep["rooms"])):
+            errors.append((n, "хүрээ нь тодорхойгүй"))
+            continue
+        # масштабыг DREAM зургаас өөрөө олсон бол түүнийг, үгүй бол илгээснийг
+        got = {"page": n, "pages": count, "scale": sc or parse_scale(str(sm.get("metadata", {}).get("scale", ""))),
+               "space": sm, "layout": r["layout"], "report": rep}
+        rank = (len(rep["rooms"]), rep["doors_found"] + rep["windows_found"])
+        if best is None or rank > best[0]:
+            best = (rank, got)
+        if rank[0] >= 3:  # өрөөнүүд нь бүрэн танигдсан
+            break
+    if best:
+        return best[1]
+    if need_scale:
+        n = need_scale[0][0]
+        raise DreamError(f"{n}-р хуудсанд масштаб бичээгүй байна. Зураг дээрх масштабыг мэддэг бол хамт хэлээрэй, "
+                         f"жишээ нь 1:50 бол \"pdf plan unsh {n}-r huudas 1:50\". Буруу масштаб бүх хэмжээг буруу болгоно.")
+    raise DreamError(f"{', '.join(str(n) for n, _ in errors)}-р хуудаснаас план таньсангүй ({errors[0][1]}). Скан зураг, эсвэл "
+                     "хана нь шугамаар биш зурагдсан байж магадгүй. Өөр хуудас бол \"pdf plan unsh 4-r huudas\" гэж хэлээрэй.")
+
+
+def pdf_summary(r, pid):
+    rep, sm = r["report"], r["space"]
+    lines = [f"{r['page']}/{r['pages']}-р хуудсыг уншлаа, масштаб 1:{r['scale']}, дотор талбай {sm['area_m2']:.1f} м²."]
+    if len(rep["rooms"]) > 1:
+        lines.append(f"{len(rep['rooms'])} өрөө, {rep['doors_found']} хаалга, {rep['windows_found']} цонх: " +
+                     ", ".join(f"{x['name']} {x['area_m2']:g} м²" for x in rep["rooms"][:12]) + ".")
+    else:
+        lines.append("Зөвхөн гадна хүрээг таньсан. Дотор хана, хаалга, цонхыг Studio-д гараар нэмнэ.")
+    lines.append(f"Энэ нь НООРОГ. Studio-д #{pid}-г нээгээд нэг хананы уртыг зурагтай тулгаж, \"Масштабыг шалгаж баталгаажуулав\"-ыг "
+                 "тэмдэглээд \"Shell-ийг батлах\" дарна.")
+    said = sm.get("declared_area_m2")
+    if said and len(rep["rooms"]) <= 1:
+        lines.append(f"Зурагт бичсэн талбай {said:g} м², зөрүү {abs(sm['area_m2'] - said) / said * 100:.1f}%.")
+    if doubtful(sm, len(rep["rooms"])):
+        lines.append("❗ Энэ хүрээ НАЙДВАРГҮЙ: олон ирмэг таамаг, эсвэл талбай нь таарахгүй байна. Өөр хуудас, эсвэл зөв масштабаар оролдоорой.")
+    guessed = sum(1 for e in sm["edges"] if e["kind"] == "inferred_closure")
+    if guessed:
+        lines.append(f"⚠️ {guessed} ирмэг зурагт тодорхойгүй тул таамгаар хаасан (Studio-д улаан тасархай).")
+    lines += ["⚠️ " + n for n in rep["notes"][:4]] if len(rep["rooms"]) > 1 else []
+    return lines

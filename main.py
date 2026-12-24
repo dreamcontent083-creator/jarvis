@@ -52,7 +52,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "18.7"
+APP_VERSION = "18.8"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -1900,6 +1900,12 @@ class JarvisApp:
             webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote(q))
             self.reply(f"{code} {m_norm.group(2)}-ийг албан эх сурвалж legalinfo.mn-ээс хайлаа. Заалт, тоог тэндээс шалгаарай.")
             return
+        # PDF планыг геометрээр нь DREAM Studio-д оруулах ("plan.pdf unsh" гэвэл энгийн уншуулалт хэвээр)
+        if jarvis_dream.is_pdf_plan_request(lambda ws: self._has(c, ws),
+                                            bool(self.FILE_EXT_RE.search(c)) or self._has(c, self.NAME_MARKERS)) \
+                and not self._is_capability_question(c):
+            threading.Thread(target=self.dream_pdf, args=(command,), daemon=True).start()
+            return
         # Планыг DREAM Studio-д нээх: AutoCAD горимд ч "план" гэдэг үгээр шинэ зураг гэж ойлгохоос өмнө
         if jarvis_dream.is_plan_request(lambda ws: self._has(c, ws)) and not self._is_capability_question(c) \
                 and (self._has(c, jarvis_dream.STUDIO_WORDS) or not self._has(c, jarvis_acad.WORDS)):
@@ -3222,6 +3228,59 @@ class JarvisApp:
         lines += ["⚠️ " + p for p in r["problems"][:5]]
         self._remember(command, lines[0])
         self.reply("\n".join(lines), speak="План DREAM Studio-д орлоо.", raw=True)
+        webbrowser.open(D.URL + "/studio")
+
+    def dream_pdf(self, command):
+        """PDF планыг (вектор) DREAM-ээр уншуулж Studio-д ноорог төсөл болгоно. Файл энэ компьютерээс гарахгүй."""
+        D = jarvis_dream
+        c = command.lower()
+        m = self.PATH_RE.search(command)
+        path = m.group(1).strip().strip("\"'") if m else None
+        if not (path and os.path.isfile(path)):
+            path = None
+            fm = self.FILE_EXT_RE.search(command)
+            if fm and fm.group(0).lower().endswith(".pdf"):
+                self.reply(f"\"{fm.group(0)}\" файлыг хайж байна...")
+                path, _ = self._find_one(fm.group(0), want_dir=False)
+                if not path:
+                    self.reply(f"\"{fm.group(0)}\" олдсонгүй. Гарч ирэх цонхноос файлаа сонгоорой.")
+            elif self._has(c, self.THIS_WORDS) and str(self.last_found or "").lower().endswith(".pdf"):
+                path = self.last_found
+        if not path:
+            done, box = threading.Event(), {}
+
+            def ask():
+                try:
+                    box["p"] = filedialog.askopenfilename(title="План бүхий PDF файлаа сонгоно уу",
+                                                          filetypes=[("PDF", "*.pdf")])
+                finally:
+                    done.set()
+            self.ui(ask)
+            done.wait()
+            path = box.get("p")
+        if not path:
+            self.reply("Файл сонгоогүй тул болилоо.")
+            return
+        self.last_found = str(path)
+        if not self._dream_up():
+            return
+        self.reply(f"{Path(path).name}-ийн планыг DREAM-ээр уншиж байна. Олон хуудастай бол 1 минут орчим болно...")
+        self.ui(lambda: self.set_hud("thinking"))
+        try:
+            r = D.import_pdf(path, D.parse_page(c), D.parse_scale(c))
+            pid = D.save_studio(Path(path).stem, r["space"], r["layout"], note="JARVIS-ээр PDF-ээс уншуулсан ноорог").get("id")
+        except D.DreamError as e:
+            self.reply(str(e))
+            return
+        except Exception as e:
+            log(f"dream pdf error: {e!r}")
+            self.reply(f"PDF план уншихад алдаа гарлаа: {e}")
+            return
+        finally:
+            self.ui(lambda: self.set_hud("idle"))
+        lines = D.pdf_summary(r, pid)
+        self._remember(command, lines[0])
+        self.reply("\n".join(lines), speak="PDF планыг уншиж, Studio-д ноорог болгож орууллаа.", raw=True)
         webbrowser.open(D.URL + "/studio")
 
     def _dream_check(self):
