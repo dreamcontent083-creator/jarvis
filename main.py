@@ -37,6 +37,7 @@ import jarvis_acad
 import jarvis_acadpro
 import jarvis_arch
 import jarvis_elev
+import jarvis_planview
 import jarvis_interior
 import jarvis_dxf
 import jarvis_struct
@@ -51,7 +52,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "18.5"
+APP_VERSION = "18.6"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -4408,45 +4409,19 @@ class JarvisApp:
 
         def show():
             try:
-                from PIL import Image, ImageTk
-                win = tk.Toplevel(self.root)
                 office = plan.get("purpose") == "office"
-                win.title("JARVIS - Оффисын план" if office else "JARVIS - Байшингийн план")
-                win.configure(bg="#04101a")
-                img = Image.open(image_path)
-                maxw, maxh = int(self.root.winfo_screenwidth() * 0.85), int(self.root.winfo_screenheight() * 0.6)
-                ratio = min(1.0, maxw / img.width, maxh / img.height)
-                if ratio < 1:
-                    img = img.resize((int(img.width * ratio), int(img.height * ratio)))
-                photo = ImageTk.PhotoImage(img)
-                lbl = tk.Label(win, image=photo, bg="white")
-                lbl.image = photo
-                lbl.pack(padx=10, pady=10)
-                tk.Label(win, text=text, bg="#04101a", fg="#c6e8f3", justify="left", wraplength=maxw,
-                         font=("Segoe UI", 10)).pack(anchor="w", padx=12)
-                tk.Label(win, text="Өөрчлөх зүйл байвал бичээд \"Өөрчлөх\" дарна (жишээ: " +
-                         ("хурлын өрөөг томруул, агуулах нэм, захирлын өрөөг жижигрүүл):" if office else
-                          "унтлагын өрөөг томруул, угаалгын өрөө нэм, гал тогоог хойд тал руу):"), bg="#04101a", fg="#8fb8c8",
-                         font=("Segoe UI", 9)).pack(anchor="w", padx=12, pady=(8, 0))
-                entry = ttk.Entry(win, font=("Segoe UI", 11))
-                entry.pack(fill="x", padx=12, pady=6)
-                row = tk.Frame(win, bg="#04101a")
-                row.pack(fill="x", padx=12, pady=10)
 
                 def close(v):
                     result["v"] = v
-                    win.destroy()
                     done.set()
-                ttk.Button(row, text=draw_label, command=lambda: close(("draw", None))).pack(side="right", padx=6)
-                ttk.Button(row, text="✏ Өөрчлөх", command=lambda: close(("change", entry.get().strip()) if entry.get().strip()
-                                                                       else ("noop", None))).pack(side="right", padx=6)
-                ttk.Button(row, text="✖ Цуцлах", command=lambda: close(("cancel", None))).pack(side="right")
-                win.protocol("WM_DELETE_WINDOW", lambda: close(("cancel", None)))
-                win.lift()
-                win.focus_force()
+                jarvis_planview.open_window(
+                    self.root, "JARVIS - Оффисын план" if office else "JARVIS - Байшингийн план", image_path, text,
+                    "Өөрчлөх зүйл байвал бичээд \"Өөрчлөх\" дарна (жишээ: " +
+                    ("хурлын өрөөг томруул, агуулах нэм, захирлын өрөөг жижигрүүл):" if office else
+                     "унтлагын өрөөг томруул, угаалгын өрөө нэм, гал тогоог хойд тал руу):"), draw_label, close)
             except Exception as e:
                 log(f"plan_review error: {e}")
-                ok = messagebox.askyesno("JARVIS - План", text + f"\n\nПланы зураг: {image_path}\n\n{draw_label.split(' ', 1)[-1]} үү?")
+                ok = messagebox.askyesno("JARVIS - План", text[:900] + f"\n\nПланы зураг: {image_path}\n\n{draw_label.split(' ', 1)[-1]} үү?")
                 result["v"] = ("draw", None) if ok else ("cancel", None)
                 done.set()
         self.ui(show)
