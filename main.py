@@ -59,7 +59,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "19.6"
+APP_VERSION = "19.7"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -2210,6 +2210,13 @@ class JarvisApp:
                 has(jarvis_acad.DRAW_WORDS + jarvis_acad.DIM_WORDS + jarvis_acad.LAYER_WORDS + jarvis_acad.DREAM_WORDS +
                     jarvis_acad.DIAG_WORDS + jarvis_struct.COLUMN_WORDS + jarvis_elev.WORDS)
                 or jarvis_acad.parse_room(c)):
+            threading.Thread(target=self.acad_command, args=(command,), daemon=True).start()
+            return
+        # "22x8 officiin interior zurag hii, 16 huntei": программын нэр хэлээгүй ч оффис, кофе шопын хэмжээтэй зураг AutoCAD-д гарна
+        if self.last_app in (None, "autocad") and not self._is_capability_question(c) and jarvis_acad.parse_room(c) and (
+                has(jarvis_interior.OFFICE_WORDS) or jarvis_cafe.request(c)) and has(
+                jarvis_acad.DRAW_WORDS + jarvis_interior.INTERIOR_WORDS) and not has(
+                jarvis_dream.WORDS + self.SKETCHUP_WORDS + ["word", "excel", "paint", "blender", "photoshop", "google"]):
             threading.Thread(target=self.acad_command, args=(command,), daemon=True).start()
             return
         if has(jarvis_dream.WORDS) and not self._is_capability_question(c) and (
@@ -4637,7 +4644,7 @@ class JarvisApp:
             elif has(jarvis_acad.HOUSE_WORDS) or not jarvis_acad.parse_room(c):
                 self._acad_house(command)
             else:
-                self._acad_room(command)
+                self._acad_sized(command, c)
         except jarvis_acad.AcadError as e:
             self.reply(str(e))
         except Exception as e:
@@ -5019,6 +5026,28 @@ class JarvisApp:
                    "\nDXF-д хуудасны хүрээ, штамп загвар дээрээ масштабаараа байгаа. Хэвлэхдээ Window-оор сонгоно.\n"
                    + checks + "\n\"autocad shalga\" гэвэл холболтын аль алхам дээр зогссоныг хэлнэ.")
         self._remember("autocad", f"AutoCAD DXF {what} ({dxf})")
+
+    ROOM_WORDS = ["өрөө", "uruu", "urou", "oroo", "room"]
+    OTHER_KINDS = ["гейм", "geim", "game", "gaming", "ажилч", "ajilch", "байр", "bair", "вилла", "villa", "house", "хаус", "haus", "гэр!", "ger!"]
+
+    def _acad_sized(self, command, c):
+        """Хэмжээ хэлсэн ч барилгын төрлийг таньсангүй. Хүний тоо эсвэл интерьер хэлсэн том талбайг чимээгүй хоосон өрөө болгохгүй."""
+        has = lambda ws: self._has(c, ws)
+        w, d = jarvis_acad.parse_room(c)
+        people = jarvis_interior.headcount(c)
+        interior = has(jarvis_interior.INTERIOR_WORDS)
+        if has(self.OTHER_KINDS):
+            self._acad_house(command)
+        elif has(self.ROOM_WORDS) or not (people or interior):
+            self._acad_room(command)
+        elif people and w * d >= 40:
+            self.reply(f"Барилгын төрлийг таньсангүй. {people} хүн, {w:g}x{d:g} м гэснээр оффис гэж ойлголоо. Кофе шоп, ресторан, байшин бол "
+                       "урьдчилж харах цонхыг хаагаад төрлийг нь бичээрэй.")
+            self._acad_house(command + ", оффис")
+        else:
+            size = f"{w:g}x{d:g}"
+            self.reply(f"Ямар барилгын интерьер вэ? Төрлийг нь хэлээгүй тул юу ч зураагүй. Жишээ: \"{size} office interior zur, 16 ajiltan\", "
+                       f"\"{size} kofe shop interior zur, 35 suudal\". Зөвхөн хоосон өрөө бол \"{size} uruu zur\".")
 
     def _acad_room(self, command):
         w, d = jarvis_acad.parse_room(command.lower())

@@ -34,7 +34,8 @@ LAYERS.update(LT.LAYERS)
 PR.LAYERS.update(LAYERS)  # AutoCAD, DXF-д бүх давхарга үүснэ
 ALL_LAYERS = PR.LAYERS
 
-OFFICE_WORDS = ["оффис", "office", "ofis", "offis", "ажлын байр", "ajliin bair", "кабинет"]
+# "offic", "ofic": "officiin", "oficiin" гэх мэт бичлэг ч орно
+OFFICE_WORDS = ["оффис", "офис", "оффиц", "offic", "ofic", "ofis", "offis", "offes", "ажлын байр", "ajliin bair", "кабинет"]
 INTERIOR_WORDS = ["интерьер", "interior", "interier", "интериор", "дотор засал", "dotor zasal", "тавилга", "taviga",
                   "taviлга", "гүйцэтгэл", "guitsetgel", "зураг төсөл", "zurag tusul"]
 
