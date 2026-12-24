@@ -160,8 +160,16 @@ def _workstations(B, rect, target=None):
     desks = desks[:want]
     if desks:
         dw = max(desks[0][2] - desks[0][0], desks[0][3] - desks[0][1])
-        B.sched = getattr(B, "sched", []) + [("Ажлын ширээ", f"{dw:.0f}x{DESK_D}", len(desks)), ("Ажлын сандал", "", len(desks))]
+        B.deskcell = min(dw, getattr(B, "deskcell", dw))
+        la, da = CT.dims(B.plan, "desk") or (None, None)      # дэлгүүрийн ширээ: байрандаа багтвал бодит хэмжээгээр нь зурна
+        la, da = (la, da) if la and da and la <= dw and da <= DESK_D else (dw, DESK_D)
+        B.sched = getattr(B, "sched", []) + [("Ажлын ширээ", f"{la:.0f}x{da:.0f}", len(desks)), ("Ажлын сандал", "", len(desks))]
     for x0, y0, x1, y1, side, b, vert in desks:
+        e, g = (dw - la) / 2, DESK_D - da                     # эсрэг талын ширээтэй нийлсэн ирмэг хэвээр
+        if vert:
+            x0, y0, x1, y1 = x0 + (g if side < 0 else 0), y0 + e, x1 - (g if side > 0 else 0), y1 - e
+        else:
+            x0, y0, x1, y1 = x0 + e, y0 + (g if side < 0 else 0), x1 - e, y1 - (g if side > 0 else 0)
         B.pl("I-FURN", _rect(x0, y0, x1, y1))
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
         if vert:
@@ -177,17 +185,18 @@ def _workstations(B, rect, target=None):
     return len(desks)
 
 
-def _meeting(B, rect):
-    """Хурлын ширээ, хаалга хаахгүй. Суудлын тоо."""
+def _meeting(B, rect, want=None):
+    """Хурлын ширээ, хаалга хаахгүй. Суудлын тоо. Дэлгүүрийн ширээ сонгосон бол яг тэр хэмжээг, багтахгүй бол ердийнхийг."""
     x0, y0, x1, y1 = rect
+    LF, SF = want or (None, None)
     avoid = _blocked(B)
     best = None
     for long_x in (True, False):
         lw, sw = (x1 - x0, y1 - y0) if long_x else (y1 - y0, x1 - x0)
         S = min(1200, sw - 2 * 900)
-        if S < 800:
+        if S < 800 or (SF and SF > sw - 2 * 900) or (LF and LF > lw - 2 * 900):
             continue
-        L = lw - 2 * 900
+        S, L = SF or S, LF or lw - 2 * 900
         while L >= 1300:
             for ends in (True, False):
                 k = int(L // 700)
@@ -206,9 +215,11 @@ def _meeting(B, rect):
                         key = (2 * k + (2 if ends else 0), -abs(fu - 0.5) - abs(fv - 0.5))
                         if best is None or key > best[0]:
                             best = (key, cx, cy, L, S, k, ends, long_x, box)
+            if LF:
+                break
             L -= 100
     if not best:
-        return 0
+        return _meeting(B, rect) if want else 0
     (seats, _), cx, cy, L, S, k, ends, long_x, box = best
     tw, td = (L, S) if long_x else (S, L)
     B.sched = getattr(B, "sched", []) + [("Хурлын ширээ", f"{L:.0f}x{S:.0f}", 1), ("Хурлын сандал", "", seats)]
@@ -350,11 +361,15 @@ def furniture(B, rect, room, door_zones):
         B.open_area += area
         return True
     if k == "meeting":
-        B.mseats += _meeting(B, rect)
+        own = CT.dims(B.plan, "mtable") or (None, None)
+        B.mseats += _meeting(B, rect, own if own[0] else None)
         _screen(B, rect, room)
         return True
     if k == "manager":
-        got = _put(B, rect, [(_boss_set, 1600, 2250, True)])
+        own = (CT.dims(B.plan, "boss") or (None, None))[0]
+        got = _put(B, rect, [(_boss_set, own or 1600, 2250, True)])
+        if own and not got[0]:
+            got = _put(B, rect, [(_boss_set, 1600, 2250, True)])
         if got[0]:
             B.seats += 1
             B.ws.append(_center(got[0][0]))
@@ -366,7 +381,10 @@ def furniture(B, rect, room, door_zones):
         if got[0]:
             B.seats += 1
             B.ws.append(_center(got[0][0]))
-        _put_after(B, rect, [(_couch, 1600, 800, True), (_shelf, 1200, 450, True)])
+        own, n = CT.dims(B.plan, "sofa") or (None, None), len(B.items)
+        if own[0] and own[1]:
+            _put_after(B, rect, [(_couch, *own, True)])
+        _put_after(B, rect, ([(_couch, 1600, 800, True)] if len(B.items) == n else []) + [(_shelf, 1200, 450, True)])
         return True
     if k == "kitchen":
         long = max(x1 - x0, y1 - y0)
@@ -702,6 +720,68 @@ def schedule(floors):
     return [(a, b or "жишиг загвар", n) for (a, b), n in out.items()]
 
 
+SEATS = {"_boss_set": 3, "_front_desk": 1, "_round_table": 4}          # тавилгын бүлэг дотор зурсан сандал
+
+
+def slots(floors):
+    """Дэлгүүрээс сонгож болох тавилга: {төрөл: {'n': тоо, 'sizes': [(зурсан хэмжээ, тоо)], 'cell': ширээний зай}}."""
+    rows = schedule(floors)
+    out = {}
+    for kind, name in (("desk", "Ажлын ширээ"), ("mtable", "Хурлын ширээ"), ("boss", FURN_MN["_boss_set"]), ("sofa", FURN_MN["_couch"])):
+        got = [(s, n) for a, s, n in rows if a == name and re.fullmatch(r"\d+x\d+", s)]
+        if got:
+            out[kind] = {"n": sum(n for _, n in got), "sizes": [(tuple(map(int, s.split("x"))), n) for s, n in got]}
+    n = sum(n for a, _, n in rows if a in ("Ажлын сандал", "Хурлын сандал")) + sum(SEATS.get(fn, 0) for lv in floors for fn, *_ in lv[0].items)
+    dn = sum(n for a, _, n in rows if a == "Сандал")
+    out.update({k: {"n": v, "sizes": []} for k, v in (("chair", n), ("dchair", dn)) if v})
+    if "desk" in out:
+        out["desk"]["cell"] = min(lv[0].deskcell for lv in floors if hasattr(lv[0], "deskcell"))
+    return out
+
+
+def plan_slots(plan):
+    """slots, гэхдээ бүх хуудсыг зуралгүйгээр."""
+    types, grid = PR.opening_types(plan), PR.shared_axes(plan)
+    return slots([(PR.floor_ops(plan, i, 100, types, grid=grid, furniture_fn=furniture, tables=False)[0], None) for i in range(len(plan["levels"]))])
+
+
+def bought(plan, sl):
+    """{төрөл: тоо}: сонгосон барааны хэмжээгээр бодитоор зурагдсан ширхэг. Багтаагүй бол байхгүй."""
+    out = {}
+    for k, r in CT.clean(plan.get("products")).items():
+        if k in CT.FURN and k in sl:
+            L, D = CT.furn_size(r["size"])
+            n = sl[k]["n"] if k in ("chair", "dchair") else sum(n for (a, b), n in sl[k]["sizes"] if a == L and (k == "boss" or D in (None, b)))
+            if n:
+                out[k] = n
+    return out
+
+
+FURN_ROW = {"desk": "Ажлын ширээ", "mtable": "Хурлын ширээ", "boss": FURN_MN["_boss_set"], "sofa": FURN_MN["_couch"], "dchair": "Сандал"}
+
+
+def _furn_rows(plan, floors):
+    """Түүврийн мөрүүд: дэлгүүрээс сонгосон тавилгад тэмдэг, барааны нэр; доор нь эх сурвалж, үнэ."""
+    have, n = CT.clean(plan.get("products")), bought(plan, slots(floors))
+    mark = {}
+    for k in n:
+        size = "{}x{}".format(*CT.furn_size(have[k]["size"]))
+        for name in ("Ажлын сандал", "Хурлын сандал") if k == "chair" else (FURN_ROW[k],):
+            mark[name] = (k, size)
+    rows = []
+    for name, size, c in schedule(floors):
+        k, own = mark.get(name, (None, ""))
+        if k in ("desk", "sofa") and size != own or k in ("mtable", "boss") and not size.startswith(own.split("x")[0] + "x"):
+            k = None
+        rows.append((f"{CT.CODE[k]} {name}" if k else name, size, c))
+    src = []
+    for k, c in n.items():
+        r = have[k]
+        src.append((f"{CT.CODE[k]}: {CT.label(k, r, 43)}"[:48], (CT.money(r).replace("₮", " төг") if r["price"] else "")[:20], c))
+        src.append((f"{CT._host(r['url'])}, {r['date']}", "захиалагчийн үнэ" if r["own"] else "", ""))
+    return rows, src
+
+
 def _front_sheets(res, plan, fin, floors, project, author):
     """Иж бүрдлийн эхний хоёр хуудас: зургийн жагсаалт + ерөнхий тайлбар + эх сурвалж; материал, тавилгын түүвэр."""
     vw, vh = PR.VIEW[2] - PR.VIEW[0], PR.VIEW[3] - PR.VIEW[1]
@@ -754,7 +834,7 @@ def _front_sheets(res, plan, fin, floors, project, author):
     dry, wet = dry - bars, wet + bars          # барын доор хавтан
     if plan.get("light"):
         gyp = sum(r["area"] for r in LT.design(plan) if LT.gypsum(plan, r["zone"]))
-    res["areas"] = {**total, "Ш-1": dry, "Ш-2": wet}       # үнийн дүн (jarvis_cost) яг энэ хэмжээгээр бодогдоно
+    res["areas"] = {**total, "Ш-1": dry, "Ш-2": wet, **{CT.CODE[k]: n for k, n in bought(plan, slots(floors)).items()}}       # үнийн дүн (jarvis_cost) яг энэ хэмжээгээр бодогдоно
     rows = [(k, names[k], f"{total[k]:.1f} " + ("м" if k == "ПЛ-1" else "м²")) for k in names if k in total]
     rows += [("Ш-1", floor1, f"{dry:.1f} м²"), ("Ш-2", fin[1], f"{wet:.1f} м²"), ("АХ", "Акустик хавтан 600x600" if plan.get("light") else fin[3], f"{dry + wet - gyp:.1f} м²"),
              ("ГТ", "Гипсэн тааз" + (", далд гэрлийн ховилтой" if plan.get("light") else ""), f"{gyp:.1f} м²")]
@@ -771,8 +851,10 @@ def _front_sheets(res, plan, fin, floors, project, author):
     rows = [(t, ("Цонх " if k[0] == "window" else "Хаалга ") + f"{k[1]}x{PR.WIN_H if k[0] == 'window' else PR.DOOR_H} мм", str(counts[k]))
             for k, t in sorted(res["types"].items(), key=lambda kv: kv[1]) if k in counts]
     PR._table(B, x2 + 500, y - B.h(12), "Цонх, хаалганы түүвэр", [("Тэмдэг", 16), ("Нэр, хэмжээ", 124), ("Тоо", 26)], rows[:10])
+    frows, src = _furn_rows(plan, floors)
     PR._table(B, x2 + 19500, top, "Тавилга, тоноглолын түүвэр", [("№", 12), ("Нэр", 96), ("Хэмжээ, мм", 40), ("Тоо", 20)],
-              [(str(i + 1), a, b, str(n)) for i, (a, b, n) in enumerate((schedule(floors) + FN.art_rows(EL.collect(plan, furniture)))[:28])])
+              [(str(i + 1), a, b, str(n)) for i, (a, b, n) in enumerate((frows + FN.art_rows(EL.collect(plan, furniture)))[:28 - len(src)])] +
+              [("", a, b, str(n)) for a, b, n in src])
     front = []
     for title, B, x in made:
         info = {"project": project, "sheet_title": title, "scale": "-", "sheet": "1/1", "date": date.today().strftime("%Y.%m.%d"), "author": author}

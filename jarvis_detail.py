@@ -3,6 +3,8 @@
 Урт нь тавилгын планд зурсан хэмжээ, өндөр нь ханын дэлгээстэй ижил. Материал, холбоос нь санал: үйлдвэрлэгч
 ажлын зургаа гаргаж, газар дээрх хэмжээтэй тулгаж батална.
 """
+import re
+
 import jarvis_acadpro as PR
 import jarvis_elev as EL
 
@@ -282,8 +284,10 @@ def sheets(floors, x0):
     D, x = page()
     head(D, "ТД-3 Тавиур, шүүгээ", x + 14 * SC, top)
     shelf(D.sub(x + 14 * SC, top - 14 * SC - 2000), size.get("_shelf", (1200, 450))[0])
-    head(D, "ТД-4 Ажлын ширээ 1400x700", x + 165 * SC, top)
-    desk(D.sub(x + 165 * SC, top - 14 * SC - DESK_H - 400), 1400, 700)
+    la, da = next(((int(m.group(1)), int(m.group(2))) for B in floors for n, s, _ in getattr(B, "sched", []) if n == "Ажлын ширээ" and (m := re.match(r"(\d+)x(\d+)", s))), (1400, 700))
+    head(D, f"ТД-4 Ажлын ширээ {la}x{da}" + (" (дэлгүүрийн бараа: хийц нь үйлдвэрийнхээр)" if any((B.plan.get("products") or {}).get("desk") for B in floors) else ""),
+         x + 165 * SC, top)
+    desk(D.sub(x + 165 * SC, top - 14 * SC - DESK_H - 400), la, da)
     y = PR._table(D, x + 165 * SC, (vh - 108) * SC, "Материал, холбоос (санал)", [("№", 10), ("Нэр", 128)], MATERIALS)
     for i, s in enumerate(("Үйлдвэрлэхийн өмнө бүх хэмжээг газар дээр нь хэмжиж, үйлдвэрлэгчийн ажлын зургаар батална.",
                            f"Ресепшний {LOW_W} мм намхан хэсэг (h={LOW_H}): тэргэнцэртэй зочинд, ADA 904.4.1 (АНУ, гадаад жишиг).",

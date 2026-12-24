@@ -8,6 +8,7 @@ import re
 
 import jarvis_catalog as CT
 import jarvis_elev
+import jarvis_furnish
 import jarvis_interior
 import jarvis_light
 
@@ -39,7 +40,7 @@ def amount(c):
 
 def request(c, has, active):
     """{'do': 'cost'|'cheaper'|'price', 'kind', 'limit' | 'amount', 'unit'} эсвэл None. active: AutoCAD-ийн ажил яригдаж байгаа эсэх."""
-    kind = next((k for k in ("paint", "stone", "tile", "floor", "board") if has(CT.KIND_WORDS[k] + (["чулуу", "chuluu"] if k == "stone" else []))), None)
+    kind = next((k for k in CT.KIND_ORDER if has(CT.KIND_WORDS[k] + (["чулуу", "chuluu"] if k == "stone" else []))), None)
     if has(FOREIGN) or has(NEW) or re.search(r"\d\s*[*xх]\s*\d", c) or not (active or kind or has(CT.MATERIAL)):
         return None
     if has(CT.FIND) and not has(CT.OTHER + CT.PICK + ["нийт", "niit"]):
@@ -64,11 +65,18 @@ def areas(plan):
     return jarvis_elev.wall_totals(plan, jarvis_light.furniture_fn(plan))
 
 
+def match(kind, k):
+    """kind: None = бүгд, "furn" = бүх тавилга."""
+    return kind in (None, k) or (kind == "furn" and k in CT.FURN)
+
+
 def line(kind, r, area):
     """Нэг барааны тоо, дүн; бодох боломжгүй бол sum=None, why = шалтгаан."""
     out = {"kind": kind, "area": area, "qty": None, "unit": "", "sum": None, "why": ""}
     if not r.get("price"):
         return dict(out, why="үнэ нь бичигдээгүй")
+    if kind in CT.FURN:
+        return dict(out, qty=int(area), unit="ш", sum=int(area) * r["price"])
     if r.get("unit") == "м²":
         return dict(out, qty=round(area, 1), unit="м²", sum=int(round(round(area, 1) * r["price"])))
     if kind == "paint":
@@ -89,7 +97,7 @@ def lines(products, need):
 
 
 def total(rows, kind=None):
-    return sum(x["sum"] or 0 for k, x in rows.items() if kind in (None, k))
+    return sum(x["sum"] or 0 for k, x in rows.items() if match(kind, k))
 
 
 def fill(shops, products):
@@ -138,22 +146,30 @@ def options(shops, kind, need, style, now):
     return sorted(out, key=lambda o: (o[0], o[1], o[2]["name"])), errors
 
 
-def cheaper(shops, products, need, style, kind=None, limit=None):
+def cheaper(shops, plan, products, need, style, kind=None, limit=None):
     """Солих бараанууд {төрөл: бараа}. Хязгааргүй бол төрөл бүрийн хамгийн хямд, хэв маягтаа таарахыг; хязгаартай бол
     хамгийн цөөн солилтоор багтах хослолыг, багтахгүй бол боломжит хамгийн бага дүнг."""
     now, errors, pool = lines(products, need), [], {}
     if limit and total(now, kind) <= limit:
         return {}, []
     for k, x in now.items():
-        if kind in (None, k) and x["sum"]:
-            found, err = options(shops, k, x["area"], style, x["sum"])
+        if match(kind, k) and x["sum"]:
+            if k in CT.FURN:
+                rows, err, _ = shops.rows({k})
+                got, more = jarvis_furnish.options(shops, plan, k, rows, jarvis_interior.plan_slots(plan), products[k]["price"], 3)
+                found, err = [(False, line(k, r, x["area"])["sum"], r) for r in got], err + more
+            else:
+                found, err = options(shops, k, x["area"], style, x["sum"])
             errors += err
             if found:
                 near = [o for o in found if not o[0]] or found
-                pool[k] = near[:1] if not limit else found[:1] + near[-4:] + [min(found, key=lambda o: o[1])]
+                low = min(found, key=lambda o: o[1])
+                pool[k] = near[:1] if not limit else [low] + [o for o in (near[:1] + near[-3:]) if o is not low]
     if not limit:
         best = {k: o[0] for k, o in pool.items()}
     else:
+        if len(pool) > 5:                           # хослолын тоог барина: хамгийн хямд, хамгийн ойр үнэтэй хоёр
+            pool = {k: v[:1] + v[-1:] for k, v in pool.items()}
         sets = [dict(zip(pool, c)) for c in itertools.product(*[[None] + v for v in pool.values()])]
 
         def score(s):
@@ -181,9 +197,9 @@ def text(plan, need):
     for k, x in rows.items():
         name = f"{CT.CODE[k]} {CT.label(k, have[k], 60)}"
         if x["sum"] is None:
-            out.append(f"• {name}, {x['area']:.1f} м²: {x['why']}")
+            out.append(f"• {name}, {x['area']:.1f}{'' if k in CT.FURN else ' м²'}: {x['why']}")
         else:
-            good.append(f"• {name}\n  {x['area']:.1f} м²: {x['qty']:g} {x['unit']} x {won(have[k]['price'])} = {won(x['sum'])}")
+            good.append(f"• {name}\n  {'' if k in CT.FURN else format(x['area'], '.1f') + ' м²: '}{x['qty']:g} {x['unit']} x {won(have[k]['price'])} = {won(x['sum'])}")
     rest = [f"{c} ({v:.1f} м²)" for c, v in need.items() if c not in [CT.CODE[k] for k in rows] and c != "ПЛ-1" and v > 0]
     s = f"Сонгосон барааны урьдчилсан дүн: {won(total(rows))}\n" + "\n".join(good) if good else "Сонгосон барааны дүнг бодох мэдээлэл хүрэлцэхгүй байна."
     if out:
@@ -192,7 +208,7 @@ def text(plan, need):
         s += "\nДэлгүүрээс бараа сонгоогүй тул ороогүй: " + ", ".join(rest) + "."
     if (have.get("paint") or {}).get("cover") and "paint" in rows and rows["paint"]["unit"] == "сав":
         s += f"\nБудаг: дэлгүүрийн бичсэнээр 1 сав {have['paint']['cover']} м²-аас хүрнэ, хэдэн үе гэдгийг бичээгүй."
-    return s + "\nХаягдал, цавуу, туслах материал, хүргэлт, ажлын хөлс, тавилга, гэрэлтүүлэг ороогүй."
+    return s + "\nХаягдал, цавуу, туслах материал, хүргэлт, ажлын хөлс, " + ("бусад тавилга" if any(k in CT.FURN for k in rows) else "тавилга") + ", гэрэлтүүлэг ороогүй."
 
 
 def verdict(before, after, kind, limit):
@@ -202,7 +218,7 @@ def verdict(before, after, kind, limit):
         return what + "одоогийн барааных нь дүнг бодох мэдээлэл дэлгүүрийн хуудсанд алга тул багасгаж чадсангүй. Үнийг нь өөрөө хэлж болно."
     s = what + (f"{won(a)} байсныг {won(b)} болголоо ({won(a - b)} хэмнэв)." if b < a else f"Одоо {won(a)}.")
     if limit:
-        big = max((k for k in after if kind in (None, k)), key=lambda k: after[k]["sum"] or 0)
+        big = max((k for k in after if match(kind, k)), key=lambda k: after[k]["sum"] or 0)
         return s + (f" {won(limit)}-д багтаж байна" + (", гэхдээ доорх дүнд ороогүй барааг тооцоогүй." if any(x["sum"] is None for x in after.values()) else ".") if b <= limit else
                     f" ⚠️ {won(limit)}-д багтсангүй: дэлгүүрүүдээс олдсон хамгийн бага нь энэ. "
                     f"Хамгийн үнэтэй нь {CT.KIND_MN[big]}: {won(after[big]['sum'])}.")
