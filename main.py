@@ -50,6 +50,8 @@ import jarvis_light
 import jarvis_lamps
 import jarvis_render3d
 import jarvis_styles
+import jarvis_ideas
+import jarvis_hint
 import jarvis_models
 import jarvis_screens
 import jarvis_planview
@@ -255,7 +257,12 @@ ASSISTANT_PROMPT = (
     "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last plan in Blender Cycles: for an office, cafe or restaurant the ROOMS inside in colour with the same materials, lighting and furniture as the drawing ('hurliin uruug render hii' for one room, 'buh uruug render hii' for all), 'haniin delgees render hii' renders every wall straight on in colour, 'gadna talaas render hii' renders the outside. 3D MODEL LIBRARY for renders: real furniture, clocks and plants are downloaded once from free open libraries and kept on this PC; '3d san' lists them, '3d sangaas sandal hai' searches and shows numbered pictures, '3d san 3' picks number 3, '3d san butsaa' resets, '3d sangiin havtas neej' opens the folder for the user's own models. IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). DREAM AI (the user's own design AI on this PC): 'dream asaa' starts it and opens Layout Studio; 'dream shalga' runs its auto checks and lists every check by name; 'dream deer 12x8 restoran layout garga, 8 bar 4 booth 3 shiree' makes a room shell and a restaurant layout draft (SVG + DXF); 'dream studio-d hadgal' saves it to Layout Studio. KIDS COACH: 'huuhdiin tohirgoo' opens the parent settings (grade, school return time, bedtime, study and play minutes); Kiti then plans the child's day, gives homework, checks it and adapts the level; 'huuhdiin tailan' shows today's results. LOOK AT SCREEN: 'delgets har' or 'delgets har ene zurag yu ve' takes ONE screenshot on command and explains it (never watches continuously). SKETCHUP MATERIALS + ENSCAPE: 'sketchup deer material og' gives realistic materials (brick, wood, concrete, glass...) to the user's open SketchUp model after showing the list (backup copy, one Ctrl+Z undoes); 'enscape render hii' presses Render Image in the open Enscape window; 'sketchup-iin modeliig blender-eer render hii' renders the open SketchUp model in Blender from the current view. SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
-    "script. If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
+    "script. DESIGN IDEAS: the user opens a picture on Pinterest and says 'pinterest har': JARVIS looks at that window once and saves the "
+    "design idea with a number; 'huulsan zurgaas sanaa av' does the same for a copied picture, 'gal togoonii sanaa hai' searches openly licensed "
+    "photos, 'sanaanuudaa haruul' lists them, '5-r gal togoog hii' designs with idea 5. "
+    "Everything in this list is a real ability of this program: never say JARVIS cannot do it; when a request looks like one of them, even "
+    "misspelled, tell the user the exact command to type. "
+    "If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
 )
 FILE_PROMPT = (
     "\n\nThe user's PC file below was read by JARVIS itself (the user asked for it). Answer questions about it "
@@ -786,6 +793,7 @@ class JarvisApp:
         self.skills = jarvis_skills.SkillManager(DATA_DIR)  # сурсан чадварууд (data/skills)
         self._models_found = None                           # 3D сангаас сүүлд хайсан жагсаалт (төрөл, мөрүүд)
         self.my_styles = jarvis_styles.Mine(DATA_DIR)       # хэрэглэгчийн зургаас сурсан хэв маяг
+        self.ideas = jarvis_ideas.Ideas(DATA_DIR)           # зургаас авсан, дугаартай дизайны санаа
         self._lamps_at = 0      # гэрлийн сангаа сүүлд харуулсан цаг: "3-r gerliig songo"
         self._materials, self._picked, self._shops = [], {}, None      # сайтаас олсон жагсаалт; зурагт орохыг хүлээж буй сонголт (jarvis_catalog)
         self.corrections = jarvis_lang.Corrections(DATA_DIR)  # хэрэглэгчийн заасан хэллэгийн засварууд
@@ -1884,7 +1892,7 @@ class JarvisApp:
     def _handle_command(self, command):
         self.last_cmd_time = time.time()
         self._turn = {"user": command.strip(), "logged": False, "skip": False}
-        command = self.normalize_slang(command.strip())
+        command = jarvis_hint.spell(self.normalize_slang(command.strip()))      # "delgest har" → "delgets har"
         # Нэрээр дуудсан бол горимоо солиод нэрийг хасна
         mk, mj = self.KITI_RE.search(command), self.JARVIS_NAME_RE.search(command)
         if mk or mj:
@@ -1907,6 +1915,14 @@ class JarvisApp:
         # Горимоос гарах: "gar", "autocad aas gar" (програмыг хаахгүй, JARVIS-ийг хаахгүй)
         if self.EXIT_MODE_RE.match(c):
             self.exit_mode()
+            return
+        # Дизайны санаа: "pinterest har", "huulsan zurgaas sanaa av", "5-r gal togoog hii", "gal togoonii sanaa hai"
+        want = jarvis_ideas.request(c, lambda ws: self._has(c, ws)) if self.mode == "chat" and not self._is_capability_question(c) else None
+        if want:
+            if want["do"] == "use" and self._acad_job:
+                self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.idea_command, args=(command, want), daemon=True).start()
             return
         # Гал тогоо, өрөөний өнгө: "nogoon gal togoo bolgo", "untlagiin oroog dulaan ongotoi bolgo", "oor gal togoo sanal bolgo"
         want = None if self.mode != "chat" or self._is_capability_question(c) or self._has(c, self.SKETCHUP_WORDS + self.ENSCAPE_WORDS + jarvis_dream.WORDS) \
@@ -2625,6 +2641,11 @@ class JarvisApp:
         return answer
 
     def chat_reply(self, command):
+        known = jarvis_hint.examples(ASSISTANT_PROMPT) if self.persona != "kiti" and self.mode == "chat" else []
+        meant = jarvis_hint.near(command, known)
+        if meant and self.ask_yes_no("JARVIS", f"\"{command}\" гэснээ \"{meant}\" гэх гэсэн үү?"):
+            self.handle_command(meant)
+            return
         self.ui(lambda: self.set_hud("thinking"))
         answer = self.ask_ai(command, chat=True)
         self.ui(lambda: self.set_hud("idle"))
@@ -2646,6 +2667,11 @@ class JarvisApp:
         if not m:
             if self.mode == "chat" and self._has((answer or "").lower(), self.CANT_WORDS):
                 self.note_gap("cant_do", (answer or "")[:300], command)
+                can = jarvis_hint.closest(command, known)
+                if can:                                  # чаддаг зүйлээ "чадахгүй" гэж хэлэхгүй
+                    answer = f"Би үүнийг командаар хийж чадна. Ингэж бичээрэй: \"{can}\"."
+                    if self.history and self.history[-1].get("role") == "assistant":
+                        self.history[-1]["content"] = answer
             self.reply(answer)
             return
         # Түүхэнд үлдсэн action мөрийг хасна (үр дүнг _remember нэмнэ)
@@ -5555,6 +5581,9 @@ class JarvisApp:
     def _office_finish(self, command, plan):
         """Шинэ интерьерийн зурагт ханын материал, чимэглэл, гэрэлтүүлгийг өгнө: нэрлэсэн бол тэр нь, үгүй бол хэв маягаар нь."""
         c = re.sub(r"\d+\s*[*xх]\s*\d+", " ", command.lower())
+        picked = [r for r in map(self.ideas.get, jarvis_ideas.named(command.lower())) if r]
+        if picked and "accent" not in plan:                      # "12x10 baishin zur, 5-r gal togootoi"
+            jarvis_ideas.apply(plan, picked, whole=len(picked) == 1 and picked[0]["room"] not in jarvis_ideas.TONED)
         req = self._finish_request(c)
         if "style" not in plan and "accent" not in plan:         # шинэ зураг: хэв маягийг тогтооно
             key = jarvis_arch.style_of(plan, command)
@@ -6085,7 +6114,7 @@ class JarvisApp:
             save_config()
         self.reply(f"{total} зураг байна" + (f", хамгийн шинэ {len(files)}-ийг" if total > len(files) else ", бүгдийг нь") + " үзэж байна...")
         self.ui(lambda: self.set_hud("thinking"))
-        rows, seen, errors = S.look(files, self._check_look, lambda i, n: self._check_stage(f"Зураг үзэж байна: {i}/{n}"))
+        rows, seen, errors, ideas = self._look_folder(files)
         for e in errors:
             log(f"learn styles: {e}")
         if not rows:
@@ -6103,7 +6132,267 @@ class JarvisApp:
             text += f"\n⚠️ {skipped} файлыг (HEIC г.м.) уншиж чадахгүй тул алгаслаа. JPG болговол үзнэ."
         if errors:
             text += f"\n⚠️ Зарим зургийг үзэж чадсангүй: {errors[0]}" + (f" (нийт {len(errors)})" if len(errors) > 1 else "")
+        new, _ = self.ideas.add(ideas, "таны хавтас")
+        if new:
+            text += f"\n\nДугаартай санаа болгож хадгаллаа:\n" + "\n".join(jarvis_ideas.line(r) for r in new) + "\n" + self.IDEA_HINT.format(n=new[0]["id"], room=jarvis_ideas.SAY[new[0]["room"]])
         self.reply(text, raw=True, speak="Зургуудаас тань хэв маяг сурлаа.")
+
+    IDEA_HINT = "Хэрэглэх: \"{n}-r {room} hii\". Хасах: \"{n}-r sanaag ustga\". Бүгдийг харах: \"sanaanuudaa haruul\"."
+
+    def _look_folder(self, files):
+        """Хавтасны зургуудыг багцаар үзнэ. (хэв маягийн мөрүүд, уншигдсан тоо, алдаанууд, шинэ санаанууд)"""
+        S, I = jarvis_styles, jarvis_ideas
+        rows, seen, errors, ideas = [], 0, [], []
+        for i in range(0, len(files), S.BATCH):
+            self._check_stage(f"Зураг үзэж байна: {i}/{len(files)}")
+            shots, pics = [], []
+            for p in files[i:i + S.BATCH]:
+                try:
+                    raw = S.read(p)
+                    shots.append(S.shrink(raw))
+                    pics.append(I.digest(raw))
+                except Exception as e:
+                    errors.append(f"{p[0]}: {type(e).__name__}")
+            if not shots:
+                continue
+            try:
+                got = I.look(shots, self._check_look)
+            except Exception as e:
+                errors.append(f"{len(shots)} зураг: {str(e)[:120] or type(e).__name__}")
+                continue
+            seen += len(shots)
+            rows += [r["row"] for r in got]
+            ideas += [dict(r, pic=pics[r["i"] - 1]) for r in got if not self.ideas.has_pic(pics[r["i"] - 1])]
+        return rows, seen, errors, ideas
+
+    # ---------- Дизайны санаа ----------
+    def idea_command(self, command, want):
+        """Зургаас санаа авах (Pinterest цонх, хуулсан зураг, нээлттэй сан), жагсаах, хасах, зурагт хэрэглэх."""
+        try:
+            {"look": self._idea_look, "clip": self._idea_clip, "find": self._idea_find, "list": self._idea_list,
+             "forget": self._idea_forget, "use": self._idea_use}[want["do"]](command, want)
+        except Exception as e:
+            log(f"idea {want['do']}: {type(e).__name__}: {e}")
+            self.reply(f"Санааны ажил болсонгүй: {type(e).__name__}: {e}")
+        finally:
+            self.ui(lambda: self.set_hud("idle"))
+
+    def _idea_ready(self):
+        """Зураг үзэх түлхүүр, нэг удаагийн зөвшөөрөл."""
+        if not any(a[0] == "gemini" for a in self._ai_attempts(False)):
+            self.reply("Зураг үзэхэд Gemini түлхүүр хэрэгтэй. Тохиргоонд оруулаарай.")
+            return False
+        if not CONFIG.get("idea_look_ok"):
+            if not self.ask_yes_no("JARVIS - зургаас санаа авах", "Таныг \"pinterest har\" эсвэл \"huulsan zurgaas sanaa av\" гэх БҮРТ би тэр цонхны хуудас "
+                                   "эсвэл хуулсан зургийг НЭГ удаа Google Gemini руу илгээж, өнгө, материал, гэрлийг нь таниулна.\n\nӨөр цонх, хөтчийн "
+                                   "бусад таб илгээхгүй. Зургийг хадгалахгүй, өөрөө гүйлгэж, дарахгүй.\n\nЗөвшөөрөх үү? (Дахин асуухгүй.)"):
+                self.reply("За, зургийг үзсэнгүй.")
+                return False
+            CONFIG["idea_look_ok"] = True
+            save_config()
+        return True
+
+    def _idea_window(self, pinterest):
+        """Pinterest цонхны (эсвэл сүүлд ашигласан цонхны) агуулгын зураг: хөтчийн таб, хаягийн мөргүй. (зураг | None, шалтгаан)"""
+        if self.screen is None:
+            self.screen = jarvis_screen.Screen(self)
+            time.sleep(0.6)
+
+        def find(b):
+            if not pinterest:
+                return b.target_window()
+            return next((h for h in b.zorder(60) if b._pid(h) != b.my_pid and re.search(jarvis_ideas.PIN, b.title(h).lower())), None)
+
+        def shot(b):
+            h = find(b)
+            if not h:
+                return None, "none"
+            if jarvis_screen.SENSITIVE.search(b.title(h)):
+                return None, "private"
+            b.activate(h)
+            time.sleep(0.5)
+            x0, y0, x1, y1 = b.window_rect(h)
+            if not b.is_foreground(h) or b.window_at((x0 + x1) // 2, (y0 + y1) // 2) != h:
+                return None, "covered"
+            try:
+                scale = b.u32.GetDpiForWindow(h) / 96 or 1
+            except Exception:
+                scale = 1
+            edge = int(8 * scale)
+            top = int(125 * scale) if b.exe_name(h) in ("chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe") else int(35 * scale)
+            from PIL import ImageGrab
+            return ImageGrab.grab(bbox=(x0 + edge, y0 + top, x1 - edge, y1 - edge), all_screens=True).convert("RGB"), ""
+        was = {}
+
+        def hide():
+            was["v"] = self.root.state() == "normal"
+            if was["v"]:
+                self.root.iconify()
+        self.ui(hide)
+        time.sleep(0.6)
+        try:
+            return self.screen.call(shot)
+        finally:
+            self.ui(lambda: self.root.deiconify() if was.get("v") else None)
+
+    def _idea_look(self, command, want):
+        if sys.platform != "win32":
+            self.reply("Дэлгэц харах нь зөвхөн Windows дээр ажиллана.")
+            return
+        if not self._idea_ready():
+            return
+        img, why = self._idea_window(not want["screen"])
+        if img is None:
+            if why == "none" and not want["screen"]:
+                has = lambda ws: self._has(command.lower(), ws)
+                q = jarvis_trend.query(command.lower(), has)
+                if q and want["color"]:
+                    q = f"{jarvis_ideas.COLOR[want['color']][0]} {q}"
+                webbrowser.open(jarvis_trend.pin_url(q))
+                self.reply("Нээлттэй Pinterest хуудас олдсонгүй тул хөтөч дээр нээлээ. Таалагдсан зургаа дарж томруулаад \"pinterest har\" гэж бичээрэй.", raw=True)
+            else:
+                self.reply({"private": "Тэр цонх нууц үг, банк эсвэл төлбөрийнх байж магадгүй тул зургийг нь аваагүй.",
+                            "covered": "Цонх өөр цонхны ард байна. Урд нь гаргаад дахин бичээрэй."}.get(why, "Харах цонх олдсонгүй. Зургаа нээгээд дахин бичээрэй."))
+            return
+        self.reply("📸 Хуудсыг нэг удаа харж, дизайны санааг нь авч байна...")
+        self._idea_learn(img, want, "Pinterest" if not want["screen"] else "дэлгэц", screen=True)
+
+    def _idea_clip(self, command, want):
+        from PIL import Image, ImageGrab
+        got = ImageGrab.grabclipboard()
+        if isinstance(got, list):
+            got = next((Image.open(p) for p in got if str(p).lower().endswith(jarvis_styles.EXT)), None)
+        if got is None:
+            self.reply("Хуулсан зураг алга. Зураг дээр баруун товч дараад \"Copy image\" (Зургийг хуулах) гэж сонгоод дахин бичээрэй. "
+                       "Pinterest нээлттэй байгаа бол \"pinterest har\" гэхэд болно.", raw=True)
+            return
+        if self._idea_ready():
+            self.reply("Хуулсан зургийг үзэж байна...")
+            self._idea_learn(got.convert("RGB"), want, "хуулсан зураг")
+
+    def _idea_learn(self, img, want, src, screen=False):
+        import io
+        buf = io.BytesIO()
+        img.save(buf, "PNG")
+        self.ui(lambda: self.set_hud("thinking"))
+        found = jarvis_ideas.look([jarvis_styles.shrink(buf.getvalue(), 1600)], self._check_look, screen=screen)
+        if want["room"] and any(r["room"] == want["room"] for r in found):
+            found = [r for r in found if r["room"] == want["room"]]
+        self._idea_saved(found, src)
+
+    def _idea_saved(self, found, src, note=""):
+        if not found:
+            self.reply("Зургаас дотор заслын санаа таньж чадсангүй. Нэг зургийг томруулж нээгээд дахин үзүүлээрэй.")
+            return
+        I = jarvis_ideas
+        new, old = self.ideas.add(found, src)
+        out = []
+        if new:
+            out += [f"{len(new)} санаа хадгаллаа:"] + [I.line(r) + (f"\n   Эх сурвалж: {r['by']}, {r['link']}" if r.get("link") else "") for r in new]
+        if old:
+            out.append("Ийм санаа аль хэдийн байна: " + ", ".join(f"{r['id']}-р" for r in old) + ".")
+        first = (new or old)
+        if not first:
+            out.append(f"Санааны сан дүүрсэн ({I.MAX}). Хэрэггүйг нь устгаад дахин оролдоорой.")
+        else:
+            out.append(self.IDEA_HINT.format(n=first[0]["id"], room=I.SAY[first[0]["room"]]))
+        self.reply("\n".join(out + ([note] if note else [])), raw=True, speak=f"{len(new)} санаа хадгаллаа." if new else "Энэ санаа аль хэдийн байна.")
+
+    def _idea_find(self, command, want):
+        """Нээлттэй лицензтэй зургаас санаа хайна. Зөвхөн ерөнхий хайлтын үг (өрөө, өнгө, хэв маяг) илгээнэ."""
+        I = jarvis_ideas
+        if not any(a[0] == "gemini" for a in self._ai_attempts(False)):
+            self.reply("Зураг үзэхэд Gemini түлхүүр хэрэгтэй. Тохиргоонд оруулаарай.")
+            return
+        room = want["room"] or "living"
+        self.reply(f"Нээлттэй лицензтэй зургаас {I.ROOMS[room][0]}ны санаа хайж байна..." if room == "kitchen" else f"Нээлттэй лицензтэй зургаас санаа хайж байна: {I.ROOMS[room][0]}...")
+        self.ui(lambda: self.set_hud("thinking"))
+        style = jarvis_trend.named_style(command.lower())
+        try:
+            pics, base = I.search(room, want["color"], jarvis_trend.STYLE_EN.get(style, ""), fetch=self._idea_fetch)
+        except urllib.error.HTTPError as e:
+            log(f"idea search: {e.code}")
+            self.reply("Нээлттэй зургийн сан үнэгүй хайлтын хязгаарт хүрсэн байна. Дараа дахин оролдоорой." if e.code == 429 else f"Нээлттэй зургийн сан хариу өгсөнгүй (код {e.code}).")
+            return
+        except OSError as e:
+            log(f"idea search: {e}")
+            self.reply("Нээлттэй зургийн сантай холбогдож чадсангүй. Интернэтээ шалгаарай.")
+            return
+        shots, src = [], []
+        for p in pics:
+            try:
+                shots.append(jarvis_styles.shrink(p["raw"]))
+                src.append(p)
+            except Exception as e:
+                log(f"idea picture: {type(e).__name__}")
+        found = I.look(shots, self._check_look) if shots else []
+        good = sorted((dict(r, link=src[r["i"] - 1]["link"], by=src[r["i"] - 1]["by"]) for r in found if r["room"] == room and r["good"] >= 4), key=lambda r: -r["good"])[:4]
+        if not good:
+            self.reply(f"{len(shots)} зураг үзсэн ч хадгалахаар сайн санаа олдсонгүй. Pinterest дээрээс таалагдсанаа нээгээд \"pinterest har\" гэвэл илүү сайн.", raw=True)
+            return
+        self._idea_saved(good, base, I.NOTE[base])
+
+    @staticmethod
+    def _idea_fetch(url, limit):
+        req = urllib.request.Request(url, headers={"User-Agent": "InteriorIdeas/1.0 (personal desktop app; Python-urllib)"})
+        with urllib.request.urlopen(req, timeout=25, context=_ssl_context()) as r:
+            return r.read(limit)
+
+    def _idea_list(self, command, want):
+        I = jarvis_ideas
+        items = self.ideas.pick(want["room"], want["color"])
+        if not items:
+            self.reply("Ийм санаа хадгалаагүй байна. Pinterest дээр таалагдсан зургаа нээгээд \"pinterest har\" гэж бичээрэй.", raw=True)
+            return
+        order = list(I.ROOMS)
+        items = sorted(items, key=lambda r: (order.index(r["room"]), r["id"]))
+        path = DATA_DIR / "ideas.png"
+        I.board(items[-60:], path)
+        self.last_found = str(path)
+        try:
+            os.startfile(str(path))
+        except Exception as e:
+            log(f"open ideas: {e}")
+        self.reply("Хадгалсан санаанууд:\n" + "\n".join(I.line(r) for r in items) + "\n" + self.IDEA_HINT.format(n=items[0]["id"], room=I.SAY[items[0]["room"]]), raw=True,
+                   speak=f"{len(items)} санаа байна.")
+
+    def _idea_forget(self, command, want):
+        gone = self.ideas.forget(want["ids"])
+        self.reply((", ".join(map(str, gone)) + "-р санааг хаслаа.") if gone else "Ийм дугаартай санаа алга.")
+
+    def _idea_use(self, command, want):
+        """Санааг сүүлийн зурагт хэрэглэнэ. Зураг байхгүй бол дараагийн шинэ зурагт хэрхэн хэлэхийг заана."""
+        I = jarvis_ideas
+        picked = [r for r in map(self.ideas.get, want["ids"]) if r]
+        if not picked:
+            self.reply("Ийм дугаартай санаа алга. \"sanaanuudaa haruul\" гэж дугаарыг нь хараарай.", raw=True)
+            return
+        whole = self._has(command.lower(), ["байшин", "baishin", "бүх", "buh", "бүхэл", "buhel", "гэр!", "ger!", "гэрээ", "geree"])
+        wrong = [r for r in picked if want["room"] and r["room"] != want["room"] and not whole]
+        if wrong:
+            self.reply(f"{wrong[0]['id']}-р санаа бол {I.ROOMS[wrong[0]['room']][0]}: {I.describe(wrong[0])}. {I.ROOMS[want['room']][0].capitalize()}ны санаа биш." if want["room"] == "kitchen"
+                       else f"{wrong[0]['id']}-р санаа бол {I.ROOMS[wrong[0]['room']][0]}: {I.describe(wrong[0])}. Өөр дугаар сонгоорой.")
+            return
+        last = self._render_plan()
+        n, room = picked[0]["id"], I.SAY[picked[0]["room"]]
+        if not last or not last.get("plan"):
+            self.reply(f"Санааг оруулах зураг алга. Шинэ зурагт ингэж бичээрэй: \"autocad deer 12x10 baishin zur, {n}-r {room}toi\".", raw=True)
+            return
+        plan = json.loads(json.dumps(last["plan"]))
+        used, unfit = I.apply(plan, picked, whole)
+        if not used:
+            self.reply(f"{unfit[0]}-р санаа ({I.ROOMS[picked[0]['room']][0]}) одоогийн зургийн төрөлд тохирохгүй байна.")
+            return
+        if plan.get("style") != last["plan"].get("style"):              # хэв маяг солигдвол материал, гэрэл, хуудсууд цуг шинэчлэгдэнэ
+            if plan.get("tones"):
+                jarvis_harmony.Store(DATA_DIR).put(plan, plan["tones"])
+            self.acad_finish_edit(command, None, plan["style"])
+            return
+        jarvis_harmony.Store(DATA_DIR).put(plan, plan["tones"])
+        last["plan"]["tones"] = plan["tones"]
+        self.reply("Санааг зурагт орууллаа: " + "; ".join(I.line(r) for r in picked) + ".\nБайрлал, хэмжээ нь өрөөндөө тааруулсан хэвээр, өнгө, материал, гэрэл нь солигдлоо. Рендерлэж байна...", raw=True,
+                   speak="Санааг зурагт орууллаа.")
+        self.arch_render(" ".join(I.SAY[r["room"]] for r in picked) + " render hii")
 
     def _present_plan(self, mode):
         """Сүүлийн планыг өнгөт эсвэл хар ханатай танилцуулгын зураг болгоно (AutoCAD зурагт хүрэхгүй)."""
@@ -6131,7 +6420,7 @@ class JarvisApp:
         if kind == "pinterest":
             webbrowser.open(T.pin_url(q))
             self.reply((f"Pinterest дээр \"{q}\" хайлтыг нээлээ. " if q else "Pinterest нээлээ. ") + T.PIN_NOTE, raw=True,
-                       speak="Pinterest нээлээ. Таалагдсан зүйлээ надад үгээр хэлээрэй.")
+                       speak="Pinterest нээлээ. Таалагдсан зургаа нээгээд, Pinterest хар гэж хэлээрэй.")
             return
         if kind == "live":
             gem = next((a for a in self._ai_attempts(False) if a[0] == "gemini"), None)
@@ -7933,7 +8222,7 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
         assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
-        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA
+        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_hint.WORDS and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     HIDDEN = "--hidden" in sys.argv
