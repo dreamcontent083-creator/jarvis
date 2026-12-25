@@ -588,7 +588,7 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
             for u in (a + 100 + (b - a - 350) * k / n for k in range(n + 1)):
                 B.pl("A-FLOR-STRS", [Q(u, e - 250), Q(u + 150, e - 250), Q(u + 150, e - 100), Q(u, e - 100)])
         wide = q["side"] in ("front", "back")
-        c = Q((a + b) / 2, e / 2 if e > B.h(11) or not wide else e * 0.6)
+        c = Q((a + b) / 2, e / 2 if e > B.h(14) or not wide else e + B.h(3))        # нам тагтны нэр хашлаганы гадна талд: цонхны тэмдэгтэй давхцахгүй
         name = f"{jarvis_plan.DECK_MN[q['kind']]} {q['width'] * q['depth']:.1f} м²"
         B.text("A-ANNO-TEXT", name if wide else name.split()[0], c, 2.5 if wide or e > B.h(14) else 1.8)
     # Дотор хана

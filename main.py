@@ -51,6 +51,7 @@ import jarvis_lamps
 import jarvis_render3d
 import jarvis_styles
 import jarvis_ideas
+import jarvis_housepic
 import jarvis_hint
 import jarvis_models
 import jarvis_screens
@@ -72,7 +73,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "20.9"
+APP_VERSION = "21.0"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -260,6 +261,9 @@ ASSISTANT_PROMPT = (
     "script. DESIGN IDEAS: the user opens a picture on Pinterest and says 'pinterest har': JARVIS looks at that window once and saves the "
     "design idea with a number; 'huulsan zurgaas sanaa av' does the same for a copied picture, 'gal togoonii sanaa hai' searches openly licensed "
     "photos, 'sanaanuudaa haruul' lists them, '5-r gal togoog hii' designs with idea 5. "
+    "HOUSE FROM A PICTURE: the user opens a house picture (facade, floor plans) on Pinterest and says 'pinterest deerh zurag shig baishin zur': JARVIS reads its character once, shows what it "
+    "understood and designs a new house in that spirit in AutoCAD; 'iim hev mayagtai 15x10 baishin zur' reuses it for any size, 'ene hev mayagiig minii pland oruul' puts it into the drawn plan "
+    "without moving rooms, 'baishingiin zagvaruudaa haruul' lists the saved ones. "
     "Everything in this list is a real ability of this program: never say JARVIS cannot do it; when a request looks like one of them, even "
     "misspelled, tell the user the exact command to type. "
     "If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
@@ -793,6 +797,8 @@ class JarvisApp:
         self.skills = jarvis_skills.SkillManager(DATA_DIR)  # сурсан чадварууд (data/skills)
         self._models_found = None                           # 3D сангаас сүүлд хайсан жагсаалт (төрөл, мөрүүд)
         self.my_styles = jarvis_styles.Mine(DATA_DIR)       # хэрэглэгчийн зургаас сурсан хэв маяг
+        self.house_looks = jarvis_housepic.Looks(DATA_DIR)  # зургаас авсан байшингийн хэв шинж, дугаартай
+        self._house_look = None                             # яг одоо зурж буй байшинд хэрэглэх хэв шинж
         self.ideas = jarvis_ideas.Ideas(DATA_DIR)           # зургаас авсан, дугаартай дизайны санаа
         self._lamps_at = 0      # гэрлийн сангаа сүүлд харуулсан цаг: "3-r gerliig songo"
         self._materials, self._picked, self._shops = [], {}, None      # сайтаас олсон жагсаалт; зурагт орохыг хүлээж буй сонголт (jarvis_catalog)
@@ -1915,6 +1921,14 @@ class JarvisApp:
         # Горимоос гарах: "gar", "autocad aas gar" (програмыг хаахгүй, JARVIS-ийг хаахгүй)
         if self.EXIT_MODE_RE.match(c):
             self.exit_mode()
+            return
+        # Үзүүлсэн байшингийн хэв шинж: "pinterest deerh zurag shig baishin zur", "iim hev mayagtai 15x10 baishin zur", "ene hev mayagiig minii pland oruul"
+        want = jarvis_housepic.request(c) if self.mode == "chat" and not self._is_capability_question(c) else None
+        if want:
+            if self._acad_job:
+                self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.look_command, args=(command, want), daemon=True).start()
             return
         # Дизайны санаа: "pinterest har", "huulsan zurgaas sanaa av", "5-r gal togoog hii", "gal togoonii sanaa hai"
         want = jarvis_ideas.request(c, lambda ws: self._has(c, ws)) if self.mode == "chat" and not self._is_capability_question(c) else None
@@ -4934,9 +4948,9 @@ class JarvisApp:
             last = plan
         return covered or last  # жижиг давхцал/цоорхойтой ч хэрэглэгч харж засаж болно
 
-    def plan_review(self, plan, image_path, text, draw_label="🏗 SketchUp-д зурах"):
+    def plan_review(self, plan, image_path, text, draw_label="🏗 SketchUp-д зурах", title=None, hint=None):
         """Планыг цонхонд харуулна. ('draw', None) / ('change', 'текст') / ('cancel', None)."""
-        done, result = threading.Event(), {"v": ("cancel", None)}
+        done, result, heading = threading.Event(), {"v": ("cancel", None)}, title
 
         def show():
             try:
@@ -4947,7 +4961,7 @@ class JarvisApp:
                     result["v"] = v
                     done.set()
                 jarvis_planview.open_window(
-                    self.root, "JARVIS - " + title, image_path, text,
+                    self.root, "JARVIS - " + (heading or title), image_path, text, hint or
                     "Өөрчлөх зүйл байвал бичээд \"Өөрчлөх\" дарна (жишээ: " +
                     ("хурлын өрөөг томруул, агуулах нэм, захирлын өрөөг жижигрүүл):" if office else
                      "гал тогоог томруул, агуулах нэм, ариун цэврийн өрөөг нөгөө тал руу):" if food else
@@ -6177,6 +6191,174 @@ class JarvisApp:
         finally:
             self.ui(lambda: self.set_hud("idle"))
 
+    # ---------- Үзүүлсэн байшингийн хэв шинж ----------
+    LOOK_HINT = "Дараа нь хэрэглэх: \"iim hev mayagtai 15x10 baishin zur\", эсвэл зурсан планд: \"ene hev mayagiig minii pland oruul\"."
+    LOOK_NONE = ("Хадгалсан байшингийн хэв шинж алга. Pinterest дээр таалагдсан байшингийнхаа зургийг дарж томруулаад \"pinterest deerh zurag shig baishin zur\" "
+                 "гэж, эсвэл зургаа хуулаад \"huulsan zurag shig baishin zur\" гэж бичээрэй.")
+
+    def look_command(self, command, want):
+        """Байшингийн зургийн хэв шинжийг уншиж хадгалах, шинэ хэмжээ, өрөөнд эсвэл бэлэн планд тохируулах."""
+        try:
+            do, item = want["do"], None
+            if do == "list":
+                self.reply("Хадгалсан байшингийн хэв шинжүүд:\n" + "\n".join(map(jarvis_housepic.line, self.house_looks.items)) + "\nДугаараар нь: \"" +
+                           f"{self.house_looks.items[-1]['id']}-r zagvaraar 15x10 baishin zur\"." if self.house_looks.items else self.LOOK_NONE, raw=True)
+                return
+            if do == "forget":
+                self.reply(f"{want['id']}-р хэв шинжийг хаслаа." if self.house_looks.forget(want["id"]) else "Ийм дугаартай хэв шинж алга.")
+                return
+            if do == "read":
+                item = self._look_read(want)
+                if not item:
+                    return
+                if not want["draw"]:
+                    self.reply(f"{item['id']}-р хэв шинж болгож хадгаллаа.\n" + "\n".join(jarvis_housepic.describe(item["look"])) + "\n" + self.LOOK_HINT, raw=True,
+                               speak="Байшингийн хэв шинжийг хадгаллаа.")
+                    return
+            item = item or self.house_looks.get(want["id"])
+            if not item:
+                self.reply(f"{want['id']}-р хэв шинж алга. \"baishingiin zagvaruudaa haruul\" гэж дугаарыг нь хараарай." if want["id"] and self.house_looks.items else self.LOOK_NONE, raw=True)
+                return
+            if do == "apply":
+                self._look_apply(command, item)
+            else:
+                self._look_draw(command, item, confirm=do == "read")
+        except jarvis_acad.AcadError as e:
+            self.reply(str(e))
+        except Exception as e:
+            log(f"house look {want['do']}: {type(e).__name__}: {e}")
+            self.reply(f"Хэв шинжийн ажил болсонгүй: {type(e).__name__}: {e}")
+        finally:
+            self._house_look = None
+            self.ui(lambda: self.set_hud("idle"))
+
+    def _look_read(self, want):
+        """Нээлттэй Pinterest цонх, сүүлийн цонх эсвэл хуулсан зургийг НЭГ удаа уншина. Хадгалсан мөр эсвэл None."""
+        import io
+        from PIL import Image, ImageGrab
+        if sys.platform != "win32":
+            self.reply("Дэлгэц харах нь зөвхөн Windows дээр ажиллана.")
+            return None
+        if not any(a[0] == "gemini" for a in self._ai_attempts(False)):
+            self.reply("Зураг үзэхэд Gemini түлхүүр хэрэгтэй. Тохиргоонд оруулаарай.")
+            return None
+        if not CONFIG.get("house_look_ok"):
+            if not self.ask_yes_no("JARVIS - байшингийн зургаас санаа авах", "Таныг зураг шиг байшин зур гэх БҮРТ би нээлттэй Pinterest цонх, таны нэрлэсэн цонх эсвэл "
+                                   "хуулсан зургийг НЭГ удаа Google Gemini руу илгээж, давхар, өрөөний бүрдэл, ойролцоо байрлал, гадна талын материалыг нь таниулна.\n\n"
+                                   "Өөр цонх, хөтчийн бусад таб илгээхгүй. Зургийг хадгалахгүй, өөрөө гүйлгэж, дарахгүй.\n\nЗөвшөөрөх үү? (Дахин асуухгүй.)"):
+                self.reply("За, зургийг үзсэнгүй.")
+                return None
+            CONFIG["house_look_ok"] = True
+            save_config()
+        if want["src"] == "clip":
+            img, why, src = ImageGrab.grabclipboard(), "clip", "хуулсан зураг"
+            if isinstance(img, list):
+                img = next((Image.open(p) for p in img if str(p).lower().endswith(jarvis_styles.EXT)), None)
+        else:
+            img, why = self._idea_window(want["src"] == "pin")
+            src = "Pinterest" if want["src"] == "pin" else "дэлгэц"
+        if img is None:
+            self.reply({"private": "Тэр цонх нууц үг, банк эсвэл төлбөрийнх байж магадгүй тул зургийг нь аваагүй.",
+                        "covered": "Цонх өөр цонхны ард байна. Урд нь гаргаад дахин бичээрэй.",
+                        "clip": "Хуулсан зураг алга. Зураг дээр баруун товч дараад \"Copy image\" гэж сонгоод дахин бичээрэй."}.get(
+                            why, "Нээлттэй Pinterest хуудас олдсонгүй. Байшингийн зургаа дарж томруулаад дахин бичээрэй."), raw=True)
+            return None
+        self.reply("📸 Зургийг нэг удаа харж, байшингийн хэв шинжийг нь уншиж байна...")
+        self.ui(lambda: self.set_hud("thinking"))
+        buf = io.BytesIO()
+        img.convert("RGB").save(buf, "PNG")
+        look = jarvis_housepic.read(jarvis_styles.shrink(buf.getvalue(), 1800), self._check_look)
+        if not look:
+            self.reply("Зургаас байшингийн план, гадна талыг таньж чадсангүй. Нэг зургийг томруулж нээгээд дахин үзүүлээрэй.")
+            return None
+        return self.house_looks.add(look, src)
+
+    def _look_draw(self, command, item, confirm):
+        """Хэв шинжийг хэрэглэгчийн хэлсэн хэмжээ, өрөөнд тохируулж шинэ байшин төлөвлөнө. confirm: ойлгосныг нь эхлээд батлуулна."""
+        H, asked, look = jarvis_housepic, command, item["look"]
+        look, said = H.tweak(look, command)
+        while confirm:
+            path = DATA_DIR / "house_look.png"
+            H.board(look, path)
+            self.ui(lambda: self.set_hud("idle"))
+            text = f"Зургаас ингэж ойлголоо ({item['id']}-р хэв шинж болгож хадгалсан):\n" + "\n".join("• " + t for t in H.describe(look)) + \
+                "\n\nХуулбарлахгүй: энэ санаагаар шинэ план гаргана. Хэмжээг таны хэлснээр, хэлээгүй бол өрөөндөө хүрэлцэхээр авна."
+            action, change = self.plan_review({}, str(path), text, "📐 Ийм маягтай план гаргах", title="Байшингийн зургаас ойлгосон нь",
+                                              hint="Буруу ойлгосон, өөр байх зүйл байвал бичээд \"Өөрчлөх\" дарна (жишээ: 16x12, 4 унтлагын өрөөтэй, гаражгүй, тагтгүй):")
+            if action == "cancel":
+                self.reply(f"За, зурсангүй. Хэв шинж {item['id']}-р дугаараар хадгалагдсан. " + self.LOOK_HINT, raw=True)
+                return
+            if action == "draw":
+                break
+            if action == "change":
+                asked = change + ", " + asked               # сүүлд хэлсэн нь түрүүлж уншигдана
+                look, more = H.tweak(look, change)
+                self.reply(("Зассан: " + ", ".join(more) + ".") if more else "Тэмдэглэлээ, план гаргахдаа тусгана.")
+        if not confirm:
+            self.reply(f"{item['id']}-р хэв шинжээр зурж байна" + (f" ({', '.join(said)})" if said else "") + ": " + ". ".join(H.describe(look)[:1]) + ".")
+        self._house_look = look
+        if self._has(command.lower(), self.SKETCHUP_WORDS):
+            self.sketchup_command(asked)
+        else:
+            self.last_app = "autocad"
+            self._acad_house(asked)
+
+    def _look_apply(self, command, item):
+        """Хэв шинжийг хэрэглэгчийн бэлэн (JARVIS-ийн зурсан) планд оруулна. Өрөөг хөдөлгөхгүй."""
+        H = jarvis_housepic
+        self.last_app = "autocad"
+        found = self._plan_from_open_drawing()
+        if found and (not self._last_plan or os.path.normcase(found["dwg"]) != os.path.normcase(str(self._last_plan.get("dwg")))):
+            self._last_plan = found
+        last = self._last_plan
+        if not last or not last.get("plan"):
+            self.reply("Нээлттэй зураг JARVIS-ийн зурсан план биш тул өрөө, ханыг нь найдвартай уншиж чадахгүй. Хэмжээ, өрөөг нь хэлбэл шинээр гаргана, "
+                       "жишээ нь: \"iim hev mayagtai 2 davhar 14x10 baishin zur, 3 untlagiin oroo\".", raw=True)
+            return
+        if last["plan"].get("purpose", "house") != "house":
+            self.reply("Байшингийн хэв шинжийг зөвхөн айлын байшингийн планд оруулна. Энэ зураг өөр төрлийнх тул өөрчлөөгүй.")
+            return
+        look, _ = H.tweak(item["look"], command)
+        new, got, left = H.apply(jarvis_plan.normalize(last["plan"]), look, jarvis_facade.parse(command, self._has))
+        if self._same_plan(new, last["plan"]):
+            self.reply("Энэ хэв шинж планд тань аль хэдийн орсон байна, зураг өөрчлөгдөөгүй.")
+            return
+        self.reply(f"{item['id']}-р хэв шинжийг планд тань оруулж байна. Өрөөний байрлал, хэмжээ хэвээр.\nОрсон: " + ", ".join(got) + "." +
+                   (f"\nОруулаагүй, өрөө нэмэх эсвэл зөөх шаардлагатай: {', '.join(left)}. Хүсвэл тусад нь хэлээрэй." if left else ""))
+        self._acad_job = {"stage": "хэв шинжийг планд оруулж байна", "start": time.time()}
+        try:
+            ok = self._acad_house(last.get("command") or "baishin", start=new, edit=dict(last, direct=True) if last.get("handles") else None, direct=True, change=command)
+            if not ok:
+                self._last_plan = last
+        except Exception:
+            self._last_plan = last
+            raise
+        finally:
+            self._acad_job = None
+
+    def _look_house(self, command, look):
+        """Хэв шинжээр шинэ байшин: хэлсэн хэмжээ, давхар, өрөөг баримталж, хэлээгүйг нь зургаас авна. Хувилбарууд эсвэл []."""
+        H, N, c = jarvis_housepic, jarvis_planner, command.lower()
+        p, floors, cars = jarvis_sketchup.parse_house(command), look["floors"], look["cars"]
+        if re.search(r"(?:\d|нэг|neg|хоёр|hoyor|гурван|gurvan)\s*-?\s*(?:давхар|davhar)", c):
+            floors = p["floors"]
+        sized, told = re.search(r"\d\s*(?:m|м|metr|метр)?\s*[xх×*]\s*\d", c), N.bedrooms(command)
+        beds = min(5, told or H.beds_of(look) or (3 if floors > 1 else 2))
+        if sized:
+            w, d = max(p["w"], p["d"]), min(p["w"], p["d"])
+            if (w, d) != (p["w"], p["d"]):
+                self.reply(f"Амьдрах өрөөнүүд нар үзэхээр урт талыг нь урагш харууллаа ({w:g}x{d:g} м).")
+        else:
+            w, d = H.default_size(look, floors, beds, cars)
+            self.reply(f"Хэмжээ хэлээгүй тул {beds} унтлагын өрөөнд хүрэлцэхээр {w:g}x{d:g} м-ээр төлөвлөлөө. Өөр хэмжээ бол бичээрэй.")
+        self.reply("Шат, өрөөний байрлалыг өөр өөрөөр туршиж, хувилбаруудыг харьцуулж байна...")
+        items, left = H.design(look, w, d, floors, beds, storey=p["storey"], fixed_beds=bool(told))
+        if (told or 0) > 5:
+            left.append(f"{told} унтлагын өрөө (төлөвлөгч 5 хүртэл гаргадаг)")
+        if left and items:
+            self.reply(f"{w:g}x{d:g} м-т багтаагүй тул хассан, өөрчилсөн: " + "; ".join(left) + ".")
+        return items
+
     def _idea_ready(self):
         """Зураг үзэх түлхүүр, нэг удаагийн зөвшөөрөл."""
         if not any(a[0] == "gemini" for a in self._ai_attempts(False)):
@@ -6619,9 +6801,15 @@ class JarvisApp:
     def _house_start(self, command, has_ai):
         """Айлын байшингийн план: олон хувилбар үүсгэж, шалгуураар оноо өгч хамгийн сайныг нь авна (AI-гүй). Хувилбаруудыг
         self._plan_variants-д үлдээнэ. Нэмэлт өрөө, нөхцөл хэлсэн бол AI тохируулна. Энэ схемд тохирохгүй бол None."""
-        c = command.lower()
+        c, look = command.lower(), self._house_look
         if self._has(c, jarvis_planner.OTHER_WORDS + self.STEEL_WORDS):
             return None
+        if look:
+            items = self._look_house(command, look)
+            if not items:
+                self.reply("Энэ хэмжээ, өрөөнд төлөвлөгчийн шалгасан схем олдсонгүй (урт тал 8.5-24 м, богино тал 8-13 м, 1-2 давхарт гаргадаг).")
+                return None
+            return self._house_extra(command, jarvis_housepic.strip_known(c), items, has_ai)
         p, cars = jarvis_sketchup.parse_house(command), jarvis_planner.cars(command)
         w, d, floors = p["w"], p["d"], p["floors"]
         beds = jarvis_planner.bedrooms(command)
@@ -6644,6 +6832,10 @@ class JarvisApp:
         tall = jarvis_plan.door_height(command)
         if tall:
             items = [(jarvis_plan.normalize(dict(plan, door_h=tall)), q) for plan, q in items]
+        return self._house_extra(command, c, items, has_ai)
+
+    def _house_extra(self, command, c, items, has_ai):
+        """Төлөвлөгчийн схемд байхгүй нэмэлт шаардлагыг (c-д үлдсэн үгээр) AI-аар тусгаж, хувилбаруудыг хадгална."""
         if self._has(c, jarvis_planner.EXTRA_WORDS):
             if has_ai:
                 new = self._ai_plan(command, items[0][0], "This is a checked house layout. Change only what this request asks beyond it, "
@@ -6820,6 +7012,11 @@ class JarvisApp:
             plan = jarvis_plan.default_plan(p["floors"], p["w"], p["d"], p["roof"])
             if has_ai:
                 self.reply("AI план гаргаж чадсангүй, энгийн загвар планаар эхэллээ.")
+        if self._house_look and start is None and not office and not food:      # үзүүлсэн зургийн гадна тал, задгай хэсэг, террас, тагт
+            named = jarvis_facade.parse(command, self._has)
+            plan, got, left = jarvis_housepic.apply(plan, self._house_look, named)
+            self._plan_variants = [jarvis_housepic.apply(v, self._house_look, named)[0] for v in self._plan_variants]
+            self.reply("Зургийн хэв шинжээс орсон: " + ", ".join(got) + "." + (f"\nЭнэ планд ороогүй: {', '.join(left)}." if left else ""))
         if start is None and not office and not food:       # "ark", "neelttei gal togoo": хувилбар бүрт
             req = jarvis_plan.pass_request(command, plan)
             opened = [(v, jarvis_plan.pass_request(command, v)) for v in self._plan_variants]
@@ -8237,7 +8434,7 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
         assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
-        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_hint.WORDS and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA
+        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     HIDDEN = "--hidden" in sys.argv

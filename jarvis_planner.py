@@ -425,7 +425,7 @@ def _rooms(S, N, W, D, s, c, garage, fixed):
     for rooms in _with_corridor(S, N, W, D, s, c, bool(garage)):
         if garage and garage[2:] == ("wing",):      # гаражийн ард зочны унтлагын өрөө, угаалга, техник; коридорын салаагаар орно
             g = round(max(garage[1], s + c), 2)
-            if D - g < 5.1:
+            if D - g < 5.4:         # угаалга 2.1, унтлагын өрөө ≥3.3 м
                 continue
             yield rooms + [dict(name="Коридор", x=round(W - LEG, 2), y=round(s + c, 2), w=LEG, d=round(D - s - c, 2)), dict(name="Гараж", x=W, y=0.0, w=garage[0], d=g),
                            dict(name="Угаалгын өрөө", x=W, y=g, w=2.7, d=2.1), dict(name="Техникийн өрөө", x=round(W + 2.7, 2), y=g, w=round(garage[0] - 2.7, 2), d=2.1),
@@ -565,7 +565,7 @@ def design(W, D, floors=1, beds=3, office=False, garage=0, storey=3.0, roof="gab
     low, up = _programs(floors, beds, office, garage, 1 if floors == 2 and (D < 10 or inner < 11) else -1 if W * D > 150 else 0)
     like = None
     if wish and floors == 2:
-        wing = bool(garage and wish.get("down") == 1 and D - 6.4 >= 5.1 and inner >= 9.5)
+        wing = bool(garage and wish.get("down") == 1 and D - 6.4 >= 5.4 and inner >= 9.5)
         low, up = _wish_programs(beds, dict(wish, wing=wing, garage=garage))
         like, box = wish.get("like"), box + ("wing",) if wing else box
     found = {}

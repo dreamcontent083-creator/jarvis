@@ -220,7 +220,8 @@ def openings(plan, side):
                 z0, h = z, float(o.get("height") or GARAGE_H / 1000) * 1000
             else:
                 z0, h = z, float(PR.door_h(plan))
-            out.append({"type": o["type"], "li": li, "u0": a, "u1": b, "z0": z0, "z1": z0 + h})
+            deck = o["type"] == "door" and any(q["li"] == li and q["side"] == side and q["pos"] <= o["pos"] + o["width"] / 2 <= q["pos"] + q["width"] for q in plan.get("decks") or [])
+            out.append({"type": o["type"], "deck": deck, "li": li, "u0": a, "u1": b, "z0": z0, "z1": z0 + h})
     return sorted(out, key=lambda o: (o["li"], o["u0"]))
 
 
@@ -230,7 +231,7 @@ def zones(plan, side):
     L, ops, out = _len(plan, side), openings(plan, side), []
     top = roof_geo(plan)["eave"] if plan["roof"] != "flat" else top_z(plan)
     wins = [o for o in ops if o["type"] == "window"]
-    entry = next((o for o in ops if o["type"] == "door" and o["li"] == 0), None)
+    entry = next((o for o in ops if o["type"] == "door" and o["li"] == 0 and not o["deck"]), None)
     bay = None
     if entry and "entry" in flags:
         def grow(items):
@@ -408,8 +409,7 @@ def draw_face(B, plan, side, ox, oz, color=False, dims=True, numbers=None, trees
     fill("plinth", PR._rect(-40, -BASE, L + 40, 0))
     rect("F-OUTL", -40, -BASE, L + 40, 0)
     # Сүүдэр (45°): цухуйлт, саравч
-    main = [o["pos"] * 1000 for o in entries(plan) if o["side"] == side]
-    doors = [o for o in ops if o["type"] == "door" and o["li"] == 0 and any(abs((L - o["u1"] if _flip(side) else o["u0"]) - u) < 1 for u in main)]
+    doors = [o for o in ops if o["type"] == "door" and o["li"] == 0 and not o["deck"]]
     faced, profile = _decks(plan, side)
     ch = PR.door_h(plan) + CANOPY_UP
     canopy = [(max(-300.0, (o["u0"] + o["u1"]) / 2 - 1300), ch, min(L + 300.0, (o["u0"] + o["u1"]) / 2 + 1300), ch + CANOPY_T) for o in doors]
@@ -466,7 +466,7 @@ def draw_face(B, plan, side, ox, oz, color=False, dims=True, numbers=None, trees
         else:
             leaf = min(1000.0, b - a) if b - a < 1500 else (b - a) / 2
             fill("frame", PR._rect(a, z0, b, z1))
-            fill("door", PR._rect(a + 50, z0, a + leaf - 20, z1 - 50))
+            fill("glass" if o["deck"] else "door", PR._rect(a + 50, z0, a + leaf - 20, z1 - 50))      # террас, тагтны хаалга шилэн
             rest = (a + leaf + 20, z0 + 50, b - 50, z1 - 50)
             if rest[2] - rest[0] > 80:
                 fill("glass" if b - a < 1500 else "door", PR._rect(*rest))
@@ -474,10 +474,10 @@ def draw_face(B, plan, side, ox, oz, color=False, dims=True, numbers=None, trees
             for s in shut:
                 s = s and _clip(s, (a + 50, z0, a + leaf - 20, z1 - 50))
                 if s:
-                    fill("door", PR._rect(*s), dark=True)
+                    fill("glass" if o["deck"] else "door", PR._rect(*s), dark=True)
             rect("F-OPNG", a, z0, b, z1)
             rect("F-OPNG", a + 50, z0, a + leaf - 20, z1 - 50)
-            for k in (1, 2, 3):
+            for k in () if o["deck"] else (1, 2, 3):
                 z = z0 + (z1 - z0) * k / 4
                 line("F-PATT", a + 130, z, a + leaf - 180, z)
             line("F-OPNG", a + leaf - 110, z0 + 850, a + leaf - 110, z0 + 1250)
@@ -768,8 +768,8 @@ def quantities(plan):
                 area[role] += s
             cover += s
         holes = sum((o["u1"] - o["u0"]) * (o["z1"] - o["z0"]) for o in ops)
-        glass += sum((o["u1"] - o["u0"]) * (o["z1"] - o["z0"]) for o in ops if o["type"] == "window")
-        area["door"] += sum((o["u1"] - o["u0"]) * (o["z1"] - o["z0"]) for o in ops if o["type"] != "window")
+        glass += sum((o["u1"] - o["u0"]) * (o["z1"] - o["z0"]) for o in ops if o["type"] == "window" or o["deck"])
+        area["door"] += sum((o["u1"] - o["u0"]) * (o["z1"] - o["z0"]) for o in ops if o["type"] != "window" and not o["deck"])
         area["wall"] += full - cover - holes
         if g["kind"] == "gable" and (side in ("front", "back")) != (g["along"] == "x"):
             area["accent" if "gable" in flags else "wall"] += L * g["rise"] / 2

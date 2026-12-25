@@ -339,16 +339,17 @@ def default_size(look, floors, beds, cars):
     import jarvis_planner as N
     w, d = N.default_size(floors, beds, cars)
     if floors == 2 and cars == 2 and (look.get("beds") or [0])[0] == 1:
-        return round(w * d * 1.05 / 11.5 * 2) / 2, 11.5
+        return round(w * d * 1.05 / 12 * 2) / 2, 12.0
     return w, d
 
 
-def design(look, W, D, floors, beds, storey=3.0, fixed_cars=False):
+def design(look, W, D, floors, beds, storey=3.0, fixed_beds=False):
     """(хувилбарууд [(план, үнэлгээ)], хассан зүйлс [нэр]). Багтахгүй онцлогийг нэг нэгээр хасаж туршина."""
     import jarvis_planner as N
     feat, cars, left = [k for k in look["feat"] if k not in ("open", "terrace", "balcony")], look["cars"], []
+    asked = beds
     down = min(1, (look.get("beds") or [0])[0]) if beds >= 3 and floors == 2 else 0
-    steps = ["study", "lounge", "cars", "down", "dining", "cars", "ensuite"]
+    steps = ["study", "lounge", "cars", "beds", "down", "dining", "cars", "beds", "ensuite", "beds"]
     while True:
         if N.fits(W, D, floors, beds, cars):
             wish = dict({k: k in feat for k in ("study", "lounge", "dining", "ensuite")}, down=down, like=likeness(look))
@@ -360,16 +361,20 @@ def design(look, W, D, floors, beds, storey=3.0, fixed_cars=False):
                 if flipped(look):
                     items = [(mirror(p), q) for p, q in items]
                 return items, left
-        elif cars and not fixed_cars and N._garage_w(cars) + 8.5 > W and "cars" in steps:        # нарийн байшинд гараж түрүүлж багасна
+        elif cars and N._garage_w(cars) + 8.5 > W and "cars" in steps:        # нарийн байшинд гараж түрүүлж багасна
             left = [x for x in left if "машины гараж" not in x] + [f"{look['cars']} машины гараж" + (" (1 машиных болгов)" if cars == 2 else "")]
             cars -= 1
             steps.remove("cars")
             continue
         while steps:
             k = steps.pop(0)
-            if k == "cars" and cars and not fixed_cars:
+            if k == "cars" and cars:
                 left = [x for x in left if "машины гараж" not in x] + [f"{look['cars']} машины гараж" + (" (1 машиных болгов)" if cars == 2 else "")]
                 cars -= 1
+                break
+            if k == "beds" and beds > 2 and not fixed_beds:
+                beds -= 1
+                left = [x for x in left if not x.startswith("унтлагын өрөө")] + [f"унтлагын өрөө {asked} биш {beds}"]
                 break
             if k == "down" and down:
                 down = 0

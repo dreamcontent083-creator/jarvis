@@ -239,7 +239,7 @@ def wall_with_openings(name, side, w, d, t, z, h, openings, M, door_h=DOOR_H):
         if o["type"] == "door":
             top = z + door_h
             piece(a, b, top, z + h - top, M["wall"])
-            piece(a, b, z, door_h, M["door"], depth=0.06, inset=t * 0.45)
+            piece(a, b, z, door_h, M["glass" if o.get("glass") else "door"], depth=0.06, inset=t * 0.45)
             piece(a - 0.06, a, z, door_h + 0.06, M["frame"], depth=t * 0.6, inset=t * 0.2)
             piece(b, b + 0.06, z, door_h + 0.06, M["frame"], depth=t * 0.6, inset=t * 0.2)
             piece(b - 0.17, b - 0.14, z + 0.85, 0.4, M["frame"], depth=0.04, inset=t * 0.45 - 0.05)
@@ -337,6 +337,10 @@ def roof(plan, M, top):
 
 
 def building(plan, M, P):
+    for q in plan.get("decks") or []:            # террас, тагт руу гарах хаалга шилэн
+        for o in plan["levels"][q["li"]]["openings"]:
+            if o["type"] == "door" and o["side"] == q["side"] and q["pos"] <= o["pos"] + o["width"] / 2 <= q["pos"] + q["width"]:
+                o["glass"] = True
     w, d, sh, t = plan["w"], plan["d"], plan["storey"], plan["wall"]
     box("Суурь", -0.15, -0.15, 0, w + 0.3, d + 0.3, BASE, M["plinth"])
     for i, lv in enumerate(plan["levels"]):
@@ -535,7 +539,7 @@ def materials(P, ext=None):
         "roof": mat("Дээвэр", (0.93, 0.95, 0.98) if snow else (0.11, 0.11, 0.12), 0.6 if snow else 0.55,
                     metal=0.0 if snow else 0.2, bump=0.1),
         "slab": mat("Бетон", (0.6, 0.6, 0.58), 0.8, bump=0.1),
-        "glaze": mat("Ханын шил", (0.03, 0.045, 0.06), 0.04, metallic=0.3) if ext else None,
+        "glaze": mat("Ханын шил", (0.03, 0.045, 0.06), 0.04, metal=0.3) if ext else None,
         "glass": mat("Шил", (0.85, 0.9, 0.92), 0.02, transmission=1.0, ior=1.45),
         "frame": mat("Хүрээ", (0.08, 0.08, 0.09), 0.35, metal=0.6),
         "sill": mat("Тавцан", (0.7, 0.7, 0.68), 0.6),
