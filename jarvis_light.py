@@ -45,7 +45,7 @@ SOURCES = "Эх сурвалж: Architect Magazine (хана шүргэх, уг�
 
 def furniture_fn(plan):
     import jarvis_interior
-    return jarvis_interior.furniture if plan.get("purpose") in ("office", "cafe", "restaurant") else None
+    return jarvis_interior.furniture if plan.get("purpose") in ("office", "cafe", "restaurant", "bar", "lounge") else None
 
 
 def lux_target(zone):

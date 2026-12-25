@@ -12,7 +12,7 @@ import re
 PLAN_PROMPT = """You are an architect. Design a FLOOR PLAN for a house and output ONLY JSON (no text), in METERS.
 Schema:
 {"w": width_x, "d": depth_y, "floors": N, "storey": 3.0, "wall": 0.25, "roof": "gable" | "hip" | "flat",
- "purpose": "house" | "apartment" | "dormitory" | "office" | "gaming" | "cafe" | "restaurant", "structure": "masonry" | "steel_sandwich", "occupants": 0,
+ "purpose": "house" | "apartment" | "dormitory" | "office" | "gaming" | "cafe" | "restaurant" | "bar" | "lounge", "structure": "masonry" | "steel_sandwich", "occupants": 0,
  "notes": ["Mongolian: any part of the request this JSON cannot show"],
  "levels": [  // one entry per floor, ground floor first
    {"rooms": [{"name": "Mongolian Cyrillic room name", "x": 0, "y": 0, "w": 4, "d": 3, "beds": 0}, ...],
@@ -106,7 +106,7 @@ def normalize(plan):
     p["wall"] = _num(plan.get("wall"), 0.25, 0.15, 0.6)
     p["roof"] = plan.get("roof") if plan.get("roof") in ("gable", "hip", "flat") else "gable"
     p["structure"] = plan.get("structure") if plan.get("structure") in ("masonry", "steel_sandwich") else "masonry"
-    p["purpose"] = plan.get("purpose") if plan.get("purpose") in ("house", "dormitory", "office", "apartment", "gaming", "cafe", "restaurant") else "house"
+    p["purpose"] = plan.get("purpose") if plan.get("purpose") in ("house", "dormitory", "office", "apartment", "gaming", "cafe", "restaurant", "bar", "lounge") else "house"
     p["occupants"] = int(_num(plan.get("occupants"), 0, 0, 2000))
     p["notes"] = [str(n)[:200] for n in (plan.get("notes") or []) if str(n).strip()][:6]
     p["luxury"] = bool(plan.get("luxury"))
@@ -439,8 +439,8 @@ def summary(plan):
     beds = sum(r.get("beds", 0) for lv in plan["levels"] for r in lv["rooms"])
     if plan.get("purpose") == "office":
         lines[0] = "Оффис, " + lines[0] + (f", {plan['occupants']} ажилтанд" if plan.get("occupants") else "")
-    elif plan.get("purpose") in ("cafe", "restaurant"):
-        lines[0] = ("Кофе шоп, " if plan["purpose"] == "cafe" else "Ресторан, ") + lines[0] + \
+    elif plan.get("purpose") in ("cafe", "restaurant", "bar", "lounge"):
+        lines[0] = {"cafe": "Кофе шоп, ", "bar": "Бар, ", "lounge": "Лаунж, "}.get(plan["purpose"], "Ресторан, ") + lines[0] + \
             (f", {plan['occupants']} суудалд" if plan.get("occupants") else "")
     elif beds or plan.get("occupants"):
         need = plan.get("occupants") or 0

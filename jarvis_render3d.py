@@ -229,7 +229,7 @@ def scene(plan, li=0, style="scandinavian", evening=False):
     sc = LT.SCENES[LT.EVENING if evening else 1]
     out = {"kind": "jarvis_interior", "style": style, "palette": PALETTE.get(style, PALETTE["scandinavian"]), "finish": list(fin),
            "boards": {},
-           "evening": bool(evening), "ceil": m(ceil), "h": m(H), "size": [plan["w"], plan["d"]], "purpose": plan.get("purpose"),
+           "evening": bool(evening), "ceil": m(ceil), "h": m(H), "size": [plan["w"], plan["d"]], "purpose": "restaurant" if plan.get("purpose") in ("bar", "lounge") else plan.get("purpose"),
            "level": li, "groups": dict(zip(LT.GROUPS, sc[1:])), "rooms": [], "items": [], "things": []}
     out["palette"], out["boards"] = shop(plan, out["palette"])
     out.update(_structure(plan, li, H))

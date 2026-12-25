@@ -162,7 +162,7 @@ def FOOD_EQUIP():
 
 def is_wet(plan, kind):
     """Ханын хавтан хэрэгтэй өрөө: ариун цэвэр, кофе шоп, рестораны гал тогоо."""
-    return kind == "wc" or (kind == "kitchen" and plan.get("purpose") in ("cafe", "restaurant"))
+    return kind == "wc" or (kind == "kitchen" and plan.get("purpose") in ("cafe", "restaurant", "bar", "lounge"))
 
 
 def world(rect, side, u, off=120):

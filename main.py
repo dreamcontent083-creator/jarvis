@@ -44,6 +44,7 @@ import jarvis_furnish
 import jarvis_finish
 import jarvis_light
 import jarvis_render3d
+import jarvis_styles
 import jarvis_planview
 import jarvis_interior
 import jarvis_cafe
@@ -775,6 +776,7 @@ class JarvisApp:
         self.file_candidates = []  # сүүлд олдсон файлууд ("2-р файлыг унш")
         self.last_found = None  # сүүлд хайж олсон файл/хавтас
         self.skills = jarvis_skills.SkillManager(DATA_DIR)  # сурсан чадварууд (data/skills)
+        self.my_styles = jarvis_styles.Mine(DATA_DIR)       # хэрэглэгчийн зургаас сурсан хэв маяг
         self._materials, self._picked, self._shops = [], {}, None      # сайтаас олсон жагсаалт; зурагт орохыг хүлээж буй сонголт (jarvis_catalog)
         self.corrections = jarvis_lang.Corrections(DATA_DIR)  # хэрэглэгчийн заасан хэллэгийн засварууд
         self.persona = "jarvis"  # "kiti" = хүүхэд ярьж байна (багш, найз), "jarvis" = том хүн
@@ -1952,13 +1954,18 @@ class JarvisApp:
             webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote(q))
             self.reply(f"{code} {m_norm.group(2)}-ийг албан эх сурвалж legalinfo.mn-ээс хайлаа. Заалт, тоог тэндээс шалгаарай.")
             return
+        # Хэв маягийн сан, хадгалсан зургаас сурах, өнгөт план
+        what = jarvis_styles.request(c, lambda ws: self._has(c, ws)) if self.mode == "chat" else None
+        if what:
+            threading.Thread(target=self.style_command, args=(c, what), daemon=True).start()
+            return
         # Чиг хандлага, уламжлалт загварын санаа, Pinterest
         idea = jarvis_trend.request(c, lambda ws: self._has(c, ws)) if self.mode == "chat" else None
         if idea == "restyle" and not self._is_capability_question(c) and (self.last_app == "autocad" or jarvis_system.is_running("acad")):
             if job:
                 self.reply(f"Өмнөх засвар дуусаагүй байна ({job['stage']}). Дуусмагц дахин бичээрэй.")
                 return
-            threading.Thread(target=self.acad_finish_edit, args=(command, None, jarvis_trend.named_style(c)), daemon=True).start()
+            threading.Thread(target=self.acad_finish_edit, args=(command, None, jarvis_arch.learned(c, (self._last_plan or {}).get("plan")) or jarvis_trend.named_style(c)), daemon=True).start()
             return
         if idea in ("pinterest", "ideas", "live"):
             threading.Thread(target=self.trend_ideas, args=(c, idea), daemon=True).start()
@@ -3963,6 +3970,7 @@ class JarvisApp:
         R = jarvis_render3d
         plan = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]))[0]
         style = jarvis_arch.style_of(plan, last.get("command") or "")
+        evening = evening or style in jarvis_styles.EVENING and not has(["өдөр", "udur", "odor", "өдрийн", "udriin", "odriin"])
         kinds, everything = R.wanted(c, has), has(R.ALL)
         m = re.search(r"(\d)\s*-?\s*(?:р|r)?\s*(?:давхар|давхр|davhar|davhr)", c)
         levels = [int(m.group(1)) - 1] if m and 0 < int(m.group(1)) <= len(plan["levels"]) else range(len(plan["levels"]))
@@ -3972,6 +3980,7 @@ class JarvisApp:
             if left <= 0:
                 break
             sc = R.scene(plan, li, style, evening)
+            sc["mood"] = jarvis_styles.mood(plan, evening)       # оффис, байшин, бар, лаунж, кофе шоп бүр өөр мэдрэмжтэй
             sc["views"] = (R.elevations if walls else R.views)(sc, kinds, everything, left)
             if sc["views"]:
                 jobs.append(sc)
@@ -5363,6 +5372,11 @@ class JarvisApp:
         """Шинэ интерьерийн зурагт ханын материал, чимэглэл, гэрэлтүүлгийг өгнө: нэрлэсэн бол тэр нь, үгүй бол хэв маягаар нь."""
         c = re.sub(r"\d+\s*[*xх]\s*\d+", " ", command.lower())
         req = self._finish_request(c)
+        if "style" not in plan and "accent" not in plan:         # шинэ зураг: хэв маягийг тогтооно
+            key = jarvis_arch.style_of(plan, command)
+            if jarvis_trend.named_style(command) is None:
+                key = self.my_styles.default(plan) or key
+            plan["style"] = key
         if plan.get("purpose") == "office" or jarvis_cafe.is_food(plan) or req or self._has(c, jarvis_elev.WORDS):
             jarvis_finish.defaults(plan, jarvis_arch.style_of(plan, command), req)      # айлд: дэлгээс, өнгөлгөө хүссэн үед
         if self._picked and "accent" in plan:           # түрүүлж сонгосон бодит бараа
@@ -5793,6 +5807,89 @@ class JarvisApp:
             self._acad_job = None
             self.ui(lambda: self.set_hud("idle"))
         return ok
+
+    def style_command(self, c, what):
+        """Хэв маягийн сан харуулах, хадгалсан зургаас сурах, мартах, өнгөт/хар ханатай план гаргах."""
+        S = jarvis_styles
+        try:
+            if what == "library":
+                self.reply(S.library_text(S.kind_of(c), self.my_styles.styles), raw=True, speak="Хэв маягуудаа бичлээ.")
+            elif what == "forget":
+                n = self.my_styles.forget()
+                self.reply("Таны зургаас сурсан хэв маягийг устгалаа. Зургийн файлууд тань хэвээрээ." if n else "Таны зургаас сурсан хэв маяг алга.")
+            elif what == "learn":
+                self._learn_styles()
+            else:
+                self._present_plan(what)
+        except Exception as e:
+            log(f"styles {what}: {type(e).__name__}: {e}")
+            self.reply(f"Хэв маягийн ажил болсонгүй: {type(e).__name__}: {e}")
+        finally:
+            self.ui(lambda: self.set_hud("idle"))
+
+    def _learn_styles(self):
+        """Хэрэглэгчийн дизайны хавтасны зургуудыг үзэж хэв маяг сурна. Pictures\\JARVIS\\design хавтас, доторх zip-ийг уншина."""
+        S = jarvis_styles
+        if not any(a[0] == "gemini" for a in self._ai_attempts(False)):
+            self.reply("Зураг үзэхэд Gemini түлхүүр хэрэгтэй. Тохиргоонд оруулаарай.")
+            return
+        folder = Path.home() / "Pictures" / "JARVIS" / "design"
+        folder.mkdir(parents=True, exist_ok=True)
+        files, total, skipped = S.pictures(folder)
+        if not files:
+            try:
+                os.startfile(str(folder))
+            except Exception as e:
+                log(f"open design folder: {e}")
+            self.reply(f"Дизайны зургуудаа энэ хавтсанд хийгээрэй: {folder}\nGoogle Photos-ийн альбомыг бүтнээр нь татсан zip файлыг задлахгүйгээр тавьж болно. "
+                       "Дараа нь \"minii hadgalsan zurguudiig uz\" гэж дахин бичээрэй." + (f" (HEIC зэрэг {skipped} файлыг уншиж чадахгүй, JPG хэрэгтэй.)" if skipped else ""), raw=True)
+            return
+        if not CONFIG.get("style_look_ok"):
+            if not self.ask_yes_no("JARVIS - зургаас сурах", f"{folder} хавтасны зургуудыг жижигрүүлээд Google Gemini руу илгээж, өнгө, материал, гэрлийг нь "
+                                   "таниулах уу?\n\nЗургийг хуулж хадгалахгүй. Энэ хавтсанд хувийн зураг битгий хийгээрэй.\n\nҮүнийг дахин асуухгүй."):
+                self.reply("За, зургуудыг үзсэнгүй.")
+                return
+            CONFIG["style_look_ok"] = True
+            save_config()
+        self.reply(f"{total} зураг байна" + (f", хамгийн шинэ {len(files)}-ийг" if total > len(files) else ", бүгдийг нь") + " үзэж байна...")
+        self.ui(lambda: self.set_hud("thinking"))
+        rows, seen, errors = S.look(files, self._check_look, lambda i, n: self._check_stage(f"Зураг үзэж байна: {i}/{n}"))
+        for e in errors:
+            log(f"learn styles: {e}")
+        if not rows:
+            self.reply("Зургаас хэв маяг таньж чадсангүй" + (f": {errors[0]}" if errors else ", дизайны зураг олдсонгүй") + ". Юу ч өөрчлөгдөөгүй.")
+            return
+        got = S.learn(rows)
+        self.my_styles.set(got)
+        lines = [f"• {S.TYPES[k].capitalize()} ({r['count']} зураг): {r['desc']}" for k, r in got.items()]
+        auto = [S.TYPES[k] for k, r in got.items() if r["count"] >= S.MIN_AUTO]
+        text = f"{seen} зургийг үзэж, {len(rows)}-аас нь хэв маяг сурлаа:\n" + "\n".join(lines)
+        if auto:
+            text += "\nШинэ зурагт (" + ", ".join(auto) + ") хэв маяг нэрлээгүй бол үүнийг хэрэглэнэ."
+        text += "\nБэлэн зурагт: \"minii zagvaraar bolgo\". Болиулах: \"minii hev mayagiig mart\"."
+        if skipped:
+            text += f"\n⚠️ {skipped} файлыг (HEIC г.м.) уншиж чадахгүй тул алгаслаа. JPG болговол үзнэ."
+        if errors:
+            text += f"\n⚠️ Зарим зургийг үзэж чадсангүй: {errors[0]}" + (f" (нийт {len(errors)})" if len(errors) > 1 else "")
+        self.reply(text, raw=True, speak="Зургуудаас тань хэв маяг сурлаа.")
+
+    def _present_plan(self, mode):
+        """Сүүлийн планыг өнгөт эсвэл хар ханатай танилцуулгын зураг болгоно (AutoCAD зурагт хүрэхгүй)."""
+        last = self._render_plan()
+        if not last or not last.get("plan"):
+            self.reply("План алга. Эхлээд планаа зуруулаарай.")
+            return
+        plan = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]))[0]
+        style = jarvis_arch.style_of(plan, last.get("command") or "")
+        out = Path.home() / "Pictures" / "JARVIS" / "plan" / f"{datetime.now():%Y%m%d_%H%M%S}"
+        out.mkdir(parents=True, exist_ok=True)
+        files = [jarvis_styles.present(plan, str(out / f"plan_{li + 1}.png"), style, mode, li) for li in range(len(plan["levels"]))]
+        self.last_found = files[0]
+        try:
+            os.startfile(files[0])
+        except Exception as e:
+            log(f"open plan: {e}")
+        self.reply(f"{'Өнгөт' if mode == 'color' else 'Хар ханатай'} план бэлэн: {out}" + (f"\nХэв маяг: {jarvis_arch.STYLES[style][0]}." if mode == "color" else ""))
 
     def trend_ideas(self, c, kind):
         """Дизайны санаа: Pinterest хайлтыг хөтөч дээр нээх, хадгалсан чиг хандлага, эсвэл Google-ээс шинийг хайх."""
@@ -7411,7 +7508,7 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
         assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
-        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts
+        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     HIDDEN = "--hidden" in sys.argv
