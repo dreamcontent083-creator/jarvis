@@ -541,6 +541,22 @@ def _setup(doc, layers=None):
     _text_styles(doc)
 
 
+def true_colors(doc, colors):
+    """Давхаргын жинхэнэ (RGB) өнгө: {нэр: (r, g, b)}. Болохгүй бол давхаргын ойролцоо индекс өнгө хэвээр үлдэнэ."""
+    done = 0
+    for name, c in colors.items():
+        try:
+            lay = call(get(doc, "Layers"), "Item", name)
+            tc = get(lay, "TrueColor")
+            call(tc, "SetRGB", *[int(v) for v in c])
+            if not put(lay, "TrueColor", tc, quiet=True):
+                put_ref(lay, "TrueColor", tc)
+            done += 1
+        except Exception:       # өнгө бол чимэг: зураг үүнээс болж зогсохгүй
+            continue
+    return done
+
+
 def _text_styles(doc):
     """JARVIS ба Standard хэв маягийг Arial (TrueType) болгоно: ө, ү, м² зөв харагдана."""
     try:

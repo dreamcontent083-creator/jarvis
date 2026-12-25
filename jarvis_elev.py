@@ -41,7 +41,7 @@ def room_walls(B, plan, lv, idx, rect):
     ox, oy = rect[0] - nx0, rect[1] - ny0
     L = {"back": nx1 - nx0, "front": nx1 - nx0, "left": ny1 - ny0, "right": ny1 - ny0}
     # mirror: тавилгын зурагчийн u дэлгээсний u-тай эсрэг (дээд, доод хана)
-    out = {s: {"L": L[s], "door_h": PR.door_h(plan), "open": [], "glass": [], "items": [], "mirror": s in ("back", "front")} for s in ORDER}
+    out = {s: {"L": L[s], "door_h": PR.door_h(plan), "garage_h": PR.garage_h(plan), "open": [], "glass": [], "items": [], "mirror": s in ("back", "front")} for s in ORDER}
 
     def span(side, a, b):  # барилгын координат (мм) → u
         lo, hi = {"back": (a - nx0, b - nx0), "right": (ny1 - b, ny1 - a),
@@ -66,6 +66,9 @@ def room_walls(B, plan, lv, idx, rect):
         if idx in (i, j):
             s = wall_of(o, c)
             out[s]["open"].append(("pass",) + span(s, a * 1000, b * 1000))
+    for i, j, (o, c, a, b), kind in jarvis_plan.passes(lv):
+        if idx in (i, j) and kind == "arch":
+            out[wall_of(o, c)].setdefault("arch", []).append(span(wall_of(o, c), a * 1000, b * 1000))
     for j, q in enumerate(lv["rooms"]):
         if j != idx and is_glass(plan, r, q):
             for o, c, a, b in jarvis_plan._shared(r, q, 0.05):
@@ -340,7 +343,7 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
     S = D.sub(x, y)
     L = w["L"]
     S.pl("A-WALL-EXT", _rc(0, 0, L, ceil))
-    doors = [(a, b) for t, a, b in w["open"] if t == "door"]
+    doors = [(a, b) for t, a, b in w["open"] if t in jarvis_plan.DOORS]
     holes = [(a, b) for t, a, b in w["open"] if t == "pass"]
     # шалны хөвөө (плинтус): хаалга, шил, хана дагуух хавтангаас бусад хэсэгт
     if not wet:
@@ -363,6 +366,17 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
             if b - a > 1100:
                 S.line("A-GLAZ", ((a + b) / 2, SILL + 60), ((a + b) / 2, top - 60))
             S.line("A-GLAZ", (a - 50, SILL - 30), (b + 50, SILL - 30))   # цонхны тавцан
+        elif t == "garage":
+            gh = min(w.get("garage_h", 2200), ceil - 50)
+            zs.add(gh)
+            S.pl("A-DOOR", _rc(a, 0, b, gh))
+            for k in range(1, 4):       # хэвтээ хавтангууд
+                S.line("A-DOOR", (a, gh * k / 4), (b, gh * k / 4))
+        elif t == "pass" and (a, b) in w.get("arch", []):         # арк: босоо тал, нуман орой
+            pts = [((p + q) / 2000, z) for p, q, z in [(x * 1000, y * 1000, z * 1000) for x, y, z in jarvis_plan.arch_boxes((b - a) / 1000, ceil / 1000, 0.1)]]
+            S.pl("A-DOOR", [(a, 0), (a, jarvis_plan.ARCH_Z * 1000)] + [(a + u * 1000, z) for u, z in pts] + [(b, jarvis_plan.ARCH_Z * 1000), (b, 0)])
+            S.text(T_, "Арк", ((a + b) / 2, 1200), 2.0)
+            zs.add(max(z for _, z in pts))
         elif t == "pass":
             S.line("A-WALL-INT", (a, 0), (a, ceil))
             S.line("A-WALL-INT", (b, 0), (b, ceil))
@@ -373,7 +387,7 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
             S.circle("A-DOOR", (b - 130, 1000), 25)
     if not any(t == "window" for t, _, _ in w["open"]) and doors:
         zs.add(door_h)
-    solid = [(a, 0, b, ceil if t == "pass" else door_h) if t != "window" else (a - 50, SILL - 30, b + 50, min(SILL + PR.WIN_H, ceil - 50))
+    solid = [(a, 0, b, ceil if t == "pass" else w.get("garage_h", 2200) if t == "garage" else door_h) if t != "window" else (a - 50, SILL - 30, b + 50, min(SILL + PR.WIN_H, ceil - 50))
              for t, a, b in w["open"]]          # онцлох ханын хээ эдгээрийн цаагуур орохгүй
     for name, a, b, face in w["items"]:
         k = len(D.ops)
@@ -426,11 +440,11 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
 def quantities(w, wet, ceil, mat=None):
     """Ханын өнгөлгөөний цэвэр хэмжээ: {'ХӨ-1': м², 'ХӨ-2': м², 'ХӨ-3': м², 'ПЛ-1': м}. Нээлхийг хассан, хаягдалгүй."""
     L, door_h = w["L"] - sum(b - a for t, a, b in w["open"] if t == "pass"), w.get("door_h", PR.DOOR_H)
-    doors = [(a, b) for t, a, b in w["open"] if t == "door"]
+    doors = [(a, b) for t, a, b in w["open"] if t in jarvis_plan.DOORS]
     top = min(SILL + PR.WIN_H, ceil - 50)
 
     def holes(z0, z1):
-        n = sum((b - a) * max(0, min(z1, door_h) - z0) for a, b in doors)
+        n = sum((b - a) * max(0, min(z1, w.get("garage_h", 2200) if t == "garage" else door_h) - z0) for t, a, b in w["open"] if t in jarvis_plan.DOORS)
         return n + sum((b - a) * max(0, min(z1, top) - max(z0, SILL)) for t, a, b in w["open"] if t == "window")
     glass = sum(b - a for a, b in w["glass"])
     in_glass = sum(max(0, min(b, q) - max(a, p)) for a, b in doors for p, q in w["glass"])

@@ -159,8 +159,8 @@ def _structure(plan, li, H):
         for o in lv["openings"]:
             if o["side"] == side:
                 a, b = o["pos"] * 1000, (o["pos"] + o["width"]) * 1000
-                door = o["type"] == "door"
-                holes.append((a, 0 if door else EL.SILL, b, PR.door_h(plan) if door else top))
+                door = o["type"] in jarvis_plan.DOORS
+                holes.append((a, 0 if door else EL.SILL, b, PR.opening_h(plan, (o["type"], 0)) if door else top))
                 out["doors" if door else "windows"].append({"box": [m(v) for v in box(*holes[-1])], "side": side, "ext": True})
         out["walls"] += [[m(v) for v in box(*q)] for q in _solids(lo, 0, hi, H, holes)]
     walls, gaps = jarvis_plan.interior_walls(lv, plan["w"], plan["d"])
@@ -187,6 +187,10 @@ def _structure(plan, li, H):
                 out["glass"].append({"box": [m(v) for v in box(*s)], "along": "x" if o == "h" else "y"})
             holes.append((p, 0, q, EL.ceiling_z(plan)))
         out["walls"] += [[m(v) for v in box(*s)] for s in _solids(a, 0, b, H, holes)]
+    for _, _, (o, c, a, b), kind in jarvis_plan.passes(lv):        # аркын дээд нуман хэсэг
+        for p, q, z in jarvis_plan.arch_boxes(b - a, H / 1000) if kind == "arch" else []:
+            p, q = a + p, a + q
+            out["walls"].append([p, c - TI / 2000, z, q, c + TI / 2000, H / 1000] if o == "h" else [c - TI / 2000, p, z, c + TI / 2000, q, H / 1000])
     if PR.is_steel(plan):
         xs, ys = PR.shared_axes(plan)
         h = PR.STEEL_COL / 2
@@ -266,10 +270,10 @@ def scene(plan, li=0, style="scandinavian", evening=False):
                 continue
             w = t["wall"]
             top = min(EL.SILL + PR.WIN_H, ceil - 50)
-            holes = [[m(a), 0, m(b), m(PR.door_h(plan))] if k == "door" else [m(a), m(EL.SILL), m(b), m(top)] for k, a, b in w["open"]]
+            holes = [[m(a), 0, m(b), m(PR.opening_h(plan, (k, 0)))] if k in jarvis_plan.DOORS else [m(a), m(EL.SILL), m(b), m(top)] for k, a, b in w["open"]]
             code = FN.MATS[t["mat"]]["code"] if t.get("mat") else "ХӨ-2" if t["wet"] else "ХӨ-1"
             room["walls"].append({"label": code + " " + re.sub(r" \(дэлгээс [^)]*\)", "", names.get(code, "")), "n": t["n"], "side": t["side"], "L": m(w["L"]), "mat": t.get("mat"), "wet": t["wet"], "holes": holes,
-                                  "doors": [[m(a), m(b)] for k, a, b in w["open"] if k == "door"],
+                                  "doors": [[m(a), m(b)] for k, a, b in w["open"] if k in jarvis_plan.DOORS],
                                   "glass": [[m(a), m(b)] for a, b in w["glass"]],
                                   "art": [[c] + [m(v) for v in q] for c, *q in t.get("art", [])],
                                   "dev": [[m(u), m(z), k] for u, z, k in t["dev"]]})
