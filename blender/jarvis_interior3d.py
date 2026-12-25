@@ -749,7 +749,7 @@ def finish(room, w):
     m = w["mat"]
     if w["wet"]:
         flat("tile:" + "ECEAE4", 0, 2.1, 0.008)
-        flat("paint:" + "F1EEE8", 2.1, top)
+        flat("paint:" + (w.get("paint") or ["", "F1EEE8"])[1], 2.1, top)
     elif m == "plaster":
         flat("plaster:" + P["plaster"], 0, top)
     elif m == "artstone":
@@ -791,7 +791,7 @@ def finish(room, w):
         us = [0.0] + [off + 0.1 * k for k in range(int(L / 0.1) + 2) if 0.001 < off + 0.1 * k < L - 0.001] + [L]
         tiles("wood:" + P["wood"], [(a, 0.08, b, top) for a, b in zip(us, us[1:])], 0.018, 0.004, 0.002, 0.1, "z")
     else:
-        kind, c = P["wall"]
+        kind, c = w.get("paint") or P["wall"]
         if kind == "panel":                               # бараан модон хавтан, гуулин зураас
             flat("metal:" + P["metal"], 0, top)
             n = max(1, round(L / 0.9))

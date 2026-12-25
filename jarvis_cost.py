@@ -92,12 +92,26 @@ def line(kind, r, area):
         if r.get("unit") != "ш" or not m:
             return dict(out, why="нэг ширхгийн хэмжээ, эсвэл үнийн нэгж нь дэлгүүрийн хуудсанд алга")
         per, unit = int(m.group(1)) * int(m.group(2)) / 1e6, "ш"
-    n = max(1, math.ceil(area / per - 1e-6))
+    n = sum(max(1, math.ceil(v / per - 1e-6)) for v in getattr(area, "parts", ()) or (area,))
     return dict(out, qty=n, unit=unit, sum=n * r["price"])
 
 
+class _Colors(float):
+    """Будах нийт м², өнгө бүрийн талбайтай нь (parts): сав будаг өнгө тус бүрд бүхлээр авагдана."""
+    parts = ()
+
+
+def _need(kind, need):
+    if kind != "paint":
+        return need.get(CT.CODE[kind])
+    parts = [v for c, v in need.items() if re.fullmatch(r"ХӨ-1[а-я]?", c) and v]
+    out = _Colors(sum(parts))
+    out.parts = tuple(parts)
+    return out
+
+
 def lines(products, need):
-    return {k: line(k, r, need[CT.CODE[k]]) for k, r in products.items() if need.get(CT.CODE[k])}
+    return {k: line(k, r, _need(k, need)) for k, r in products.items() if _need(k, need)}
 
 
 def total(rows, kind=None):

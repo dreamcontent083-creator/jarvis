@@ -235,18 +235,26 @@ def textiles(pal, temp, seed, anchor=None, v=0, fix=None):
 TEXTILE = ("living", "bedroom", "dining", "manager", "kitchen", "game")
 
 
+def base(pal, plan):
+    """Байшингийн гал тогооны өнгөлгөө, түүний тод өнгө (бусад өрөө үүнтэй зохицно), өрөөний төрлөөр хүсэлтийг авах функц."""
+    import jarvis_elev as EL
+    want = clean(plan.get("tones"))
+    allw = want.get("all", {})
+    get = lambda z: {**allw, **want.get(z, {})}
+    area = max((r["w"] * r["d"] for lv in plan["levels"] for r in lv["rooms"] if EL._kind(r["name"]) == "kitchen"), default=12)       # бүх давхарт ижил гал тогоо
+    kit = kitchen(pal, area, KT.seed(plan), get("kitchen"))
+    return kit, kit["front"] if lch(kit["front"])[1] > 0.025 else None, get
+
+
 def compose(sc, plan):
     """Сценийн өрөө бүрд room["pal"] (өнгө), room["kelvin"], гал тогоонд room["kit"] өгнө. Зөвхөн айлд; оффис, кофе шоп хэвээр. Тайлбар: [мөр]."""
-    want = clean(plan.get("tones"))
     if plan.get("purpose") not in HOME:
         return []
     pal, sd, lines = sc["palette"], KT.seed(plan), []
-    allw = want.get("all", {})
-    get = lambda z: {**allw, **want.get(z, {})}
-    import jarvis_elev as EL
-    area = max((r["w"] * r["d"] for lv in plan["levels"] for r in lv["rooms"] if EL._kind(r["name"]) == "kitchen"), default=12)       # бүх давхарт ижил гал тогоо
-    kit = kitchen(pal, area, sd, get("kitchen"))
-    anchor = kit["front"] if lch(kit["front"])[1] > 0.025 else None
+    kit, anchor, get = base(pal, plan)
+    import jarvis_wallpaint as WP
+    tags, colors = WP.rooms(plan)
+    painted = bool(plan.get("paints")) and bool(WP.main_color(plan))      # зурагт будгийн өнгө нь бичигдсэн: рендер яг тэр өнгөөр
     house = {"wood": pal["wood"], "metal": pal["metal"]}
     cooks = {i["room"] for i in sc["items"] if i["name"] == "kitchen"}
     said = set()
@@ -266,6 +274,16 @@ def compose(sc, plan):
             if z in ("bedroom", "living") and (z, tx["text"]) not in said:
                 said.add((z, tx["text"]))
                 lines.append(f"{r['name']}: {tx['text']}" + (", дулаан гэрэл" if r["kelvin"] <= 2700 else ", сэрүүн гэрэл" if r["kelvin"] > 3200 else ""))
+        if painted:
+            r.setdefault("pal", {}).pop("wall", None)
+            tag = tags.get((sc["level"], r["idx"]))
+            if tag and WP.hex_of(colors[tag]):
+                r["pal"]["wall"] = ["paint", WP.hex_of(colors[tag])]
+            for w in r["walls"]:                                          # ганц ханын өнгө, нойтон өрөөний хавтангаас дээших будаг
+                code = WP.tag(tags, sc["level"], r["idx"], w["side"])
+                hx = WP.hex_of(colors.get(code) or WP.main_color(plan))
+                if hx and (w["wet"] or code != tags.get((sc["level"], r["idx"]), "ХӨ-1")):
+                    w["paint"] = ["paint", hx]
     return lines
 
 

@@ -87,6 +87,9 @@ def paint_hex(text):
     m = re.search(r"#([0-9A-Fa-f]{6})\b", text or "")
     if m:
         return m.group(1).upper()
+    import jarvis_wallpaint as WP
+    if WP.hex_of(text):                                   # Samhwa-гийн хуудасны жинхэнэ өнгө
+        return WP.hex_of(text)
     m = re.search(r"\bS? ?(\d\d)(\d\d)-(N|[YRBG](?:(\d\d)[YRBG])?)", text or "")
     if not m:
         return None
@@ -272,7 +275,7 @@ def scene(plan, li=0, style="scandinavian", evening=False):
             w = t["wall"]
             top = min(EL.SILL + PR.WIN_H, ceil - 50)
             holes = [[m(a), 0, m(b), m(PR.opening_h(plan, (k, 0)))] if k in jarvis_plan.DOORS else [m(a), m(EL.SILL), m(b), m(top)] for k, a, b in w["open"]]
-            code = FN.MATS[t["mat"]]["code"] if t.get("mat") else "ХӨ-2" if t["wet"] else "ХӨ-1"
+            code = FN.MATS[t["mat"]]["code"] if t.get("mat") else "ХӨ-2" if t["wet"] else t["paint"]
             room["walls"].append({"label": code + " " + re.sub(r" \(дэлгээс [^)]*\)", "", names.get(code, "")), "n": t["n"], "side": t["side"], "L": m(w["L"]), "mat": t.get("mat"), "wet": t["wet"], "holes": holes,
                                   "doors": [[m(a), m(b)] for k, a, b in w["open"] if k in jarvis_plan.DOORS],
                                   "glass": [[m(a), m(b)] for a, b in w["glass"]],

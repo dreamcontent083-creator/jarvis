@@ -12,6 +12,7 @@ import jarvis_finish as FN
 import jarvis_kitchen as KT
 import jarvis_light as LT
 import jarvis_plan
+import jarvis_wallpaint as WP
 
 WORDS = ["дэлгээс", "delgees", "ханын зураг", "haniin zurag", "elevation", "развертка"]
 SIDE_MN = {"back": "А", "right": "Б", "front": "В", "left": "Г"}   # планы тэмдэгтэй ижил: дээд, баруун, доод, зүүн хана
@@ -525,7 +526,7 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
         S.dim((L, 0), (L, ceil), (L + h(12), ceil / 2))
 
 
-def quantities(w, wet, ceil, mat=None):
+def quantities(w, wet, ceil, mat=None, paint="ХӨ-1"):
     """Ханын өнгөлгөөний цэвэр хэмжээ: {'ХӨ-1': м², 'ХӨ-2': м², 'ХӨ-3': м², 'ПЛ-1': м}. Нээлхийг хассан, хаягдалгүй."""
     L, door_h = w["L"] - sum(b - a for t, a, b in w["open"] if t == "pass"), w.get("door_h", PR.DOOR_H)
     doors = [(a, b) for t, a, b in w["open"] if t in jarvis_plan.DOORS]
@@ -547,6 +548,8 @@ def quantities(w, wet, ceil, mat=None):
         out["ПЛ-1"] = sum(b - a for a, b in jarvis_plan._subtract(0, w["L"], doors + [(a, b) for t, a, b in w["open"] if t == "pass"] + list(w["glass"]))) * 1000
     if mat and "ХӨ-1" in out:      # онцлох хана: будгийн оронд хавтан
         out[FN.MATS[mat]["code"]] = out.pop("ХӨ-1")
+    elif paint != "ХӨ-1" and "ХӨ-1" in out:                       # өөр өнгийн будагтай өрөө (jarvis_wallpaint)
+        out[paint] = out.pop("ХӨ-1")
     return {k: v / 1e6 for k, v in out.items() if v > 1000}
 
 
@@ -585,7 +588,7 @@ STRIP = 48.0                                        # доод зурвас: б�
 def collect(plan, furniture_fn=None):
     """Бүх өрөөний ханууд, өрөө өрөөгөөр: дэс дугаар нь "Дэлгээс 01, 02..."."""
     types, grid = PR.opening_types(plan), PR.shared_axes(plan)
-    out = []
+    out, own = [], WP.rooms(plan)[0]
     for li, lv in enumerate(plan["levels"]):
         B, _ = PR.floor_ops(plan, li, 100, types, grid=grid, furniture_fn=furniture_fn, tables=False)
         for idx, (rect, r, num, area) in enumerate(B.room_rects):
@@ -599,8 +602,10 @@ def collect(plan, furniture_fn=None):
                 wet = is_wet(plan, kind)
                 full = w["glass"] and sum(b - a for a, b in w["glass"]) > 0.9 * w["L"]
                 tag = "ХӨ-2 / ХӨ-1" if wet else ("ХӨ-3" if full else ("ХӨ-1, ХӨ-3" if w["glass"] else "ХӨ-1"))
+                paint = WP.tag(own, li, idx, s)
+                tag = tag.replace("ХӨ-1", paint)
                 out.append({"n": len(out) + 1, "idx": idx, "kind": kind, "room": f"{num} {r['name']}", "side": s, "level": li, "rect": PR.net_rect(r, plan),
-                            "wall": w, "dev": [(u, z, t) for q, u, z, t in dev if q == s], "wet": wet, "tag": tag})
+                            "wall": w, "dev": [(u, z, t) for q, u, z, t in dev if q == s], "wet": wet, "tag": tag, "paint": paint})
     FN.choose(plan, out)
     FN.hang(plan, out, ceiling_z(plan))
     return out
@@ -691,7 +696,7 @@ def _legend(D, x, y, finish, plan, shown, ceil):
     """Зөвхөн энэ хуудсанд байгаа өнгөлгөө, цэвэр хэмжээтэй нь."""
     total = {}
     for t in shown:
-        for k, v in quantities(t["wall"], t["wet"], ceil, t.get("mat")).items():
+        for k, v in quantities(t["wall"], t["wet"], ceil, t.get("mat"), t["paint"]).items():
             total[k] = total.get(k, 0) + v
     names = finish_names(finish, plan=plan)
     rows = [(k, names[k], f"{total[k]:.1f} " + ("м" if k == "ПЛ-1" else "м²")) for k in names if k in total]
@@ -711,7 +716,7 @@ def finish_names(finish, walls=(), plan=None):
     real = CT.labels(plan or {})
     if "ХӨ-2" in real:
         real["ХӨ-2"] = f"{real['ХӨ-2']}, h={TILE_Z} мм"
-    out = {**{"ХӨ-1": finish or "Будаг, цайвар өнгө", "ХӨ-2": f"Керамик хавтан h={TILE_Z} мм, дээш нь чийгэнд тэсвэртэй будаг",
+    out = {**{"ХӨ-1": finish or "Будаг, цайвар өнгө", **WP.labels(plan or {}), "ХӨ-2": f"Керамик хавтан h={TILE_Z} мм, дээш нь чийгэнд тэсвэртэй будаг",
             "ХӨ-3": "Шилэн хаалт, 10 мм хатууруулсан шил"}, **FN.names(walls), "ПЛ-1": "Плинтус h=80 мм"}
     return {k: real.get(k, v) for k, v in out.items()}
 
@@ -720,7 +725,7 @@ def wall_totals(plan, furniture_fn=None):
     """Бүх ханын өнгөлгөөний нийлбэр."""
     ceil, total = ceiling_z(plan), {}
     for t in collect(plan, furniture_fn):
-        for k, v in quantities(t["wall"], t["wet"], ceil, t.get("mat")).items():
+        for k, v in quantities(t["wall"], t["wet"], ceil, t.get("mat"), t["paint"]).items():
             total[k] = total.get(k, 0) + v
     return total
 
