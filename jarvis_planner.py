@@ -402,8 +402,8 @@ def _depths(D, stair_len):
     """(өмнө эгнээний гүн, коридор). Хойд эгнээнд босоо шат багтах эсэхээс хамаарч."""
     out = set()
     c = 1.5 if D >= 11.5 else 1.3
-    for s in (3.4, 3.8, 4.2, 4.6, 5.0):
-        if 2.6 <= round(D - s - c, 2) <= 5.4:
+    for s in (3.4, 3.8, 4.2, 4.6, 5.0, 5.4):
+        if 2.6 <= round(D - s - c, 2) <= (5.4 if D < 11.5 else 6.1):
             out.add((s, c))
     if stair_len:           # шатанд яг хүрэлцэх хойд эгнээ
         s = math.floor((D - c - stair_len) * 10) / 10
@@ -419,7 +419,8 @@ def _rooms(S, N, W, D, s, c, garage, fixed):
     N = sorted(N, key=lambda r: (r["x"], r["y"]))
     for rooms in _with_corridor(S, N, W, D, s, c, bool(garage)):
         if garage:              # гараж баруун талд; ард нь үлдсэн зайд бойлерын өрөө
-            g = garage if D - garage[1] >= 1.8 else (garage[0], D)
+            g = (garage[0], max(garage[1], s + c))      # коридорын үзүүр гаражид бүтэн тулна
+            g = g if D - g[1] >= 1.8 else (garage[0], D)
             rooms = rooms + [dict(name="Гараж", x=W, y=0.0, w=g[0], d=round(g[1], 2))]
             if g[1] < D:
                 rooms.append(dict(name="Техникийн өрөө", x=W, y=round(g[1], 2), w=g[0], d=round(D - g[1], 2)))
@@ -452,6 +453,8 @@ def _search(programs, W, D, s, c, full, garage=None, fixed=None, keep=6):
         Ns.sort(key=lambda t: -t[0])
         for _, _, S in Ss:
             for _, _, N in Ns[:14]:
+                if any(_is_wet(r["name"]) and r["w"] * r["d"] > 15 for r in N):
+                    continue
                 for rooms in _rooms(S, N, W, D, s, c, garage, fixed):
                     out.append((_fast(rooms, full, D), len(out), rooms))
     out.sort(key=lambda t: -t[0])
@@ -482,14 +485,16 @@ def _programs(floors, beds, office, garage, small=0):
         return {(a, b) for a, b in low if len(b) <= 6 and len(a) <= 5}, up
     down = bed(1, False) if beds >= 4 else ()
     over = bed(beds - len(down))
-    for ex_s, ex_n in ((extra + down, ()), (extra, down), (down, extra), ((), extra + down), (extra + down + ("Хоолны өрөө",), ())):
+    for ex_s, ex_n in ((extra + down, ()), (extra, down), (down, extra), ((), extra + down), (extra + down + ("Хоолны өрөө",), ()),
+                       (extra + ("Хоолны өрөө",), down)):
         for w in (wc, pair(wc)):
             low.add(((hall, live) + ex_s, (kit, w) + tech + ex_n))
     for k in range(max(0, len(over) - 3), len(over) + 1):
         for w in (bath, pair(bath)):
-            for more_s, more_n in (((), ()), ((), ("Хадгалах өрөө",)), (("Гэр бүлийн өрөө",), ()), ((), ("Гэр бүлийн өрөө",))):
+            for more_s, more_n in (((), ()), ((), ("Хадгалах өрөө",)), (("Гэр бүлийн өрөө",), ()), ((), ("Гэр бүлийн өрөө",)),
+                                   ((), ("Гэр бүлийн өрөө", "Хадгалах өрөө")), (("Гэр бүлийн өрөө",), ("Хадгалах өрөө",))):
                 up.add((over[:k] + more_s, (w,) + over[k:] + more_n))
-    return low, {(a, b) for a, b in up if a and len(b) <= 4}
+    return low, {(a, b) for a, b in up if a and len(b) <= 5}
 
 
 def _split(names):
