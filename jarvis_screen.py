@@ -130,6 +130,7 @@ SENSITIVE = re.compile(
     r"хас\s*банк|state\s*bank|төрийн\s*банк|bogd\s*bank|capitron|socialpay|qpay|monpay|paypal|stripe|checkout|"
     r"төлбөр\s*төлөх|payment|billing|wallet|binance|metamask|seed\s*phrase|recovery\s*phrase|2fa|otp|баталгаажуулах\s*код",
     re.I)
+BROWSERS = ("chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "arc.exe", "browser.exe", "chromium.exe")
 RISKY = re.compile(
     r"delete|remove|устга|ustga|арилга|erase|clear\s*all|send|илгээ|ilgee|submit|post\b|publish|нийтлэ|buy|purchase|"
     r"худалдаж\s*ав|захиал|order|pay\b|pay\s|төлө|tolo|install|суулга|suulga|uninstall|update\s*now|restart|reboot|"

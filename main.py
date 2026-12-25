@@ -73,7 +73,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "21.0"
+APP_VERSION = "21.1"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -6258,10 +6258,12 @@ class JarvisApp:
             img, why = self._idea_window(want["src"] == "pin")
             src = "Pinterest" if want["src"] == "pin" else "дэлгэц"
         if img is None:
-            self.reply({"private": "Тэр цонх нууц үг, банк эсвэл төлбөрийнх байж магадгүй тул зургийг нь аваагүй.",
+            copy_ = self.IDEA_COPY.format(say="huulsan zurag shig baishin zur")
+            self.reply({"declined": "За, цонхыг харсангүй. Байшингийн зурагтай табаа урд нь гаргаад дахин бичээрэй. " + copy_,
+                        "private": "Тэр цонх нууц үг, банк эсвэл төлбөрийнх байж магадгүй тул зургийг нь аваагүй. " + copy_,
                         "covered": "Цонх өөр цонхны ард байна. Урд нь гаргаад дахин бичээрэй.",
                         "clip": "Хуулсан зураг алга. Зураг дээр баруун товч дараад \"Copy image\" гэж сонгоод дахин бичээрэй."}.get(
-                            why, "Нээлттэй Pinterest хуудас олдсонгүй. Байшингийн зургаа дарж томруулаад дахин бичээрэй."), raw=True)
+                            why, "Нээлттэй хөтчийн цонх олдсонгүй. Байшингийн зургаа Chrome, Edge дээр нээгээд дахин бичээрэй. " + copy_), raw=True)
             return None
         self.reply("📸 Зургийг нэг удаа харж, байшингийн хэв шинжийг нь уншиж байна...")
         self.ui(lambda: self.set_hud("thinking"))
@@ -6384,21 +6386,26 @@ class JarvisApp:
             save_config()
         return True
 
+    IDEA_COPY = "Эсвэл зураг дээрээ баруун товч дараад \"Copy image\" гэж сонгоод \"{say}\" гэж бичээрэй."
+
     def _idea_window(self, pinterest):
-        """Pinterest цонхны (эсвэл сүүлд ашигласан цонхны) агуулгын зураг: хөтчийн таб, хаягийн мөргүй. (зураг | None, шалтгаан)"""
+        """Pinterest цонхны (эсвэл сүүлд ашигласан цонхны) агуулгын зураг: хөтчийн таб, хаягийн мөргүй. (зураг | None, шалтгаан)
+        Томруулсан зургийн табын гарчигт "Pinterest" гэдэг үг байхгүй нь бий: тэгвэл сүүлд ашигласан хөтчийн цонхыг гарчгаар нь асууж харна."""
         if self.screen is None:
             self.screen = jarvis_screen.Screen(self)
             time.sleep(0.6)
 
         def find(b):
+            """(цонх | None, асуух хөтчийн цонхнууд [(цонх, гарчиг)], хувийн цонх алгассан эсэх)"""
             if not pinterest:
-                return b.target_window()
-            return next((h for h in b.zorder(60) if b._pid(h) != b.my_pid and re.search(jarvis_ideas.PIN, b.title(h).lower())), None)
+                return b.target_window(), [], False
+            wins = [h for h in b.zorder(60) if b._pid(h) != b.my_pid]
+            h = next((h for h in wins if re.search(jarvis_ideas.PIN + "|pinimg", b.title(h).lower())), None)
+            web = [] if h else [(w, b.title(w)) for w in wins if b.exe_name(w) in jarvis_screen.BROWSERS]
+            open_ = [q for q in web if not jarvis_screen.SENSITIVE.search(q[1])]
+            return h, open_[:3], len(open_) < len(web)
 
-        def shot(b):
-            h = find(b)
-            if not h:
-                return None, "none"
+        def shot(b, h):
             if jarvis_screen.SENSITIVE.search(b.title(h)):
                 return None, "private"
             b.activate(h)
@@ -6411,9 +6418,22 @@ class JarvisApp:
             except Exception:
                 scale = 1
             edge = int(8 * scale)
-            top = int(125 * scale) if b.exe_name(h) in ("chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe") else int(35 * scale)
+            top = int(125 * scale) if b.exe_name(h) in jarvis_screen.BROWSERS else int(35 * scale)
             from PIL import ImageGrab
             return ImageGrab.grab(bbox=(x0 + edge, y0 + top, x1 - edge, y1 - edge), all_screens=True).convert("RGB"), ""
+
+        h, ask, private = self.screen.call(find)
+        if not h and ask:
+            log(f"idea window: no pinterest title, {len(ask)} browser windows")
+            for w, title in ask:
+                if self.ask_yes_no("JARVIS - аль цонхыг харах вэ", "Гарчигтаа \"Pinterest\" гэсэн цонх олдсонгүй. Нээлттэй хөтчийн цонх:\n\n"
+                                   f"\"{title[:120]}\"\n\nТаны зураг энэ цонхонд, одоо харагдаж байгаа таб дээр байна уу?\n\n\"Yes\" гэвэл зөвхөн энэ цонхыг НЭГ удаа харна."):
+                    h = w
+                    break
+            if not h:
+                return None, "declined"
+        if not h:
+            return None, "private" if private else "none"
         was = {}
 
         def hide():
@@ -6423,7 +6443,7 @@ class JarvisApp:
         self.ui(hide)
         time.sleep(0.6)
         try:
-            return self.screen.call(shot)
+            return self.screen.call(lambda b: shot(b, h))
         finally:
             self.ui(lambda: self.root.deiconify() if was.get("v") else None)
 
@@ -6441,10 +6461,12 @@ class JarvisApp:
                 if q and want["color"]:
                     q = f"{jarvis_ideas.COLOR[want['color']][0]} {q}"
                 webbrowser.open(jarvis_trend.pin_url(q))
-                self.reply("Нээлттэй Pinterest хуудас олдсонгүй тул хөтөч дээр нээлээ. Таалагдсан зургаа дарж томруулаад \"pinterest har\" гэж бичээрэй.", raw=True)
+                self.reply("Нээлттэй Pinterest хуудас олдсонгүй тул хөтөч дээр нээлээ. Таалагдсан зургаа дарж томруулаад \"pinterest har\" гэж бичээрэй. " +
+                           self.IDEA_COPY.format(say="huulsan zurgaas sanaa av"), raw=True)
             else:
-                self.reply({"private": "Тэр цонх нууц үг, банк эсвэл төлбөрийнх байж магадгүй тул зургийг нь аваагүй.",
-                            "covered": "Цонх өөр цонхны ард байна. Урд нь гаргаад дахин бичээрэй."}.get(why, "Харах цонх олдсонгүй. Зургаа нээгээд дахин бичээрэй."))
+                self.reply({"declined": "За, цонхыг харсангүй. Зурагтай табаа урд нь гаргаад дахин бичээрэй. " + self.IDEA_COPY.format(say="huulsan zurgaas sanaa av"),
+                            "private": "Тэр цонх нууц үг, банк эсвэл төлбөрийнх байж магадгүй тул зургийг нь аваагүй.",
+                            "covered": "Цонх өөр цонхны ард байна. Урд нь гаргаад дахин бичээрэй."}.get(why, "Харах цонх олдсонгүй. Зургаа нээгээд дахин бичээрэй."), raw=True)
             return
         self.reply("📸 Хуудсыг нэг удаа харж, дизайны санааг нь авч байна...")
         self._idea_learn(img, want, "Pinterest" if not want["screen"] else "дэлгэц", screen=True)
