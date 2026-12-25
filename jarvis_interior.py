@@ -851,7 +851,7 @@ def _front_sheets(res, plan, fin, floors, project, author):
         for key in [(o["type"], int(round(o["width"] * 1000))) for o in lv["openings"]] + \
                 [("door", int(round((g[3] - g[2]) * 1000))) for g in gaps]:
             counts[key] = counts.get(key, 0) + 1
-    rows = [(t, ("Цонх " if k[0] == "window" else "Хаалга ") + f"{k[1]}x{PR.WIN_H if k[0] == 'window' else PR.DOOR_H} мм", str(counts[k]))
+    rows = [(t, ("Цонх " if k[0] == "window" else "Хаалга ") + f"{k[1]}x{PR.WIN_H if k[0] == 'window' else PR.door_h(plan)} мм", str(counts[k]))
             for k, t in sorted(res["types"].items(), key=lambda kv: kv[1]) if k in counts]
     PR._table(B, x2 + 500, y - B.h(12), "Цонх, хаалганы түүвэр", [("Тэмдэг", 16), ("Нэр, хэмжээ", 124), ("Тоо", 26)], rows[:10])
     frows, src = _furn_rows(plan, floors)

@@ -65,7 +65,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "20.3"
+APP_VERSION = "20.4"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -4803,7 +4803,7 @@ class JarvisApp:
                        "rectangle). Keep every other room, size and opening unchanged unless the change needs it.")
         steel = self._has(f"{command} {change or ''}".lower(), self.STEEL_WORDS) or (
             current is not None and current.get("structure") == "steel_sandwich")
-        problems, last = None, None
+        problems, last, covered = None, None, None
         for _ in range(2):
             if problems:
                 prompt += "\n\nYour previous plan had problems: " + "; ".join(problems) + ". Fix them."
@@ -4816,14 +4816,24 @@ class JarvisApp:
                 continue
             if not steel:  # хүсээгүй метал рам, сэндвич ханыг AI дур мэдэн нэмэхээс сэргийлнэ
                 plan["structure"] = "masonry"
-            for k in ("accent", "decor", "light", "deskled", "lamps", "products", "style"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
+            for k in ("accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
                 if current is not None and current.get(k) is not None:
                     plan[k] = current[k]
+            tall = jarvis_plan.door_height(change if current is not None else command)
+            if tall:
+                plan["door_h"] = tall
+                plan = jarvis_plan.normalize(plan)
             problems = jarvis_plan.coverage_problems(plan)
             if not problems:
-                return plan
+                try:  # коридор нэмээд ч хүрэх замгүй өрөө үлдвэл AI-аар нэг удаа дахин төлөвлүүлнэ
+                    problems = [] if current is not None else jarvis_plan.access_problems(jarvis_plan.repair(plan, access=True)[0])
+                except Exception as e:
+                    log(f"plan access: {e}")
+                if not problems:
+                    return plan
+                covered = covered or plan
             last = plan
-        return last  # жижиг давхцал/цоорхойтой ч хэрэглэгч харж засаж болно
+        return covered or last  # жижиг давхцал/цоорхойтой ч хэрэглэгч харж засаж болно
 
     def plan_review(self, plan, image_path, text, draw_label="🏗 SketchUp-д зурах"):
         """Планыг цонхонд харуулна. ('draw', None) / ('change', 'текст') / ('cancel', None)."""
@@ -5443,7 +5453,7 @@ class JarvisApp:
         """Хоёр план зурагт ижил гарах эсэх (AI хүсэлтийг ойлгоогүй буцаавал "засварлалаа" гэж хэлэхгүйн тулд)."""
         def key(p):
             p = jarvis_plan.repair(jarvis_plan.normalize(p))[0]
-            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "products", "style")},
+            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h")},
                                [[sorted(json.dumps(x, sort_keys=True, ensure_ascii=False) for x in lv[k]) for k in ("rooms", "openings")]
                                 for lv in p["levels"]]], sort_keys=True, ensure_ascii=False)
         try:
@@ -6063,21 +6073,33 @@ class JarvisApp:
             self.reply("Нээлттэй зураг JARVIS-ийн зурсан план биш тул өрөө, хаалгыг нь найдвартай ойлгож чадахгүй. "
                        "Шинэ план зуруулах бол \"autocad deer ... plan zur\" гэж бичээрэй.")
             return
-        if not self._ai_attempts(False):
+        tall = jarvis_plan.door_height(command) if jarvis_plan.only_door_height(command) else None
+        linked = None
+        if not tall and jarvis_plan.access_request(command) and jarvis_plan.access_problems(last["plan"], soft=True):
+            try:  # орох хаалга, шатнаас хүрэхгүй өрөө: коридор нэмж засна (AI хэрэггүй)
+                linked, notes, _ = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]), access=True)
+                if jarvis_plan.access_problems(linked):
+                    linked = None
+            except Exception as e:
+                log(f"plan access: {e}")
+        if not tall and not linked and not self._ai_attempts(False):
             self.reply("Планыг өөрчлөхөд AI түлхүүр хэрэгтэй. Тохиргоонд Gemini түлхүүрээ оруулаарай.")
             return
         self._acad_job = {"stage": "AI планы өөрчлөлтийг бодож байна", "start": time.time()}
-        self.reply("Нээлттэй зураг дээр засаж байна...")
+        self.reply("Нээлттэй зураг дээр " + (f"бүх хаалганы өндрийг {tall * 1000:.0f} мм болгож байна..." if tall else "өрөөнүүдийн холболтыг засаж байна: " + "; ".join(notes) + "." if linked else "засаж байна..."))
         self.ui(lambda: self.set_hud("thinking"))
         ok = False
         try:
-            new = self._ai_plan(last["command"], last["plan"], command)
+            new = jarvis_plan.normalize(dict(last["plan"], door_h=tall)) if tall else linked or self._ai_plan(last["command"], last["plan"], command)
             self.ui(lambda: self.set_hud("idle"))
             if new is None:
                 self.reply("Ингэж өөрчилж чадсангүй, зураг өөрчлөгдөөгүй. Өөрөөр тайлбарлаад үзээрэй "
                            "(жишээ: \"2.06, 2.07 өрөөг нэг өрөө болгож нэгтгэ\").")
                 return
             self._force_structure(last["command"], new)
+            if tall and round(last["plan"].get("door_h") or 2.1, 3) == new["door_h"]:
+                self.reply(f"Хаалганы өндөр аль хэдийн {new['door_h'] * 1000:.0f} мм байна, зураг өөрчлөгдөөгүй.")
+                return False
             if self._same_plan(new, last["plan"]):
                 self.reply("Энэ хүсэлтээр планд өөрчлөх зүйл олдсонгүй, зураг өөрчлөгдөөгүй. Өрөөний дугаар эсвэл нэр, хэмжээтэй нь "
                            "бичээрэй (жишээ: \"2.06 өрөөг 1 метрээр өргөсгө\", \"хурлын өрөөний хананд чулуун хавтан оруул\").")
@@ -6213,7 +6235,7 @@ class JarvisApp:
     def _arch_improve(self, command, plan):
         """AI-ийн гаргасан планыг архитекторын үнэлгээгээр шалгаж, сайжруулсан хувилбар илүү бол түүнийг авна."""
         try:
-            base, _, _ = jarvis_plan.repair(plan)
+            base, _, _ = jarvis_plan.repair(plan, access=True)
             before = jarvis_arch.review(base)
             req = jarvis_arch.improvement_request(before)
             if not req:
@@ -6223,7 +6245,7 @@ class JarvisApp:
             if new is None or jarvis_plan.coverage_problems(new):
                 return plan
             new = self._force_structure(command, new)
-            fixed, _, _ = jarvis_plan.repair(new)
+            fixed, _, _ = jarvis_plan.repair(new, access=True)
             after = jarvis_arch.review(fixed)
             if jarvis_arch.score(after) > jarvis_arch.score(before):
                 was = {n: st for st, n, *_ in before}
@@ -6276,7 +6298,7 @@ class JarvisApp:
                 improved = True
                 plan = self._arch_improve(command, plan)
             try:  # шат, сул зай, цонхгүй өрөөг зурахаас өмнө автоматаар засна
-                plan, fixes, unresolved = jarvis_plan.repair(plan)
+                plan, fixes, unresolved = jarvis_plan.repair(plan, access=start is None)      # бэлэн зургийн өрөөг хөдөлгөхгүй
             except Exception as e:
                 log(f"plan repair: {e}")
                 fixes, unresolved = [], []
@@ -6313,6 +6335,11 @@ class JarvisApp:
                 self.reply(f"За, зурсангүй. План {pdir / (job + '.png')} хавтсанд хадгалагдсан.")
                 return None
             if action == "noop":
+                continue
+            if action == "change" and jarvis_plan.only_door_height(change):
+                plan = jarvis_plan.normalize(dict(plan, door_h=jarvis_plan.door_height(change)))
+                self._plan_changes.append(change)
+                self.reply(f"Бүх хаалганы өндрийг {plan['door_h'] * 1000:.0f} мм болголоо.")
                 continue
             if action == "change":
                 if not has_ai:

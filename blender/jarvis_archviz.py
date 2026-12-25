@@ -125,7 +125,7 @@ def cylinder(name, loc, r, h, material, verts=10):
 
 
 # ---------------------------------------------------------------- барилга
-def wall_with_openings(name, side, w, d, t, z, h, openings, M):
+def wall_with_openings(name, side, w, d, t, z, h, openings, M, door_h=DOOR_H):
     """Гадна хана: нүхний хоорондох хэсэг + цонхны доод/дээд хэсэг. Нүхэнд шил, хүрээ, хаалга."""
     length = w if side in ("front", "back") else d
     ops = sorted([o for o in openings if o["side"] == side], key=lambda o: o["pos"])
@@ -155,11 +155,11 @@ def wall_with_openings(name, side, w, d, t, z, h, openings, M):
     for a, b, o in cuts:
         piece(cur, a, z, h, M["wall"])
         if o["type"] == "door":
-            top = z + DOOR_H
+            top = z + door_h
             piece(a, b, top, z + h - top, M["wall"])
-            piece(a, b, z, DOOR_H, M["door"], depth=0.06, inset=t * 0.45)
-            piece(a - 0.06, a, z, DOOR_H + 0.06, M["frame"], depth=t * 0.6, inset=t * 0.2)
-            piece(b, b + 0.06, z, DOOR_H + 0.06, M["frame"], depth=t * 0.6, inset=t * 0.2)
+            piece(a, b, z, door_h, M["door"], depth=0.06, inset=t * 0.45)
+            piece(a - 0.06, a, z, door_h + 0.06, M["frame"], depth=t * 0.6, inset=t * 0.2)
+            piece(b, b + 0.06, z, door_h + 0.06, M["frame"], depth=t * 0.6, inset=t * 0.2)
         else:
             bot, top = z + SILL, z + SILL + WIN_H
             piece(a, b, z, SILL, M["wall"])
@@ -219,7 +219,7 @@ def building(plan, M, P):
     for i, lv in enumerate(plan["levels"]):
         z = BASE + i * sh
         for side in ("front", "back", "left", "right"):
-            wall_with_openings(f"Хана {i + 1} {side}", side, w, d, t, z, sh, lv["openings"], M)
+            wall_with_openings(f"Хана {i + 1} {side}", side, w, d, t, z, sh, lv["openings"], M, plan.get("door_h") or DOOR_H)
         box(f"Шал {i + 1}", t, t, z, w - 2 * t, d - 2 * t, 0.05, M["floor"])
         box(f"Тааз {i + 1}", t, t, z + sh - 0.22, w - 2 * t, d - 2 * t, 0.2, M["ceiling"])
         if i < plan["floors"] - 1:
@@ -243,7 +243,7 @@ def building(plan, M, P):
     if front_door:  # үүдний шат, тавцан
         cx = front_door["pos"] + front_door["width"] / 2
         box("Үүдний тавцан", cx - 1.2, -1.4, 0, 2.4, 1.4, BASE, M["plinth"])
-        box("Үүдний саравч", cx - 1.3, -1.5, BASE + DOOR_H + 0.25, 2.6, 1.6, 0.12, M["band"])
+        box("Үүдний саравч", cx - 1.3, -1.5, BASE + (plan.get("door_h") or DOOR_H) + 0.25, 2.6, 1.6, 0.12, M["band"])
     return top
 
 
