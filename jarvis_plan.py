@@ -728,7 +728,7 @@ MATS = ("wall = JarvisSU.mat(model, 'JARVIS хана', [236, 226, 208])\n"
         "iwall = JarvisSU.mat(model, 'JARVIS дотор хана', [245, 240, 230])\n"
         "slab = JarvisSU.mat(model, 'JARVIS шал', [170, 170, 170])\n"
         "roofm = JarvisSU.mat(model, 'JARVIS дээвэр', [150, 60, 45])\n"
-        "glass = JarvisSU.mat(model, 'JARVIS шил', [120, 180, 220], 0.55)\n"
+        "glass = JarvisSU.mat(model, 'JARVIS шил (Glass)', [120, 180, 220], 0.55)\n"
         "frame = JarvisSU.mat(model, 'JARVIS хүрээ', [250, 250, 250])\n"
         "doorm = JarvisSU.mat(model, 'JARVIS хаалга', [110, 70, 40])\n"
         "stairm = JarvisSU.mat(model, 'JARVIS шат', [160, 120, 80])\n")

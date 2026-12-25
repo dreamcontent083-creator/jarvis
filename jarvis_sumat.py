@@ -37,6 +37,10 @@ LIB = {
     "keep": ("Өөрчлөхгүй", None, 1.0, None, 1.0),
 }
 
+# Enscape материалын НЭРЭН дэх эдгээр англи үгээр гялбаа, тусгалыг нь тохируулдаг, V-Ray 6 ч мөн адил уншдаг. Хоёуланд нь шалгасан.
+KEYWORD = {"glass": "Glass", "metal_dark": "Metal", "metal_steel": "Steel", "brass": "Metal", "water": "Water", "grass": "Short Grass",
+           "marble": "Marble", "tile_floor": "Ceramic", "fabric": "Fabric"}
+
 PROMPT = """You assign realistic architectural materials to the parts of a user's SketchUp model so it renders well in
 Enscape. You get a JSON list of parts ("units"): each has key, label (the user's material / group / tag name, in any
 language), current colour, number of faces, area in m2 and how many faces face up / down / sideways.
@@ -52,6 +56,7 @@ NAME_HINTS = [
     (r"glass|glaz|window|шил|цонх|tsonh|shil", "glass"),
     (r"frame|mullion|рам|хүрээ|hvree|huree", "metal_dark"),
     (r"door|хаалга|haalga", "wood_dark"),
+    (r"stair|\bшат\b|\bshat\b", "wood_dark"),
     (r"roof|дээвэр|deever", "roof_dark"),
     (r"brick|тоосго|toosgo", "brick_red"),
     (r"floor|шал|shal", "wood_floor"),
@@ -68,6 +73,8 @@ NAME_HINTS = [
 
 def guess(unit, mats=None):
     """AI-гүй таамаг: нэрээр, эс бөгөөс гадаргуугийн чиглэлээр. mats: хэв маягийн (хана, шал, мод, онцлох) материал."""
+    if unit.get("library"):
+        return "keep"           # V-Ray, Enscape-ийн материалыг хэзээ ч дарж бичихгүй
     name = (unit.get("label") or "") + " " + unit.get("key", "")
     for rx, kind in NAME_HINTS:
         if re.search(rx, name, re.I):
@@ -77,6 +84,8 @@ def guess(unit, mats=None):
             return kind
     if unit.get("textured"):
         return "keep"
+    if unit.get("kind") == "material" and unit.get("area_m2", 9) < 0.5:
+        return "keep"           # хүний дүрс, жижиг эд анги: танихгүй бол будахгүй
     up, side, down = unit.get("up", 0), unit.get("side", 0), unit.get("down", 0)
     total = max(1, up + side + down)
     if side / total > 0.6:
@@ -87,7 +96,7 @@ def guess(unit, mats=None):
 
 
 def parse_ai(answer, units):
-    keys = {u["key"] for u in units}
+    keys = {u["key"] for u in units if not u.get("library")}
     m = re.search(r"\{.*\}", answer or "", re.S)
     if not m:
         raise ValueError("AI JSON буцаасангүй")
@@ -143,8 +152,8 @@ def make_texture(kind, path, size=512, seed=3):
     d = ImageDraw.Draw(img)
     dark = tuple(max(0, int(c * 0.72)) for c in color)
     if pattern in ("plaster", "concrete", "grass", "marble", "stone"):
-        img = _mix(img, _noise(size, 8 if pattern != "grass" else 4, rnd), 0.35)
-        img = _mix(img, _noise(size, 64, rnd), 0.45 if pattern in ("concrete", "stone") else 0.25)
+        img = _mix(img, _noise(size, 8 if pattern != "grass" else 4, rnd), 0.12 if pattern == "plaster" else 0.35)
+        img = _mix(img, _noise(size, 64, rnd), 0.45 if pattern in ("concrete", "stone") else 0.08 if pattern == "plaster" else 0.25)
         if pattern == "marble":
             d = ImageDraw.Draw(img)
             for _ in range(6):
@@ -244,6 +253,6 @@ def build_items(units, mapping, tex_dir):
             tex = tex_dir / f"jarvis_{kind}.png"
             if not tex.exists():
                 make_texture(kind, tex)
-        items.append({"key": u["key"], "name": name, "color": list(color), "alpha": alpha,
+        items.append({"key": u["key"], "name": f"{name} ({KEYWORD[kind]})" if kind in KEYWORD else name, "color": list(color), "alpha": alpha,
                       "texture": tex.as_posix() if tex else None, "tex_w_m": size_m, "tex_h_m": size_m})
     return items
