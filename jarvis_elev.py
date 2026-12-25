@@ -279,9 +279,9 @@ def _item(D, name, a, b, face, w, ceil):
         pl(b - 80, 0, b - 40, 710)
 
 
-def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=(), dims=None):
+def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=(), dims=None, hung=(), hung_z=0):
     """Нэг ханын дэлгээс: (x, y) = шалны зүүн доод цэг. mat: онцлох ханын материал, art: чимэглэл (jarvis_finish),
-    lamps: хананд тусах гэрэл (jarvis_light.on_wall)."""
+    lamps: хананд тусах гэрэл (jarvis_light.on_wall), hung: ширээний дээгүүр унжсан шугаман гэрэл (jarvis_light.hung_on)."""
     S = D.sub(x, y)
     L = w["L"]
     S.pl("A-WALL-EXT", _rc(0, 0, L, ceil))
@@ -337,6 +337,9 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
         solid += [(a, z0 - h(2.8), b, z1) for _, a, z0, b, z1 in art]
     if lamps:
         LT.draw_on_wall(S, lamps, ceil)
+    if hung:
+        LT.draw_hung(S, hung, ceil, hung_z)
+        solid += [(a, hung_z, b, hung_z + LT.LINE_H) for a, b in hung]
     if mat:
         solid += [(u - 70, z - 70, u + 70, z + 70) for u, z, _ in dev] + [(h(0.7), ceil - h(4.4), h(2.3 + 1.5 * len(tag)), ceil - h(0.8))]
         FN.pattern(S, mat, L, ceil, solid, D.sc, dims)
@@ -446,6 +449,7 @@ def sheets(plan, furniture_fn=None, finish=None, x0=0.0):
     """Дэлгээсийн хуудсууд: [(Builder, төв, масштаб, [дэлгээс])]. x0: загварт эхлэх x."""
     walls = collect(plan, furniture_fn)
     ceil = ceiling_z(plan)
+    rooms = LT.design(plan) if plan.get("light") and plan.get("deskled") else []
     vw, vh = PR.VIEW[2] - PR.VIEW[0], PR.VIEW[3] - PR.VIEW[1]
     longest = max(t["wall"]["L"] for t in walls)
     sc = next((s for s in (50, 100, 200) if longest / s + LEFT + RIGHT <= vw - 4 and ceil / s + BELOW + ABOVE <= vh - STRIP), 200)
@@ -478,7 +482,7 @@ def sheets(plan, furniture_fn=None, finish=None, x0=0.0):
             for u, t in row:
                 draw_wall(D, t["wall"], t["dev"], (f"Дэлгээс {t['n']:02d}", f"{t['room']} ({SIDE_MN[t['side']]})"), t["tag"], t["wet"],
                           ceil, x0 + (u + LEFT) * sc, floor, t.get("mat"), t.get("art", ()), LT.on_wall(plan, t, ceil),
-                          CT.dims(plan, {"panel": "board", "stone": "stone"}.get(t.get("mat"), "")))
+                          CT.dims(plan, {"panel": "board", "stone": "stone"}.get(t.get("mat"), "")), LT.hung_on(rooms, t), LT.hang_z(plan))
         shown = [t for row in rows for _, t in row]
         _key_plan(D, x0 + 4 * sc, (STRIP - 6) * sc, plan, shown)
         _legend(D, x0 + 128 * sc, (STRIP - 9) * sc, finish or "Будаг, цайвар өнгө", plan, shown, ceil)

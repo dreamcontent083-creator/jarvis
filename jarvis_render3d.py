@@ -229,7 +229,7 @@ def scene(plan, li=0, style="scandinavian", evening=False):
     sc = LT.SCENES[LT.EVENING if evening else 1]
     out = {"kind": "jarvis_interior", "style": style, "palette": PALETTE.get(style, PALETTE["scandinavian"]), "finish": list(fin),
            "boards": {},
-           "evening": bool(evening), "ceil": m(ceil), "h": m(H), "size": [plan["w"], plan["d"]], "purpose": "restaurant" if plan.get("purpose") in ("bar", "lounge") else plan.get("purpose"),
+           "evening": bool(evening), "ceil": m(ceil), "hang": m(LT.hang_z(plan)), "h": m(H), "size": [plan["w"], plan["d"]], "purpose": "restaurant" if plan.get("purpose") in ("bar", "lounge") else plan.get("purpose"),
            "level": li, "groups": dict(zip(LT.GROUPS, sc[1:])), "rooms": [], "items": [], "things": []}
     out["palette"], out["boards"] = shop(plan, out["palette"])
     out.update(_structure(plan, li, H))
@@ -424,6 +424,7 @@ def _cut(sc, room, side):
     free = [span((t[1] - 0.3, t[2] - 0.3, t[1] + 0.3, t[2] + 0.3) if t[0] in ("chair", "stool") else t[1:5]) for t in sc["things"]
             if inside((t[1], t[2], t[1], t[2]) if t[0] in ("chair", "stool") else t[1:5])]
     free += [span((f[1] - 0.17, f[2] - 0.17, f[1] + 0.17, f[2] + 0.17)) for f in room["fix"] if f[0] == "УГ"]      # унжсан гэрлийг дундуур нь огтлохгүй
+    free += [span((min(q[0], q[2]) - 0.05, min(q[1], q[3]) - 0.05, max(q[0], q[2]) + 0.05, max(q[1], q[3]) + 0.05)) for c, _, *q in room["strips"] if c == "ШГ"]
     best = None
     for k in range(80):
         d = 0.9 + 0.04 * k
