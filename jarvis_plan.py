@@ -6,6 +6,7 @@
              "openings": [{"type": "window|door", "side": "front|back|left|right", "pos": 2.0, "width": 1.2}]}]}
 x, y нь байшингийн гадна булангаас (урд-зүүн) эхэлнэ. front = y=0 тал (орох хаалга), back = y=d тал.
 """
+import functools
 import json
 import re
 
@@ -306,6 +307,7 @@ CIRCULATION = ("коридор", "корридор", "үүдний", "хонги
                "лобби", "фойе", "тамбур", "ресепшн", "нээлттэй ажлын", "open space", "заал")
 
 
+@functools.lru_cache(maxsize=4096)
 def is_circulation(name):
     n = str(name).lower().replace("ө", "о").replace("ү", "у")
     return any(k.replace("ө", "о").replace("ү", "у") in n for k in CIRCULATION)
@@ -320,6 +322,7 @@ def _public_level(rooms):
     return any(_open_space(r["name"]) or "зочны заал" in r["name"].lower() for r in rooms)
 
 
+@functools.lru_cache(maxsize=4096)
 def is_stair(name):
     n = _f(name)
     return "шат" in n or "shat" in n
@@ -341,6 +344,7 @@ def open_links(level):
 
 
 # Өрөөг дамжин өнгөрөхөд хэр тохиромжгүй: 0 коридор/танхим, 1 зочны/хоолны, 2 гал тогоо, 3+ хувийн өрөө
+@functools.lru_cache(maxsize=4096)
 def pass_cost(name):
     n = _f(name)
     if is_stair(n):
@@ -369,11 +373,23 @@ def _entry_room(level, w, d):
     return min(found, key=lambda i: pass_cost(level["rooms"][i]["name"])) if found else None
 
 
+_LINKS = {}
+
+
 def door_links(level, w, d, door=0.9):
     """Өрөө хоорондын хаалганууд: [(i, j, (orient, c, a, b))]. Өрөө бүр НЭГ хаалгатай: коридор/танхимтай
     хиллэдэг бол түүн рүү, үгүй бол аль хэдийн холбогдсон хөрш рүү (модон бүтэц). Коридор, танхим, шат
     хоорондоо холбогдоно; хоорондоо хиллээгүй бол хамгийн тохиромжтой өрөөгөөр (зочны, гал тогоо ...) дамжуулж холбоно.
     Ингэснээр унтлагын өрөө хооронд хаалга гарахгүй, орох хаалганаас тасарсан хэсэг үлдэхгүй."""
+    key = repr((level["rooms"], level.get("openings"), w, d, door))       # нэг планыг олон газраас асуудаг тул хариуг санана
+    if key not in _LINKS:
+        if len(_LINKS) > 2000:
+            _LINKS.clear()
+        _LINKS[key] = _door_links(level, w, d, door)
+    return list(_LINKS[key])
+
+
+def _door_links(level, w, d, door):
     eps = 0.05
     rooms = level["rooms"]
     n = len(rooms)
@@ -737,6 +753,7 @@ def stage_bodies(plan):
 _HABITABLE = ("зочн", "унтлаг", "хүүхд", "гал тогоо", "ажлын", "хоолн")
 
 
+@functools.lru_cache(maxsize=4096)
 def _f(s):
     return str(s).lower().replace("ө", "о").replace("ү", "у").replace("ё", "е")
 

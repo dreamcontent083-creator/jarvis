@@ -550,10 +550,22 @@ def design(W, D, floors=1, beds=3, office=False, garage=0, storey=3.0, roof="gab
         for x in spots:
             a = _search(low, inner, D, s, c, W, box, (x, sw), 4)
             b = _search(up, W, D, s, c, W, None, (x, sw), 5) if a else []
-            A, B = [level(r, True) for r in a], [level(r, False) for r in b]
+            A, B = ([lv for lv in ls if _reach(lv, W, D)] for ls in ([level(r, True) for r in a], [level(r, False) for r in b]))
             for p, q in itertools.product(A, B):
                 _keep(found, _plan(W, D, [p, q], storey, roof), round(x / 2.5))
     return _best(found, top)
+
+
+def _reach(lv, W, D):
+    """Давхрын өрөө бүр коридортой холбогдсон эсэх: үгүй бол хослуулж оноо бодохгүй."""
+    seen, todo = set(), [0]
+    links = P.door_links(lv, W, D) + P.open_links(lv)
+    while todo:
+        i = todo.pop()
+        if i not in seen:
+            seen.add(i)
+            todo += [b if a == i else a for a, b, _ in links if i in (a, b)]
+    return len(seen) == len(lv["rooms"])
 
 
 def _mirror_free(names):
