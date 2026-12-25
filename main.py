@@ -42,6 +42,7 @@ import jarvis_catalog
 import jarvis_cost
 import jarvis_furnish
 import jarvis_finish
+import jarvis_house
 import jarvis_light
 import jarvis_lamps
 import jarvis_render3d
@@ -65,7 +66,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "20.4"
+APP_VERSION = "20.5"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -4792,7 +4793,7 @@ class JarvisApp:
             prompt = (f"User request: {command}\nDefaults if the user did not say: {hint['floors']} floors, "
                       f"{hint['w']:g} x {hint['d']:g} m, roof {hint['roof']}.")
             if not (jarvis_cafe.request(command) or self._has(command.lower(), jarvis_interior.OFFICE_WORDS + ["гейм", "game", "ажилч", "ajilch", "ajiltn"])):
-                prompt += jarvis_trend.plan_hint(command)
+                prompt += jarvis_trend.plan_hint(command) + jarvis_house.HINT
         else:
             prompt = jarvis_plan.MODIFY_PROMPT.format(plan=json.dumps(current, ensure_ascii=False), change=change)
             multi = len(current["levels"]) > 1
@@ -5377,9 +5378,10 @@ class JarvisApp:
             project = "Оффисын барилга"
         else:
             project = f"{floors} давхар орон сууцны байшин" if floors > 1 else "Орон сууцны байшин"
-        done = self._acad_pro(plan, "байшингийн план", project, columns=cols, edit=edit,
-                              elevations=self._has(command.lower(), jarvis_elev.WORDS) or any(plan.get(k) for k in ("accent", "decor", "light")),
-                              asked=asked)
+        full = jarvis_house.is_full(plan, command)       # айлын байшин: дэлгээс, тавилга, ус, цахилгаантай бүрэн иж бүрдэл
+        elev = self._has(command.lower(), jarvis_elev.WORDS) or any(plan.get(k) for k in ("accent", "decor", "light"))
+        done = self._acad_pro(plan, "байшингийн бүрэн иж бүрдэл" if full else "байшингийн план", project, columns=cols, edit=edit,
+                              elevations=full or (elev and not jarvis_house.plan_only(command)), asked=asked)
         self._tell_products(done, plan)
         self.reply("Зургийг засах бол шууд бичээрэй (жишээ: \"унтлагын өрөөнүүдийг 3 ортой болго\"), AutoCAD горимоос "
                    "гарах бол \"gar\" гэж бичнэ.", speak=False)
@@ -5475,8 +5477,8 @@ class JarvisApp:
             if jarvis_trend.named_style(command) is None:
                 key = self.my_styles.default(plan) or key
             plan["style"] = key
-        if plan.get("purpose") == "office" or jarvis_cafe.is_food(plan) or req or self._has(c, jarvis_elev.WORDS):
-            jarvis_finish.defaults(plan, jarvis_arch.style_of(plan, command), req)      # айлд: дэлгээс, өнгөлгөө хүссэн үед
+        if plan.get("purpose") == "office" or jarvis_cafe.is_food(plan) or req or self._has(c, jarvis_elev.WORDS) or jarvis_house.is_full(plan, command):
+            jarvis_finish.defaults(plan, jarvis_arch.style_of(plan, command), req)      # айлд: "зөвхөн план" гээгүй бол
         want = jarvis_lamps.named(c, lambda ws: self._has(c, ws)) if plan.get("light") else None      # "ротан гэрэлтэй"
         if want and want["do"] == "set":
             plan["lamps"] = jarvis_lamps.assign(dict(plan.get("lamps") or {}), want, jarvis_light.lamp_places(plan), jarvis_cafe.is_food(plan))[0] or plan["lamps"]
@@ -5510,7 +5512,7 @@ class JarvisApp:
     def _auto_products(self, plan, style, named=False):
         """Хадгалсан дэлгүүрүүдээс бодит материалыг асуухгүйгээр сонгож планд өгнө. Сайт унасан ч зураг зогсохгүй."""
         # named: хэрэглэгч материалаа нэрлэсэн бол өөр онцлох материал нэмэхгүй, зөвхөн будаг, шал
-        kinds = ([] if named else ["board", "stone"]) + ["paint"] + (["floor"] if plan.get("purpose") == "office" else [])
+        kinds = ([] if named else ["board", "stone"]) + ["paint"] + (["floor"] if plan.get("purpose") == "office" or jarvis_house.is_full(plan) else [])
         kinds = [k for k in kinds if k not in (plan.get("products") or {}) and not (k == "stone" and "marble" in (plan.get("accent") or []))]
         if not kinds:
             return
@@ -5864,9 +5866,6 @@ class JarvisApp:
             plan["lamps"], plan["light"] = got, True
         if isinstance(products, dict):
             self._use_products(plan, products, auto=swap)
-            if plan.get("purpose") in F.HOME and "floor" in products:
-                self.reply("Байшингийн зурагт шалны өнгөлгөөний жагсаалт хараахан гардаггүй тул шалны барааг оруулах газар алга. Зураг өөрчлөгдөөгүй.")
-                return False
         elif products:
             plan["products"] = {k: v for k, v in (plan.get("products") or {}).items() if products != "all" and k != products}
             if "board" not in plan["products"]:
@@ -7664,7 +7663,7 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
         assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
-        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts
+        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     HIDDEN = "--hidden" in sys.argv

@@ -49,6 +49,9 @@ SOURCES = "Эх сурвалж: Architect Magazine (хана шүргэх, уг�
 
 
 def furniture_fn(plan):
+    if plan.get("purpose") in FN.HOME:
+        import jarvis_house
+        return jarvis_house.furniture
     import jarvis_interior
     return jarvis_interior.furniture if plan.get("purpose") in ("office", "cafe", "restaurant", "bar", "lounge") else None
 
@@ -302,6 +305,8 @@ def _pendants(B, rect, zone, big=0):
                 return [(box[0] + (box[2] - box[0]) * k, y) for k in ((0.2, 0.5, 0.8) if big < 600 else (0.5,))]
             x = box[0] + 1200 if box[0] - rect[0] < rect[2] - box[2] else box[2] - 1200
             return [(x, box[1] + (box[3] - box[1]) * k) for k in ((0.2, 0.5, 0.8) if big < 600 else (0.5,))]
+        if name == "_round_table" and B.plan.get("purpose") in FN.HOME:
+            return [c]
         if name == "_dining":
             return [(c[0] + (box[2] - box[0]) * k, c[1]) if along_x else (c[0], c[1] + (box[3] - box[1]) * k) for k in (-0.2, 0.2)]
     if zone in ("living", "bedroom"):

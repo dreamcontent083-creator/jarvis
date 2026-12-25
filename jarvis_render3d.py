@@ -289,7 +289,8 @@ def scene(plan, li=0, style="scandinavian", evening=False):
 def _spots_in(sc, room):
     """Камераас халхалж болох тавилга: [(x0, y0, x1, y1, өндөр)]."""
     tall = {"shelf": 2.0, "rack": 2.0, "wardrobe": 2.1, "fridge": 1.85, "stall": 2.0, "vestibule": 2.4, "shower": 2.0, "highbar": 1.05, "frontbar": 1.3,
-            "backbar": 0.9, "front_desk": 1.1, "counter": 0.9, "kitchen": 0.9, "banquette": 1.1, "bed": 1.0, "sofa_set": 0.85, "couch": 0.85}
+            "backbar": 0.9, "front_desk": 1.1, "counter": 0.9, "kitchen": 0.9, "banquette": 1.1, "bed": 1.0, "sofa_set": 0.85, "couch": 0.85,
+            "nightstand": 0.5, "armchair": 0.82, "bench": 0.46, "washer": 0.85, "boiler": 1.4, "tank": 1.5}
     out = []
     for it in sc["items"]:
         if it["room"] == room["idx"] and it["name"] not in ("screen", "hood"):

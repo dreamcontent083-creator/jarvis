@@ -510,7 +510,7 @@ def _floor(B, P, rects, door_zones):
     lv = next(i for i, v in enumerate(B.plan["levels"]) if v is B.plan_lv)
     q = max(60, B.h(1.0))
     tagged = set()
-    for t in EL.collect(B.plan, furniture):      # онцлох хана: ханын дагуу өнгөт зурвас, код нь
+    for t in EL.collect(B.plan, LT.furniture_fn(B.plan)):      # онцлох хана: ханын дагуу өнгөт зурвас, код нь
         if t["level"] != lv or not t.get("mat"):
             continue
         rect, lay = rects[t["idx"]][0], FN.MATS[t["mat"]]["layer"]
@@ -718,6 +718,9 @@ def schedule(floors):
             n = max(1, int(L // STALL_W)) if fn == "_stall" else 1
             size = {"_stall": f"{L / n:.0f}x{D:.0f}", "_boss_set": f"{L:.0f}x800", "_front_desk": f"{L:.0f}x600",
                     "_round_table": "Ø800"}.get(fn, f"{L:.0f}x{D:.0f}")
+            if B.plan.get("purpose", "house") in FN.HOME:
+                import jarvis_house
+                size = jarvis_house.size(fn, L, D)
             key = (FURN_MN.get(fn, fn.strip("_")), size)
             out[key] = out.get(key, 0) + n
     return [(a, b or "жишиг загвар", n) for (a, b), n in out.items()]
@@ -788,7 +791,7 @@ def _furn_rows(plan, floors):
 def _front_sheets(res, plan, fin, floors, project, author):
     """Иж бүрдлийн эхний хоёр хуудас: зургийн жагсаалт + ерөнхий тайлбар + эх сурвалж; материал, тавилгын түүвэр."""
     vw, vh = PR.VIEW[2] - PR.VIEW[0], PR.VIEW[3] - PR.VIEW[1]
-    sc = 100
+    sc, furn, home = 100, LT.furniture_fn(plan), plan.get("purpose", "house") in FN.HOME
     T = "A-ANNO-TABL"
     left = min(sh["bbox"][0] for sh in res["sheets"]) - 15000
     made = []
@@ -811,8 +814,10 @@ def _front_sheets(res, plan, fin, floors, project, author):
         a, b = len(plans) + 3, n0
         rows.append((f"{a:02d}-{b:02d}" if b > a else f"{a:02d}", f"Ханын дэлгээс 01-{res.get('walls', 0):02d}, өрөө бүрээр", f"1:{elev[0]['sc']}"))
     PR._table(B, x1 + 500, top, "Зургийн жагсаалт", [("Хуудас", 18), ("Зургийн нэр", 92), ("Масштаб", 22)], rows[:27])
+    if home and len(rows) > 27:
+        PR._table(B, x1 + 14500, top, "Зургийн жагсаалт, үргэлжлэл", [("Хуудас", 18), ("Зургийн нэр", 92), ("Масштаб", 22)], rows[27:])
     people = int(plan.get("occupants") or 0)
-    y = _source_table(B, x1 + 14500, top, JC.is_food(plan))
+    y = top - B.h(7 * max(0, len(rows) - 26)) if home else _source_table(B, x1 + 14500, top, JC.is_food(plan))
     food = JC.is_food(plan)
     notes = [f"{JC.MN[plan['purpose']]} {plan['w']:g} x {plan['d']:g} м (гадна хэмжээ), {res['seats']} суудал зурсан." if food else
              f"Барилга {plan['w']:g} x {plan['d']:g} м (гадна хэмжээ), {people or res['seats']} ажилтан, {res['seats']} ажлын байр зурсан.",
@@ -822,13 +827,17 @@ def _front_sheets(res, plan, fin, floors, project, author):
              "Цахилгаан, гэрэлтүүлэг, агааржуулалт, сантехник, галын хэсгийг эрх бүхий инженер тооцоолж батална.",
              "МН: Монголын норм (яамны сайт дахь эхээс уншсан, архитектор хүчинтэй эхтэй нь тулгана).",
              "Гадаад, зөвлөмж: харьцуулах жишиг, Монголд заавал мөрдөх шаардлага биш."]
+    if home:
+        notes[0] = f"Байшин {plan['w']:g} x {plan['d']:g} м (гадна хэмжээ), {len(plan['levels'])} давхар, давхрын өндөр {plan['storey']:g} м."
+        notes[5:] = ["Тавилгын байрлал бүх хуудсанд нэг: план, дэлгээс, залгуур, ус бохир хоорондоо таарна.",
+                     "Халаалт, агааржуулалт, гадна шугам сүлжээ, конструкцийн тооцоо энэ иж бүрдэлд ороогүй."]
     B.text(T, "Ерөнхий тайлбар", (x1 + 14500, y - B.h(9)), 3.5, "l")
     for i, t in enumerate(notes):
         B.text(T, f"{i + 1}. {t}", (x1 + 14500, y - B.h(16 + 5.2 * i)), 2.2, "l")
     # 2: түүвэр
     B = sheet("Материал, тавилгын түүвэр", x2)
-    total = EL.wall_totals(plan, furniture)
-    names = EL.finish_names(fin[2], [t for t in EL.collect(plan, furniture) if t.get("mat")] if plan.get("accent") else (), plan)
+    total = EL.wall_totals(plan, furn)
+    names = EL.finish_names(fin[2], [t for t in EL.collect(plan, furn) if t.get("mat")] if plan.get("accent") else (), plan)
     floor1 = CT.labels(plan).get("Ш-1", fin[0])
     dry = sum(a for lv in floors for rect, r, _, a in lv[0].room_rects if _kind(r["name"]) not in ("wc", "kitchen"))
     wet = sum(a for lv in floors for rect, r, _, a in lv[0].room_rects if _kind(r["name"]) in ("wc", "kitchen"))
@@ -839,8 +848,10 @@ def _front_sheets(res, plan, fin, floors, project, author):
         gyp = sum(r["area"] for r in LT.design(plan) if LT.gypsum(plan, r["zone"]))
     res["areas"] = {**total, "Ш-1": dry, "Ш-2": wet, **{CT.CODE[k]: n for k, n in bought(plan, slots(floors)).items()}}       # үнийн дүн (jarvis_cost) яг энэ хэмжээгээр бодогдоно
     rows = [(k, names[k], f"{total[k]:.1f} " + ("м" if k == "ПЛ-1" else "м²")) for k in names if k in total]
-    rows += [("Ш-1", floor1, f"{dry:.1f} м²"), ("Ш-2", fin[1], f"{wet:.1f} м²"), ("АХ", "Акустик хавтан 600x600" if plan.get("light") else fin[3], f"{dry + wet - gyp:.1f} м²"),
+    rows += [("Ш-1", floor1, f"{dry:.1f} м²"), ("Ш-2", fin[1], f"{wet:.1f} м²")]
+    rows += [("АХ", "Акустик хавтан 600x600" if plan.get("light") else fin[3], f"{dry + wet - gyp:.1f} м²"),
              ("ГТ", "Гипсэн тааз" + (", далд гэрлийн ховилтой" if plan.get("light") else ""), f"{gyp:.1f} м²")]
+    rows = [q for q in rows if q[0] != "АХ" or dry + wet - gyp > 0.05]
     if any(k in total for k in ("ХӨ-5", "ХӨ-6", "ХӨ-9") if k not in CT.labels(plan)):
         rows.append(("", "Чулууны жин ~50-75 кг/м²: гипсэн хаалтын бэхэлгээг инженер шалгана", ""))
     rows += [("", n[:76], cost[:16]) for n, cost in CT.notes(plan)]          # сонгосон барааны эх сурвалж, огноо
@@ -855,9 +866,13 @@ def _front_sheets(res, plan, fin, floors, project, author):
             for k, t in sorted(res["types"].items(), key=lambda kv: kv[1]) if k in counts]
     PR._table(B, x2 + 500, y - B.h(12), "Цонх, хаалганы түүвэр", [("Тэмдэг", 16), ("Нэр, хэмжээ", 124), ("Тоо", 26)], rows[:10])
     frows, src = _furn_rows(plan, floors)
+    items = frows + FN.art_rows(EL.collect(plan, furn))
+    cap = (42 if home else 28) - len(src)                # айлд мөр олон: хүснэгтийг шахаж багтаана
+    if len(items) > cap:
+        items = items[:cap - 1] + [(f"өөр {len(items) - cap + 1} нэр төрөл: тавилгын хуудсуудад", "", "")]
     PR._table(B, x2 + 19500, top, "Тавилга, тоноглолын түүвэр", [("№", 12), ("Нэр", 96), ("Хэмжээ, мм", 40), ("Тоо", 20)],
-              [(str(i + 1), a, b, str(n)) for i, (a, b, n) in enumerate((frows + FN.art_rows(EL.collect(plan, furniture)))[:28 - len(src)])] +
-              [("", a, b, str(n)) for a, b, n in src])
+              [(str(i + 1), a, b, str(n)) for i, (a, b, n) in enumerate(items)] + [("", a, b, str(n)) for a, b, n in src],
+              row_mm=min(7, 203 / (len(items) + len(src) + 1)))
     front = []
     for title, B, x in made:
         info = {"project": project, "sheet_title": title, "scale": "-", "sheet": "1/1", "date": date.today().strftime("%Y.%m.%d"), "author": author}
@@ -944,7 +959,7 @@ def _legend(B, key, rooms, fin, plan):
         notes = [f"Таазны цэвэр өндөр +{EL.ceiling_z(plan) / 1000:.3f}", "ОГ-ийн үзүүр онцлох хана руугаа.", f"ШГ-ийн доод ирмэг шалнаас {LT.hang_z(plan)} мм." if lines else "Унжсан гэрлийн өндөр: гэрлийн төрлийн хуудсанд." if plan.get("lamps") else "Унжсан гэрэл ширээнээс ~800 дээш.",
                  "Гэрлийн тоог инженер батална."]
         # айлын зурагт тавилгын түүвэр хуудас байхгүй тул чимэглэлийн жагсаалтыг энд
-        deco = [tuple(a.split(" ", 1)) + (b, str(n)) for a, b, n in FN.art_rows(EL.collect(plan))] if plan.get("purpose") in FN.HOME and lv == 0 else []
+        deco = [tuple(a.split(" ", 1)) + (b, str(n)) for a, b, n in FN.art_rows(EL.collect(plan, LT.furniture_fn(plan)))] if plan.get("purpose") in FN.HOME and lv == 0 else []
         dcols = [("Тэмдэг", 16), ("Нэр", 60), ("Хэмжээ, мм", 26), ("Тоо", 12)]
         if tx > bb[2]:                     # зургийн баруун талд
             y = PR._table(B, tx, ty, "Тааз, гэрэлтүүлэг", cols, rows)
@@ -975,7 +990,7 @@ def _legend(B, key, rooms, fin, plan):
     elif key == "floor":
         real = CT.labels(plan)
         rows = [("Ш-1", real.get("Ш-1", fin[0])[:60] + " (налуу штрих)"), ("Ш-2", fin[1][:60] + " (тор штрих)")]
-        used = {t["mat"] for t in EL.collect(plan, furniture) if t.get("mat")} if plan.get("accent") else ()
+        used = {t["mat"] for t in EL.collect(plan, LT.furniture_fn(plan)) if t.get("mat")} if plan.get("accent") else ()
         rows += [(m["code"], real.get(m["code"], m["name"])) for k, m in FN.MATS.items() if k in used]
         PR._table(B, tx, ty, "Шал, онцлох ханын өнгөлгөө" if used else "Шалны өнгөлгөө", [("Тэмдэг", 16), ("Материал", 104)], rows,
                   row_mm=7 if tx > bb[2] or len(rows) < 4 else 4.7)      # зургийн доор олон мөр: масштабыг жижигрүүлэхгүй

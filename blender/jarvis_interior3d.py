@@ -1792,6 +1792,34 @@ def item(it, room):
         box("ceramic", L - 0.07, 0, 0, L, D, 0.58, T, 0.02)
         box("ceramic", 0.05, 0.05, 0.1, L - 0.05, D - 0.05, 0.16, T)
         faucet(T, L - 0.2, 0.06, 0.58)
+    elif k == "nightstand":
+        cabinet(T, 0, L, 0, D, 0.08, 0.5, 1, w)
+    elif k == "bench":
+        box(w, 0, 0, 0.42, L, D, 0.46, T, 0.004, along="u")
+        box(w, 0.02, 0.02, 0.18, L - 0.02, D - 0.02, 0.2, T, 0.002, along="u")
+        for u in (0, L - 0.03):
+            box(w, u, 0, 0, u + 0.03, D, 0.42, T, 0.002, along="z")
+    elif k == "armchair":
+        f = "fabric:" + P["fabric"]
+        box(f, 0.02, 0.02, 0.12, L - 0.02, D, 0.42, T, 0.04)
+        box(f, 0, 0, 0.12, L, 0.2, 0.82, T, 0.05)
+        for u in (0, L - 0.16):
+            box(f, u, 0.05, 0.12, u + 0.16, D, 0.6, T, 0.04)
+        for u in (0.06, L - 0.1):
+            for v in (0.06, D - 0.1):
+                box(w, u, v, 0, u + 0.04, v + 0.04, 0.12, T)
+    elif k == "washer":
+        box("plastic:F1F1EF", 0, 0, 0, L, D - 0.02, 0.85, T, 0.01)
+        cyl("plastic:2C2E31", (L / 2, 0.42), 0.19, D - 0.02, D, lambda x, y, z: T(x, z, y), 36)
+        box("plastic:2C2E31", L * 0.6, D - 0.02, 0.74, L - 0.05, D - 0.015, 0.8, T)
+    elif k == "boiler":
+        box("plastic:E4E4E1", 0, 0, 0, L, D, 1.4, T, 0.012)
+        box("plastic:2C2E31", L * 0.25, D, 0.95, L * 0.75, D + 0.006, 1.2, T, 0.002)
+        cyl("steel", (L / 2, 0.12), 0.06, 1.4, S["ceil"], T, 24)
+    elif k == "tank":
+        cyl("plastic:EDEDEA", (L / 2, D / 2), min(L, D) / 2 - 0.02, 0.12, 1.5, T, 40)
+        for u in (L * 0.25, L * 0.75):
+            box("plastic:2C2E31", u - 0.02, D / 2 - 0.02, 0, u + 0.02, D / 2 + 0.02, 0.12, T)
     elif k == "car":
         box("metal:5B6470", 0.05, 0.1, 0.3, L - 0.05, D - 0.1, 0.95, T, 0.12)
         box("plastic:101214", 0.2, 1.3, 0.9, L - 0.2, D - 0.7, 1.45, T, 0.15)
