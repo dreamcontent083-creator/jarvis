@@ -532,6 +532,14 @@ def _add_layer(doc, name, color=None, desc=None, lineweight=None, linetype=None)
     return lay
 
 
+def _has_layer(doc, name):
+    try:
+        call(get(doc, "Layers"), "Item", name)
+        return True
+    except AcadError:
+        return False
+
+
 def _setup(doc, layers=None):
     for name, spec in (layers or LAYERS).items():
         if len(spec) == 2:
@@ -730,29 +738,38 @@ def _dimstyle(doc, scale):
 
 
 REPLACED = [0]  # сүүлийн draw(replace=...) хэдэн объект устгасан
+MADE = {}     # draw(groups=...): {хуудас: [Handle]}
 CREATED = []  # draw(track=True) үед JARVIS-ийн үүсгэсэн объектуудын Handle (дараа нь засахад)
 
 
-def draw(doc, ops, zoom=True, space=None, layers=None, track=False, replace=()):
+def draw(doc, ops, zoom=True, space=None, layers=None, track=False, replace=(), groups=None, dimsc=None):
     """Үйлдлүүдийг нэг Undo mark дотор зурна. Зурсан объектын тоо буцаана. Жижиг алдаанууд ISSUES-д.
     track: үүсгэсэн объектын Handle-ийг CREATED-д хадгална. replace: эхлээд эдгээр Handle-тэй (JARVIS-ийн өмнө
-    зурсан) объектуудыг устгана — хэрэглэгчийн өөрөө зурсан зүйлд хүрэхгүй, бүгд нэг Undo."""
+    зурсан) объектуудыг устгана — хэрэглэгчийн өөрөө зурсан зүйлд хүрэхгүй, бүгд нэг Undo.
+    groups: үйлдэл бүрийн хуудасны нэр; өгвөл хуудас тус бүрийн Handle MADE-д орно. dimsc: зурагт байгаа хэмжээсийн
+    хэв маягийн масштаб (хэсэгчлэн зурахад үлдсэн хэмжээсүүдийн хэмжээг өөрчлөхгүйн тулд)."""
     del ISSUES[:]
     del CREATED[:]
-    _setup(doc, layers)
+    MADE.clear()
+    if dimsc:                       # хэсэгчилсэн засвар: байгаа давхаргын өнгө, тохиргоог хэвээр үлдээнэ
+        layers = {k: v for k, v in (layers or LAYERS).items() if not _has_layer(doc, k)}
+        for name, spec in layers.items():
+            _add_layer(doc, name, spec[0], spec[-1], *(spec[1:3] if len(spec) > 2 else ()))
+    else:
+        _setup(doc, layers)
     ms = space if space is not None else get(doc, "ModelSpace")
     count = 0
     ctx = {"layer": None, "dimstyle": False}
     dims = [o for o in ops if o[0] == "dim"]
     if dims:
-        ctx["dimsc"] = float(dims[0][5]) if len(dims[0]) > 5 else DIM_SCALE
+        ctx["dimsc"] = float(dimsc) if dimsc else float(dims[0][5]) if len(dims[0]) > 5 else DIM_SCALE
         ctx["dimstyle"] = _dimstyle(doc, ctx["dimsc"])
     lay_objs = {}
     # давхаргаар нь бүлэглэвэл "идэвхтэй давхарга" -г цөөн удаа солино (COM дуудлага цөөрнө)
     order = {}
     for o in ops:
         order.setdefault(o[1], len(order))
-    ops = sorted(ops, key=lambda o: order[o[1]])
+    ops = sorted(zip(ops, groups or [None] * len(ops)), key=lambda o: order[o[0][1]])
     call(doc, "StartUndoMark")
     failed = 0
     try:
@@ -765,7 +782,8 @@ def draw(doc, ops, zoom=True, space=None, layers=None, track=False, replace=()):
                 pass  # хэрэглэгч аль хэдийн устгасан
         REPLACED[0] = gone
         ctx["track"] = track
-        for op in ops:
+        for op, group in ops:
+            before = len(CREATED)
             if op[1] != ctx["layer"] and space is None:
                 try:
                     if op[1] not in lay_objs:
@@ -783,6 +801,9 @@ def draw(doc, ops, zoom=True, space=None, layers=None, track=False, replace=()):
                 _issue(f"{op[0]} ({op[1]}): {e}")
                 if failed > 25 and failed > count:  # бараг бүгд бүтэлгүйтвэл зогсооно
                     raise
+            finally:
+                if groups:
+                    MADE.setdefault(group, []).extend(CREATED[before:])
     finally:
         try:
             call(doc, "EndUndoMark")
@@ -1057,11 +1078,64 @@ def _clear_layout(lay):
         _issue(f"хуучин хуудас цэвэрлэх: {e}")
 
 
-def make_sheets(app, doc, res, out_dir=None, pdf=False):
+def alive(doc, handles):
+    """Эдгээр объект зурагт байгаа эсэхийг цөөн түүврээр шалгана (Ctrl+Z, гараар устгасныг мэдэхийн тулд)."""
+    hs = list(handles)
+    for h in dict.fromkeys(hs[:1] + hs[len(hs) // 2:len(hs) // 2 + 1] + hs[-1:]):
+        try:
+            get(call(doc, "HandleToObject", h), "ObjectName")
+        except AcadError:
+            return False
+    return bool(hs)
+
+
+def erase(doc, handles):
+    n = 0
+    for h in handles:
+        try:
+            call(call(doc, "HandleToObject", h), "Delete")
+            n += 1
+        except AcadError:
+            pass            # аль хэдийн устсан
+    return n
+
+
+def rename_sheet(doc, old, new, num, paper):
+    """Агуулга нь хэвээр, зөвхөн дарааллын дугаар нь шилжсэн хуудас: нэр, штампын "k/n"-ийг сольно. Болоогүй бол False."""
+    try:
+        lay = call(get(doc, "Layouts"), "Item", layout_name(old))
+        done = False
+        for h in paper:
+            try:
+                ent = call(doc, "HandleToObject", h)
+                if get(ent, "ObjectName") == "AcDbText" and re.fullmatch(r"\d+/\d+", str(get(ent, "TextString"))):
+                    put(ent, "TextString", num)
+                    done = True
+                    break
+            except AcadError:
+                continue
+        if done and layout_name(old) != layout_name(new):
+            put(lay, "Name", layout_name(new))
+        return done
+    except AcadError as e:
+        _issue(f"{old} дугаар солих: {e}")
+        return False
+
+
+def make_sheets(app, doc, res, out_dir=None, pdf=False, only=None, was=None, before_save=None):
     """Хуудас бүрт A3 layout: хүрээ, штамп, 1:N харах цонх. out_dir өгвөл DWG ба PDF хадгална.
-    {'layouts': [...], 'pdf': [...], 'dwg': path, 'errors': [...]}"""
+    only: зөвхөн эдгээр дугаартай хуудсыг зурна, бусад нь зурагт байгаагаараа үлдэнэ.
+    was: {дугаар: (өмнөх нэр, JARVIS-ийн хуудсан дээр зурсан Handle-ууд)}: тэр хуудсыг хэвээр нь ашиглаж, зөвхөн эдгээрийг солино.
+    before_save(out): DWG хадгалахын өмнө дуудна (хуудас бүрийн Handle-ийг зурагт тэмдэглэхэд).
+    {'layouts': [...], 'pdf': [...], 'dwg': path, 'errors': [...], 'handles': {хуудас: [хуудсан дээрх объектын Handle]}}"""
     import jarvis_acadpro as PR
-    out = {"layouts": [], "pdf": [], "dwg": None, "errors": [], "facts": []}
+    out = {"layouts": [], "pdf": [], "dwg": None, "errors": [], "facts": [], "handles": {}}
+    looking = None
+    if only is not None:
+        try:
+            looking = str(get(get(doc, "ActiveLayout"), "Name"))        # засварын дараа хэрэглэгчийг байсан хуудсанд нь буцаана
+        except AcadError:
+            pass
     _setvars(doc, {"DIMTXSTY": "JARVIS", "LWDISPLAY": 1, "PSLTSCALE": 0, "LTSCALE": 1.0, "MSLTSCALE": 0, "BACKGROUNDPLOT": 0,
                    "LAYOUTCREATEVIEWPORT": 0})
     _add_layer(doc, "A-ANNO-VPRT", 8, "Харах цонхны хүрээ (хэвлэгдэхгүй)")
@@ -1071,14 +1145,25 @@ def make_sheets(app, doc, res, out_dir=None, pdf=False):
         pass
     layouts = get(doc, "Layouts")
     vx0, vy0, vx1, vy1 = PR.VIEW
-    for sh in res["sheets"]:
+    for i, sh in enumerate(res["sheets"]):
         name = layout_name(sh["name"])
+        if only is not None and i not in only:
+            out["layouts"].append(name)
+            continue
+        start, kept = len(CREATED), False
         try:
             try:
-                lay = call(layouts, "Item", name)
-                _clear_layout(lay)
+                if was and i in was:            # хэрэглэгчийн хуудсан дээр нэмсэн зүйлд хүрэхгүй
+                    lay = call(layouts, "Item", layout_name(was[i][0]))
+                    erase(doc, was[i][1])
+                    if layout_name(was[i][0]) != name:
+                        put(lay, "Name", name)
+                    kept = True
+                else:
+                    lay = call(layouts, "Item", name)
+                    _clear_layout(lay)
             except AcadError:
-                lay = call(layouts, "Add", name)
+                lay, kept = call(layouts, "Add", name), False
             # Layout-ыг командаар идэвхжүүлбэл AutoCAD түүнийг бүрэн эхлүүлнэ (харах цонх асах боломжтой болно)
             try:
                 _cmd(app, doc, "\x03\x03_.LAYOUT _S " + name)
@@ -1101,14 +1186,14 @@ def make_sheets(app, doc, res, out_dir=None, pdf=False):
             ps = get(doc, "PaperSpace")
             # шинэ layout-д автоматаар үүссэн харах цонхыг устгана (хуудасны өөрийнхийг биш)
             try:
-                for i in range(get(ps, "Count") - 1, -1, -1):
-                    ent = call(ps, "Item", i)
-                    if get(ent, "ObjectName") == "AcDbViewport" and i > 0:
+                for k in range(get(ps, "Count") - 1, 0, -1) if not kept else ():
+                    ent = call(ps, "Item", k)
+                    if get(ent, "ObjectName") == "AcDbViewport":
                         call(ent, "Delete")
             except AcadError:
                 pass
             for op in sh["paper"]:
-                _make(ps, op)
+                _make(ps, op, {"track": True})
             # Харах цонхыг MVIEW командаар үүсгэвэл AutoCAD өөрөө асаана
             vp = None
             try:
@@ -1135,7 +1220,7 @@ def make_sheets(app, doc, res, out_dir=None, pdf=False):
                 errs = []
                 for op in paper_ops:  # хэмжээсийн хэв маягийг (загварынх) өөрчлөхгүй, объект бүр дээр тохируулна
                     try:
-                        _make(ps, op, {"layer": None, "dimstyle": False})
+                        _make(ps, op, {"layer": None, "dimstyle": False, "track": True})
                     except AcadError as e:
                         errs.append(str(e))
                 out["facts"].append(f"{name}: харах цонх баталгаажаагүй тул зургийг хуудсан дээр 1:{sh['sc']}-ээр "
@@ -1146,6 +1231,12 @@ def make_sheets(app, doc, res, out_dir=None, pdf=False):
                 out.setdefault("bad_scale", []).append(name)
             if vp is not None:
                 put(vp, "DisplayLocked", True, quiet=True)
+                try:
+                    CREATED.append(str(get(vp, "Handle")))
+                except AcadError:
+                    pass
+            if only is not None:
+                put(lay, "TabOrder", i + 1, quiet=True)
             _zoom_window(app, (-5, -5), (PR.A3[0] + 5, PR.A3[1] + 5))  # хуудас бүтнээрээ харагдана
             out["layouts"].append(name)
             if out_dir and pdf:
@@ -1158,6 +1249,7 @@ def make_sheets(app, doc, res, out_dir=None, pdf=False):
                     out["errors"].append(f"{name} PDF: {e}")
         except Exception as e:
             out["errors"].append(f"{name}: {err_text(e) if not isinstance(e, AcadError) else e}")
+        out["handles"][name] = CREATED[start:]
     # Үнэхээр үүссэн хуудсыг AutoCAD-аас нь дахин шалгана: зөвхөн түүнийг "зурсан" гэж хэлнэ
     there = []
     for name in out["layouts"]:
@@ -1190,6 +1282,13 @@ def make_sheets(app, doc, res, out_dir=None, pdf=False):
         call(app, "ZoomExtents")
     except AcadError as e:
         _issue(f"Model таб: {e}")
+    if looking and looking != "Model":
+        try:
+            put_ref(doc, "ActiveLayout", call(layouts, "Item", looking))
+        except AcadError:
+            pass                    # тэр хуудас нь нэрээ сольсон эсвэл хасагдсан
+    if before_save:
+        before_save(out)
     if out_dir:
         try:
             dwg = os.path.join(str(out_dir), "plan.dwg")
@@ -1259,6 +1358,9 @@ def save_plan_info(doc, info, dwg_path=None):
     import base64
     import json
     import zlib
+    import jarvis_delta
+    if info.get("state"):           # хуудас бүрийн Handle-ийг шахаж хадгална, нийт жагсаалт нь тэндээс гарна
+        info = {k: v for k, v in dict(info, state=jarvis_delta.pack(info["state"])).items() if k != "handles"}
     raw = json.dumps(info, ensure_ascii=False).encode("utf-8")
     if dwg_path:
         try:
@@ -1282,6 +1384,17 @@ def save_plan_info(doc, info, dwg_path=None):
 
 
 def load_plan_info(doc):
+    """Зурагт хадгалсан план, хуудас бүрийн тэмдэглэл (эсвэл None)."""
+    import jarvis_delta
+    info = _load_info(doc)
+    if isinstance(info, dict) and info.get("state"):
+        info["state"] = jarvis_delta.unpack(info["state"])
+        if info["state"]:
+            info["handles"] = jarvis_delta.handles(info["state"])
+    return info
+
+
+def _load_info(doc):
     """save_plan_info-оор хадгалсан мэдээлэл (эсвэл None)."""
     import base64
     import json

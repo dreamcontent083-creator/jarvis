@@ -41,6 +41,7 @@ import jarvis_trend
 import jarvis_elev
 import jarvis_catalog
 import jarvis_cost
+import jarvis_delta
 import jarvis_furnish
 import jarvis_finish
 import jarvis_facade
@@ -5246,8 +5247,19 @@ class JarvisApp:
 
     def _checked_run(self, plan, build, what, edit, asked, autofix):
         """Хянагчаар шалгуулж (шаардлагатай бол засуулж) байж AutoCAD-д зурна, дараа нь богино дүн хэлнэ."""
+        state, only = (edit or {}).get("state"), None
+        if state and plan is not None:              # зурагт байгаатай нь тулгаад, зөвхөн өөрчлөгдсөн хуудсыг шалгаж, солино
+            first, make = build(plan), build
+            if jarvis_delta.usable(state, first):
+                redo, renum, gone = jarvis_delta.changed(state, first)
+                if not (redo or renum or gone):
+                    self.reply("Энэ өөрчлөлтөөр зургийн аль ч хуудас өөрчлөгдөхгүй тул зурагт хүрсэнгүй.")
+                    return False
+                build = lambda p: first if p is plan else make(p)
+                only = lambda r: jarvis_delta.changed(state, r)[0] if jarvis_delta.usable(state, r) else range(len(r["sheets"]))
+                self.reply(f"{len(first['sheets'])} хуудаснаас {len(redo)} нь өөрчлөгдөнө, зөвхөн тэднийг шинэчилж байна...", speak="")
         try:
-            out, off = self._check_drawing(plan, build, asked, autofix)
+            out, off = self._check_drawing(plan, build, asked, autofix, only)
         except Exception as e:          # хянагч эвдэрсэн ч зураг зурагдана, харин "шалгасан" гэж хэлэхгүй
             log(f"checker: {type(e).__name__}: {e}")
             self.reply(f"⚠️ Хянагч ажиллаж чадсангүй ({type(e).__name__}). Зургийг хянагчгүйгээр зурж байна.")
@@ -5256,10 +5268,10 @@ class JarvisApp:
         res["checks"] = list(res["checks"]) + [r[:3] for r in out["rows"]]
         if out["plan"] is not plan and self._last_plan is not None:
             self._last_plan["plan"] = out["plan"]
-        self._acad_dxf = None
+        self._acad_dxf = self._acad_part = None
         done = self._acad_run(res, what, edit=edit)
         if done or self._acad_dxf:
-            self._check_report(out, res["checks"], off, self._last_plan.get("out_dir") if done and self._last_plan else self._acad_dxf, done)
+            self._check_report(out, res["checks"], off, self._last_plan.get("out_dir") if done and self._last_plan else self._acad_dxf, done, self._acad_part)
         return done
 
     # ---------- Хянагч (jarvis_check) ----------
@@ -5308,14 +5320,15 @@ class JarvisApp:
             self._acad_job["stage"] = text
         self.ui(lambda: self.status_label.config(text="● " + text[:60], fg="#b48cff"))
 
-    def _check_drawing(self, plan, build, asked, autofix=True):
+    def _check_drawing(self, plan, build, asked, autofix=True, only=None):
         """Хуудсуудыг зурахаас өмнө шалгаж, шаардлагатай бол планыг ихдээ 2 удаа засна. (jarvis_check.run-ийн дүн, AI хийгээгүй шалтгаан)."""
         command, changes, is_edit = asked
         first = (self._last_plan or {}).get("command", "") if plan is not None else ""
         want = jarvis_check.wishes(command, self._has, changes, is_edit)
         ask = "\n".join([command, *changes])
         eyes, off = self._check_eyes(first + " " + ask)
-        self.reply("🔎 Хянагч хуудсуудыг шалгаж байна" + (", AI нүдээр харахад 1-4 минут болно..." if eyes else "..."), speak="")
+        if only is None:
+            self.reply("🔎 Хянагч хуудсуудыг шалгаж байна" + (", AI нүдээр харахад 1-4 минут болно..." if eyes else "..."), speak="")
 
         def fix(p, todo):
             text = ("An independent checker found these problems in the finished drawing. Fix ONLY these by changing the plan as little as "
@@ -5332,10 +5345,14 @@ class JarvisApp:
         can = autofix and off != "secret" and bool(self._ai_attempts(False))
         self.ui(lambda: self.set_hud("thinking"))
         return jarvis_check.run(plan, build, want, ask, eyes, fix if can else None, self._check_stage,
-                                kinds=("missing",) if is_edit else jarvis_check.FIXABLE), off
+                                kinds=("missing",) if is_edit else jarvis_check.FIXABLE, only=only), off
 
-    def _check_report(self, out, checks, off, folder, drawn=True):
-        text, speak, full = jarvis_check.report(out, checks, off, drawn)
+    def _check_report(self, out, checks, off, folder, drawn=True, part=None):
+        if part:
+            text, full = jarvis_check.edit_report(out, checks, part["bad"], off, part["pages"])
+            speak = ""
+        else:
+            text, speak, full = jarvis_check.report(out, checks, off, drawn)
         if folder:
             try:
                 path = Path(folder) / "hyanagch.txt"
@@ -5416,7 +5433,10 @@ class JarvisApp:
         """Зураад үр дүнг хэлнэ. AutoCAD-ийн зураг үнэхээр өөрчлөгдсөн бол True."""
         out_dir = Path(edit["out_dir"]) if edit and edit.get("out_dir") else self._acad_out_dir()
         checks = self._acad_checks(res)
-        self.reply("AutoCAD-д холбогдож байна...")
+        part = None                 # хэсэгчилсэн засвар: {"redo", "renum", "state"}
+        self._acad_part = None
+        if not (edit and edit.get("state")):
+            self.reply("AutoCAD-д холбогдож байна...")
         self.ui(lambda: self.set_hud("thinking"))
         try:
             app, _ = jarvis_acad.connect()
@@ -5430,16 +5450,27 @@ class JarvisApp:
                 edit = None
                 out_dir = self._acad_out_dir()
                 doc = jarvis_acad.new_document(app)
+            elif jarvis_delta.usable(edit.get("state"), res):
+                part = self._acad_part_of(doc, edit["state"], res)
             else:
                 jarvis_acad.remove_layouts(doc, edit.get("layouts", []))
-            n = jarvis_acad.draw(doc, res["model"], layers=jarvis_acadpro.LAYERS, track=True,
-                                 replace=edit["handles"] if edit else ())
+            split = jarvis_delta.splittable(res)
+            todo = [res["sheets"][i] for i in part["redo"]] if part else res["sheets"]
+            model = [o for sh in todo for o in sh["ops"]] if part else res["model"]
+            groups = [jarvis_delta.title(sh) for sh in todo for _ in sh["ops"]] if split else None
+            first_dim = next((o for o in model if o[0] == "dim"), None)
+            dimsc = part["state"]["dimsc"] if part else float(first_dim[5]) if first_dim and len(first_dim) > 5 else jarvis_acad.DIM_SCALE
+            n = jarvis_acad.draw(doc, model, layers=jarvis_acadpro.LAYERS, track=True, groups=groups, dimsc=dimsc if part else None,
+                                 replace=part["erase"] if part else edit["handles"] if edit else (), zoom=not part)
             if res.get("rgb"):
                 jarvis_acad.true_colors(doc, res["rgb"])
+            made = dict(jarvis_acad.MADE)
             handles = list(jarvis_acad.CREATED)
+            if part:
+                handles += [h for t, o in part["state"]["sheets"].items() if t in part["kept"] for h in o["model"]]
             replaced = jarvis_acad.REPLACED[0]
             issues = list(jarvis_acad.ISSUES)
-            planned = len(res["model"])
+            planned = len(model)
             info = None
             if self._last_plan is not None:  # зургийн дотор хадгална: дараа нээсэн ч JARVIS танина
                 info = {"plan": self._last_plan["plan"], "command": self._last_plan["command"], "handles": handles,
@@ -5452,16 +5483,25 @@ class JarvisApp:
             if edit:
                 self.reply("Нээлттэй зураг дээрх засвар дуусаагүй. Хагас зурагдсан бол Ctrl+Z нэг дарж буцаана уу.")
             return False
-        if not n:
+        if not n and model:
             self.reply(("AutoCAD шинэ зургийг зурсангүй. Өмнөх хуудсууд устсан байж магадгүй тул зургаа хадгалахгүй хаагаад дахин "
                         "нээгээрэй." + (f" Нөөц: {edit['backup']}." if edit.get("backup") else "") if edit else
                         "AutoCAD нэг ч объект зурсангүй.") + (f" Эхний алдаа: {issues[0][:200]}" if issues else ""))
             return False
         if self._acad_job:
             self._acad_job["stage"] = "хуудас, штампыг шинэчилж байна"
-        self.reply(f"Загвар зурагдлаа ({n} объект). A3 хуудас, штамп бэлдэж байна...")
+        if not part:
+            self.reply(f"Загвар зурагдлаа ({n} объект). A3 хуудас, штамп бэлдэж байна...")
+        state = None
+
+        def note(out):              # DWG хадгалахын өмнө: хуудас бүрийн объектыг зурагт нь тэмдэглэнэ, дараагийн засвар үүгээр хийгдэнэ
+            nonlocal state
+            state = self._acad_state(res, part, made, out, dimsc) if split else None
+            if info and state:
+                jarvis_acad.save_plan_info(doc, dict(info, state=state, bad=self._acad_bad(res)))
         try:
-            sheets = jarvis_acad.make_sheets(app, doc, res, out_dir, pdf=False)  # PDF зөвхөн "pdf garga" гэхэд
+            sheets = jarvis_acad.make_sheets(app, doc, res, out_dir, pdf=False, before_save=note,        # PDF зөвхөн "pdf garga" гэхэд
+                                             **({"only": set(part["redo"]), "was": part["was"]} if part else {}))
         except jarvis_acad.AcadError as e:
             sheets = {"layouts": [], "pdf": [], "dwg": None, "errors": [str(e)], "facts": [],
                       "missing": [jarvis_acad.layout_name(sh["name"]) for sh in res["sheets"]]}
@@ -5469,10 +5509,10 @@ class JarvisApp:
         if edit:
             edit["confirmed"] = True  # "Нээлттэй зураг дээр засах" товчийг дарсан
         if self._last_plan is not None:
-            self._last_plan.update({"dwg": sheets.get("dwg"), "out_dir": str(out_dir), "handles": handles,
-                                    "layouts": list(sheets.get("layouts", []))})
+            self._last_plan.update({"dwg": sheets.get("dwg"), "out_dir": str(out_dir), "handles": handles, "state": state,
+                                    "bad": self._acad_bad(res), "layouts": list(sheets.get("layouts", []))})
             if info and sheets.get("dwg"):
-                jarvis_acad.save_plan_info(None, dict(info, layouts=self._last_plan["layouts"]), sheets["dwg"])
+                jarvis_acad.save_plan_info(None, dict(info, layouts=self._last_plan["layouts"], state=state, bad=self._last_plan["bad"]), sheets["dwg"])
             try:                                   # JARVIS дахин асаж, зураг хаалттай байсан ч "render hii" энэ планыг олно
                 self.SAVED_PLAN.write_text(json.dumps({k: self._last_plan.get(k) for k in ("plan", "command")}, ensure_ascii=False), encoding="utf-8")
             except (OSError, TypeError, ValueError) as e:
@@ -5491,6 +5531,11 @@ class JarvisApp:
             res["checks"].append(("fail" if thin else "pass", "Хуудас бүр хүрээ, штамп, зурагтай", "дутуу: " + ", ".join(thin[:4]) if thin
                                   else f"{len(sheets['layouts'])} хуудас"))
         checks = self._acad_checks(res)
+        if part:
+            self._acad_part = {"pages": len(part["redo"]), "bad": edit.get("bad") or []}
+            for f in sheets.get("facts", []):
+                log(f"sheet: {f}")
+            return self._acad_part_reply(res, part, sheets, issues, missing, thin, n, planned)
         if edit:
             lines = [f"Нээлттэй зураг дээрээ засварлалаа: JARVIS-ийн өмнөх {replaced} объектыг сольж, {n} объект зурлаа; "
                      + ("хуудсуудыг шинэчиллээ." if not missing else f"{total} хуудаснаас {total - len(missing)} нь шинэчлэгдлээ.")
@@ -5527,6 +5572,76 @@ class JarvisApp:
                 os.startfile(str(out_dir))
             except Exception:
                 pass
+        return True
+
+    @staticmethod
+    def _acad_bad(res):
+        """Энэ зургийн анхааруулгууд: дараагийн засвар зөвхөн шинээр гарсныг нь хэлнэ."""
+        return [[c[1], c[2]] for c in res["checks"] if c[0] != "pass"]
+
+    @staticmethod
+    def _acad_part_of(doc, state, res):
+        """Нээлттэй зурагт юуг солих вэ. Гараар устгасан, Ctrl+Z-ээр буцаасан хуудсыг ч дахин зурна."""
+        D = jarvis_delta
+        D.place(state, res)
+        redo, renum, gone = D.changed(state, res)
+        tabs, old = set(jarvis_acad.layout_names(doc)), state["sheets"]
+        for i, sh in enumerate(res["sheets"]):
+            o = old.get(D.title(sh))
+            if i not in redo and not (jarvis_acad.layout_name(o["name"]) in tabs and jarvis_acad.alive(doc, o["model"])):
+                redo.append(i)
+        redo.sort()
+        moved = []
+        for i in renum:
+            sh = res["sheets"][i]
+            o = old[D.title(sh)]
+            if i not in redo:
+                if jarvis_acad.rename_sheet(doc, o["name"], sh["name"], D.number(sh), o["paper"]):
+                    moved.append(i)
+                else:
+                    redo.append(i)
+        redo.sort()
+        titles = [D.title(res["sheets"][i]) for i in redo]
+        out = [old[t] for t in titles + gone if t in old]
+        if gone:
+            jarvis_acad.remove_layouts(doc, [jarvis_acad.layout_name(old[t]["name"]) for t in gone])
+        return {"redo": redo, "renum": moved, "gone": gone, "state": state, "kept": {D.title(s) for s in res["sheets"]} - set(titles),
+                "erase": [h for o in out for h in o["model"] + o["old"]],
+                "was": {i: (old[t]["name"], old[t]["paper"]) for i, t in zip(redo, titles) if t in old}}
+
+    @staticmethod
+    def _acad_state(res, part, made, out, dimsc):
+        """Зурагдсаны дараах тэмдэглэл. Дутуу зурагдсан хуудсыг дараагийн засвар дахин зурна (хээ нь хоосон)."""
+        D, sheets, old = jarvis_delta, {}, part["state"]["sheets"] if part else {}
+        for sh in res["sheets"]:
+            t, name = D.title(sh), jarvis_acad.layout_name(sh["name"])
+            if part and t in part["kept"]:
+                sheets[t] = dict(old[t], name=sh["name"], num=D.number(sh))
+                continue
+            sheets[t] = D.entry(sh, made.get(t, []), out["handles"].get(name, []), old[t]["model"] if t in old else (), res.get("rgb"))
+            if name in out.get("missing", []) + out.get("thin", []) or len(made.get(t, [])) < len(sh["ops"]):
+                sheets[t]["sig"] = ""
+        return {"dimsc": dimsc, "sheets": sheets}
+
+    def _acad_part_reply(self, res, part, sheets, issues, missing, thin, n, planned):
+        names = [jarvis_acad.layout_name(res["sheets"][i]["name"]) for i in part["redo"]]
+        done = [x for x in names if x not in missing]
+        rest = len(res["sheets"]) - len(names)
+        lines = [f"Нээлттэй зураг дээрээ {len(done)} хуудас шинэчиллээ: {', '.join(done)}." if done else "Нээлттэй зургаа шинэчиллээ.",
+                 f"Бусад {rest} хуудсыг дахин зураагүй" + (f" ({len(part['renum'])} хуудасны зөвхөн дугаар нь шилжсэн)." if part["renum"] else ".")]
+        if part["gone"]:
+            lines.append("Хэрэггүй болсон хуудсыг хассан: " + ", ".join(part["gone"]) + ".")
+        if missing:
+            lines.append(f"⚠️ {len(missing)} хуудас үүссэнгүй: " + ", ".join(missing))
+        if thin:
+            lines.append("⚠️ Дутуу зурагдсан хуудас: " + ", ".join(thin[:4]))
+        if n < planned:
+            lines.append(f"⚠️ {planned} объектоос {n} нь зурагдлаа." + (f" Эхний алдаа: {issues[0][:200]}" if issues else ""))
+        lines += ["⚠️ " + e for e in sheets["errors"][:6]]
+        lines.append(f"DWG: {sheets['dwg']}" if sheets["dwg"] else "⚠️ DWG хадгалагдсангүй, AutoCAD дээрээ хадгална уу.")
+        self._acad_last_status = lines[0]
+        self.reply("\n".join(lines), speak=f"{len(done)} хуудсыг шинэчиллээ.")
+        self._remember("autocad", lines[0])
         return True
 
     def _acad_dxf_fallback(self, res, out_dir, what, error, checks):
@@ -5615,7 +5730,7 @@ class JarvisApp:
         asked = (change, (), True) if change else (command, tuple(self._plan_changes), False)
         self._remember(command, ("Оффисын план: " if plan.get("purpose") == "office" else
                                  jarvis_cafe.MN.get(plan.get("purpose"), "Байшингийн план") + ": ") + text.splitlines()[0])
-        keep = {k: v for k, v in (self._last_plan or {}).items() if k in ("dwg", "out_dir", "handles", "layouts")} if edit else {}
+        keep = {k: v for k, v in (self._last_plan or {}).items() if k in ("dwg", "out_dir", "handles", "layouts", "state", "bad")} if edit else {}
         self._last_plan = dict(keep, plan=plan, command=command, time=time.time())
         floors = len(plan["levels"])
         if cols and "height" in cols["example"]:
