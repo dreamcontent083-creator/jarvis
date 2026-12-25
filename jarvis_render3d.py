@@ -49,7 +49,10 @@ TONES = {"board": ((("travertin", "milk"), "DCD2C2"), (("walnut", "хушга"),
                    (("grey", "gray", "саарал"), "9D9B96"), (("dark", "smoked", "бараан"), "4B3526"), (("oak", "царс"), "BD9A6C"), (("pine", "нарс"), "D3B282")),
          "stone": ((("black", "nero", "хар "), "2C2B2B"), (("white", "calacatta", "carrara", "statuario", "цагаан"), "E8E5DF"), (("grey", "gray", "саарал", "cement"), "A3A09A"),
                    (("brown", "emperador", "бор"), "6E5542"), (("beige", "cream", "travertin", "шаргал", "ivory"), "CDBDA2"))}
-EYE = 1.4                                   # камерын өндөр, м
+EYE = 1.3                                   # камерын өндөр, м
+# Газрын төрөл → уур амьсгал: key: нар, fill: ерөнхий гэрлийн жигд байдал, contrast (0-1), kelvin: гэрлийн дулаан. main үүнийг jarvis_styles.mood-оор солино
+MOOD = {"office": {"key": 0.7, "fill": 0.55, "contrast": 0.5, "kelvin": 4300}, "cafe": {"key": 0.8, "fill": 0.35, "contrast": 0.6, "kelvin": 3300},
+        "restaurant": {"key": 0.5, "fill": 0.25, "contrast": 0.7, "kelvin": 3000}, None: {"key": 0.8, "fill": 0.4, "contrast": 0.5, "kelvin": 3400}}
 # Нэрлээгүй үед эхэлж рендерлэх өрөөнүүд
 FIRST = ("dining", "reception", "open", "meeting", "manager", "living", "game", "bedroom", "kitchen", "other", "corridor", "wc")
 WORDS = ["дотор", "dotor", "dotood", "дотоод", "интерьер", "interior", "interier", "интериор", "өрөө", "uruu", "oroo", "uruunii", "өрөөний"]
@@ -229,7 +232,7 @@ def scene(plan, li=0, style="scandinavian", evening=False):
     fin = JI.FINISH.get(style, JI.FINISH["scandinavian"])
     sc = LT.SCENES[LT.EVENING if evening else 1]
     out = {"kind": "jarvis_interior", "style": style, "palette": PALETTE.get(style, PALETTE["scandinavian"]), "finish": list(fin),
-           "boards": {},
+           "boards": {}, "mood": dict(MOOD.get(plan.get("purpose"), MOOD[None])),
            "evening": bool(evening), "ceil": m(ceil), "hang": m(LT.hang_z(plan)), "h": m(H), "size": [plan["w"], plan["d"]], "purpose": "restaurant" if plan.get("purpose") in ("bar", "lounge") else plan.get("purpose"),
            "level": li, "groups": dict(zip(LT.GROUPS, sc[1:])), "rooms": [], "items": [], "things": []}
     out["palette"], out["boards"] = shop(plan, out["palette"])
@@ -331,7 +334,7 @@ def cameras(sc, room, n=1):
     x0, y0, x1, y1 = room["rect"]
     W, D = x1 - x0, y1 - y0
     boxes = _spots_in(sc, room)
-    fov = math.radians(80 if min(W, D) > 5 else 90 if min(W, D) > 2.6 else 98)
+    fov = math.radians(74 if min(W, D) > 5 else 84 if min(W, D) > 2.6 else 98)
     behind = lambda p: False
     if room.get("bar"):                              # барны ард, тэр шугамаас цааш биш, зочны талаас харна
         bar, bs = room["bar"], room["bar_side"]
@@ -420,7 +423,54 @@ def views(sc, kinds=(), everything=False, limit=4):
             out.append(dict(c, room=r["idx"], name=r["name"], view=k + 1, rank=k))
     if not everything:
         out = sorted(out, key=lambda v: v["rank"])[:limit]
+        shots = [q for r in pick if r["idx"] in {v["room"] for v in out} for q in [closeup(sc, r)] if q]
+        out += shots[:1 if len(out) < 3 else 2]
     return out
+
+
+def closeup(sc, room):
+    """Ойрын зураг: ширээ, буйдан, хүлээн авах хэсгийн дэлгэрэнгүй, ард тал нь бүдэг. Тохирох зүйлгүй бол None."""
+    x0, y0, x1, y1 = room["rect"]
+    boxes = _spots_in(sc, room)
+    aim = []                                         # (жин, хайрцаг, харах өндөр, тал)
+    for i in sc["items"]:
+        w = {"boss_set": 5, "sofa_set": 5, "couch": 3, "round_table": 3, "dining": 4}.get(i["name"])
+        if i["room"] == room["idx"] and w:
+            front = {"back": (0, -1), "front": (0, 1), "left": (1, 0), "right": (-1, 0)}[i["side"]]
+            aim.append((w, i["box"], {"sofa_set": 0.5, "couch": 0.5}.get(i["name"], 0.8), front if i["name"] in ("sofa_set", "couch") else None))
+    for t in sc["things"]:
+        w = {"meeting": 3, "desk": 2, "table4": 2, "table2": 2}.get(t[0])
+        if w and x0 <= (t[1] + t[3]) / 2 <= x1 and y0 <= (t[2] + t[4]) / 2 <= y1:
+            aim.append((w, t[1:5], 0.85, None))
+    best = None
+    rich = [_on(room, w["side"], w["L"] / 2) for w in room["walls"] if w["mat"] or w["art"]]
+    for w, b, z, front in aim:
+        cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+        half = max(b[2] - b[0], b[3] - b[1]) / 2
+        for k in range(32):
+            a = math.pi * 2 * k / 32
+            if front and math.cos(a) * front[0] + math.sin(a) * front[1] < 0.3:      # зөвхөн урд талаас нь
+                continue
+            for dist in (half + 0.9, half + 1.3, half + 1.8):
+                p = (cx + dist * math.cos(a), cy + dist * math.sin(a))
+                if not (x0 + 0.2 < p[0] < x1 - 0.2 and y0 + 0.2 < p[1] < y1 - 0.2):
+                    continue
+                if any(q[0] - 0.15 < p[0] < q[2] + 0.15 and q[1] - 0.15 < p[1] < q[3] + 0.15 for q in boxes):
+                    continue
+                if _hit(p, (cx, cy), [q[:4] for q in boxes if q[4] > 0.9 and not (q[0] < cx < q[2] and q[1] < cy < q[3])]):
+                    continue
+                yaw = a + math.pi
+                s = w - 0.25 * abs(dist - half - 1.1)
+                s += sum(1.2 for g in rich if abs((math.atan2(g[1] - p[1], g[0] - p[0]) - yaw + math.pi) % (2 * math.pi) - math.pi) < 0.5)
+                s += 0.6 * abs(math.sin(2 * a))      # эгц урдаас биш, өнцгөөс
+                if best is None or s > best[0]:
+                    best = (s, p, yaw, dist, z)
+    if not best:
+        return None
+    _, p, yaw, dist, z = best
+    eye = z + 0.42
+    return {"room": room["idx"], "name": room["name"], "view": 9, "rank": 9, "pos": [round(p[0], 3), round(p[1], 3), round(eye, 3)], "yaw": round(yaw, 4),
+            "pitch": round(-math.atan2(eye - z, dist), 4), "fov": round(math.radians(52), 4), "focus": round(dist, 3), "fstop": 1.4}
 
 
 # ---------- Ханын дэлгээс ----------
