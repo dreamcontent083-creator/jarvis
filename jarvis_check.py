@@ -89,7 +89,7 @@ def wishes(command, has, changes=(), edit=False):
         req = FN.parse(re.sub(r"\d+\s*[*xх×]\s*\d+", " ", c), lambda ws: has(c, ws))
         if not req:
             return
-        for k in ("decor", "light"):
+        for k in ("decor", "light", "deskled"):
             if req[k] is not None:
                 out[k] = req[k]
         out["finish"] = [f for f in out["finish"] if f.split(":")[0] not in req["remove"]] + [f for f in req["add"] if f not in out["finish"]]
@@ -183,7 +183,8 @@ def asked_rows(plan, res, want):
             drawn = any(t.get("mat") == mat and t["zone"] == room for t in EL.collect(plan, LT.furniture_fn(plan)))
         detail = "дэлгээс, материалын жагсаалтад орсон" if drawn and listed else "зурагт ороогүй" if not drawn else "зурсан ч материалын жагсаалтад алга"
         add(drawn and listed, f"Хүссэн өнгөлгөө: {m['short']}{where}", detail)
-    for k, name, layers in (("decor", "Хүссэн ханын чимэглэл", ("I-DECO",)), ("light", "Хүссэн онцлох гэрэлтүүлэг", (LT.ACC, LT.COVE))):
+    for k, name, layers in (("decor", "Хүссэн ханын чимэглэл", ("I-DECO",)), ("light", "Хүссэн онцлох гэрэлтүүлэг", (LT.ACC, LT.COVE)),
+                            ("deskled", "Хүссэн ширээний дээгүүр унжсан шугаман LED", (LT.LINE,))):
         if want.get(k):
             n = sum(1 for sh in res["sheets"] for o in sh.get("ops", ()) if o[1] in layers)
             add(n > 0, name, "зурагдсан" if n else "зурагт ороогүй")
