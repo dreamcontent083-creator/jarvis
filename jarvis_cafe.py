@@ -742,7 +742,7 @@ def furniture(B, rect, room, door_zones):
     if k in ("storage", "server"):
         got = _line_up(B, rect, STORE, ("back", "left", "right", "front"))
         B.missing = getattr(B, "missing", []) + [EQUIP[q][0] for q in STORE if not got]
-        I._put(B, rect, [(I._shelf, 1200, 450, True)])
+        (I._put_after if got else I._put)(B, rect, [(I._shelf, 1200, 450, True)])      # хөлдөөгчтэй давхцахгүй
         I._put_after(B, rect, [(I._shelf, 1200, 450, True)] * 3)
         return True
     if _is_vip(room["name"]):

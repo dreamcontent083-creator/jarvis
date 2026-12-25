@@ -400,7 +400,7 @@ def present(plan, path, style, mode="color", li=0, px=6):
     B, _ = PR.floor_ops(plan, li, 100, PR.opening_types(plan), grid=PR.shared_axes(plan), furniture_fn=R3.LT.furniture_fn(plan), tables=False)
     W, D = plan["w"] * 1000, plan["d"] * 1000
     k = min(2400 / W, 1500 / D)
-    pad, head = 60, 90
+    pad, head = int(1050 * k) + 20, 70                 # гадагш нээгддэг хаалга багтана
     size = (int(W * k) + 2 * pad, int(D * k) + 2 * pad + head)
     T = lambda x, y: (pad + x * k, head + pad + (D - y) * k)
     fill = Image.new("RGB", size, "white")
@@ -415,9 +415,23 @@ def present(plan, path, style, mode="color", li=0, px=6):
         b = [v * 1000 for v in r["rect"]]
         rect(b, _tint(P["wet" if r["wet"] else "floor"][1], 0.55) if color else (255, 255, 255))
     soft = ("sofa", "couch", "bed", "banquette", "booth", "chair", "stool")
+    seat, busy = _tint(P["seat"], 0.75), []
+    for t in sc["things"]:                             # сандал [төв x, y], ширээ [x0, y0, x1, y1] метрээр
+        b = [v * 1000 for v in (t[1] - 0.225, t[2] - 0.225, t[1] + 0.225, t[2] + 0.225) if t[0] in ("chair", "stool")] or [v * 1000 for v in t[1:5]]
+        busy.append(b)
+        rect(b, (seat if t[0] in ("chair", "stool") else _tint(P["wood"], 0.55)) if color else (244, 244, 244))
     for it in sc["items"]:
+        busy.append([v * 1000 for v in it["box"]])
+        if it["name"] == "sofa_set":                   # буйдан хананд, ширээ нь урд нь: зөвхөн буйданг будна
+            x0, y0, x1, y1 = [v * 1000 for v in it["box"]]
+            dep = 850
+            rect({"back": (x0, y1 - dep, x1, y1), "front": (x0, y0, x1, y0 + dep), "left": (x0, y0, x0 + dep, y1), "right": (x1 - dep, y0, x1, y1)}[it["side"]],
+                 _tint(P["fabric"], 0.75) if color else (232, 232, 232))
+            continue
+        if it["name"] in ("vestibule", "exec_desk"):
+            continue                                   # олон хэсэгтэй: дотор нь хоосон зай бий, шугамаар нь харуулна
         rect([v * 1000 for v in it["box"]], (_tint(P["fabric"], 0.75) if any(s in it["name"] for s in soft) else _tint(P["wood"], 0.7)) if color else (232, 232, 232))
-    keep = [o for o in B.ops if not (o[0] == "dim" or o[1].startswith(("A-GRID", "A-ANNO-DIMS", "A-ANNO-SYMB")) or o[0] == "text")]
+    keep = [o for o in B.ops if not (o[0] == "dim" or o[1].startswith(("A-GRID", "A-ANNO-DIMS", "A-ANNO-SYMB")) or o[0] == "text" or (o[0] == "circle" and o[1] == "A-ANNO-TEXT"))]
     line = _lines(PR, keep, size, T, k)
     im = ImageChops.multiply(fill, line)
     d = ImageDraw.Draw(im)
@@ -427,11 +441,12 @@ def present(plan, path, style, mode="color", li=0, px=6):
             (x0, y1), (x1, y0) = T(w[0] * 1000, w[1] * 1000), T(w[3] * 1000, w[4] * 1000)
             d.rectangle((x0, y0, x1, y1), fill=wall)
     for r in sc["rooms"]:
-        x, y = T(*[(r["rect"][i] + r["rect"][i + 2]) * 500 for i in (0, 1)])
         room_w = (r["rect"][2] - r["rect"][0]) * 1000 * k
         text, s = f"{r['name']}\n{r['area']:g} м²", 26
         while s > 13 and d.multiline_textbbox((0, 0), text, font=R3_font(PR, s), align="center")[2] > room_w - 10:
             s -= 1
+        w, h = [v / k + 60 for v in d.multiline_textbbox((0, 0), text, font=R3_font(PR, s), align="center")[2:]]
+        x, y = T(*_free([v * 1000 for v in r["rect"]], w, h, busy))
         box = d.multiline_textbbox((x, y), text, font=R3_font(PR, s), anchor="mm", align="center")
         d.rectangle((box[0] - 5, box[1] - 3, box[2] + 5, box[3] + 3), fill="white")
         d.multiline_text((x, y), text, font=R3_font(PR, s), anchor="mm", align="center", fill=(25, 25, 25))
@@ -439,6 +454,18 @@ def present(plan, path, style, mode="color", li=0, px=6):
     d.text((pad, 34), f"{title}. {AR.STYLES[style][0]}" if color else title, font=R3_font(PR, 34), fill=(25, 25, 25))
     im.save(path)
     return path
+
+
+def _free(rect, w, h, busy):
+    """Өрөөний нэрийг тавилга дарахгүй, төвд хамгийн ойр газар тавина."""
+    cx, cy = (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2
+    spots = [(cx + (rect[2] - rect[0] - w) * i / 20, cy + (rect[3] - rect[1] - h) * j / 20) for i in range(-10, 11) for j in range(-10, 11)]
+
+    def cost(p):
+        a = (p[0] - w / 2, p[1] - h / 2, p[0] + w / 2, p[1] + h / 2)
+        over = sum(max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1])) for b in busy)
+        return over, (p[0] - cx) ** 2 + (p[1] - cy) ** 2
+    return min(spots, key=cost)
 
 
 def R3_font(PR, s):
