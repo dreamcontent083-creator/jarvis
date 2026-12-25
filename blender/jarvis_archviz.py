@@ -12,7 +12,8 @@ import sys
 import bpy
 
 BASE = 0.3      # суурийн өндөр
-SILL, WIN_H = 0.9, 1.4
+SILL, WIN_H = 0.9, 1.5
+OVER = 0.5      # дээврийн цухуйлт
 DOOR_H = 2.1
 
 PRESETS = {
@@ -125,6 +126,87 @@ def cylinder(name, loc, r, h, material, verts=10):
 
 
 # ---------------------------------------------------------------- барилга
+def texture(m, kind, color):
+    """Ханын өнгөлгөөний зураас: тоосго, чулуу, хавтан. Ханын дагуух (x+y) ба өндрийн (z) координатаар, бодит хэмжээгээр."""
+    size = {"brick": (0.25, 0.075, 0.010, 0.5), "stone": (0.6, 0.3, 0.008, 0.5), "panel": (2.4, 0.6, 0.012, 0.5)}.get(kind)
+    if not size:
+        return
+    nt = m.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    pos, sep = nt.nodes.new("ShaderNodeNewGeometry"), nt.nodes.new("ShaderNodeSeparateXYZ")
+    add, com = nt.nodes.new("ShaderNodeMath"), nt.nodes.new("ShaderNodeCombineXYZ")
+    nt.links.new(pos.outputs["Position"], sep.inputs[0])
+    nt.links.new(sep.outputs["X"], add.inputs[0]), nt.links.new(sep.outputs["Y"], add.inputs[1])
+    nt.links.new(add.outputs[0], com.inputs["X"]), nt.links.new(sep.outputs["Z"], com.inputs["Y"])
+    b = nt.nodes.new("ShaderNodeTexBrick")
+    b.offset = size[3]
+    b.inputs["Scale"].default_value = 1.0
+    b.inputs["Brick Width"].default_value, b.inputs["Row Height"].default_value = size[0], size[1]
+    b.inputs["Mortar Size"].default_value = size[2]
+    k = 0.82 if kind == "brick" else 0.94
+    b.inputs["Color1"].default_value = (*color, 1)
+    b.inputs["Color2"].default_value = (*[c * k for c in color], 1)
+    b.inputs["Mortar"].default_value = (*([c * 0.35 for c in color] if kind == "panel" else [0.45, 0.43, 0.40]), 1)
+    nt.links.new(com.outputs[0], b.inputs["Vector"])
+    nt.links.new(b.outputs["Color"], bsdf.inputs["Base Color"])
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value, bump.invert = 0.5, 0.01, True
+    nt.links.new(b.outputs["Fac"], bump.inputs["Height"]), nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+
+
+def face_box(name, plan, side, a, b, z0, z1, out0, out1, material):
+    """Ханын гадна нүүрнээс out0..out1 зайд гадагш байрлах хайрцаг. a, b: планы дагуух координат (урд/ар: x, зүүн/баруун: y)."""
+    w, d = plan["w"], plan["d"]
+    if side == "front":
+        return box(name, a, -out1, z0, b - a, out1 - out0, z1 - z0, material)
+    if side == "back":
+        return box(name, a, d + out0, z0, b - a, out1 - out0, z1 - z0, material)
+    if side == "left":
+        return box(name, -out1, a, z0, out1 - out0, b - a, z1 - z0, material)
+    return box(name, w + out0, a, z0, out1 - out0, b - a, z1 - z0, material)
+
+
+def holes_of(plan, side):
+    """Тухайн талын нүхнүүд: [(a, b, z0, z1)] (z нь 1-р давхрын шалнаас)."""
+    out = []
+    for i, lv in enumerate(plan["levels"]):
+        for o in lv["openings"]:
+            if o["side"] == side:
+                z = i * plan["storey"] + (SILL if o["type"] == "window" else 0.0)
+                h = WIN_H if o["type"] == "window" else o.get("height") or 2.2 if o["type"] == "garage" else plan.get("door_h") or DOOR_H
+                out.append((o["pos"], o["pos"] + o["width"], z, z + h))
+    return out
+
+
+def cladding(plan, M, ext):
+    """Фасадын зурагтай ижил онцлох бүс, тууз, цонхны хүрээлэл (jarvis_facade.scene3d)."""
+    for side, role, a, z0, b, z1 in ext["zones"]:
+        holes = [h for h in holes_of(plan, side) if h[0] < b and h[1] > a and h[2] < z1 and h[3] > z0]
+        out = 0.05 if role == "accent" else 0.07
+        if role == "accent" and ext["mats"][role]["tex"] == "batten":
+            n = max(1, round((b - a) / 0.145))
+            cols = [(a + (b - a) * k / n + 0.006, a + (b - a) * (k + 1) / n - 0.006) for k in range(n)]
+        else:
+            xs = sorted({a, b} | {min(max(v, a), b) for h in holes for v in h[:2]})
+            cols = list(zip(xs, xs[1:]))
+        for p, q in cols:
+            cur = z0
+            for h in sorted((h for h in holes if h[0] < q - 0.002 and h[1] > p + 0.002), key=lambda h: h[2]):
+                if h[2] > cur:
+                    face_box("Өнгөлгөө", plan, side, p, q, BASE + cur, BASE + h[2], 0.0, out, M[role])
+                cur = max(cur, h[3])
+            if z1 > cur:
+                face_box("Өнгөлгөө", plan, side, p, q, BASE + cur, BASE + z1, 0.0, out, M[role])
+
+
+def seam(p, q, material, r=0.018, up=0.05):
+    """Дээврийн нугалаас: p-ээс q хүртэл нарийн хавирга."""
+    along_x = abs(p[1] - q[1]) > abs(p[0] - q[0])       # хавирга y дагуу бол өргөн нь x-ээр
+    dx, dy = (r, 0) if along_x else (0, r)
+    v = [(c[0] + s * dx, c[1] + s * dy, c[2] + z) for c in (p, q) for s, z in ((-1, 0), (1, 0), (1, up), (-1, up))]
+    mesh("Нугалаас", v, [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], material)
+
+
 def wall_with_openings(name, side, w, d, t, z, h, openings, M, door_h=DOOR_H):
     """Гадна хана: нүхний хоорондох хэсэг + цонхны доод/дээд хэсэг. Нүхэнд шил, хүрээ, хаалга."""
     length = w if side in ("front", "back") else d
@@ -145,11 +227,11 @@ def wall_with_openings(name, side, w, d, t, z, h, openings, M, door_h=DOOR_H):
         if side == "front":
             box(name, a, inset, z0, b - a, depth, hh, material)
         elif side == "back":
-            box(name, w - b, d - t + inset, z0, b - a, depth, hh, material)
+            box(name, a, d - inset - depth, z0, b - a, depth, hh, material)
         elif side == "left":
-            box(name, inset, d - b, z0, depth, b - a, hh, material)
+            box(name, inset, a, z0, depth, b - a, hh, material)
         else:
-            box(name, w - t + inset, a, z0, depth, b - a, hh, material)
+            box(name, w - inset - depth, a, z0, depth, b - a, hh, material)
 
     cur = 0.0
     for a, b, o in cuts:
@@ -160,40 +242,66 @@ def wall_with_openings(name, side, w, d, t, z, h, openings, M, door_h=DOOR_H):
             piece(a, b, z, door_h, M["door"], depth=0.06, inset=t * 0.45)
             piece(a - 0.06, a, z, door_h + 0.06, M["frame"], depth=t * 0.6, inset=t * 0.2)
             piece(b, b + 0.06, z, door_h + 0.06, M["frame"], depth=t * 0.6, inset=t * 0.2)
+            piece(b - 0.17, b - 0.14, z + 0.85, 0.4, M["frame"], depth=0.04, inset=t * 0.45 - 0.05)
+        elif o["type"] == "garage":
+            gh = o.get("height") or 2.2
+            piece(a, b, z + gh, h - gh, M["wall"])
+            rows = max(4, round(gh / 0.5))
+            for k in range(rows):        # секц хаалга
+                piece(a, b, z + gh * k / rows, gh / rows - 0.012, M["door"], depth=0.05, inset=t * 0.4)
+            piece(a, b, z, gh, M["frame"], depth=0.03, inset=t * 0.4 + 0.05)
         else:
             bot, top = z + SILL, z + SILL + WIN_H
             piece(a, b, z, SILL, M["wall"])
             piece(a, b, top, z + h - top, M["wall"])
             piece(a, b, bot + 0.05, WIN_H - 0.1, M["glass"], depth=0.02, inset=t * 0.5)
-            for fa, fb, fz, fh in ((a, b, bot, 0.05), (a, b, top - 0.05, 0.05), (a, a + 0.05, bot, WIN_H),
-                                   (b - 0.05, b, bot, WIN_H), ((a + b) / 2 - 0.025, (a + b) / 2 + 0.025, bot, WIN_H)):
+            n = 1 if b - a < 1.1 else 2 if b - a < 2.1 else 3 if b - a < 3.2 else 4
+            posts = [(a + (b - a) * k / n - 0.025, a + (b - a) * k / n + 0.025, bot, WIN_H) for k in range(1, n)]
+            for fa, fb, fz, fh in [(a, b, bot, 0.05), (a, b, top - 0.05, 0.05), (a, a + 0.05, bot, WIN_H), (b - 0.05, b, bot, WIN_H)] + posts:
                 piece(fa, fb, fz, fh, M["frame"], depth=0.07, inset=t * 0.5 - 0.025)
-            piece(a - 0.04, b + 0.04, bot - 0.04, 0.04, M["sill"], depth=t + 0.06, inset=-0.06 if side in ("front", "left") else 0.0)
+            piece(a - 0.04, b + 0.04, bot - 0.04, 0.04, M["sill"], depth=t + 0.09, inset=-0.09)
         cur = b
     piece(cur, length, z, h, M["wall"])
 
 
 def roof(plan, M, top):
     w, d, kind = plan["w"], plan["d"], plan["roof"]
-    o = 0.5  # хэрээс
+    o = OVER
     th = 0.18
     if kind == "flat":
         box("Дээвэр", -0.1, -0.1, top, w + 0.2, d + 0.2, 0.25, M["slab"])
         for (x, y, ww, dd) in ((-0.1, -0.1, w + 0.2, 0.15), (-0.1, d - 0.05, w + 0.2, 0.15),
                                (-0.1, -0.1, 0.15, d + 0.2), (w - 0.05, -0.1, 0.15, d + 0.2)):
-            box("Парапет", x, y, top + 0.25, ww, dd, 0.5, M["wall"])
+            box("Парапет", x, y, top, ww, dd, 0.7, M["wall"])
+            box("Малгай", x - 0.03, y - 0.03, top + 0.7, ww + 0.06, dd + 0.06, 0.05, M["roof"])
         return
     rise = min(min(w, d) * 0.35, 4.0)
     if kind == "hip":
-        r = min(d * 0.3, 3.5)
+        r = min(min(w, d) * 0.3, 3.5)
         x0, y0, x1, y1 = -o, -o, w + o, d + o
-        ridge = [(x0 + (y1 - y0) / 2, (y0 + y1) / 2, top + r), (x1 - (y1 - y0) / 2, (y0 + y1) / 2, top + r)]
-        if ridge[0][0] > ridge[1][0]:
-            ridge = [((x0 + x1) / 2, (y0 + y1) / 2, top + r)] * 2
-        v = [(x0, y0, top), (x1, y0, top), (x1, y1, top), (x0, y1, top), ridge[0], ridge[1]]
-        faces = [(0, 1, 5, 4), (1, 2, 5), (2, 3, 4, 5), (3, 0, 4)]
+        run = min(x1 - x0, y1 - y0) / 2
+        v = [(x0, y0, top), (x1, y0, top), (x1, y1, top), (x0, y1, top)]
+        if w >= d:
+            v += [(x0 + run, d / 2, top + r), (x1 - run + 0.001, d / 2, top + r)]
+            faces = [(0, 1, 5, 4), (1, 2, 5), (2, 3, 4, 5), (3, 0, 4)]
+        else:
+            v += [(w / 2, y0 + run, top + r), (w / 2, y1 - run + 0.001, top + r)]
+            faces = [(0, 1, 4), (1, 2, 5, 4), (2, 3, 5), (3, 0, 4, 5)]
+        box("Цухуйлт", x0, y0, top - 0.02, x1 - x0, y1 - y0, 0.02, M["band"])
         ob = mesh("Дээвэр", v, faces, M["roof"])
-        ob.modifiers.new("th", "SOLIDIFY").thickness = th
+        m = ob.modifiers.new("th", "SOLIDIFY")
+        m.thickness, m.offset = th, 1.0
+        if "seam" in M:
+            for k in range(1, int((x1 - x0) / 0.55)):
+                x = x0 + k * 0.55
+                f = min(1.0, min(x - x0, x1 - x) / run)
+                for ya, s in ((y0, 1), (y1, -1)):
+                    seam((x, ya, top + th), (x, ya + s * run * f, top + th + r * f), M["seam"])
+            for k in range(1, int((y1 - y0) / 0.55)):
+                y = y0 + k * 0.55
+                f = min(1.0, min(y - y0, y1 - y) / run)
+                for xa, s in ((x0, 1), (x1, -1)):
+                    seam((xa, y, top + th), (xa + s * run * f, y, top + th + r * f), M["seam"])
         return
     along_x = w >= d
     if along_x:
@@ -207,10 +315,20 @@ def roof(plan, M, top):
         faces = [(0, 3, 2, 1), (3, 4, 5, 2)]
         gables = [[(0, 0, top), (w / 2, 0, top + rise), (w, 0, top)], [(0, d, top), (w, d, top), (w / 2, d, top + rise)]]
     ob = mesh("Дээвэр", v, faces, M["roof"])
-    ob.modifiers.new("th", "SOLIDIFY").thickness = th
+    m = ob.modifiers.new("th", "SOLIDIFY")
+    m.thickness, m.offset = th, 1.0
+    if "seam" in M:
+        half, low, up = (d if along_x else w) / 2, top - o * rise / ((d if along_x else w) / 2), th * 1.2
+        L = w if along_x else d
+        for k in range(1, int((L + 2 * o) / 0.55) + 1):
+            c = -o + k * 0.55
+            for e in (-o, 2 * half + o):
+                p, q = ((c, e, low + up), (c, half, top + rise + up)) if along_x else ((e, c, low + up), (half, c, top + rise + up))
+                seam(p, q, M["seam"])
     for i, g in enumerate(gables):
-        gm = mesh(f"Фронтон {i}", g, [(0, 1, 2)], M["wall"])
-        gm.modifiers.new("th", "SOLIDIFY").thickness = 0.25
+        gm = mesh(f"Фронтон {i}", g, [(0, 1, 2)], M["gable"])
+        gs = gm.modifiers.new("th", "SOLIDIFY")
+        gs.thickness, gs.offset = 0.25, 1.0       # дотогш: хананы гадна нүүртэй тэгш
 
 
 def building(plan, M, P):
@@ -222,7 +340,7 @@ def building(plan, M, P):
             wall_with_openings(f"Хана {i + 1} {side}", side, w, d, t, z, sh, lv["openings"], M, plan.get("door_h") or DOOR_H)
         box(f"Шал {i + 1}", t, t, z, w - 2 * t, d - 2 * t, 0.05, M["floor"])
         box(f"Тааз {i + 1}", t, t, z + sh - 0.22, w - 2 * t, d - 2 * t, 0.2, M["ceiling"])
-        if i < plan["floors"] - 1:
+        if i < plan["floors"] - 1 and not plan.get("ext"):
             box(f"Давхрын зааг {i + 1}", -0.03, -0.03, z + sh - 0.2, w + 0.06, d + 0.06, 0.2, M["band"])
         for r in lv["rooms"]:  # дотор хана (цонхоор харагдах гүн)
             for x, y, ww, dd in ((r["x"], r["y"] + r["d"] - 0.06, r["w"], 0.12), (r["x"] + r["w"] - 0.06, r["y"], 0.12, r["d"])):
@@ -239,34 +357,60 @@ def building(plan, M, P):
                 L.data.shape = "SQUARE"
     top = BASE + plan["floors"] * sh
     roof(plan, M, top)
-    front_door = next((o for o in plan["levels"][0]["openings"] if o["type"] == "door" and o["side"] == "front"), None)
-    if front_door:  # үүдний шат, тавцан
-        cx = front_door["pos"] + front_door["width"] / 2
-        box("Үүдний тавцан", cx - 1.2, -1.4, 0, 2.4, 1.4, BASE, M["plinth"])
-        box("Үүдний саравч", cx - 1.3, -1.5, BASE + (plan.get("door_h") or DOOR_H) + 0.25, 2.6, 1.6, 0.12, M["band"])
+    dh = plan.get("door_h") or DOOR_H
+    for op in plan["levels"][0]["openings"]:       # орох хаалга бүрт тавцан, гишгүүр, саравч; гаражид налуу зам
+        c, side = op["pos"] + op["width"] / 2, op["side"]
+        if op["type"] == "door":
+            face_box("Тавцан", plan, side, c - 1.2, c + 1.2, 0, BASE, 0, 1.1, M["plinth"])
+            face_box("Гишгүүр", plan, side, c - 1.2, c + 1.2, 0, BASE / 2, 1.1, 1.4, M["plinth"])
+            face_box("Саравч", plan, side, c - 1.3, c + 1.3, BASE + dh + 0.25, BASE + dh + 0.37, 0, 1.5, M["frame"])
+        elif op["type"] == "garage":
+            a, b, n = op["pos"] - 0.15, op["pos"] + op["width"] + 0.15, 20
+            for k in range(n):
+                face_box("Налуу зам", plan, side, a, b, 0, BASE * (1 - k / n), 3.0 * k / n, 3.0 * (k + 1) / n, M["path"])
+    ext = plan.get("ext")
+    if ext:
+        cladding(plan, M, ext)
+    if plan["roof"] != "flat":           # ус зайлуулах ховил, босоо хоолой
+        along_x = w >= d
+        z = top - (OVER * min(min(w, d) * 0.35, 4.0) / (min(w, d) / 2) if plan["roof"] == "gable" else 0)
+        sides = ("front", "back") if along_x and plan["roof"] == "gable" else ("left", "right") if plan["roof"] == "gable" else ("front", "back", "left", "right")
+        for side in sides:
+            L = w if side in ("front", "back") else d
+            face_box("Ховил", plan, side, -OVER, L + OVER, z - 0.06, z + 0.08, OVER, OVER + 0.12, M["frame"])
+            if plan["roof"] == "gable" or side in ("front", "back"):
+                for a in (0.12, L - 0.22):
+                    face_box("Босоо хоолой", plan, side, a, a + 0.1, 0.15, z, 0.03, 0.13, M["frame"])
+                    face_box("Хоолойн тохой", plan, side, a, a + 0.1, z - 0.12, z - 0.02, 0.03, OVER + 0.06, M["frame"])
     return top
 
 
 # ---------------------------------------------------------------- орчин
-def landscape(plan, M, P, rng_seed=7):
+def landscape(plan, M, P, rng_seed=7, view="corner"):
     import random
     rnd = random.Random(rng_seed)
     w, d = plan["w"], plan["d"]
     box("Газар", -60, -60, -0.05, 120 + w, 120 + d, 0.05, M["ground"])
-    front_door = next((o for o in plan["levels"][0]["openings"] if o["type"] == "door"), None)
+    front_door = next((o for o in plan["levels"][0]["openings"] if o["type"] == "door" and o["side"] == "front"), None)
+    garage = next((o for o in plan["levels"][0]["openings"] if o["type"] == "garage"), None)
     cx = front_door["pos"] + front_door["width"] / 2 if front_door else w / 2
     box("Явган зам", cx - 0.7, -9, 0.0, 1.4, 7.6, 0.03, M["path"])
-    box("Машины зам", w + 1.0, -14, 0.0, 3.2, 13 + d * 0.5, 0.03, M["path"])
+    if garage and garage["side"] == "front":
+        box("Машины зам", garage["pos"] - 0.15, -14, 0.0, garage["width"] + 0.3, 11.1, 0.03, M["path"])
+    else:
+        box("Машины зам", w + 1.0, -14, 0.0, 3.2, 13 + d * 0.5, 0.03, M["path"])
     box("Зам", -60, -16, 0.0, 120 + w, 5, 0.02, M["asphalt"])
     # бут сөөг ханын дагуу
     for i in range(int(w / 1.3)):
         x = 0.5 + i * 1.3 + rnd.uniform(-0.2, 0.2)
-        if abs(x - cx) < 1.6:
+        if abs(x - cx) < 1.6 or (garage and garage["side"] == "front" and garage["pos"] - 0.8 < x < garage["pos"] + garage["width"] + 0.8):
             continue
         sphere("Бут", (x, -0.9 + rnd.uniform(-0.15, 0.15), 0.35), 0.45 + rnd.uniform(0, 0.2),
                M["snowtree"] if P["snow"] else M["bush"], 3, 0.8, displace=0.18)
     # мод
     spots = [(-5.5, 3.0), (-4.0, d + 3.5), (w + 6.5, d * 0.7), (w + 7.0, -4.5), (-8.0, -6.0), (w / 2 + 3.0, d + 7.5)]
+    if view == "back":           # ар талаас харахад байшинг халхлах мод, хашааг тавихгүй
+        spots = [(-5.5, 3.0), (w + 6.5, d * 0.3), (w + 7.0, -4.5), (-8.0, -6.0)]
     for k, (x, y) in enumerate(spots):
         h = rnd.uniform(4.0, 6.5)
         cylinder("Модны их бие", (x, y, 0), 0.16, h * 0.55, M["bark"])
@@ -284,6 +428,8 @@ def landscape(plan, M, P, rng_seed=7):
                 off = (rnd.uniform(-0.8, 0.8), rnd.uniform(-0.8, 0.8), rnd.uniform(-0.4, 0.8))
                 sphere("Навч", (x + off[0], y + off[1], h * 0.72 + off[2]), h * rnd.uniform(0.2, 0.27), M["leaves"], 3,
                        0.85, displace=0.5)
+    if view == "back":
+        return
     # хашаа (ар тал)
     for i in range(int((w + 16) / 2.5)):
         box("Хашааны багана", -8 + i * 2.5, d + 10, 0, 0.12, 0.12, 1.4, M["band"])
@@ -344,6 +490,8 @@ def camera(plan, view="corner", aspect=16 / 9):
     dist = (span * 0.72) / math.tan(hfov / 2) + d * 0.5
     px = cx + math.sin(yaw) * dist
     py = cy - math.cos(yaw) * dist
+    if view == "back":        # ар талаас, эсрэг булангаас
+        px, py, yaw = 2 * cx - px, 2 * cy - py, yaw + math.pi
     ob.location = (px, py, eye)
     ob.rotation_euler = (math.radians(90), 0, yaw)
     # босоо shift: барилгын дунд өндрийг кадрын төв рүү
@@ -353,7 +501,7 @@ def camera(plan, view="corner", aspect=16 / 9):
     return ob
 
 
-def materials(P):
+def materials(P, ext=None):
     snow = P["snow"]
     M = {
         "wall": mat("Шавардлага", (0.78, 0.75, 0.70), 0.85, bump=0.05, noise_var=0.08),
@@ -379,6 +527,20 @@ def materials(P):
         "snowtree": mat("Цастай мод", (0.9, 0.92, 0.95), 0.7, bump=0.2),
         "spruce": mat("Гацуур", (0.04, 0.14, 0.07), 0.8, noise_var=0.4, bump=0.3),
     }
+    M["gable"] = M["wall"]
+    if ext:        # фасадын зурагт сонгосон өнгө, материал
+        look = {"wall": ("wall", 0.85, 0.0), "accent": ("accent", 0.55, 0.0), "plinth": ("plinth", 0.8, 0.0), "roof": ("roof", 0.45, 0.35),
+                "frame": ("frame", 0.35, 0.5), "door": ("door", 0.45, 0.0), "trim": ("trim", 0.8, 0.0)}
+        for role, (key, rough, metal) in look.items():
+            if role == "roof" and snow:
+                continue
+            c, tex = tuple(ext["mats"][role]["rgb"]), ext["mats"][role]["tex"]
+            M[key] = mat("Фасад " + role, c, rough, metal=metal if tex == "seam" else 0.0, noise_var=0.35 if tex == "batten" else 0.06, bump=0.05)
+            texture(M[key], tex, c)
+        if ext["mats"]["roof"]["tex"] == "seam" and not snow:
+            M["seam"] = M["roof"]
+        M["band"] = M["frame"]
+        M["gable"] = M["accent"] if ext.get("gable") else M["wall"]
     return M
 
 
@@ -428,9 +590,13 @@ def setup_render(quality, P, res=None):
 def build(plan, preset="day", view="corner"):
     clear()
     P = PRESETS.get(preset, PRESETS["day"])
-    M = materials(P)
+    ext = plan.get("ext")
+    if ext:
+        global SILL, WIN_H
+        SILL, WIN_H = ext["win"]
+    M = materials(P, ext)
     building(plan, M, P)
-    landscape(plan, M, P)
+    landscape(plan, M, P, view=view)
     world(P)
     camera(plan, view)
     return P
@@ -567,7 +733,7 @@ def main(argv):
     if "eye" in plan and "faces" in plan:  # SketchUp-аас гаргасан загвар
         P = build_model(plan_path, preset, view)
     else:
-        P = build(plan, preset, "front" if view == "front" else "corner")
+        P = build(plan, preset, view if view in ("front", "back") else "corner")
     device = setup_render(quality, P)
     bpy.context.scene.render.filepath = out
     print(f"JARVIS_ARCHVIZ device={device} preset={preset} quality={quality}", flush=True)

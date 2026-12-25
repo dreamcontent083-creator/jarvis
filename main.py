@@ -43,6 +43,7 @@ import jarvis_catalog
 import jarvis_cost
 import jarvis_furnish
 import jarvis_finish
+import jarvis_facade
 import jarvis_house
 import jarvis_planner
 import jarvis_light
@@ -68,7 +69,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "20.5"
+APP_VERSION = "20.6"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -1969,6 +1970,15 @@ class JarvisApp:
                 self.reply(f"Өмнөх засвар дуусаагүй байна ({job['stage']}). Дуусмагц дахин бичээрэй.")
                 return
             threading.Thread(target=self.material_command, args=(command, want), daemon=True).start()
+            return
+        # Байшингийн гадна тал: "fasad zur", "fasadiig toosgon bolgo", "deeveriig ulaan bolgo", "fasadiin tsonhiig tegshle"
+        want = None if self._is_capability_question(c) or self.mode != "chat" or self._has(c, self.SKETCHUP_WORDS + self.ENSCAPE_WORDS) \
+            else jarvis_facade.request(c, self._has)
+        if want:
+            if job:
+                self.reply(f"Өмнөх засвар дуусаагүй байна ({job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.acad_facade, args=(command, want), daemon=True).start()
             return
         # Норм шалгах: "БНбД 31-01-01 нээ" → албан эх сурвалжийг хайна (JARVIS заалтыг өөрөө зохиохгүй)
         m_norm = re.search(r"(?i)(бнбд|bnbd|бд|bd|mns|мнс)\s*([\d][\d\-\.]*\d)", command)
@@ -4151,7 +4161,8 @@ class JarvisApp:
         has = lambda kws: self._has(c, kws)
         preset = "evening" if has(["орой", "oroi", "evening", "үдэш", "udesh", "шөнө", "shono", "night"]) else \
             "winter" if has(["өвөл", "uvul", "ovol", "winter", "цас", "tsas", "snow"]) else "day"
-        view = "front" if has(["урдаас", "urdaas", "front", "нүүр тал", "nuur tal"]) else "corner"
+        view = "front" if has(["урдаас", "urdaas", "front", "нүүр тал", "nuur tal"]) else \
+            "back" if not model_dir and has(["ардаас", "ardaas", "ар тал", "ar tal", "back"]) else "corner"
         if model_dir and view == "corner" and not has(["булан", "bulan", "corner"]):
             view = "sketchup"  # SketchUp-д харж буй өнцгөөрөө
         if not model_dir and quality is None and self._room_render(command, c, has, preset == "evening"):
@@ -4170,10 +4181,9 @@ class JarvisApp:
         if model_dir:
             plan_path = Path(model_dir) / "view.json"
             src = "SketchUp-ийн загвар"
-        elif plans and not new_words:
-            plan_path = plans[-1]
-            plan = json.loads(plan_path.read_text(encoding="utf-8"))
-            src = f"сүүлд гаргасан план ({plan_path.stem})"
+        elif not new_words and (last := self._render_plan()):       # нээлттэй эсвэл сүүлд зурсан план
+            plan = last["plan"]
+            src = "сүүлийн план"
         else:
             self.reply("Байшингийн планыг гаргаж байна...")
             plan = self._ai_plan(command) if self._ai_attempts(False) else None
@@ -4184,6 +4194,15 @@ class JarvisApp:
             plan_path = pdir / f"house_{datetime.now():%Y%m%d_%H%M%S}.json"
             plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
             src = "шинэ план"
+        if not model_dir:           # фасадын зурагтай ижил өнгө, материал, онцлох бүс
+            plan = jarvis_plan.normalize(plan)
+            try:
+                plan["ext"] = jarvis_facade.scene3d(plan)
+            except Exception as e:
+                log(f"facade render: {e!r}")
+            pdir.mkdir(exist_ok=True)
+            plan_path = pdir / "render_ext.json"
+            plan_path.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
         out_dir = Path.home() / "Pictures" / "JARVIS" / "render"
         out_dir.mkdir(parents=True, exist_ok=True)
         out = out_dir / f"render_{preset}_{quality}_{datetime.now():%Y%m%d_%H%M%S}.png"
@@ -4822,7 +4841,7 @@ class JarvisApp:
                 continue
             if not steel:  # хүсээгүй метал рам, сэндвич ханыг AI дур мэдэн нэмэхээс сэргийлнэ
                 plan["structure"] = "masonry"
-            for k in ("accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
+            for k in ("accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
                 if current is not None and current.get(k) is not None:
                     plan[k] = current[k]
             tall = jarvis_plan.door_height(change if current is not None else command)
@@ -5181,6 +5200,8 @@ class JarvisApp:
                 jarvis_acad.remove_layouts(doc, edit.get("layouts", []))
             n = jarvis_acad.draw(doc, res["model"], layers=jarvis_acadpro.LAYERS, track=True,
                                  replace=edit["handles"] if edit else ())
+            if res.get("rgb"):
+                jarvis_acad.true_colors(doc, res["rgb"])
             handles = list(jarvis_acad.CREATED)
             replaced = jarvis_acad.REPLACED[0]
             issues = list(jarvis_acad.ISSUES)
@@ -5468,7 +5489,7 @@ class JarvisApp:
         """Хоёр план зурагт ижил гарах эсэх (AI хүсэлтийг ойлгоогүй буцаавал "засварлалаа" гэж хэлэхгүйн тулд)."""
         def key(p):
             p = jarvis_plan.repair(jarvis_plan.normalize(p))[0]
-            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h")},
+            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade")},
                                [[sorted(json.dumps(x, sort_keys=True, ensure_ascii=False) for x in lv[k]) for k in ("rooms", "openings")]
                                 for lv in p["levels"]]], sort_keys=True, ensure_ascii=False)
         try:
@@ -5490,6 +5511,11 @@ class JarvisApp:
             if jarvis_trend.named_style(command) is None:
                 key = self.my_styles.default(plan) or key
             plan["style"] = key
+        if "facade" not in plan and plan.get("purpose", "house") == "house":       # гадна тал: нэрлэсэн өнгө, материал, эсвэл дотор хэв маягт нь тохируулна
+            named = {k: v for k, v in jarvis_facade.parse(c, self._has).items() if k != "shape"} if self._has(
+                c, jarvis_facade.WORDS + jarvis_facade.ROLE_WORDS[0][1]) else {}
+            match = {"mongolian": "mongolian", "modern_classic": "classic", "soft_loft": "brick"}.get(plan.get("style"), jarvis_facade.DEFAULT)
+            plan["facade"] = jarvis_facade.clean(dict({"style": match}, **named))
         if plan.get("purpose") == "office" or jarvis_cafe.is_food(plan) or req or self._has(c, jarvis_elev.WORDS) or jarvis_house.is_full(plan, command):
             jarvis_finish.defaults(plan, jarvis_arch.style_of(plan, command), req)      # айлд: "зөвхөн план" гээгүй бол
         want = jarvis_lamps.named(c, lambda ws: self._has(c, ws)) if plan.get("light") else None      # "ротан гэрэлтэй"
@@ -6074,6 +6100,65 @@ class JarvisApp:
         self.reply(text + f"\nЗуруулах бол: \"autocad deer 12x10 baishin zur, {example}\". Бэлэн зурагт: \"{example} zagvartai bolgo\".", raw=True,
                    speak="Санаануудаа бичлээ.")
 
+    def acad_facade(self, command, want):
+        """Зурсан байшингийн гадна тал: фасад нэмэх, өнгө, материал, дээврийн хэлбэрийг солих, цонхыг босоо тэнхлэгт нь тэгшлэх."""
+        if self.persona == "kiti":
+            self.reply("Үүнийг томчууд хийдэг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно.")
+            return
+        F = jarvis_facade
+        self.last_app = "autocad"
+        found = self._plan_from_open_drawing()
+        if found and (not self._last_plan or os.path.normcase(found["dwg"]) != os.path.normcase(str(self._last_plan.get("dwg")))):
+            self._last_plan = found
+        last = self._last_plan
+        if not last or not last.get("plan"):
+            self.reply("Фасад гаргах JARVIS-ийн байшингийн зураг алга. Эхлээд \"autocad deer 2 davhar 12x10 baishin zur, orchin ueiin fasadtai\" гэх мэтээр "
+                       "зуруулаарай, эсвэл өмнө зурсан DWG-ээ AutoCAD-д нээгээд дахин бичээрэй.")
+            return
+        if last["plan"].get("purpose", "house") != "house":
+            self.reply("Фасадын зургийг одоогоор айлын байшинд гаргадаг. Энэ зураг айлын байшин биш тул өөрчлөөгүй.")
+            return
+        if want["do"] == "help":
+            self.reply("Гадна талын аль хэсгийг ямар болгохыг ойлгосонгүй, зураг өөрчлөгдөөгүй. " + F.HELP, raw=True)
+            return
+        old = jarvis_plan.normalize(last["plan"])
+        drawn = any("Фасад" in n for n in last.get("layouts") or [])
+        notes, plan = [], old
+        if want["do"] == "align":
+            plan, notes = F.compose(old)
+            if not notes:
+                self.reply("Цонхнууд аль хэдийн тэгшхэн, эсвэл өрөөний хана саад болж цааш шилжүүлэх боломжгүй байна. Зураг өөрчлөгдөөгүй.")
+                return
+        elif want["do"] == "edit":
+            plan = jarvis_plan.normalize(F.apply(old, want["set"]))
+        if drawn and self._same_plan(plan, old):
+            self.reply(("Фасад, дээврийн план энэ зурагт аль хэдийн байна. " if want["do"] == "draw" else "Гадна тал аль хэдийн ийм байна, зураг өөрчлөгдөөгүй. ") + F.HELP, raw=True)
+            return
+        self._acad_job = {"stage": "фасадыг зурж байна", "start": time.time()}
+        self.reply("Байшингийн фасад, гадна өнгөлгөөг зурагт оруулж байна...")
+        self.ui(lambda: self.set_hud("thinking"))
+        ok = False
+        try:
+            self._last_plan = dict(last, plan=plan, time=time.time())
+            n = len(plan["levels"])
+            ok = bool(self._acad_pro(plan, "байшингийн иж бүрдэл, фасад", f"{n} давхар орон сууцны байшин" if n > 1 else "Орон сууцны байшин",
+                                     edit=dict(last, direct=True) if last.get("handles") else None, elevations=True, asked=(command, (), True), autofix=False,
+                                     columns=self._acad_columns(last.get("command", ""), plan["storey"] * 1000)))
+            if ok:
+                self.reply((("Цонх: " + "; ".join(notes) + ".\n") if notes else "") + F.describe(plan) + ".\n" + F.HELP +
+                           "\n3D-ээр харах бол \"gadna talaas render hii\".", raw=True, speak="Фасадыг зурлаа.")
+        except jarvis_acad.AcadError as e:
+            self.reply(f"Фасадыг зурж чадсангүй: {e}")
+        except Exception as e:
+            log(f"acad_facade: {e!r}")
+            self.reply(f"Фасадыг зурж чадсангүй: {type(e).__name__}: {e}")
+        finally:
+            if not ok:
+                self._last_plan = last
+            self._acad_job = None
+            self.ui(lambda: self.set_hud("idle"))
+        return ok
+
     def acad_plan_edit(self, command):
         """Зурсан планыг хэрэглэгчийн хэлснээр засаж, харуулж, тэр зураг дээрээ JARVIS-ийн объектуудыг солино."""
         self.last_app = "autocad"
@@ -6366,6 +6451,7 @@ class JarvisApp:
         job = datetime.now().strftime("house_%Y%m%d_%H%M%S")
         self._plan_changes = []      # цонхонд бичсэн өөрчлөлтүүд: хянагч эцсийн зургийг эдгээртэй тулгана
         improved = ready
+        lined = start is not None      # фасадын цонхыг шинэ планд нэг удаа зэрэгцүүлнэ (бэлэн зургийн цонхыг хөдөлгөхгүй)
         pdir = DATA_DIR / "sketchup_plans"
         pdir.mkdir(exist_ok=True)
         while True:
@@ -6379,6 +6465,13 @@ class JarvisApp:
             except Exception as e:
                 log(f"plan repair: {e}")
                 fixes, unresolved = [], []
+            if not lined:
+                lined = True
+                try:
+                    plan, more = jarvis_facade.compose(plan)
+                    fixes = list(fixes) + more
+                except Exception as e:
+                    log(f"facade compose: {e}")
             img = (render or jarvis_plan.render_plan)(plan, pdir / f"{job}.png")
             (pdir / f"{job}.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
             text = jarvis_plan.summary(plan)

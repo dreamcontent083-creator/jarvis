@@ -77,6 +77,20 @@ def _hatch_poly(w, layer, pts, spacing):
         u += spacing
 
 
+def _solid(w, layer, pts):
+    """Гүдгэр олон өнцөгтийн дүүргэлт: R12-ийн SOLID гурвалжин, дөрвөн өнцөгтөөр. Хотгор дүрсийг алгасна."""
+    n = len(pts)
+    turn = [(pts[(i + 1) % n][0] - pts[i][0]) * (pts[(i + 2) % n][1] - pts[(i + 1) % n][1]) -
+            (pts[(i + 1) % n][1] - pts[i][1]) * (pts[(i + 2) % n][0] - pts[(i + 1) % n][0]) for i in range(n)]
+    if n < 3 or (min(turn) < -1e-6 and max(turn) > 1e-6):
+        return
+    for q in ([pts] if n == 4 else [[pts[0], pts[i], pts[i + 1]] for i in range(1, n - 1)]):
+        a, b, c, d = q if len(q) == 4 else (*q, q[2])
+        w.g(0, "SOLID"), w.g(8, layer)
+        for k, p in enumerate((a, b, d, c)):       # SOLID-ийн 3, 4-р орой солигдсон дараалалтай
+            w.g(10 + k, float(p[0])), w.g(20 + k, float(p[1])), w.g(30 + k, 0.0)
+
+
 def _dim(w, op, sc):
     p1, p2, tp = op[2], op[3], op[4]
     sc = op[5] if len(op) > 5 and op[5] else sc   # хуудас бүр өөр масштабтай байж болно
@@ -110,7 +124,9 @@ def _emit(w, ops, sc, T=None, hscale=1.0):
             w.pline(o[1], pts, o[3])
             if len(o) > 4 and o[4]:
                 hl, pattern, scale = o[4]
-                if pattern != "SOLID":
+                if pattern == "SOLID":
+                    _solid(w, hl, pts)
+                else:
                     _hatch_poly(w, hl, pts, 3.175 * scale * hscale)
                 if pattern == "_USER_X":
                     mirrored = [(-x, y) for x, y in pts]

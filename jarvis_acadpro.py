@@ -1157,6 +1157,9 @@ def build(plan, project="Орон сууцны байшин", sc=None, author="J
         import jarvis_interior
         if plan.get("purpose", "house") in jarvis_finish.HOME:       # айл: тавилга, шал, тааз, залгуур, ус, чадал, дэлгээс бүгд
             import jarvis_house
+            if plan.get("purpose", "house") == "house":          # 4 талын фасад, өнгөт фасад, дээврийн план
+                import jarvis_facade
+                jarvis_facade.append(res, plan, project, author)
             return jarvis_house.append(res, plan, s, project, author)
         if plan.get("light"):
             jarvis_interior.home_sheets(res, plan, s, project, author)
