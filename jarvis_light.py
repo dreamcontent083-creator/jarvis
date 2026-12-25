@@ -12,6 +12,7 @@ import math
 
 import jarvis_acadpro as PR
 import jarvis_finish as FN
+import jarvis_lamps as LP
 import jarvis_norms as NM
 
 LIT, ACC, COVE, LINE = "I-LITE", "I-LITE-ACNT", "I-LITE-COVE", "I-LITE-LINE"
@@ -34,7 +35,8 @@ FIX = {   # код: (нэр, Вт, лм, бүлэг); ХГ, ТГ нь метрэ
     "УГ": ("Унжсан гэрэл, 2700K", 15, 1200, "Г4"),
     "ХБ": ("Ханын бра, дээш доош, 2700K", 8, 500, "Г4"),
 }
-LINEAR = ("ШГ", "ХГ", "ТГ")
+FIX.update(LP.fixtures())           # гэрлийн сангийн төрлүүд: УГ-1 ...
+LINEAR = ("ШГ", "ХГ", "ТГ", LP.SHELF)
 GROUPS = {"Г1": "ерөнхий", "Г2": "далд", "Г3": "онцлох", "Г4": "чимэглэл"}
 SCENES = [   # нэр: Г1, Г2, Г3, Г4 (%)
     ("Ажил, цэвэрлэгээ", 100, 50, 0, 100), ("Өдөр, зочин угтах", 80, 80, 100, 100), ("Танилцуулга, кино", 10, 30, 0, 0),
@@ -188,8 +190,9 @@ def desk_lines(plan, B, rect):
     return out
 
 
-def hung_on(rooms, t, near=2500):
-    """Дэлгээс t дээр харагдах унжсан шугаман гэрлүүд: [(u0, u1)] ханын дагуу. Ханаас near мм дотор байгаа нь."""
+def hung_on(plan, rooms, t, ceil, near=2500):
+    """Дэлгээс t дээр харагдах унжсан гэрлүүд: [("line", u0, u1, z) | ("lamp", төрөл, u, z) | ("shelf", u0, u1)]. Шугаман нь ханаас near мм,
+    ширээний гэрэл нь 1.5 м дотор байгаа нь."""
     out = []
     for r in rooms:
         if (r["level"], r["idx"]) != (t["level"], t["idx"]):
@@ -197,46 +200,108 @@ def hung_on(rooms, t, near=2500):
         x0, y0, x1, y1 = r["rect"]
         uv = {"back": lambda x, y: (x - x0, y1 - y), "right": lambda x, y: (y1 - y, x1 - x),
               "front": lambda x, y: (x1 - x, y - y0), "left": lambda x, y: (y - y0, x - x0)}[t["side"]]
-        for code, _, ax, ay, bx, by in r["strips"]:
-            if code == "ШГ":
-                (u0, v0), (u1, v1) = uv(ax, ay), uv(bx, by)
-                q = (min(u0, u1), max(u0, u1))
-                if min(v0, v1) <= near and q not in out:
-                    out.append(q if q[1] - q[0] > 1 else (q[0] - LINE_W / 2, q[1] + LINE_W / 2))
-    return sorted(set(out))
+        for code, side, ax, ay, bx, by in r["strips"]:
+            (u0, v0), (u1, v1) = uv(ax, ay), uv(bx, by)
+            u0, u1 = min(u0, u1), max(u0, u1)
+            if code == "ШГ" and min(v0, v1) <= near:
+                out.append(("line", u0, u1, hang_z(plan)) if u1 - u0 > 1 else ("line", u0 - LINE_W / 2, u1 + LINE_W / 2, hang_z(plan)))
+            elif code == LP.SHELF and side == t["side"]:
+                out.append(("shelf", u0, u1))
+        zone = {"dining": "table"}.get(r["zone"], r["zone"])
+        bar = LP.pick(plan, "bar", ceil)
+        for code, x, y, _ in r["fix"]:
+            key = LP.KEY.get(code)
+            u, v = uv(x, y)
+            if key and v <= (near if r["zone"] in ("living", "bedroom") else 1500) and not any(o[0] == "lamp" and abs(o[2] - u) < LP.LAMPS[key]["d"] for o in out):
+                own = LP.pick(plan, zone if zone in LP.PLACES else "table", ceil)
+                out.append(("lamp", key, u, (own if own and own[0] == key and not over_bar(r, x, y) else bar or own)[1]))
+    return sorted(set(out), key=str)
 
 
-def draw_hung(S, hung, ceil, z):
-    """Дэлгээс дээр: гэрлийн их бие, таазнаас татсан утас."""
-    for a, b in hung:
-        S.pl(LINE, [(a, z), (b, z), (b, z + LINE_H), (a, z + LINE_H)])
-        n = max(1, math.ceil((b - a) / 1800))
-        for u in [(a + b) / 2] if b - a < 300 else [a + 100 + (b - a - 200) * k / n for k in range(n + 1)]:
-            S.line(LINE, (u, z + LINE_H), (u, ceil))
+def over_bar(r, x, y):
+    """Гэрэл барын тавцан дээр байгаа эсэх."""
+    b = r.get("bar")
+    return bool(b) and b[0] <= x <= b[2] and b[1] <= y <= b[3]
 
 
-def _pendants(B, rect, zone):
-    """Унжсан гэрлийн цэгүүд: ширээ, тавцангийн яг дээр."""
+def draw_hung(S, hung, ceil):
+    """Дэлгээс дээр: гэрлийн их бие, таазнаас татсан утас. Хээ давхцуулахгүй хэсгүүдийг буцаана."""
+    solid = []
+    for h in hung:
+        if h[0] == "line":
+            _, a, b, z = h
+            S.pl(LINE, [(a, z), (b, z), (b, z + LINE_H), (a, z + LINE_H)])
+            n = max(1, math.ceil((b - a) / 1800))
+            for u in [(a + b) / 2] if b - a < 300 else [a + 100 + (b - a - 200) * k / n for k in range(n + 1)]:
+                S.line(LINE, (u, z + LINE_H), (u, ceil))
+            solid.append((a, z, b, z + LINE_H))
+        elif h[0] == "shelf":
+            S.pl(ACC, [(h[1], 1478), (h[2], 1478), (h[2], 1498), (h[1], 1498)])
+        else:
+            _, key, u, z = h
+            LP.draw(S, ACC, key, u, z, ceil)
+            q = LP.LAMPS[key]
+            solid.append((u - q["d"] / 2, z, u + q["d"] / 2, z + min(q["h"], LP.top(key))))
+    return solid
+
+
+def _row(a, b, d, want):
+    """a-b шугамын дагуу хэдэн гэрэл: том (≥ 600 мм) гэрлийг цөөлнө. 0-1 хувиуд."""
+    n = want if d < 600 else max(1, int(math.dist(a, b) // (d + 600)))
+    return [(a[0] + (b[0] - a[0]) * (k + 0.5) / n, a[1] + (b[1] - a[1]) * (k + 0.5) / n) for k in range(n)]
+
+
+def _bar_row(plan, B, rect, d):
+    """Барын урд тавцангийн дээрх цэгүүд."""
+    bar = getattr(B, "bar", None)
+    if not bar:
+        return []
+    x0, y0, x1, y1 = bar["box"]
+    if not (rect[0] <= (x0 + x1) / 2 <= rect[2] and rect[1] <= (y0 + y1) / 2 <= rect[3]):
+        return []
+    s = bar["side"]
+    a, b = {"left": ((x1 - 300, y0 + 400), (x1 - 300, y1 - 400)), "right": ((x0 + 300, y0 + 400), (x0 + 300, y1 - 400)),
+            "back": ((x0 + 400, y0 + 300), (x1 - 400, y0 + 300)), "front": ((x0 + 400, y1 - 300), (x1 - 400, y1 - 300))}[s]
+    return _row(a, b, d, max(1, int(math.dist(a, b) // max(LP.PITCH, d + 400))))
+
+
+def pendants(plan, B, rect, zone, ceil):
+    """Унжсан гэрлүүд: [(код, x, y)]. Сангаас сонгосон төрөлтэй бол тэр нь (jarvis_lamps), сонголтгүй хуучин зурагт ердийн УГ."""
+    place = {"dining": "table", "living": "living", "bedroom": "bedroom", "meeting": "meeting", "reception": "reception"}.get(zone, "table")
+    got = LP.pick(plan, place, ceil)
+    pts = _pendants(B, rect, zone, LP.LAMPS[got[0]]["d"] if got else 0)
+    out = [(LP.LAMPS[got[0]]["code"] if got else "УГ", x, y) for x, y in pts]
+    bar = LP.pick(plan, "bar", ceil) if zone == "dining" else None
+    if bar:
+        v = LP.LAMPS[bar[0]]
+        out += [(v["code"], x, y) for x, y in _bar_row(plan, B, rect, v["d"]) if all(math.dist((x, y), p) > 500 for p in pts)]
+    return out
+
+
+def _pendants(B, rect, zone, big=0):
+    """Унжсан гэрлийн цэгүүд: ширээ, тавцангийн яг дээр. big: гэрлийн диаметр (том бол цөөлнө)."""
     inside = lambda x, y: rect[0] <= x <= rect[2] and rect[1] <= y <= rect[3]
     if zone == "dining" and getattr(B, "lights", None):
         return [p for p in B.lights if inside(*p)]
     if zone == "meeting":
         for cx, cy, w, d in getattr(B, "tables", []):
             if inside(cx, cy):
-                n = max(1, int(round(max(w, d) / 1000)))
+                n = max(1, int(round(max(w, d) / 1000))) if big < 600 else max(1, int(max(w, d) // (big + 600)))
                 return [(cx + w * ((k + 0.5) / n - 0.5), cy) if w >= d else (cx, cy + d * ((k + 0.5) / n - 0.5)) for k in range(n)]
     for name, box, L, D in B.items:
         c = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
         if not inside(*c):
             continue
         along_x = box[2] - box[0] >= box[3] - box[1]
+        if name in ("_front_desk", "_dining") and big >= 600 and name == "_dining":
+            return [c]
         if name == "_front_desk":           # тавцан нь ханаас 0.9-1.5 м-т, хүрээний гадна талд
             ax = abs(box[2] - box[0] - L) < 2 and abs(box[3] - box[1] - D) < 2
             if ax:
                 y = box[1] + 1200 if box[1] - rect[1] < rect[3] - box[3] else box[3] - 1200
-                return [(box[0] + (box[2] - box[0]) * k, y) for k in (0.2, 0.5, 0.8)]
+                return [(box[0] + (box[2] - box[0]) * k, y) for k in ((0.2, 0.5, 0.8) if big < 600 else (0.5,))]
             x = box[0] + 1200 if box[0] - rect[0] < rect[2] - box[2] else box[2] - 1200
-            return [(x, box[1] + (box[3] - box[1]) * k) for k in (0.2, 0.5, 0.8)]
+            return [(x, box[1] + (box[3] - box[1]) * k) for k in ((0.2, 0.5, 0.8) if big < 600 else (0.5,))]
         if name == "_dining":
             return [(c[0] + (box[2] - box[0]) * k, c[1]) if along_x else (c[0], c[1] + (box[3] - box[1]) * k) for k in (-0.2, 0.2)]
     if zone in ("living", "bedroom"):
@@ -278,27 +343,36 @@ def design(plan):
                 need = max(lux * 0.3, lux - lit)                       # гарц, булан харанхуй үлдэхгүй
                 fix += [("ГЛ", x, y, None) for x, y in panel_spots(rect, zone, need, lines)]
             else:
-                pend = [] if lines else _pendants(B, rect, zone)
+                pend = [] if lines else pendants(plan, B, rect, zone, ceil)
                 lux = lux_target(zone)
                 code = "ЦГ-2" if lux >= 300 else "ЦГ-1"
-                keep = [(q, 450) for q in pend] + [(f[1:3], 350) for f in fix]       # давхцуулахгүй зай
+                rail = zone in ("dining", "game") and LP.clean(plan.get("lamps")).get("general") == "track"
+                code = LP.RAIL if rail else code
+                keep = [(q[1:], max(450, LP.LAMPS[LP.KEY[q[0]]]["d"] / 2 + 150 if q[0] in LP.KEY else 0)) for q in pend] + [(f[1:3], 350) for f in fix]       # давхцуулахгүй зай
                 clash = lambda p: any(math.dist(p, q) < m for q, m in keep) or any(_line_gap(p, q) < 350 for q in lines)
-                rest = max(lux * 0.3, lux - lit - len(pend) * FIX["УГ"][2] * UTIL["Г4"] / max(area, 1))    # унжсан гэрлийн хувь
+                rest = max(lux * 0.3, lux - lit - sum(FIX[q[0]][2] for q in pend) * UTIL["Г4"] / max(area, 1))    # унжсан гэрлийн хувь
                 nx, ny = _grid(w, d, rest, FIX[code][2], UTIL["Г1"], 2.4)
                 for i in range(nx):
                     for j in range(ny):
                         p = (x0 + (x1 - x0) * (i + 0.5) / nx, y0 + (y1 - y0) * (j + 0.5) / ny)
                         if clash(p):                                     # унжсан, онцлох гэрэлтэй давхцвал хажуу тийш
-                            p = min(((p[0] + a, p[1] + b) for a in range(-600, 601, 200) for b in range(-600, 601, 200)
+                            p = min(((p[0] + a, p[1] + b) for a in range(-600, 601, 200) for b in (range(-600, 601, 200) if not rail else (0,))
                                      if x0 + 200 < p[0] + a < x1 - 200 and y0 + 200 < p[1] + b < y1 - 200
                                      and not clash((p[0] + a, p[1] + b))), key=lambda q: math.dist(p, q), default=p)
                         fix.append((code, p[0], p[1], None))
-                fix += [("УГ", x, y, None) for x, y in pend]
+                fix += [(c, x, y, None) for c, x, y in pend]
+            if plan.get("lamps") and zone == "dining" and getattr(B, "bar", None):      # барын ар тавцангийн тавиурын доорх тууз
+                for name, q, *_ in B.items:
+                    if name == "_backbar" and x0 <= (q[0] + q[2]) / 2 <= x1 and y0 <= (q[1] + q[3]) / 2 <= y1:
+                        s = B.bar["side"]
+                        a, b = {"left": ((q[0] + 150, q[1] + 60), (q[0] + 150, q[3] - 60)), "right": ((q[2] - 150, q[1] + 60), (q[2] - 150, q[3] - 60)),
+                                "back": ((q[0] + 60, q[3] - 150), (q[2] - 60, q[3] - 150)), "front": ((q[0] + 60, q[1] + 150), (q[2] - 60, q[1] + 150))}[s]
+                        strips.append((LP.SHELF, s, *a, *b))
             if zone in COVE_ROOMS and gypsum(plan, zone):
-                walled = {s[1] for s in strips}
+                walled = {s[1] for s in strips if s[0] == "ТГ"}
                 sides = [t for t in ts if t["side"] not in walled and not t["wall"]["glass"]]
                 if zone == "corridor":                                   # коридорт нэг урт талд
-                    sides = sorted(sides, key=lambda t: -t["wall"]["L"])[:0 if walled - {None} else 1]
+                    sides = sorted(sides, key=lambda t: -t["wall"]["L"])[:0 if walled else 1]
                 for t in sides:
                     p, q = EL.world(rect, t["side"], 50, SLOT / 2), EL.world(rect, t["side"], t["wall"]["L"] - 50, SLOT / 2)
                     strips.append(("ХГ", t["side"], *p, *q))
@@ -308,7 +382,7 @@ def design(plan):
             for code, _, *q in strips:
                 g[FIX[code][3]] += FIX[code][2] * math.dist(q[:2], q[2:]) / 1000
             out.append({"level": li, "idx": idx, "rect": rect, "zone": zone, "num": num, "name": r["name"], "area": area, "fix": fix,
-                        "strips": strips, "target": lux_target(zone), "lux": {k: v * UTIL[k] / max(area, 1) for k, v in g.items()}})
+                        "bar": tuple(B.bar["box"]) if zone == "dining" and getattr(B, "bar", None) else None, "strips": strips, "target": lux_target(zone), "lux": {k: v * UTIL[k] / max(area, 1) for k, v in g.items()}})
     return out
 
 
@@ -348,9 +422,10 @@ def reserve(plan):
         idx = next(i for i, v in enumerate(B.plan_lv["rooms"]) if v is room)
         r = rooms[(li, idx)]
         for code, x, y, _ in r["fix"]:
-            if code == "УГ":
+            if code.startswith("УГ") or code in LP.KEY:
                 x, y = x + rect[0] - r["rect"][0], y + rect[1] - r["rect"][1]
-                B.boxes.append((x - 270, y - 270, x + 270, y + 270))
+                q = LP.LAMPS[LP.KEY[code]]["d"] / 2 + 90 if code in LP.KEY else 270
+                B.boxes.append((x - q, y - q, x + q, y + q))
         for code, _, ax, ay, bx, by in r["strips"]:
             if code == "ШГ":
                 dx, dy = rect[0] - r["rect"][0], rect[1] - r["rect"][1]
@@ -379,9 +454,23 @@ def draw_plan(B, rects, rooms, grid):
                 continue
             B.pl(COVE if code == "ХГ" else ACC, PR._rect(min(ax, bx) - q, min(ay, by) - q, max(ax, bx) + q, max(ay, by) + q),
                  hatch=(COVE if code == "ХГ" else ACC, "SOLID", 1))
+        rows = {}
+        for code, x, y, _ in r["fix"]:
+            if code == LP.RAIL:
+                rows.setdefault(round(y), []).append(x)
+        for y, xs in rows.items():              # чиглүүлэгчийн зам
+            B.line(LIT, (max(x0, min(xs) - 300 + dx), y + dy), (min(x1, max(xs) + 300 + dx), y + dy))
         for code, x, y, side in r["fix"]:
             x, y = x + dx, y + dy
-            if code == "ГЛ":
+            if code == LP.RAIL:
+                B.circle(LIT, (x, y), 45)
+                B.pl(LIT, PR._rect(x - 45, y + 45, x + 45, y + 190))
+            elif code in LP.KEY:                # сангийн унжсан гэрэл: бодит диаметрээр
+                q = LP.LAMPS[LP.KEY[code]]["d"] / 2
+                B.circle(ACC, (x, y), q)
+                for a, b in (((x - q - 80, y), (x + q + 80, y)), ((x, y - q - 80), (x, y + q + 80))):
+                    B.line(ACC, a, b)
+            elif code == "ГЛ":
                 B.pl(LIT, PR._rect(x - 300, y - 300, x + 300, y + 300))
                 B.line(LIT, (x - 300, y - 300), (x + 300, y + 300))
                 B.line(LIT, (x - 300, y + 300), (x + 300, y - 300))
@@ -470,6 +559,68 @@ def _section(D, x, y, ceil, sc_spot):
     D.text(T, f"Далд ба онцлох гэрлийн огтлол  М 1:{D.sc}", P(W / 2, -D.h(9)), 3.0)
 
 
+def kinds_used(plan, rooms, ceil):
+    """Зурагт орсон сангийн гэрлүүд: [(байр, төрөл, доод ирмэгийн өндөр, тоо)]."""
+    n = {}
+    for r in rooms:
+        zone = {"dining": "table"}.get(r["zone"], r["zone"])
+        for code, x, y, _ in r["fix"]:
+            if code in LP.KEY:
+                place = "bar" if over_bar(r, x, y) else zone if zone in LP.PLACES else "table"
+                n[place] = n.get(place, 0) + 1
+    return [(p, *LP.pick(plan, p, ceil), n[p]) for p in LP.PLACES if p in n]
+
+
+def lamp_places(plan):
+    """Зурагт гэрэл унждаг байрууд: jarvis_lamps.PLACES-ийн түлхүүрүүд, замтай гэрэл тавьж болох заалтай бол "general" ч."""
+    import jarvis_elev as EL
+    probe = dict(plan, light=True, lamps=LP.choose("scandinavian"))
+    rooms = design(probe)
+    out = {p for p, *_ in kinds_used(probe, rooms, EL.ceiling_z(probe))}
+    return out | ({"general"} if any(r["zone"] in ("dining", "game") for r in rooms) else set())
+
+
+def lamp_report(plan):
+    """["барын тавцан: Ил чийдэн (Эдисон) Ø95, доод ирмэг 1900 мм, 5 ш"]"""
+    import jarvis_elev as EL
+    ceil = EL.ceiling_z(plan)
+    return [f"{LP.PLACES[p][0]}: {LP.LAMPS[k]['name']} Ø{LP.LAMPS[k]['d']}, доод ирмэг шалнаас {z:.0f} мм, {n} ш" for p, k, z, n in kinds_used(plan, design(plan), ceil)]
+
+
+def _types(D, x0, W, H, kinds, ceil):
+    """1:20: гэрэл бүр ширээ, тавцангийнхаа дээр, хэмжээтэй."""
+    T, step = "A-ANNO-TEXT", W / len(kinds)
+    base = H - ceil - D.h(22)
+    for i, (place, key, z, n) in enumerate(kinds):
+        v, c = LP.LAMPS[key], x0 + step * (i + 0.5)
+        half = min(step / 2 - D.h(4), 900)
+        D.line("A-WALL-EXT", (c - half, base), (c + half, base))
+        D.line("A-WALL-EXT", (c - half, base + ceil), (c + half, base + ceil))
+        S = D.sub(c, base) if hasattr(D, "sub") else __import__("jarvis_elev")._Sub(D, c, base)
+        LP.draw(S, ACC, key, 0, z, ceil)
+        top = {"table": 750, "meeting": 750, "bar": 1100, "reception": 1100}.get(place, 0)
+        q = min(half - D.h(12), 450)
+        if top:
+            S.pl("I-FURN", [(-q, top - 40), (q, top - 40), (q, top), (-q, top)])
+            for u in (-q + 60, q - 60):
+                S.line("I-FURN", (u, 0), (u, top - 40))
+            D.dim((c + q, base + top), (c + q, base + z), (c + q + D.h(4), base + (top + z) / 2))
+        D.dim((c - q, base), (c - q, base + z), (c - q - D.h(4), base + z / 2))
+        r = v["d"] / 2
+        D.dim((c - r, base + z), (c + r, base + z), (c, base + z - D.h(5)), (c, base + z - D.h(2.7)) if v["d"] >= 200 else (c + r + D.h(7), base + z - D.h(5)))
+        per = max(14, int(step / D.sc / 1.75))
+        words, lines = f"{v['code']} {v['name']}".split(), [""]
+        for w in words:
+            if len(lines[-1]) + len(w) + 1 > per and lines[-1]:
+                lines.append("")
+            lines[-1] = (lines[-1] + " " + w).strip()
+        for k, s in enumerate(lines[:3] + [f"{LP.PLACES[place][0]}, {n} ш", f"{v['w']} Вт, {v['lm']} лм, {v['k']}K"]):
+            D.text(T, s, (c, base - D.h(8 + 5 * k)), 2.5 if k < len(lines[:3]) else 2.2)
+    for k, s in enumerate(["Ширээ, тавцангаас 760-910 мм дээш. Хүн явдаг газарт доод ирмэг шалнаас 2130 мм-ээс доошгүй.",
+                           "Загвар, Вт, лм нь жишиг. Худалдаж авах загварын паспортоор солино.", LP.SOURCES]):
+        D.text("A-ANNO-TABL", s, (x0 + D.h(6), D.h(20 - 5 * k)), 2.0, "l")
+
+
 def sheets(plan, x0):
     """[(гарчиг, Builder, төв, масштаб)]: гэрлийн жагсаалт, сценари, өрөө бүрийн түвшин, огтлол."""
     if not plan.get("light"):
@@ -503,10 +654,12 @@ def sheets(plan, x0):
     notes = ["Г1-Г4 бүлэг бүр тусдаа шугам, димертэй (DALI эсвэл ухаалаг унтраалга).", "Онцлох гэрэл CRI 90+. Амралт, зочны хэсэгт 2700-3000K.",
              "Лк нь урьдчилсан тооцоо. Инженер тооцоолж батална, аваарын гэрлийг тусад нь төлөвлөнө.",
              "Онцлох: оройн сценд зураг, хана ерөнхий гэрлээс хэд дахин тод (жишиг 3x).", SOURCES]
-    room_left = int((y / sc - 11 - 4 - 5 * len(notes)) // 6) - 1
+    free = y / sc - 11 - 4 - 5 * len(notes)
+    rh = next((h for h in (6, 5.4, 4.8) if (len(rrows) + 1) * h <= free), 6)        # нэг хоёр мөрөөс болж илүү хуудас гаргахгүй
+    room_left = int(free // rh) - 1
     part, rest = (rrows, []) if len(rrows) <= room_left else (rrows[:max(0, room_left)], rrows[max(0, room_left):])
     if part:
-        y = PR._table(D, x, y - D.h(11), "Өрөөний гэрэлтүүлэг", cols, part, row_mm=6)
+        y = PR._table(D, x, y - D.h(11), "Өрөөний гэрэлтүүлэг", cols, part, row_mm=rh)
     for i, s in enumerate(notes):
         D.text("A-ANNO-TABL", s, (x, y - D.h(6 + 5 * i)), 2.0, "l")
     while rest:
@@ -516,6 +669,12 @@ def sheets(plan, x0):
             if rest:
                 PR._table(D, x0 + (10 + 150 * c) * sc, top, "Өрөөний гэрэлтүүлэг, үргэлжлэл", cols, rest[:32], row_mm=6)
                 rest = rest[32:]
+    kinds = kinds_used(plan, rooms, ceil)
+    if kinds:
+        x0 += vw * sc + 5000
+        D = PR.Builder(sc)
+        out.append(("Гэрлийн төрөл, өлгөх өндөр", D, (x0 + vw * sc / 2, vh * sc / 2), sc))
+        _types(D, x0, vw * sc, vh * sc, kinds, ceil)
     return out
 
 

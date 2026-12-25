@@ -941,7 +941,7 @@ def _legend(B, key, rooms, fin, plan):
             rows.append(("АХ", "Акустик хавтан 600x600 (тортой хэсэг)"))
         cols = [("Тэмдэг", 16), ("Тайлбар, гэрлийн бүлэг", 100)]
         lines = any(s[0] == "ШГ" for r in own for s in r["strips"])
-        notes = [f"Таазны цэвэр өндөр +{EL.ceiling_z(plan) / 1000:.3f}", "ОГ-ийн үзүүр онцлох хана руугаа.", f"ШГ-ийн доод ирмэг шалнаас {LT.hang_z(plan)} мм." if lines else "Унжсан гэрэл ширээнээс ~800 дээш.",
+        notes = [f"Таазны цэвэр өндөр +{EL.ceiling_z(plan) / 1000:.3f}", "ОГ-ийн үзүүр онцлох хана руугаа.", f"ШГ-ийн доод ирмэг шалнаас {LT.hang_z(plan)} мм." if lines else "Унжсан гэрлийн өндөр: гэрлийн төрлийн хуудсанд." if plan.get("lamps") else "Унжсан гэрэл ширээнээс ~800 дээш.",
                  "Гэрлийн тоог инженер батална."]
         # айлын зурагт тавилгын түүвэр хуудас байхгүй тул чимэглэлийн жагсаалтыг энд
         deco = [tuple(a.split(" ", 1)) + (b, str(n)) for a, b, n in FN.art_rows(EL.collect(plan))] if plan.get("purpose") in FN.HOME and lv == 0 else []
@@ -955,8 +955,8 @@ def _legend(B, key, rooms, fin, plan):
             return
         tx, ty = bb[0] + B.h(4), -B.h(62)   # зургийн доор: хоёр баганаар (масштабыг жижигрүүлэхгүйн тулд)
         half = (len(rows) + 1) // 2
-        PR._table(B, tx, ty, "Тааз, гэрэлтүүлэг", cols, rows[:half], row_mm=4.7)
-        PR._table(B, tx + B.h(119), ty, "Үргэлжлэл", cols, rows[half:], row_mm=4.7)
+        PR._table(B, tx, ty, "Тааз, гэрэлтүүлэг", cols, rows[:half], row_mm=min(4.7, 28.2 / (half + 1)))
+        PR._table(B, tx + B.h(119), ty, "Үргэлжлэл", cols, rows[half:], row_mm=min(4.7, 28.2 / (half + 1)))
         if deco:
             PR._table(B, tx + B.h(240), ty, "Ханын чимэглэл, бүх давхар", dcols, deco, row_mm=4.7)
             return

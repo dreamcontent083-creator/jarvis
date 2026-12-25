@@ -13,6 +13,7 @@ import jarvis_catalog as CT
 import jarvis_elev as EL
 import jarvis_finish as FN
 import jarvis_interior as JI
+import jarvis_lamps as LP
 import jarvis_light as LT
 import jarvis_plan
 
@@ -233,6 +234,13 @@ def scene(plan, li=0, style="scandinavian", evening=False):
            "level": li, "groups": dict(zip(LT.GROUPS, sc[1:])), "rooms": [], "items": [], "things": []}
     out["palette"], out["boards"] = shop(plan, out["palette"])
     out.update(_structure(plan, li, H))
+    by = {r["idx"]: r for r in design}
+    out["lamp_types"] = LP.scene({LP.KEY[f[1]] for f in fix if f[1] in LP.KEY})
+
+    def hung(idx, code, x, y):
+        """Унжсан гэрлийн доод ирмэг: зурагтай ижил."""
+        zone = {"dining": "table"}.get(by[idx]["zone"], by[idx]["zone"])
+        return LP.pick(plan, "bar" if LT.over_bar(by[idx], x, y) else zone if zone in LP.PLACES else "table", ceil)[1]
     for idx, (rect, r, num, area) in enumerate(B.room_rects):
         kind = EL._kind(r["name"])
         zone = FN.zone(plan, kind, r["name"])
@@ -243,7 +251,9 @@ def scene(plan, li=0, style="scandinavian", evening=False):
         grid = LT.panel_room(plan, zone) if plan.get("light") else (plan.get("purpose") in PR.PUBLIC and kind not in ("wc", "server", "dining"))
         room = {"idx": idx, "num": num, "name": r["name"], "kind": kind, "zone": "stairs" if stairs else zone, "area": round(area, 1),
                 "rect": [m(v) for v in rect], "wet": wet, "grid": bool(grid), "walls": [],
-                "fix": [[c, m(x), m(y), s] for i, c, x, y, s in fix if i == idx],
+                "fix": [[{LP.RAIL: "ЦГ-1"}.get(c, "УГ" if c in LP.KEY else c), m(x), m(y), s] for i, c, x, y, s in fix if i == idx],
+                "lamps": [[LP.KEY[c], m(x), m(y), m(hung(idx, c, x, y))] for i, c, x, y, s in fix if i == idx and c in LP.KEY],
+                "track": [[m(x), m(y)] for i, c, x, y, s in fix if i == idx and c == LP.RAIL],
                 "strips": [[c, s] + [m(v) for v in q] for i, c, s, *q in strips if i == idx]}
         if food and kind == "dining" and getattr(B, "bar", None):
             room["bar"] = [m(v) for v in B.bar["box"]]

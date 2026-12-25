@@ -1,0 +1,374 @@
+"""JARVIS: гэрлийн сан. Оффис, айл, баар, кофе шоп, рестораны унжсан, чимэглэлийн гэрлийн төрлүүд: хэлбэр, хэмжээ, гэрлийн хүч, өлгөх өндөр.
+
+Нэг төрлийн хэлбэр (PARTS) нь ханын дэлгээс, гэрлийн төрлийн хуудас, сонголтын зураг, 3D рендерт дөрвүүлэнд нь ижил ордог.
+plan["lamps"] = {байр: төрөл}: байр нь PLACES, төрөл нь LAMPS-ийн түлхүүр. Хэмжээ мм. Вт, лм нь ердийн LED-ийн жишиг, худалдаж авах
+загварын паспортоор солино.
+
+Өлгөх өндөр, хэмжээний дүрэм (эх сурвалж хуудсан дээр бичигдэнэ): ширээ, тавцангаас 30-36 инч (760-910 мм) дээш; дугуй гэрэл ширээний
+өргөний 1/2-2/3; хүн явдаг газарт доод ирмэг шалнаас 7 фут (2130 мм)-аас доошгүй; тавцан дээр төв хооронд 24-30 инч (610-760 мм).
+"""
+import math
+
+PLACES = {   # байр: (нэр, доод ирмэгийн өндөр, товчилсон тайлбар)
+    "table": ("хоолны ширээ", 1550, "ширээнээс 800"), "bar": ("барын тавцан", 1900, "тавцангаас 800"),
+    "reception": ("хүлээн авах тавцан", 1900, "тавцангаас 800"), "meeting": ("хурлын ширээ", 1650, "ширээнээс 900"),
+    "living": ("зочны өрөө", 2150, "шалнаас ≥ 2130"), "bedroom": ("унтлагын өрөө", 2150, "шалнаас ≥ 2130"),
+}
+PLACE_WORDS = {
+    "bar": ["барын", "bariin", "баар", "baar", "бар!", "bar!", "тавцан", "tavtsan", "counter"],
+    "reception": ["ресепш", "resepsh", "reception", "хүлээн авах", "huleen avah"],
+    "meeting": ["хурлын", "hurliin", "hurlin", "meeting"],
+    "living": ["зочны өрөө", "zochnii uruu", "zochnii oroo", "zochny", "том өрөө", "tom uruu", "living"],
+    "bedroom": ["унтлаг", "untlag", "bedroom"],
+    "table": ["ширээ", "shiree", "заал", "zaal", "хоолны", "hoolnii", "зоог", "zoog"],
+}
+# Хэсэг: ("turn", [(радиус, доод ирмэгээс өндөр)], материал, битүү эсэх) эргэлтийн бие; ("rod", (x, y, z), (x, y, z), радиус, материал)
+_ring = lambda r, w, z, h, m: ("turn", [(r - w, z), (r, z), (r, z + h), (r - w, z + h), (r - w, z)], m, False)
+_ball = lambda r, z, m: ("turn", [(max(1, r * math.cos(a)), z + r * math.sin(a)) for a in [math.pi * (k / 12 - 0.5) for k in range(13)]], m, True)
+_at = lambda r, k, n: (r * math.cos(2 * math.pi * k / n), r * math.sin(2 * math.pi * k / n))
+_bulb = lambda z: ("turn", [(2, z), (22, z + 8), (30, z + 30), (24, z + 58), (13, z + 85)], "bulb", False)
+_cap = lambda z: ("turn", [(18, z), (18, z + 60)], "dark", True)
+
+
+def _arms(n, r, z, zc, m, tip):
+    """Төвөөс салаалсан мөч, үзүүрт нь чийдэн."""
+    out = []
+    for k in range(n):
+        x, y = _at(r, k, n)
+        out += [("rod", (0, 0, zc), (x, y, z), 7, m), ("spot", x, y, z, tip)]
+    return out
+
+
+# түлхүүр: код, нэр, танигдах үгс, диаметр, өндөр, Вт, лм, K, тархалт (down / all), зориулалт (байрууд), товч тайлбар, хэсгүүд
+LAMPS = {
+    "dome": dict(code="УГ-1", name="Төмөр бүрхүүлтэй унжсан гэрэл", words=["төмөр бүрхүүл", "tumur burhuul", "төмөр унж", "tumur unj", "dome"], d=330, h=210, w=12, lm=1100, k=2700, emit="down",
+                 places=("table", "bar", "reception", "meeting"), info="Гэрлийг ширээ рүү чиглүүлнэ, нүд гялбуулахгүй",
+                 parts=[("turn", [(165, 0), (150, 50), (90, 130), (30, 170), (22, 210)], "dark", False), _bulb(15)]),
+    "globe": dict(code="УГ-2", name="Сүүн шилэн бөмбөлөг", words=["бөмбөлөг", "bumbulug", "bombolog", "бөмбөгөр", "bumbugur", "сүүн шил", "suun shil", "globe"], d=250, h=290, w=10, lm=900, k=2700, emit="all",
+                  places=("table", "bar", "reception", "living", "bedroom"), info="Зөөлөн, жигд тархана",
+                  parts=[_ball(125, 125, "opal"), ("turn", [(35, 245), (35, 290)], "brass", True)]),
+    "paper": dict(code="УГ-3", name="Цаасан дэнлүү", words=["цаасан", "tsaasan", "дэнлүү", "denluu", "paper", "lantern"], d=450, h=400, w=12, lm=1000, k=2700, emit="all",
+                  places=("table", "living", "bedroom", "reception"), info="Япон, Скандинав орчинд; зөөлөн гэрэл",
+                  parts=[("turn", [(90, 0), (165, 55), (212, 130), (225, 200), (212, 270), (165, 345), (90, 400)], "paper", False), _ring(92, 6, 0, 8, "dark"), _ring(92, 6, 392, 8, "dark")]),
+    "rattan": dict(code="УГ-4", name="Сүлжмэл (ротан) бүрхүүлтэй", words=["ротан", "rotan", "rattan", "сүлжмэл", "suljmel", "зэгсэн", "zegsen"], d=420, h=260, w=12, lm=900, k=2700, emit="down",
+                   places=("table", "living", "bedroom"), info="Байгалийн материалтай орчинд; хананд сүүдрийн хээ гаргана",
+                   parts=[_ring(r, 7, z, 14, "rattan") for r, z in ((210, 0), (207, 32), (200, 64), (188, 96), (170, 128), (146, 160), (114, 192), (72, 224))]
+                   + [("turn", [(74, 238), (20, 260)], "rattan", False), _bulb(60)]),
+    "tube": dict(code="УГ-5", name="Нарийн цилиндр", words=["цилиндр", "tsilindr", "cylinder", "нарийн унж", "nariin unj"], d=80, h=300, w=9, lm=800, k=2700, emit="down",
+                 places=("bar", "reception", "table", "meeting"), info="Тавцан, ширээг нарийн цацрагаар онцолно",
+                 parts=[("turn", [(40, 0), (40, 300)], "dark", True), ("turn", [(34, -1), (34, 1)], "glow", True)]),
+    "bulb": dict(code="УГ-6", name="Ил чийдэн (Эдисон)", words=["ил чийдэн", "il chiiden", "эдисон", "edison", "филамент", "filament"], d=95, h=230, w=6, lm=500, k=2200, emit="all",
+                 places=("bar", "table"), info="Лофт, баарт; димертэй, бүдэг ассан нь сайхан",
+                 parts=[("turn", [(2, 0), (34, 12), (47, 48), (42, 90), (24, 135), (17, 150)], "glass", False), ("rod", (0, 0, 35), (0, 0, 125), 5, "bulb"), ("turn", [(20, 150), (20, 230)], "brass", True)]),
+    "bell": dict(code="УГ-7", name="Тунгалаг шилэн хонх", words=["хонх", "honh", "тунгалаг шил", "tungalag shil", "bell"], d=220, h=300, w=8, lm=700, k=2700, emit="all",
+                 places=("bar", "table", "reception"), info="Орон зайг хаахгүй, гялалзана",
+                 parts=[("turn", [(110, 0), (108, 70), (92, 150), (55, 215), (30, 240)], "glass", False), _bulb(120), ("turn", [(32, 238), (32, 300)], "brass", True)]),
+    "drum": dict(code="УГ-8", name="Даавуун бүрхүүлтэй (хүрд)", words=["даавуу", "daavuu", "хүрд", "drum", "фабрик", "fabric"], d=500, h=250, w=24, lm=2200, k=2700, emit="all",
+                 places=("bedroom", "living", "table"), info="Дулаан, тайван; тааз намтай өрөөнд",
+                 parts=[("turn", [(250, 0), (250, 250)], "fabric", False), ("turn", [(244, 12), (244, 15)], "opal", True), _ring(251, 3, 0, 6, "brass"), _ring(251, 3, 244, 6, "brass")]),
+    "ring": dict(code="УГ-9", name="LED цагираг", words=["цагираг", "tsagirag", "ring", "бөгж", "bugj"], d=800, h=60, w=40, lm=3600, k=3000, emit="all",
+                 places=("living", "reception", "meeting", "table"), info="Орчин үеийн том, цэвэр хэлбэр",
+                 parts=[_ring(400, 26, 12, 48, "brass"), _ring(399, 24, 0, 11, "glow")] + [("rod", (*_at(388, k, 3), 60), (0, 0, 700), 1.5, "dark") for k in range(3)]),
+    "candle": dict(code="УГ-10", name="Лаан хэлбэрийн салаат люстр", words=["лаан", "laan", "сонгодог люстр", "songodog lustr", "candelabra", "салаат", "salaat"], d=700, h=430, w=40, lm=3200, k=2700, emit="all",
+                   places=("living", "table", "reception"), info="Сонгодог орчинд, өндөр таазанд",
+                   parts=[("turn", [(4, 0), (30, 40), (14, 90), (22, 150), (12, 230), (18, 430)], "brass", True)] + _arms(8, 330, 130, 60, "brass", "candle")),
+    "sputnik": dict(code="УГ-11", name="Олон салаат бөмбөлөг (спутник)", words=["спутник", "sputnik", "олон салаа", "olon salaa"], d=700, h=450, w=48, lm=3800, k=2700, emit="all",
+                    places=("living", "table", "reception"), info="Өрөөний гол чимэг болно",
+                    parts=[_ball(45, 225, "brass"), ("rod", (0, 0, 225), (0, 0, 450), 9, "brass")] +
+                    [p for k in range(9) for x, y in [_at((340, 250, 300)[k % 3], k, 9)] for z in [(225, 385, 65)[k % 3]] for p in (("rod", (0, 0, 225), (x, y, z), 5, "brass"), ("spot", x, y, z, "small"))]),
+    "disc": dict(code="УГ-12", name="Давхарласан диск", words=["диск", "disc", "disk", "давхарласан", "davharlasan"], d=500, h=230, w=14, lm=1200, k=2700, emit="down",
+                 places=("table", "living", "meeting", "bedroom"), info="Скандинав сонгодог; чийдэн нүдэнд харагдахгүй",
+                 parts=[("turn", [(250, 60), (235, 78), (120, 118), (60, 128)], "white", False), ("turn", [(150, 25), (140, 38), (70, 66)], "white", False),
+                        ("turn", [(62, 0), (55, 10), (2, 24)], "white", False), ("turn", [(85, 170), (75, 190), (20, 230)], "white", False), ("rod", (0, 0, 20), (0, 0, 200), 8, "brass"), ("turn", [(26, 75), (30, 95), (26, 115)], "bulb", False)]),
+    "toono": dict(code="УГ-13", name="Тооно хэлбэрийн модон люстр", words=["тооно", "toono"], d=900, h=120, w=45, lm=3600, k=2700, emit="all",
+                  places=("living", "reception", "table"), info="Монгол уламжлалт орчинд",
+                  parts=[_ring(450, 45, 30, 70, "wood"), _ring(440, 25, 18, 12, "glow"), _ring(170, 30, 60, 60, "wood")] + [("rod", (*_at(165, k, 8), 95), (*_at(420, k, 8), 70), 13, "wood") for k in range(8)]
+                  + [("rod", (*_at(430, k, 4), 100), (0, 0, 700), 3, "dark") for k in range(4)]),
+    "flush": dict(code="ТП", name="Таазанд наадаг дугуй плафон", words=["плафон", "plafon", "таазанд наа", "taazand naa", "flush"], d=500, h=90, w=30, lm=2700, k=3000, emit="all",
+                  places=("living", "bedroom"), info="2.6 м хүртэлх намхан таазанд",
+                  parts=[("turn", [(235, 0), (250, 25), (250, 70)], "opal", True), ("turn", [(252, 68), (252, 90)], "brass", True)]),
+}
+SPOTS = {   # салаа мөчний үзүүр
+    "candle": [("turn", [(26, 0), (30, 12)], "brass", True), ("turn", [(11, 12), (11, 90)], "white", True), ("turn", [(2, 90), (13, 105), (9, 130), (1, 152)], "bulb", False)],
+    "small": [_ball(38, 0, "opal")],
+}
+WALK = 2130                 # хүн явдаг газар гэрлийн доод ирмэг
+PITCH = 700                 # тавцан дээрх гэрлийн төв хоорондын зай
+RAIL, SHELF = "ТЗ", "БГ"     # замтай чиглүүлэгч; барын тавиурын доорх тууз
+SOURCES = "Эх сурвалж: This Old House, Arteriors, Crate & Barrel (өндөр, хэмжээ), Toast (баар: 2700-3000K, CRI 90+, хойд тавиурын LED)."
+
+# Хэв маяг: байр → төрөл (эхнийх нь зурагт автоматаар орно)
+STYLE = {
+    "scandinavian": dict(table="disc", bar="globe", reception="globe", meeting="disc", living="disc", bedroom="paper"),
+    "warm_minimal": dict(table="globe", bar="tube", reception="tube", meeting="tube", living="ring", bedroom="drum"),
+    "japandi": dict(table="paper", bar="tube", reception="paper", meeting="disc", living="paper", bedroom="paper"),
+    "organic_modern": dict(table="rattan", bar="globe", reception="globe", meeting="disc", living="rattan", bedroom="rattan"),
+    "luxury_modern": dict(table="globe", bar="tube", reception="ring", meeting="ring", living="ring", bedroom="drum"),
+    "modern_classic": dict(table="bell", bar="bell", reception="globe", meeting="ring", living="candle", bedroom="drum"),
+    "soft_loft": dict(table="dome", bar="bulb", reception="dome", meeting="dome", living="sputnik", bedroom="drum"),
+    "mongolian": dict(table="globe", bar="globe", reception="toono", meeting="disc", living="toono", bedroom="drum"),
+    "japanese": dict(table="paper", bar="paper", reception="paper", meeting="disc", living="paper", bedroom="paper"),
+    "hanok": dict(table="paper", bar="globe", reception="paper", meeting="disc", living="paper", bedroom="paper"),
+    "trend_2026": dict(table="globe", bar="globe", reception="globe", meeting="ring", living="sputnik", bedroom="drum"),
+    "speakeasy": dict(table="bell", bar="bulb", reception="bell", meeting="tube", living="sputnik", bedroom="drum"),
+    "neo_bar": dict(table="tube", bar="bell", reception="ring", meeting="ring", living="ring", bedroom="drum"),
+    "velvet_lounge": dict(table="globe", bar="globe", reception="globe", meeting="ring", living="sputnik", bedroom="drum"),
+    "earthy_cafe": dict(table="rattan", bar="globe", reception="globe", meeting="disc", living="rattan", bedroom="rattan"),
+    "green_office": dict(table="disc", bar="tube", reception="rattan", meeting="ring", living="disc", bedroom="paper"),
+    "mid_century": dict(table="globe", bar="globe", reception="sputnik", meeting="disc", living="sputnik", bedroom="drum"),
+    "tech_gaming": dict(table="tube", bar="tube", reception="tube", meeting="ring", living="ring", bedroom="ring"),
+}
+TRACK = ("soft_loft", "tech_gaming", "neo_bar")      # заалын ерөнхий гэрэл нь замтай чиглүүлэгч
+
+
+def clean(value):
+    """Зөвхөн таньдаг байр, төрлийг үлдээнэ."""
+    v = value if isinstance(value, dict) else {}
+    out = {p: v[p] for p in PLACES if v.get(p) in LAMPS}
+    if v.get("general") in ("track", "down"):
+        out["general"] = v["general"]
+    return out
+
+
+def choose(style):
+    """Хэв маягт тохирсон сонголт."""
+    if style not in STYLE:                      # хэрэглэгчийн зургаас сурсан хэв маяг: бараан бол барынх, гэрэлтэй бол Скандинав
+        import jarvis_styles
+        style = "speakeasy" if style in jarvis_styles.EVENING else "scandinavian"
+    out = dict(STYLE[style])
+    out["general"] = "track" if style in TRACK else "down"
+    return out
+
+
+def fixtures():
+    """jarvis_light.FIX-ийн мөрүүд: {код: (нэр, Вт, лм, бүлэг)}."""
+    out = {v["code"]: (f"{v['name']} Ø{v['d']}, {v['k']}K", v["w"], v["lm"], "Г4") for v in LAMPS.values()}
+    out[RAIL] = ("Замтай чиглүүлэгч 36°, 3000K, CRI 90+", 15, 1400, "Г1")
+    out[SHELF] = ("Барын тавиурын LED, 2700K, CRI 90+, метр", 8, 700, "Г3")
+    return out
+
+
+KEY = {v["code"]: k for k, v in LAMPS.items()}
+
+
+def pick(plan, place, ceil):
+    """Тухайн байрны төрөл: (түлхүүр, доод ирмэгийн өндөр); сонголтгүй хуучин зурагт None. Намхан таазанд таазанд наадаг нь."""
+    key = clean(plan.get("lamps")).get(place)
+    if not key:
+        return None
+    z = PLACES[place][1]
+    v = LAMPS[key]
+    if place in ("living", "bedroom"):
+        if key == "flush" or ceil - v["h"] - 100 < WALK:
+            return "flush", ceil - LAMPS["flush"]["h"]
+        return key, max(WALK, min(ceil - v["h"] - 250, 2400))
+    return key, min(z, ceil - v["h"] - 100)
+
+
+def body(key):
+    """Хэсгүүд, мөчний үзүүрийг задалсан: [("turn", (x, y), prof, материал, битүү) | ("rod", a, b, r, материал)]."""
+    out = []
+    for p in LAMPS[key]["parts"]:
+        if p[0] == "turn":
+            out.append(("turn", (0, 0), p[1], p[2], p[3]))
+        elif p[0] == "rod":
+            out.append(p)
+        else:
+            _, x, y, z, tip = p
+            out += [("turn", (x, y), [(r, h + z) for r, h in q[1]], q[2], q[3]) for q in SPOTS[tip]]
+    return out
+
+
+def outline(key):
+    """Урд талаас харсан дүрс: [("poly", [(x, z)], материал) | ("line", a, b, материал)], z нь доод ирмэгээс."""
+    out = []
+    for p in body(key):
+        if p[0] == "turn":
+            _, (x, _), prof, m, _ = p
+            if prof[0] == prof[-1]:                  # цагираг: урдаас тэгш өнцөгт
+                R, z0, z1 = max(r for r, _ in prof), min(z for _, z in prof), max(z for _, z in prof)
+                prof = [(R, z0), (R, z1)]
+            out.append(("poly", [(x + r, z) for r, z in prof] + [(x - r, z) for r, z in reversed(prof)], m))
+        else:
+            _, a, b, r, m = p
+            out.append(("line", (a[0], a[2]), (b[0], b[2]), m))
+    return out
+
+
+def top(key):
+    """Дүрсийн дээд цэг (утас эндээс таазанд хүрнэ)."""
+    return max(z for o in outline(key) for _, z in (o[1] if o[0] == "poly" else o[1:3]))
+
+
+def draw(S, layer, key, u, z, ceil):
+    """Дэлгээс, төрлийн хуудас: дүрс ба утас. Таазнаас дээш гарсан татлагыг тайрна."""
+    cut = lambda a, b: (b[0] + (a[0] - b[0]) * (ceil - z - b[1]) / (a[1] - b[1]), ceil - z) if a[1] > ceil - z and a[1] != b[1] else a
+    for o in outline(key):
+        if o[0] == "poly":
+            S.pl(layer, [(u + x, z + h) for x, h in o[1]])
+        else:
+            a, b = cut(o[1], o[2]), cut(o[2], o[1])
+            S.line(layer, (u + a[0], z + a[1]), (u + b[0], z + b[1]))
+    if key != "flush" and z + top(key) < ceil:
+        S.line(layer, (u, z + top(key)), (u, ceil))
+        S.pl(layer, [(u - 50, ceil), (u + 50, ceil), (u + 50, ceil - 20), (u - 50, ceil - 20)])
+
+
+def scene(keys):
+    """Рендерт өгөх хэлбэр, метрээр: {түлхүүр: {'parts', 'top', 'd', 'k', 'lm', 'emit'}}."""
+    m = lambda v: round(v / 1000.0, 4)
+    out = {}
+    for key in keys:
+        v, parts = LAMPS[key], []
+        for p in body(key):
+            if p[0] == "turn":
+                parts.append(["turn", [m(c) for c in p[1]], [[m(r), m(z)] for r, z in p[2]], p[3], p[4]])
+            else:
+                parts.append(["rod", [m(c) for c in p[1]], [m(c) for c in p[2]], m(p[3]), p[4]])
+        out[key] = {"parts": parts, "top": m(top(key)), "d": m(v["d"]), "k": v["k"], "lm": v["lm"], "emit": v["emit"], "flush": key == "flush"}
+    return out
+
+
+# ---------- Хүсэлт ----------
+SHOW = ["гэрлийн сан", "gerliin san", "гэрлийн төрөл", "gerliin turul", "gerliin torol", "гэрлийн төрлүүд", "gerliin turluud", "гэрлийн сонголт", "gerliin songolt",
+        "гэрлийн загвар", "gerliin zagvar", "гэрлийн жагсаалт", "gerliin jagsaalt", "ямар гэрэл", "yamar gerel", "өөр гэрэл", "uur gerel", "oor gerel", "өөр люстр", "uur lustr"]
+LAMP = ["гэрэл", "gerel", "гэрл", "gerl", "люстр", "lustr", "lyustr", "дэнлүү", "denluu", "плафон", "plafon", "чийдэн", "chiiden"]
+SET = ["болго", "bolgo", "соль", "soli", "сонго", "songo", "тавь", "tavi", "оруул", "oruul", "өлг", "ulg", "olg", "хий", "hii", "нэм", "nem", "авъя", "avya", "авья"]
+TRACK_WORDS = ["замтай", "zamtai", "трек", "trek", "track"]
+
+
+def request(c, has, shown=0):
+    """Гэрлийн сангийн хүсэлт бол {'do': 'show'} эсвэл {'do': 'set', 'key': .., 'places': [..]}, үгүй бол None.
+    shown: хамгийн сүүлд харуулсан сангийн төрлийн тоо (дугаараар сонгоход)."""
+    import re
+    if re.search(r"\d\s*[*xх]\s*\d", c):          # хэмжээтэй бол шинэ зургийн хүсэлт
+        return None
+    if not has(LAMP) and not (shown and re.match(r"\s*\d{1,2}\s*-?\s*[a-zа-яөү]", c) and len(c.split()) <= 4 and has(["сонго", "songo", "авъя", "avya", "авья"])):
+        return None
+    places = [p for p, words in PLACE_WORDS.items() if has(words)]
+    if len(places) > 1 and "table" in places and ("meeting" in places or "bar" in places or "reception" in places):
+        places.remove("table")                    # "хурлын ширээ", "барын ширээ"
+    key = next((k for k, v in LAMPS.items() if has(v["words"])), None)
+    m = re.search(r"\b(\d{1,2})\s*-?\s*(?:р|r|ыг|ийг|iig|yg|дугаар|dugaar)\b(?!\s*(?:давхар|давхр|davhar|davhr|өрөө|uruu|oroo))", c)
+    if not key and m and (has(SET) if shown else has(["сонго", "songo"])) and 1 <= int(m.group(1)) <= len(LAMPS):
+        key = list(LAMPS)[int(m.group(1)) - 1]
+    if key and has(SET):
+        return {"do": "set", "key": key, "places": places}
+    if has(TRACK_WORDS) and (has(SET) or has(["хас", "has!"])):
+        return {"do": "set", "key": "down" if has(["хас", "has!"]) else "track", "places": ["general"]}
+    if has(SHOW):
+        return {"do": "show", "places": places}
+    return None
+
+
+def named(c, has):
+    """Шинэ зургийн хүсэлтэд нэрлэсэн гэрэл ("16x8 кофе шоп зур, ротан гэрэлтэй"): request-ийн адил, эсвэл None."""
+    import re
+    return request(re.sub(r"\d+\s*[*xх]\s*\d+", " ", c), lambda ws: ws is SET or has(ws)) if has(LAMP) else None
+
+
+def assign(old, want, there, small=False):
+    """Хүссэн төрлийг байруудад тавина. there: энэ зурагт гэрэл унждаг байрууд, small: ширээ нь
+    кафены жижиг ширээ (600 мм-ээс том гэрэл ширээнээсээ том болно). (шинэ сонголт, тавьсан байрууд, тайлбар) буцаана."""
+    key, places = want["key"], want["places"]
+    if places == ["general"]:
+        if "general" not in there:
+            return None, [], "Замтай гэрлийг кофе шоп, ресторан, бар, тоглоомын заалд тавьдаг. Энэ зурагт тийм заал алга."
+        return dict(old, general=key), places, ""
+    v = LAMPS[key]
+    ok = [p for p in v["places"] if not (small and p == "table" and v["d"] > 600)]
+    good = [PLACES[p][0] for p in ok]
+    got = [p for p in places or ok if p in there]
+    if not got:
+        where = ", ".join(PLACES[p][0] for p in PLACES if p in there)
+        return None, [], (", ".join(PLACES[p][0] for p in places) or v["name"]) + ": энэ зурагт ийм гэрэл өлгөх газар алга" + (" (кафены жижиг ширээнээс том)." if small and not places and "table" in v["places"] else ".") + (f" Байгаа нь: {where}." if where else "")
+    fits = [p for p in got if p in ok]
+    if not fits:
+        return None, [], f"{v['name']} ({PLACES[got[0]][0]}) тохирохгүй. Энэ гэрэл тохирох газар: {', '.join(good)}. \"gerliin san haruul\" гээд өөрийг сонгоорой."
+    return dict(old, **{p: key for p in fits}), fits, ""
+
+
+def listing(plan=None, there=()):
+    """Сангийн жагсаалт, дугаартай; there: зурагт гэрэл унждаг байрууд, тэнд одоо байгааг тэмдэглэнэ."""
+    used = {}
+    for p, k in clean((plan or {}).get("lamps")).items():
+        if p in PLACES and p in there:
+            used.setdefault(k, []).append(PLACES[p][0])
+    out = []
+    for i, (k, v) in enumerate(LAMPS.items(), 1):
+        out.append(f"{i}. {v['name']}, Ø{v['d']} мм, {v['lm']} лм, {v['k']}K. {v['info']}." + (f" Одоо: {', '.join(used[k])}." if k in used else ""))
+    return "\n".join(out)
+
+
+COLORS = {"dark": "#2b2b2d", "brass": "#b48a4a", "wood": "#a9794a", "rattan": "#c49a62", "white": "#f4f2ec", "fabric": "#ead9bd", "paper": "#fbeecb", "opal": "#fff3d6", "glow": "#ffd98a",
+          "bulb": "#ffc85c", "glass": "#dfeaee"}
+
+
+def picture(path, keys=None, width=2000):
+    """Сангийн зураг: төрөл бүрийн дүрс, дугаар, хэмжээ, хаана тохирох. Хэмжээ нь бүгд нэг масштабтай."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    def font(size, bold=False):
+        for f in ("arialbd.ttf" if bold else "arial.ttf", "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"):
+            try:
+                return ImageFont.truetype(f, size)
+            except OSError:
+                continue
+        return ImageFont.load_default()
+    keys = list(keys or LAMPS)
+    cols, S2 = 5, 2
+    cw, ch = width // cols, 470
+    rows = math.ceil(len(keys) / cols)
+    im = Image.new("RGB", (width * S2, (110 + rows * ch + 20) * S2), "#f7f5f1")
+    d = ImageDraw.Draw(im)
+    q = lambda *v: tuple(int(a * S2) for a in v)
+    d.text(q(30, 34), "Гэрлийн сан", font=font(40 * S2, True), fill="#222222")
+    k = (cw - 70) / 900.0
+    numbers = {key: i for i, key in enumerate(LAMPS, 1)}
+    for i, key in enumerate(keys):
+        v = LAMPS[key]
+        x, y = (i % cols) * cw, 110 + (i // cols) * ch
+        d.rounded_rectangle(q(x + 10, y + 8, x + cw - 10, y + ch - 8), 14 * S2, fill="#ffffff", outline="#ddd8ce", width=S2)
+        ceil_y, bottom = y + 34, y + 278
+        X, Z = (lambda u, x=x: x + cw / 2 + u * k), (lambda z, b=bottom: b - z * k)
+        if key == "flush":
+            Z = lambda z, t=ceil_y, h=v["h"]: t + (h - z) * k
+        d.line(q(x + 40, ceil_y, x + cw - 40, ceil_y), fill="#8c8c8c", width=2 * S2)
+        lim = (bottom - ceil_y) / k
+        if key != "flush" and top(key) < lim:
+            d.line(q(X(0), ceil_y, X(0), Z(top(key))), fill="#444444", width=S2)
+        for o in sorted(outline(key), key=lambda o: {"line": 0}.get(o[0], 1)):
+            if o[0] == "poly":
+                d.polygon([q(X(u), Z(z)) for u, z in o[1]], fill=COLORS[o[2]], outline="#6d675c")
+            else:
+                a, b = o[1], o[2]
+                if b[1] > lim or a[1] > lim:
+                    lo, hi = sorted((a, b), key=lambda p: p[1])
+                    f = (lim - lo[1]) / (hi[1] - lo[1])
+                    a, b = lo, (lo[0] + (hi[0] - lo[0]) * f, lim)
+                d.line([q(X(a[0]), Z(a[1])), q(X(b[0]), Z(b[1]))], fill=COLORS[o[3]], width=int(2.5 * S2))
+        d.ellipse(q(x + 24, y + 48, x + 66, y + 90), fill="#222222")
+        t = str(numbers[key])
+        d.text(q(x + 45, y + 69), t, font=font(22 * S2, True), fill="#ffffff", anchor="mm")
+        words, lines = v["name"].split(), [""]
+        f = font(21 * S2, True)
+        for w in words:
+            if d.textlength((lines[-1] + " " + w).strip(), font=f) > (cw - 60) * S2:
+                lines.append("")
+            lines[-1] = (lines[-1] + " " + w).strip()
+        yy = y + 300
+        for s in lines[:2]:
+            d.text(q(x + 30, yy), s, font=f, fill="#222222")
+            yy += 27
+        f = font(17 * S2)
+        for s in (f"Ø{v['d']} мм, {v['w']} Вт, {v['lm']} лм, {v['k']}K", ", ".join(PLACES[p][0] for p in v["places"])):
+            words, line = s.split(), ""
+            for w in words + [None]:
+                if w is None or d.textlength((line + " " + w).strip(), font=f) > (cw - 60) * S2:
+                    d.text(q(x + 30, yy + 4), line, font=f, fill="#666055")
+                    yy += 23
+                    line = w or ""
+                else:
+                    line = (line + " " + w).strip()
+    im.save(path)
+    return path

@@ -169,6 +169,9 @@ def apply(plan, req, style="scandinavian"):
     for k in ("decor", "light"):
         if req[k] is not None:
             new[k] = req[k]
+    if req["light"] and ("lamps" not in plan or req.get("lux")):            # "gereltuulgiig luxury bolgo": унжсан гэрлийг ч тэр хэв маягаар
+        import jarvis_lamps
+        new["lamps"] = jarvis_lamps.choose(style)
     led = req.get("deskled")
     if plan.get("purpose") == "office":
         if led is not None or req["light"] and "deskled" not in plan:
@@ -190,6 +193,9 @@ def defaults(plan, style="scandinavian", req=None):
             plan[k] = req[k] is not False
     if plan.get("purpose") == "office" and "deskled" not in plan:       # ажлын, хурлын ширээ дагуу унжсан шугаман LED
         plan["deskled"] = req.get("deskled") is not False
+    if plan["light"] and "lamps" not in plan:                           # унжсан гэрлийн төрөл хэв маягаар (jarvis_lamps)
+        import jarvis_lamps
+        plan["lamps"] = jarvis_lamps.choose(style)
     return plan
 
 
