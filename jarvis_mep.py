@@ -362,6 +362,8 @@ def _draw_group(D, B, R, m, box, sheet_k, no=1, floor=""):
     # хоолойн тэмдэглэгээ: гол шугамын гадна талд, ханан дээр заагчтай
     away = {"back": (0, 1), "front": (0, -1), "left": (-1, 0), "right": (1, 0)}[fr.side]
     edge = m(fr.pt(R["stack"], -PR.wall_t(B.plan)[0]))
+    lo, hi = m((box[0], box[1])), m((box[2], box[3]))           # дотор хана гаднаасаа нимгэн: заагч фрагментаас цааш гарахгүй
+    edge = (min(max(edge[0], lo[0]), hi[0]), min(max(edge[1], lo[1]), hi[1]))
     ends = []
     for layer, pts, dia in [x for x in R["main"] if x[0] == K1 and math.dist(*x[1]) > 150]:
         a, b = m(pts[0]), m(pts[1])

@@ -59,7 +59,7 @@ MN_URL = SOURCES["mn_area"][3]
 
 FOOD_ONLY = {"mn_seat", "mn_wc_pub", "ipc_wc", "ibc_table", "ibc_load", "ada_table", "fda", "watts_food"}
 FOOD_SKIP = {"mn_area", "mn_wc", "hse_wc", "hse_vol", "asr", "bco", "watts", "en_light", "mn_corr"}     # зөвхөн оффист
-SEAT_M2 = {"cafe": 1.6, "restaurant": 1.8}     # mn_seat
+SEAT_M2 = {"cafe": 1.6, "restaurant": 1.8, "bar": 1.8, "lounge": 1.8}     # mn_seat
 DESK_M2 = 6.0            # mn_area
 BCO_M2 = 10.0            # bco, доод хязгаар
 CLEAR_H, CLEAR_H_ZONE1 = 3.0, 2.7

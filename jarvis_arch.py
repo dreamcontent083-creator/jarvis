@@ -79,8 +79,23 @@ DEFAULT_STYLE = "scandinavian"
 TRADITION_WORDS = ("уламжлал", "ulamjlal", "ulamjilal", "traditional", "tradional")
 
 
+LEARNED = {}            # {төрөл: хэв маягийн түлхүүр}: хэрэглэгчийн зургаас сурсан (jarvis_styles.Mine бөглөнө)
+MY_WORDS = ("миний хэв маяг", "minii hev mayag", "миний загвар", "minii zagvar", "миний стил", "minii stil")
+
+
+def learned(text, plan=None):
+    """"minii zagvar" гэвэл тухайн төрөлд сурсан хэв маяг: командад нэрлэсэн төрөл, эсвэл зургийн төрөл, эсвэл хамгийн олон зурагтай нь."""
+    if not LEARNED or not any(_f(w) in _f(text or "") for w in MY_WORDS):
+        return None
+    import jarvis_styles
+    kind = jarvis_styles.kind_of(str(text).lower()) or jarvis_styles.OF.get((plan or {}).get("purpose"))
+    return LEARNED.get(kind) or next(iter(LEARNED.values()))
+
+
 def detect_style(text):
     """Хэрэглэгчийн нэрлэсэн хэв маяг, эс бөгөөс үндсэн (Скандинав)."""
+    if learned(text):
+        return learned(text)
     t = _f(text or "")
     for key, (_, words, _, _) in STYLES.items():
         if any(_f(w) in t for w in words):
@@ -93,7 +108,10 @@ def detect_style(text):
 def style_of(plan, command):
     """Зургийн хэв маяг: дараа нь сольсон бол планд хадгалсан нь, үгүй бол анхны хүсэлтээс."""
     key = (plan or {}).get("style")
-    return key if key in STYLES else detect_style(command)
+    if key in STYLES:
+        return key
+    key = learned(command, plan) or detect_style(command)
+    return key
 
 
 def style_text(key):
@@ -144,7 +162,7 @@ def review(plan):
     """Архитекторын үнэлгээ: [(status, нэр, тайлбар, зөвлөмж)] status: pass/warn. Тоонууд нь дадлагын зөвлөмж."""
     out = []
     W, D = plan["w"], plan["d"]
-    office = plan.get("purpose") in ("office", "cafe", "restaurant")     # олон нийтийн: тоог jarvis_norms шалгана
+    office = plan.get("purpose") in ("office", "cafe", "restaurant", "bar", "lounge")     # олон нийтийн: тоог jarvis_norms шалгана
     dorm = office or plan.get("purpose") == "dormitory"
 
     def add(ok, name, detail, advice=""):

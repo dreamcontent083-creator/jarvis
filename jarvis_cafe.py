@@ -25,9 +25,14 @@ REST_WORDS = ["ресторан", "restoran", "restaurant", "зоогийн га
               "khoolnii gazar", "цайны газар", "tsainii gazar", "гуанз", "guanz", "бистро", "bistro", "пицц", "pizza"]
 WORDS = CAFE_WORDS + REST_WORDS
 COFFEE_RE = re.compile(r"(?<![a-zа-яёөү])(?:[kc]h?of+[eiy]+|коф+[еиэ]+)[ -]?(?:sh?op|шоп)")     # бичих хувилбарууд
-MN = {"cafe": "Кофе шоп", "restaurant": "Ресторан"}
-GEN = {"cafe": "кофе шопын", "restaurant": "рестораны"}      # харьяалахын тийн ялгал
+MN = {"cafe": "Кофе шоп", "restaurant": "Ресторан", "bar": "Бар", "lounge": "Лаунж"}
+GEN = {"cafe": "кофе шопын", "restaurant": "рестораны", "bar": "барын", "lounge": "лаунжийн"}      # харьяалахын тийн ялгал
 HALL = "Зочны заал"
+# Бар: тусдаа үгээр, барилга/дизайн гэж хэлсэн үед л ("bar-iig tomruul", "bartai baishin" бол тавцан, байшин)
+BAR_RE = re.compile(r"(?<![\w-])(?:бар|баар|bar|baar|паб|pub|лаунж|launj|lounge|lounj|laounge|launge)(?:ны|ын|ийн|nii|iin|niy|yn)?(?![\w-])")
+BAR_JOB = re.compile(r"интер[ьи]?ер|interi|intery|дизайн|dizain|design|загвар|zagvar|хэв маяг|hev mayag|(?<!\w)(?:зур|zur|план|plan|render|рендер)|суудал|suudal|\d\s*[mм]?\s*[xх×*]\s*\d")
+LOUNGE_RE = re.compile(r"лаунж|launj|lounge|lounj|laounge|launge")
+NOT_BAR = re.compile(r"chart|график|grafik|диаграм|diagram|байшин|baishin|орон сууц|oron suuts|оффис|офис|offis|office|ofis|нэм|nem|томруул|tomruul|жижигр|jijigr|хас\b|\bhas\b|(?:бар|bar)(?:ны|nii|ын|iin)?\s+(?:сандал|sandal|тавцан|tavtsan|стул|stul|ширээ|shiree)")
 
 
 def is_food(plan):
@@ -38,7 +43,13 @@ def detect(text):
     """Хүсэлтийн төрөл: 'cafe' | 'restaurant' | None."""
     t = (text or "").lower()
     hit = lambda ws: any(re.search(r"(?<![a-zа-яёөү])" + re.escape(w), t) for w in ws)
-    return "restaurant" if hit(REST_WORDS) else ("cafe" if hit(CAFE_WORDS) or COFFEE_RE.search(t) else None)
+    if hit(REST_WORDS):
+        return "restaurant"
+    if hit(CAFE_WORDS) or COFFEE_RE.search(t):
+        return "cafe"
+    if BAR_RE.search(t) and BAR_JOB.search(t) and not NOT_BAR.search(t):
+        return "lounge" if LOUNGE_RE.search(t) else "bar"
+    return None
 
 
 def request(text):
@@ -50,6 +61,8 @@ def request(text):
     if re.search(r"\b([2-9]|\d\d+)\s*(?:-?н\s*)?(?:давхар|davhar)", t) and re.search(r"орон сууц|oron suuts|апартмент|apartment|condo|байр\b|\bbair\b", t):
         return None
     office = re.search(r"(?:оффис|офис|offis|office|offic(?!e)|ofic|ofis)(?!-?\s?(?:ийн|ын|iin|iyn))", t)
+    if kind in ("bar", "lounge"):
+        return kind
     first = min((m.start() for w in WORDS for m in [re.search(r"(?<![a-zа-яёөү])" + re.escape(w), t)] if m), default=10 ** 6)
     first = min(first, COFFEE_RE.search(t).start() if COFFEE_RE.search(t) else 10 ** 6)
     return None if office and office.start() < first else kind
@@ -101,10 +114,14 @@ ON_TOP = {k for k, v in EQUIP.items() if v[4] >= 800}     # тавцан дээ�
 UNDER = ("ucfridge", "icemaker", "glasswasher")
 
 KITCHEN = {"cafe": ("handsink", "sink3", "fridge2", "oven", "worktable", "worktable"),
-           "restaurant": ("handsink", "sink3", "dishwasher", "range", "fryer", "combi", "worktable", "fridge2", "worktable")}
+           "restaurant": ("handsink", "sink3", "dishwasher", "range", "fryer", "combi", "worktable", "fridge2", "worktable"),
+           "bar": ("handsink", "sink3", "dishwasher", "worktable", "fridge2", "worktable")}
 STORE = ("freezer",)            # агуулахад
 BACK_TOP = {"cafe": ("espresso", "grinder", "grinder", "barsink", "waterheater", "blender", "microwave", "blender"),
-            "restaurant": ("espresso", "grinder", "barsink", "waterheater", "blender")}
+            "restaurant": ("espresso", "grinder", "barsink", "waterheater", "blender"),
+            "bar": ("barsink", "blender", "espresso", "grinder", "blender")}
+for _t in (KITCHEN, BACK_TOP):          # лаунж: барын тоног төхөөрөмжтэй
+    _t["lounge"] = _t["bar"]
 
 # ---------- Барын хэмжээ, мм ----------
 BACK_D, WORK, FRONT_D = 650, 1000, 700
@@ -725,7 +742,7 @@ def furniture(B, rect, room, door_zones):
     if k in ("storage", "server"):
         got = _line_up(B, rect, STORE, ("back", "left", "right", "front"))
         B.missing = getattr(B, "missing", []) + [EQUIP[q][0] for q in STORE if not got]
-        I._put(B, rect, [(I._shelf, 1200, 450, True)])
+        (I._put_after if got else I._put)(B, rect, [(I._shelf, 1200, 450, True)])      # хөлдөөгчтэй давхцахгүй
         I._put_after(B, rect, [(I._shelf, 1200, 450, True)] * 3)
         return True
     if _is_vip(room["name"]):
