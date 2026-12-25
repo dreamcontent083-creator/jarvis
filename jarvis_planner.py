@@ -299,6 +299,8 @@ def _item(name):
     return name, 1.8, 6, 0.2
 
 
+LEG = 1.3                   # гаражийн ард гарах коридорын салааны өргөн
+OWN_BATH = "Хувийн угаалгын өрөө"      # зөвхөн мастер унтлагын өрөөнөөс ордог
 BACK = {"Ариун цэврийн өрөө": "Агуулах", "Угаалгын өрөө": "Хувцасны өрөө"}      # урд нь нойтон өрөө, ард нь хажуугийн өрөөнөөс ордог агуулах
 
 
@@ -421,6 +423,14 @@ def _rooms(S, N, W, D, s, c, garage, fixed):
         N = N + [dict(name="Шат", x=fixed[0], y=round(s + c, 2), w=fixed[1], d=round(D - s - c, 2))]
     N = sorted(N, key=lambda r: (r["x"], r["y"]))
     for rooms in _with_corridor(S, N, W, D, s, c, bool(garage)):
+        if garage and garage[2:] == ("wing",):      # гаражийн ард зочны унтлагын өрөө, угаалга, техник; коридорын салаагаар орно
+            g = round(max(garage[1], s + c), 2)
+            if D - g < 5.4:         # угаалга 2.1, унтлагын өрөө ≥3.3 м
+                continue
+            yield rooms + [dict(name="Коридор", x=round(W - LEG, 2), y=round(s + c, 2), w=LEG, d=round(D - s - c, 2)), dict(name="Гараж", x=W, y=0.0, w=garage[0], d=g),
+                           dict(name="Угаалгын өрөө", x=W, y=g, w=2.7, d=2.1), dict(name="Техникийн өрөө", x=round(W + 2.7, 2), y=g, w=round(garage[0] - 2.7, 2), d=2.1),
+                           dict(name="Унтлагын өрөө", x=W, y=round(g + 2.1, 2), w=garage[0], d=round(D - g - 2.1, 2))]
+            continue
         if garage:              # гараж баруун талд; ард нь үлдсэн зайд бойлерын өрөө
             g = (garage[0], max(garage[1], s + c))      # коридорын үзүүр гаражид бүтэн тулна
             g = g if D - g[1] >= 1.8 else (garage[0], D)
@@ -433,6 +443,7 @@ def _rooms(S, N, W, D, s, c, garage, fixed):
 def _search(programs, W, D, s, c, full, garage=None, fixed=None, keep=6):
     """Нэг давхрын хамгийн сайн keep хувилбар: [(хурдан оноо, өрөөнүүд)]. programs: {(өмнө, хойд)}; W: гаражгүй өргөн."""
     out = []
+    E = round(W - LEG, 2) if garage and garage[2:] == ("wing",) else W      # хойд эгнээний баруун зах
     for south, north in programs:
         Ss = sorted(((_fast(b, full, D), k, b) for k, o in enumerate(_mirror_free(south) if not fixed and not garage else _orders(south))
                      for b in [_band(tuple(o), 0.0, W, 0.0, s, False)] if b), key=lambda t: -t[0])[:8]
@@ -444,19 +455,19 @@ def _search(programs, W, D, s, c, full, garage=None, fixed=None, keep=6):
                 continue
             if fixed:
                 a = _band(tuple(left), 0.0, fixed[0], round(s + c, 2), D, True)
-                b = _band(tuple(right), round(sum(fixed), 2), W, round(s + c, 2), D, True) if a is not None else None
+                b = _band(tuple(right), round(sum(fixed), 2), E, round(s + c, 2), D, True) if a is not None else None
                 if b is None:
                     continue
                 band = a + b
             else:
-                band = _band(tuple(left), 0.0, W, round(s + c, 2), D, True)
+                band = _band(tuple(left), 0.0, E, round(s + c, 2), D, True)
                 if band is None:
                     continue
             Ns.append((_fast(band, full, D), len(Ns), band))
         Ns.sort(key=lambda t: -t[0])
         for _, _, S in Ss:
             for _, _, N in Ns[:14]:
-                if any(r["w"] * r["d"] > 15 and (_is_wet(r["name"]) or _has(r["name"], "хадгал")) for r in N):
+                if any(r["w"] * r["d"] > 15 and (_is_wet(r["name"]) or _has(r["name"], "хадгал", "хувцас")) for r in N):
                     continue
                 for rooms in _rooms(S, N, W, D, s, c, garage, fixed):
                     out.append((_fast(rooms, full, D), len(out), rooms))
@@ -503,6 +514,30 @@ def _programs(floors, beds, office, garage, small=0):
     return low, {(a, b) for a, b in up if a and len(b) <= 5}
 
 
+def _wish_programs(beds, wish):
+    """Хэрэглэгчийн үзүүлсэн байшингийн өрөөний бүрдлээр: нэг давхарт задгай өдрийн хэсэг, дээд давхарт мастер хувийн угаалгатай.
+    wish: {"down": 1-р давхрын унтлагын өрөө, "wing": гаражийн ард, "dining", "ensuite", "lounge", "study"}."""
+    kit, wc, bath, bed = "Гал тогоо", "Ариун цэврийн өрөө", "Угаалгын өрөө", "Унтлагын өрөө"
+    day = ("Үүдний танхим", "Зочны өрөө") + (("Хоолны өрөө",) if wish.get("dining") else ())
+    low, up = set(), set()
+    room = (bed,) * (0 if wish.get("wing") else wish.get("down", 0)) + (("Ажлын өрөө",) if wish.get("study") else ())
+    for w in (wc, wc + "+" + BACK[wc]):
+        for k in range(len(room) + 1):
+            for t in ((),) if wish.get("garage") else (("Техникийн өрөө",),):
+                low.add((day + room[:k], (kit, w) + t + room[k:]))
+    more = beds - wish.get("down", 0) - 1
+    baths = ((bath + "+" + OWN_BATH,),) if wish.get("ensuite") else ((bath,), (bath + "+" + BACK[bath],))
+    live = ("Гэр бүлийн өрөө",) if wish.get("lounge") else ()
+    for w in baths:
+        for k in range(more + 1):
+            for extra in ((), ("Хувцасны өрөө",), ("Хадгалах өрөө",), ("Хувцасны өрөө", "Хадгалах өрөө")):
+                for a, b in ((live, ()), ((), live)) if live else (((), ()),):
+                    up.add((a + (bed,) * k, w + ("Мастер унтлагын өрөө",) + (bed,) * (more - k) + b + extra))
+                    if not wish.get("ensuite"):
+                        up.add((a + ("Мастер унтлагын өрөө",) + (bed,) * k, w + (bed,) * (more - k) + b + extra))
+    return low, {(a, b) for a, b in up if a and len(b) <= 5}
+
+
 def _split(names):
     """Шатны зүүн, баруун талын өрөөнүүдийн бүх хуваарилалт."""
     for order in _orders(names):
@@ -519,15 +554,20 @@ def _garage_w(cars):
     return {0: 0.0, 1: 4.0, 2: 6.6}[min(cars, 2)]
 
 
-def design(W, D, floors=1, beds=3, office=False, garage=0, storey=3.0, roof="gable", top=3):
+def design(W, D, floors=1, beds=3, office=False, garage=0, storey=3.0, roof="gable", top=3, wish=None):
     """Хамгийн сайн хувилбарууд: [(план, үнэлгээ)], оноогоор буурна; шатны байр (нэг давхарт өрөөний дараалал) нь өөр өөр.
-    garage: машины тоо. Тохирох схем олдохгүй бол []."""
+    garage: машины тоо. wish: _wish_programs-ийн бүрдэл (2 давхарт); "like"(план) 0-1 нь үзүүлсэн зурагтай ойр байрлалыг илүүд үзнэ. Тохирох схем олдохгүй бол []."""
     if not fits(W, D, floors, beds, garage):
         return []
     need = stair_need(storey)[1] + T + TI / 2
     gw = _garage_w(garage)
     box, inner = ((gw, 6.4) if garage else None), round(W - gw, 2)
     low, up = _programs(floors, beds, office, garage, 1 if floors == 2 and (D < 10 or inner < 11) else -1 if W * D > 150 else 0)
+    like = None
+    if wish and floors == 2:
+        wing = bool(garage and wish.get("down") == 1 and D - 6.4 >= 5.4 and inner >= 9.5)
+        low, up = _wish_programs(beds, dict(wish, wing=wing, garage=garage))
+        like, box = wish.get("like"), box + ("wing",) if wing else box
     found = {}
 
     def level(rooms, ground):
@@ -552,8 +592,8 @@ def design(W, D, floors=1, beds=3, office=False, garage=0, storey=3.0, roof="gab
             b = _search(up, W, D, s, c, W, None, (x, sw), 5) if a else []
             A, B = ([lv for lv in ls if _reach(lv, W, D)] for ls in ([level(r, True) for r in a], [level(r, False) for r in b]))
             for p, q in itertools.product(A, B):
-                _keep(found, _plan(W, D, [p, q], storey, roof), round(x / 2.5))
-    return _best(found, top)
+                _keep(found, _plan(W, D, [p, q], storey, roof), round(x / 2.5), like)
+    return _best(found, top, like)
 
 
 def _reach(lv, W, D):
@@ -582,7 +622,7 @@ def _back_ok(*groups):
     for g in groups:
         for i, n in enumerate(g):
             if "+" in n:
-                want = ("гал тогоо",) if "Ариун" in n else ("унтлаг",)
+                want = ("гал тогоо",) if "Ариун" in n else ("мастер",) if OWN_BATH in n else ("унтлаг",)
                 if not any(_has(g[k], *want) for k in (i - 1, i + 1) if 0 <= k < len(g)):
                     return False
     return True
@@ -610,11 +650,15 @@ def _fast(rooms, W, D):
     return v / max(1, k)
 
 
-def _keep(found, plan, key):
+def _worth(plan, q, like):
+    return q["total"] + (15 * like(plan) if like else 0)
+
+
+def _keep(found, plan, key, like=None):
     q = score(plan)
     if q["parts"]["access"] < 0.99 or "жижиг" in q["facts"]["area"]:
         return
-    if key not in found or q["total"] > found[key][1]["total"]:
+    if key not in found or _worth(plan, q, like) > _worth(*found[key], like):
         found[key] = (plan, q)
 
 
@@ -625,14 +669,14 @@ def _drawn(plan):
     return None if "fail" in states else 1.5 * states.count("warn")
 
 
-def _best(found, top):
+def _best(found, top, like=None):
     """Оноогоор эрэмбэлж, тэргүүлэгчдийг зурж шалгаад алдаатайг хасна, анхааруулгатайг хойш тавина."""
     ok = []
-    for p, q in sorted(found.values(), key=lambda t: -t[1]["total"]):
+    for p, q in sorted(found.values(), key=lambda t: -_worth(*t, like)):
         plan = P.normalize(p)
         minus = _drawn(plan)
         if minus is not None:
-            ok.append((minus - q["total"], len(ok), plan, q))
+            ok.append((minus - _worth(plan, q, like), len(ok), plan, q))
         if len(ok) == top + 3:
             break
     return [(p, q) for *_, p, q in sorted(ok, key=lambda t: t[:2])[:top]]

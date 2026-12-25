@@ -525,6 +525,7 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
     def P(x, y):
         return (ox + x, oy + y)
     door_zones = []
+    deck = {s: max([q["depth"] * 1000 for q in plan.get("decks") or [] if q["li"] == li and q["side"] == s] or [0.0]) for s in ("front", "back", "left", "right")}      # хэмжээсийг гадагш нь шилжүүлнэ
     side_geo = {"front": ((0, 0), (1, 0), W, (0, 1)), "back": ((0, D), (1, 0), W, (0, -1)),
                 "left": ((0, 0), (0, 1), D, (1, 0)), "right": ((W, 0), (0, 1), D, (-1, 0))}
     open_pts = {s: [] for s in side_geo}
@@ -573,6 +574,23 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
                 z = _door(B, P(*p0), (dx, dy), (nx, ny), b - a, T)
                 door_zones.append(z)
                 B.tag(tag, P(mid[0] - nx * B.h(3.5), mid[1] - ny * B.h(3.5)), 2.5)
+    for q in plan.get("decks") or []:       # террас (хучлагын тулгууртай), тагт (хашлагатай)
+        if q["li"] != li:
+            continue
+        a, b, e = q["pos"] * 1000, (q["pos"] + q["width"]) * 1000, q["depth"] * 1000
+
+        def Q(u, v):
+            return P(*{"front": (u, -v), "back": (u, D + v), "left": (-v, u), "right": (W + v, u)}[q["side"]])
+        for k in (0.0, 60.0) if q["kind"] == "balcony" else (0.0,):
+            B.pl("A-FLOR-STRS", [Q(a + k, 0), Q(a + k, e - k), Q(b - k, e - k), Q(b - k, 0)], closed=False)
+        if q["kind"] == "terrace":
+            n = max(1, round((b - a) / 3500))
+            for u in (a + 100 + (b - a - 350) * k / n for k in range(n + 1)):
+                B.pl("A-FLOR-STRS", [Q(u, e - 250), Q(u + 150, e - 250), Q(u + 150, e - 100), Q(u, e - 100)])
+        wide = q["side"] in ("front", "back")
+        c = Q((a + b) / 2, e / 2 if e > B.h(14) or not wide else e + B.h(3))        # нам тагтны нэр хашлаганы гадна талд: цонхны тэмдэгтэй давхцахгүй
+        name = f"{jarvis_plan.DECK_MN[q['kind']]} {q['width'] * q['depth']:.1f} м²"
+        B.text("A-ANNO-TEXT", name if wide else name.split()[0], c, 2.5 if wide or e > B.h(14) else 1.8)
     # Дотор хана
     walls, gaps = jarvis_plan.interior_walls(lv, plan["w"], plan["d"])
     for o, c, a, b in walls:
@@ -681,13 +699,13 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
     gap0, gap1 = B.h(6), B.h(12.5)   # 1-р эгнээний хэмжээсийн бичиг дээгүүр тэнхлэг гаргахгүй
     # Тэмдэглэгээ (дугуй) доод ба зүүн талд; дээд, баруун талд шугам хэмжээсийн гадна эгнээнд дуусна (зай хэмнэнэ)
     for k, x in enumerate(xs):
-        for a, b in ((-ext + B.h(4), -gap1), (-gap0, D + gap0), (D + gap1, D + B.h(27))):
+        for a, b in ((-ext + B.h(4) - deck["front"], -gap1 - deck["front"]), (0 if deck["front"] else -gap0, D + (0 if deck["back"] else gap0)), (D + gap1 + deck["back"], D + B.h(27) + deck["back"])):
             B.line("A-GRID", P(x, a), P(x, b))
-        _bubble(B, P(x, -ext), str(k + 1))
+        _bubble(B, P(x, -ext - deck["front"]), str(k + 1))
     for k, y in enumerate(ys):
-        for a, b in ((-ext + B.h(4), -gap1), (-gap0, W + gap0), (W + gap1, W + B.h(27))):
+        for a, b in ((-ext + B.h(4) - deck["left"], -gap1 - deck["left"]), (0 if deck["left"] else -gap0, W + (0 if deck["right"] else gap0)), (W + gap1 + deck["right"], W + B.h(27) + deck["right"])):
             B.line("A-GRID", P(a, y), P(b, y))
-        _bubble(B, P(-ext, y), AXIS_LETTERS[k % len(AXIS_LETTERS)])
+        _bubble(B, P(-ext - deck["left"], y), AXIS_LETTERS[k % len(AXIS_LETTERS)])
     # Хэмжээс: 3 эгнээ (нүх, тэнхлэг, нийт) 4 талд
     for side in ("front", "back", "left", "right"):
         horiz = side in ("front", "back")
@@ -699,7 +717,7 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
         rows = ([row1] if len(row1) > 2 else []) + [axes, [0.0, length]]
         B.chains.append((side, length, rows))
         for k, pts in enumerate(rows):
-            off = base + sign * B.h(11 + 7 * k)
+            off = base + sign * (B.h(11 + 7 * k) + deck[side])
             segs = [(a, b) for a, b in zip(pts, pts[1:]) if b - a >= 10]
             where = _dim_text_slots(B, segs)
             for (a, b), u in zip(segs, where):
@@ -728,10 +746,10 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
     _level(B, P(*spot), "±0.000" if lvl == 0 else f"+{lvl:.3f}")
     B.boxes.append((ox + spot[0], oy + spot[1], ox + spot[0] + B.h(14), oy + spot[1] + B.h(5)))
     name = title or (f"{li + 1}-р давхрын план" if len(plan["levels"]) > 1 else "План")
-    tp = P(max(W / 2, B.h(26)), -B.h(52))      # нарийн барилгад хойд зүгийн тэмдэгтэй давхцуулахгүй
+    tp = P(max(W / 2, B.h(26)), -B.h(52) - deck["front"])      # нарийн барилгад хойд зүгийн тэмдэгтэй давхцуулахгүй
     B.text("A-ANNO-TEXT", f"{name}  М 1:{sc}", tp, 5.0)
     B.line("A-ANNO-TEXT", (tp[0] - B.h(40), tp[1] - B.h(4)), (tp[0] + B.h(40), tp[1] - B.h(4)))
-    _north(B, P(-B.h(30), -B.h(48)))
+    _north(B, P(-B.h(30) - deck["left"], -B.h(48) - deck["front"]))
     if not tables:
         return B, rooms
     # Хүснэгтүүд баруун талд: хэмжээсийн хамгийн гадна эгнээнээс 8 мм зайтай (хуудсанд багтаахын тулд)

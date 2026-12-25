@@ -193,10 +193,10 @@ def cladding(plan, M, ext):
             cur = z0
             for h in sorted((h for h in holes if h[0] < q - 0.002 and h[1] > p + 0.002), key=lambda h: h[2]):
                 if h[2] > cur:
-                    face_box("Өнгөлгөө", plan, side, p, q, BASE + cur, BASE + h[2], 0.0, out, M[role])
+                    face_box("Өнгөлгөө", plan, side, p, q, BASE + cur, BASE + h[2], 0.0, out, M["glaze" if role == "glass" else role])
                 cur = max(cur, h[3])
             if z1 > cur:
-                face_box("Өнгөлгөө", plan, side, p, q, BASE + cur, BASE + z1, 0.0, out, M[role])
+                face_box("Өнгөлгөө", plan, side, p, q, BASE + cur, BASE + z1, 0.0, out, M["glaze" if role == "glass" else role])
 
 
 def seam(p, q, material, r=0.018, up=0.05):
@@ -239,7 +239,7 @@ def wall_with_openings(name, side, w, d, t, z, h, openings, M, door_h=DOOR_H):
         if o["type"] == "door":
             top = z + door_h
             piece(a, b, top, z + h - top, M["wall"])
-            piece(a, b, z, door_h, M["door"], depth=0.06, inset=t * 0.45)
+            piece(a, b, z, door_h, M["glass" if o.get("glass") else "door"], depth=0.06, inset=t * 0.45)
             piece(a - 0.06, a, z, door_h + 0.06, M["frame"], depth=t * 0.6, inset=t * 0.2)
             piece(b, b + 0.06, z, door_h + 0.06, M["frame"], depth=t * 0.6, inset=t * 0.2)
             piece(b - 0.17, b - 0.14, z + 0.85, 0.4, M["frame"], depth=0.04, inset=t * 0.45 - 0.05)
@@ -268,6 +268,11 @@ def roof(plan, M, top):
     w, d, kind = plan["w"], plan["d"], plan["roof"]
     o = OVER
     th = 0.18
+    eave = (plan.get("ext") or {}).get("eaves")
+    if kind == "flat" and eave:          # цухуйсан хавтгай дээвэр: доод тал нь модон
+        box("Дээвэр", -eave, -eave, top + 0.03, w + 2 * eave, d + 2 * eave, 0.35, M["roof"])
+        box("Дээврийн доод тал", -eave + 0.05, -eave + 0.05, top - 0.005, w + 2 * eave - 0.1, d + 2 * eave - 0.1, 0.04, M["accent"])
+        return
     if kind == "flat":
         box("Дээвэр", -0.1, -0.1, top, w + 0.2, d + 0.2, 0.25, M["slab"])
         for (x, y, ww, dd) in ((-0.1, -0.1, w + 0.2, 0.15), (-0.1, d - 0.05, w + 0.2, 0.15),
@@ -332,6 +337,10 @@ def roof(plan, M, top):
 
 
 def building(plan, M, P):
+    for q in plan.get("decks") or []:            # террас, тагт руу гарах хаалга шилэн
+        for o in plan["levels"][q["li"]]["openings"]:
+            if o["type"] == "door" and o["side"] == q["side"] and q["pos"] <= o["pos"] + o["width"] / 2 <= q["pos"] + q["width"]:
+                o["glass"] = True
     w, d, sh, t = plan["w"], plan["d"], plan["storey"], plan["wall"]
     box("Суурь", -0.15, -0.15, 0, w + 0.3, d + 0.3, BASE, M["plinth"])
     for i, lv in enumerate(plan["levels"]):
@@ -360,6 +369,8 @@ def building(plan, M, P):
     dh = plan.get("door_h") or DOOR_H
     for op in plan["levels"][0]["openings"]:       # орох хаалга бүрт тавцан, гишгүүр, саравч; гаражид налуу зам
         c, side = op["pos"] + op["width"] / 2, op["side"]
+        if op["type"] == "door" and any(q["li"] == 0 and q["side"] == side and q["pos"] <= c <= q["pos"] + q["width"] for q in plan.get("decks") or []):
+            continue                                # террас руу гарах хаалга
         if op["type"] == "door":
             face_box("Тавцан", plan, side, c - 1.2, c + 1.2, 0, BASE, 0, 1.1, M["plinth"])
             face_box("Гишгүүр", plan, side, c - 1.2, c + 1.2, 0, BASE / 2, 1.1, 1.4, M["plinth"])
@@ -368,6 +379,21 @@ def building(plan, M, P):
             a, b, n = op["pos"] - 0.15, op["pos"] + op["width"] + 0.15, 20
             for k in range(n):
                 face_box("Налуу зам", plan, side, a, b, 0, BASE * (1 - k / n), 3.0 * k / n, 3.0 * (k + 1) / n, M["path"])
+    for q in plan.get("decks") or []:
+        a, b, e, side = q["pos"], q["pos"] + q["width"], q["depth"], q["side"]
+        z = BASE + q["li"] * sh
+        if q["kind"] == "terrace":
+            face_box("Террас", plan, side, a, b, 0, z - 0.01, 0, e, M["path"])
+            face_box("Террасын хучлага", plan, side, a, b, z + dh + 0.25, z + dh + 0.47, 0, e, M["roof"])
+            n = max(1, round((b - a) / 3.5))
+            for u in (a + 0.1 + (b - a - 0.35) * k / n for k in range(n + 1)):
+                face_box("Террасын багана", plan, side, u, u + 0.15, z - 0.01, z + dh + 0.25, e - 0.25, e - 0.1, M["frame"])
+        else:
+            face_box("Тагт", plan, side, a, b, z - 0.22, z, 0, e, M["roof"])
+            face_box("Тагтны доод тал", plan, side, a + 0.03, b - 0.03, z - 0.24, z - 0.22, 0, e - 0.03, M["accent" if plan.get("ext") else "roof"])
+            for u0, u1, v0, v1 in ((a, b, e - 0.04, e - 0.02), (a + 0.02, a + 0.04, 0, e - 0.04), (b - 0.04, b - 0.02, 0, e - 0.04)):
+                face_box("Шилэн хашлага", plan, side, u0, u1, z + 0.05, z + 1.05, v0, v1, M["glass"])
+                face_box("Бариул", plan, side, u0 - 0.01, u1 + 0.01, z + 1.05, z + 1.1, max(0, v0 - 0.01), v1 + 0.01, M["frame"])
     ext = plan.get("ext")
     if ext:
         cladding(plan, M, ext)
@@ -513,6 +539,7 @@ def materials(P, ext=None):
         "roof": mat("Дээвэр", (0.93, 0.95, 0.98) if snow else (0.11, 0.11, 0.12), 0.6 if snow else 0.55,
                     metal=0.0 if snow else 0.2, bump=0.1),
         "slab": mat("Бетон", (0.6, 0.6, 0.58), 0.8, bump=0.1),
+        "glaze": mat("Ханын шил", (0.03, 0.045, 0.06), 0.04, metal=0.3) if ext else None,
         "glass": mat("Шил", (0.85, 0.9, 0.92), 0.02, transmission=1.0, ior=1.45),
         "frame": mat("Хүрээ", (0.08, 0.08, 0.09), 0.35, metal=0.6),
         "sill": mat("Тавцан", (0.7, 0.7, 0.68), 0.6),

@@ -134,6 +134,13 @@ def normalize(plan):
         import jarvis_facade
         if jarvis_facade.clean(plan["facade"]):
             p["facade"] = jarvis_facade.clean(plan["facade"])
+    decks = clean_decks(plan.get("decks"), p["w"], p["d"], p["floors"])
+    if decks:
+        p["decks"] = decks
+    if isinstance(plan.get("tones"), dict):     # өрөөний өнгөний сонголт (jarvis_harmony)
+        import jarvis_harmony
+        if jarvis_harmony.clean(plan["tones"]):
+            p["tones"] = jarvis_harmony.clean(plan["tones"])
     if isinstance(plan.get("lamps"), dict):     # гэрлийн сангаас сонгосон төрлүүд (jarvis_lamps)
         import jarvis_lamps
         p["lamps"] = jarvis_lamps.clean(plan["lamps"])
@@ -252,6 +259,24 @@ def coverage_problems(plan):
 # ---------- Хаалганы өндөр (AI-гүй ойлгоно) ----------
 _DOOR = r"(?:хаалг|haalg|xaalg)[а-яёөүa-z]*"
 _HEIGHT = r"(?:[өоуү]нд[өоуүр][а-яёөү]*|[ouöü]nd[ouöür][a-zöü]*)"
+
+
+def clean_decks(decks, w, d, floors):
+    """Террас (1-р давхар, хучлагатай), тагт (дээд давхар, шилэн хашлагатай): гадна хананы гадна тал. Багтахгүйг нь хаяна.
+    [{"kind": "terrace" | "balcony", "li", "side", "pos", "width", "depth"}]"""
+    out = []
+    for q in decks if isinstance(decks, list) else []:
+        if not isinstance(q, dict) or q.get("side") not in SIDES or q.get("kind") not in ("terrace", "balcony"):
+            continue
+        li, length = int(_num(q.get("li"), 0, 0, 30)), w if q["side"] in ("front", "back") else d
+        width = min(_num(q.get("width"), 3, 1.5, 12), length)
+        if li < floors and (li == 0) == (q["kind"] == "terrace"):
+            out.append({"kind": q["kind"], "li": li, "side": q["side"], "pos": round(_num(q.get("pos"), 0, 0, length - width), 2),
+                        "width": round(width, 2), "depth": round(_num(q.get("depth"), 1.5, 1.0, 5.0), 2)})
+    return out[:6]
+
+
+DECK_MN = {"terrace": "Террас", "balcony": "Тагт"}
 
 
 def door_height(text):
@@ -550,7 +575,7 @@ def _door_links(level, w, d, door):
                     if not (office or food) and is_stair(rooms[j]["name"]) and _kind(rooms[i]["name"]) == "aux":
                         cand.append(((1, 7.5, 0), i, j))       # агуулах, хувцасны өрөө шатны өрөөнөөс биш, хажуугийн өрөөнөөс орно
                         continue
-                    sc = (0 if j in circ else 1, rank(j), -(rooms[j]["w"] * rooms[j]["d"]))
+                    sc = (-1 if (min(i, j), max(i, j)) in opened else 0 if j in circ else 1, rank(j), -(rooms[j]["w"] * rooms[j]["d"]))
                     cand.append((sc, i, j))
         if not cand:
             break
@@ -608,6 +633,8 @@ def render_plan(plan, path, px_per_m=None):
     w, d, n = plan["w"], plan["d"], plan["floors"]
     scale = px_per_m or max(18, min(60, int(520 / max(w, d))))
     pad, gap, head = 60, 50, 40
+    out = int(scale * max([q["depth"] for q in plan.get("decks") or []] or [0]))      # террас, тагтны зай
+    pad, gap = pad + out, gap + out
     pw, ph = int(w * scale), int(d * scale)
     img = Image.new("RGB", (pad * 2 + n * pw + (n - 1) * gap, pad * 2 + ph + head + 30), "white")
     dr = ImageDraw.Draw(img)
@@ -640,6 +667,12 @@ def render_plan(plan, path, px_per_m=None):
                     dr.line([P(pa, c), P(pb, c)], fill="black", width=max(3, int(0.12 * scale)))
                 else:
                     dr.line([P(c, pa), P(c, pb)], fill="black", width=max(3, int(0.12 * scale)))
+        for q in plan.get("decks") or []:
+            if q["li"] == i:
+                a, b, e = q["pos"], q["pos"] + q["width"], q["depth"]
+                qx0, qy0, qx1, qy1 = {"front": (a, -e, b, 0), "back": (a, d, b, d + e), "left": (-e, a, 0, b), "right": (w, a, w + e, b)}[q["side"]]
+                dr.rectangle([P(qx0, qy1), P(qx1, qy0)], fill=(238, 234, 224), outline=(120, 120, 120), width=2)
+                dr.text(P((qx0 + qx1) / 2, (qy0 + qy1) / 2), DECK_MN[q["kind"]], fill=(20, 20, 20), font=f_r, anchor="mm")
         tw = max(4, int(t * scale))
         x0, y0 = P(0, d)
         x1, y1 = P(w, 0)
@@ -679,6 +712,7 @@ def summary(plan):
         rooms = ", ".join(f"{r['name']} {r['w'] * r['d']:.0f}м²" for r in lv["rooms"])
         wins = sum(1 for o in lv["openings"] if o["type"] == "window")
         doors = sum(1 for o in lv["openings"] if o["type"] == "door")
+        rooms += "".join(f", {DECK_MN[q['kind']].lower()} {q['width']:g}×{q['depth']:g} м" for q in plan.get("decks") or [] if q["li"] == i)
         lines.append(f"{i + 1}-р давхар: {rooms}. Цонх {wins}" + (f", гадна хаалга {doors}" if doors else ""))
     if plan.get("notes"):
         lines.append("Планд тусгаагүй: " + "; ".join(plan["notes"]))
@@ -706,8 +740,12 @@ def stage_bodies(plan):
     w, d, sh, t = plan["w"], plan["d"], plan["storey"], plan["wall"]
     dh = plan.get("door_h") or 2.1
     stages = []
+    su = None
+    if plan.get("facade") or plan.get("decks"):      # гадна талыг сонгосон: фасадын зурагтай ижил материал, жинхэнэ нүхтэй хана
+        import jarvis_su3d as su
+    MATS = globals()["MATS"] + (su.materials(plan) if su else "")
     # 1. Суурь + план шугам + өрөөний нэр
-    b = [MATS, f"JarvisSU.box(ents, -0.3, -0.3, 0, {w + 0.6}, {d + 0.6}, {BASE}, slab, 'Суурь')"]
+    b = [MATS, f"JarvisSU.box(ents, -0.3, -0.3, 0, {w + 0.6}, {d + 0.6}, {BASE}, {'f_plinth' if su else 'slab'}, 'Суурь')"]
     b.append("pl = ents.add_group\npl.name = 'План (1-р давхар)'\npe = pl.entities")
     for r in plan["levels"][0]["rooms"]:
         x, y, rw, rd = r["x"], r["y"], r["w"], r["d"]
@@ -722,7 +760,7 @@ def stage_bodies(plan):
     for i, lv in enumerate(plan["levels"]):
         z = BASE + i * sh
         b.append(f"fl = ents.add_group\nfl.name = '{i + 1}-р давхарын хана'\ne = fl.entities")
-        b += [f"JarvisSU.box(e, 0, 0, {z}, {w}, {t}, {sh}, wall)",
+        b += [su.walls(plan, i, side) for side in SIDES] if su else [f"JarvisSU.box(e, 0, 0, {z}, {w}, {t}, {sh}, wall)",
               f"JarvisSU.box(e, 0, {d - t}, {z}, {w}, {t}, {sh}, wall)",
               f"JarvisSU.box(e, 0, {t}, {z}, {t}, {d - 2 * t}, {sh}, wall)",
               f"JarvisSU.box(e, {w - t}, {t}, {z}, {t}, {d - 2 * t}, {sh}, wall)"]
@@ -736,16 +774,22 @@ def stage_bodies(plan):
                     b.append(f"JarvisSU.box(e, {pa:.3f}, {c - it / 2:.3f}, {z}, {pb - pa:.3f}, {it}, {sh - 0.2}, iwall)")
                 else:
                     b.append(f"JarvisSU.box(e, {c - it / 2:.3f}, {pa:.3f}, {z}, {it}, {pb - pa:.3f}, {sh - 0.2}, iwall)")
-            holes += [(ga, gb) for _, _, (go, gc, ga, gb), kind in passes(lv) if kind == "arch" and go == o and abs(gc - c) < 0.05 and abs(ga - bb) < 0.02]
+            arcs = [(ga, gb) for _, _, (go, gc, ga, gb), kind in passes(lv) if kind == "arch" and go == o and abs(gc - c) < 0.05]
+            holes += [q for q in arcs if abs(q[0] - bb) < 0.02]
             for ga, gb in holes:  # хаалга, аркын дээд хэсэг
-                if o == "h":
+                if any(abs(ga - p) < 0.02 and abs(gb - q) < 0.02 for p, q in arcs):         # нуман доод ирмэгтэй
+                    line = [((u0 + u1) / 2, low) for u0, u1, low in arch_boxes(gb - ga, sh - 0.2, 0.06)]
+                    line = [(ga, sh - 0.2), (ga, ARCH_Z)] + [(ga + u, low) for u, low in line] + [(gb, ARCH_Z), (gb, sh - 0.2)]
+                    pts = ", ".join(f"[{u:.3f}, {c - it / 2:.3f}, {z + h:.3f}]" if o == "h" else f"[{c - it / 2:.3f}, {u:.3f}, {z + h:.3f}]" for u, h in line)
+                    b.append(f"JarvisSU.sheet(e, [{pts}], [], {'0, 1' if o == 'h' else '1, 0'}, {it}, iwall)")
+                elif o == "h":
                     b.append(f"JarvisSU.box(e, {ga:.3f}, {c - it / 2:.3f}, {z + dh:.3f}, {gb - ga:.3f}, {it}, {sh - 0.2 - dh:.2f}, iwall)")
                 else:
                     b.append(f"JarvisSU.box(e, {c - it / 2:.3f}, {ga:.3f}, {z + dh:.3f}, {it}, {gb - ga:.3f}, {sh - 0.2 - dh:.2f}, iwall)")
     stages.append(("Хана", "\n".join(b)))
     # 3. Цонх, хаалга
-    b = [MATS]
-    for i, lv in enumerate(plan["levels"]):
+    b = [MATS] + (su.openings(plan) if su else [])
+    for i, lv in enumerate([] if su else plan["levels"]):
         z = BASE + i * sh
         for op in lv["openings"]:
             if op["type"] == "door":
@@ -785,13 +829,20 @@ def stage_bodies(plan):
     stages.append(("Шал, тааз, шат", "\n".join(b)))
     # 5. Дээвэр
     top = BASE + plan["floors"] * sh
-    if plan["roof"] == "flat":
-        body = f"JarvisSU.flat_roof(ents, 0, 0, {top}, {w}, {d}, slab)"
-    elif plan["roof"] == "hip":
-        body = f"JarvisSU.hip_roof(ents, 0, 0, {top}, {w}, {d}, {min(d * 0.3, 3.5):.2f}, roofm)"
+    if su:
+        stages.append(("Гадна өнгөлгөө, террас, тагт", "\n".join([MATS] + su.cladding(plan) + su.outside(plan))))
+        roofm, gable = "f_roof", "f_wall"
     else:
-        body = (f"JarvisSU.gable_roof(ents, 0, 0, {top}, {w}, {d}, {min(min(w, d) * 0.35, 4.0):.2f}, roofm, 0.5, "
-                f"{':x' if w >= d else ':y'}, wall)")
+        roofm, gable = "roofm", "wall"
+    if su and plan["roof"] == "flat" and "eaves" in ((plan.get("facade") or {}).get("extra") or []):
+        body = su.eaves(plan)
+    elif plan["roof"] == "flat":
+        body = f"JarvisSU.flat_roof(ents, 0, 0, {top}, {w}, {d}, {roofm if su else 'slab'})"
+    elif plan["roof"] == "hip":
+        body = f"JarvisSU.hip_roof(ents, 0, 0, {top}, {w}, {d}, {min(d * 0.3, 3.5):.2f}, {roofm})"
+    else:
+        body = (f"JarvisSU.gable_roof(ents, 0, 0, {top}, {w}, {d}, {min(min(w, d) * 0.35, 4.0):.2f}, {roofm}, 0.5, "
+                f"{':x' if w >= d else ':y'}, {gable})")
     stages.append(("Дээвэр", MATS + body))
     return stages
 
