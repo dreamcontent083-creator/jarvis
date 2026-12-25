@@ -26,6 +26,37 @@ F, E_, T_ = "I-FURN", "I-ELEC", "A-ANNO-TEXT"
 TALL = {"_shelf", "_rack", "_fridge", "_wardrobe", "_stall", "_fridge2", "_freezer", "_combi", "_oven", "_dishwasher", "_boiler", "_tank"}
 
 
+_WORD = r"(?:дэлгээс|дэлгэс|delgees|delges|dlgees|elevation)\w*"
+_NUMS = r"\d{1,3}(?:\s*(?:,|-|ба|болон|ba|bolon)\s*\d{1,3})*"
+PAINT = ["өнг", "ong", "ung", "будаг", "budag", "будг", "budg", "будаж", "budaj", "буд!", "bud!", "будаа", "budaa", "эмульс", "emuls"]
+MAKE = ["гарга", "garga", "gargaj", "зур!", "зураад", "зурж", "зураач", "zur!", "zuraad", "zurj", "zuraach", "хийж", "хийгээд", "хий!", "hii!", "hiij",
+        "hiigeed", "нэм", "nem!", "nemj", "nemeed", "нэмж", "дахин", "dahin", "шинээр", "shineer"]
+
+
+def numbers(c):
+    """"delgees 10", "10-r delgees", "delgees 9, 10", "delgees 10-12" → дэлгээсний дугаарууд, үгүй бол []."""
+    m = re.search(_WORD + r"\s*(?:№|no\.?|#)?\s*(" + _NUMS + r")(?!\s*(?:mm|мм|м\b|m\b|[*xх]\s*\d))", c) or \
+        re.search(r"(?<![\d.])(" + _NUMS + r")\s*-?\s*(?:р|r|дугаар|dugaar|дахь|dahi|dah)?\w*\s+" + _WORD, c)
+    if not m:
+        return []
+    out = []
+    for part in re.split(r"\s*(?:,|ба|болон|ba|bolon)\s*", m.group(1)):
+        a, _, b = part.partition("-")
+        a, b = int(a), int(b or a)
+        out += range(a, b + 1) if a <= b <= a + 60 else [a, b]
+    return list(dict.fromkeys(out))
+
+
+def paint_request(c, has):
+    """"delgees 10 ongiig soli", "10-r delgeesiin haniig nogoon bolgo": {'walls': [10], 'colors': [...], 'code': ''}, үгүй бол None."""
+    nums = numbers(c)
+    code = CT.color_code(c)
+    colors = [k for k, (words, _) in CT.COLORS.items() if k not in ("модон", "гантиг", "чулуун") and has(words)]
+    if not nums or not (has(FN.VERBS + PAINT[8:14]) or code) or not (has(PAINT) or colors or code) or has(["рендер", "render"]):
+        return None
+    return {"walls": nums, "colors": colors, "code": code}
+
+
 def _kind(name):
     import jarvis_interior
     return jarvis_interior._kind(name)
