@@ -160,7 +160,7 @@ def _structure(plan, li, H):
             if o["side"] == side:
                 a, b = o["pos"] * 1000, (o["pos"] + o["width"]) * 1000
                 door = o["type"] == "door"
-                holes.append((a, 0 if door else EL.SILL, b, PR.DOOR_H if door else top))
+                holes.append((a, 0 if door else EL.SILL, b, PR.door_h(plan) if door else top))
                 out["doors" if door else "windows"].append({"box": [m(v) for v in box(*holes[-1])], "side": side, "ext": True})
         out["walls"] += [[m(v) for v in box(*q)] for q in _solids(lo, 0, hi, H, holes)]
     walls, gaps = jarvis_plan.interior_walls(lv, plan["w"], plan["d"])
@@ -178,7 +178,7 @@ def _structure(plan, li, H):
         for go, gc, ga, gb in gaps:
             if go == o and abs(gc * 1000 - c) < 20:
                 p, q = ga * 1000, gb * 1000
-                holes.append((p, 0, q, PR.DOOR_H))
+                holes.append((p, 0, q, PR.door_h(plan)))
                 g = any(x <= (p + q) / 2 <= y for x, y in gl)
                 out["doors"].append({"box": [m(v) for v in box(*holes[-1])], "side": "front" if o == "h" else "left", "ext": False, "glass": g})
         for p, q in gl:
@@ -266,7 +266,7 @@ def scene(plan, li=0, style="scandinavian", evening=False):
                 continue
             w = t["wall"]
             top = min(EL.SILL + PR.WIN_H, ceil - 50)
-            holes = [[m(a), 0, m(b), m(PR.DOOR_H)] if k == "door" else [m(a), m(EL.SILL), m(b), m(top)] for k, a, b in w["open"]]
+            holes = [[m(a), 0, m(b), m(PR.door_h(plan))] if k == "door" else [m(a), m(EL.SILL), m(b), m(top)] for k, a, b in w["open"]]
             code = FN.MATS[t["mat"]]["code"] if t.get("mat") else "ХӨ-2" if t["wet"] else "ХӨ-1"
             room["walls"].append({"label": code + " " + re.sub(r" \(дэлгээс [^)]*\)", "", names.get(code, "")), "n": t["n"], "side": t["side"], "L": m(w["L"]), "mat": t.get("mat"), "wet": t["wet"], "holes": holes,
                                   "doors": [[m(a), m(b)] for k, a, b in w["open"] if k == "door"],
