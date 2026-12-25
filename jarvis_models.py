@@ -1,0 +1,438 @@
+"""JARVIS: рендерт тавих бэлэн 3D загварын сан.
+
+Нээлттэй сангуудаас (арилжаанд ашиглаж болох лицензтэй) цаг, ханын зураг, сандал, буйдан, компьютерын хэрэгсэл зэргийг хайж, нэг удаа
+татаад data/3d_library-д хадгална. Дараагийн рендерт интернэтгүй ч эндээс авна. Эх сурвалж:
+  ph:  Poly Haven, CC0 (https://polyhaven.com)
+  hdr: Poly Haven-ий цонхны цаадах хот, тэнгэр, CC0
+  abo: Amazon Berkeley Objects, CC BY 4.0 (Amazon.com)
+  gso: Google Scanned Objects, CC BY 4.0 (Google Research, Gazebo Fuel)
+  my:  хэрэглэгчийн өөрийн файл: data/3d_library/minii/<төрөл>/*.glb, *.gltf, *.obj, *.blend
+Интернэтгүй, санд нь байхгүй бол рендер JARVIS-ийн өөрийн зурсан загвараар үргэлжилнэ.
+"""
+import gzip
+import hashlib
+import io
+import json
+import re
+import threading
+import time
+import urllib.parse
+import urllib.request
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+UA = {"User-Agent": "JARVIS-render/1.0", "Referer": "JARVIS-render"}
+ABO = "https://amazon-berkeley-objects.s3.amazonaws.com/"
+FUEL = "https://fuel.gazebosim.org/1.0/GoogleResearch/models/"
+INDEX = Path(__file__).resolve().parent / "blender" / "models_abo.json.gz"      # [код, төрөл, нэр, өнгө, [x, y, z] м, жижиг зураг]
+CREDIT = {
+    "ph": "Poly Haven (polyhaven.com), CC0",
+    "hdr": "Poly Haven (polyhaven.com), CC0",
+    "tex": "Poly Haven (polyhaven.com), CC0",
+    "abo": "Amazon Berkeley Objects, (c) Amazon.com, CC BY 4.0 (creativecommons.org/licenses/by/4.0)",
+    "gso": "Google Scanned Objects, (c) Google Research, CC BY 4.0 (creativecommons.org/licenses/by/4.0)",
+    "my": "Хэрэглэгчийн өөрийн файл",
+}
+MODELS = (".glb", ".gltf", ".obj", ".blend")
+LIMIT = 150 * 1024 * 1024                    # нэг файлын дээд хэмжээ
+
+# Төрөл: (монгол нэр, командад таних үгс, Amazon сангийн төрөл ба нэрний шүүлт)
+SLOTS = {
+    "clock": ("ханын цаг", ["цаг", "tsag", "clock"], r"CLOCK|HOME", r"\bclock\b"),
+    "art": ("ханын зураг", ["зураг", "zurag", "картин", "kartin", "painting"], r"WALL_ART", r""),
+    "boss": ("захирлын сандал", ["захирлын сандал", "zahirliin sandal", "zahiral sandal"], r"CHAIR", r"office|executive|swivel"),
+    "stool": ("барын сандал", ["барын сандал", "bariin sandal", "өндөр сандал", "undur sandal", "ondor sandal", "stool"], r"STOOL_SEATING", r"\bbar|counter|stool"),
+    "side": ("кофе шоп, зочны сандал", ["зочны сандал", "zochnii sandal", "кофе шопын сандал", "kofe shopiin sandal", "coffee shop sandal", "хоолны сандал", "hoolnii sandal"], r"CHAIR", r"dining|side chair|kitchen"),
+    "chair": ("оффисын сандал", ["сандал", "sandal", "chair"], r"CHAIR", r"office|desk|swivel|mesh"),
+    "sofa": ("буйдан", ["буйдан", "buidan", "диван", "divan", "sofa"], r"SOFA", r""),
+    "vase": ("ваар", ["ваар", "vaar", "vase"], r"VASE", r""),
+    "plant": ("ургамал", ["ургамал", "urgamal", "цэцэг", "tsetseg", "plant"], None, r"potted_plant"),
+    "books": ("ном", ["ном", "nom!", "book"], None, r"\bbook"),
+    "rug": ("хивс", ["хивс", "hivs", "rug"], r"RUG", r""),
+    "table": ("намхан ширээ", ["кофены ширээ", "журналын ширээ", "jurnaliin shiree", "намхан ширээ", "namhan shiree", "coffee table"], r"TABLE", r"coffee"),
+    "flamp": ("шалны гэрэл", ["шалны гэрэл", "shalnii gerel", "торшер", "torsher", "floor lamp"], r"LAMP", r"floor"),
+    "tlamp": ("ширээний чийдэн", ["ширээний чийдэн", "shireenii chiiden", "ширээний гэрэл", "shireenii gerel", "desk lamp"], r"LAMP", r"table|desk|task"),
+    "pot": ("цэцгийн сав", ["цэцгийн сав", "tsetsgiin sav", "planter"], r"PLANTER", r""),
+    "keyboard": ("гар", ["keyboard", "компьютерын гар", "computeriin gar"], None, r""),
+    "mouse": ("хулгана", ["хулгана", "hulgana", "mouse"], None, r""),
+    "mug": ("аяга", ["аяга", "ayga", "ayaga", "mug", "cup"], None, r"mug|cup|tea_set"),
+    "bottles": ("шил", ["лонх", "lonh", "bottle"], None, r"wine_bottles"),
+    "cakes": ("амттан", ["амттан", "amttan", "бялуу", "byaluu", "cake"], None, r"cake|croissant"),
+}
+# Хэв маягт тохируулж сонгосон загварууд. "*": бусад хэв маяг
+PICK = {
+    "clock": {"*": ["ph:wall_clock"], "japandi": ["abo:B07B8P1SB7"], "japanese": ["abo:B07B8P1SB7"], "hanok": ["abo:B07B8NZQF3"], "organic_modern": ["abo:B07B8NZQF3"],
+              "luxury_modern": ["abo:B07B8PXJJW"], "modern_classic": ["abo:B07B8PXMRT"], "mongolian": ["abo:B07B8PXMRT"], "warm_minimal": ["abo:B07B8TGC99"], "trend_2026": ["abo:B07B8TGC99"]},
+    "chair": {"*": ["abo:B0758HV5FG"], "scandinavian": ["abo:B07MDJYKXR"], "warm_minimal": ["abo:B07QF9Y248"], "japandi": ["abo:B07MDJYKXR"], "organic_modern": ["abo:B07BZQQP5G"],
+              "luxury_modern": ["abo:B082BL4G1J"], "modern_classic": ["abo:B07QC84LP1"], "soft_loft": ["abo:B07QC84LP1"], "trend_2026": ["abo:B07HSL2HJZ"], "tech_gaming": ["abo:B07HJFY5KD"]},
+    "boss": {"*": ["abo:B081H3Y5NW"], "mongolian": ["abo:B081H43WV2"], "modern_classic": ["abo:B081H43WV2"], "luxury_modern": ["abo:B00XBC3BF0"], "soft_loft": ["abo:B081H43WV2"]},
+    "side": {"*": ["abo:B08554L38J"], "japandi": ["abo:B084T7WS8J"], "japanese": ["abo:B084T7WS8J"], "hanok": ["abo:B0857JQ3BZ"], "organic_modern": ["abo:B084RZVHD2"],
+             "luxury_modern": ["abo:B07QGWNP4C"], "modern_classic": ["abo:B07MCBK6XT"], "soft_loft": ["abo:B075Z8THZJ"], "mongolian": ["abo:B07B7BDFPT"], "trend_2026": ["abo:B07QGWNJFG"],
+             "tech_gaming": ["abo:B07THCD74D"]},
+    "stool": {"*": ["abo:B08555TMQ8"], "luxury_modern": ["abo:B07QGWNJB3"], "modern_classic": ["abo:B07QGWNJB3"], "mongolian": ["abo:B07QFRS7Y4"], "soft_loft": ["abo:B075YMWRX5"]},
+    "sofa": {"*": ["abo:B07HZ65PW3"], "warm_minimal": ["abo:B07B4MFJZT"], "japandi": ["abo:B072PZC1L3"], "japanese": ["abo:B072PZC1L3"], "hanok": ["abo:B072PZC1L3"], "luxury_modern": ["abo:B075X5VCNQ"],
+             "modern_classic": ["abo:B07P8SRZS1"], "soft_loft": ["abo:B07PBZVNVK"], "mongolian": ["abo:B07P8STD8P"], "trend_2026": ["abo:B07P8SV5PV"], "tech_gaming": ["abo:B07BWJCPTC"]},
+    # босоо 600x900: гурвалсан зургийн 3 хэсэг, ганц зураг эндээс ээлжилнэ
+    "art_tall": {"*": ["abo:B073P13P8Z", "abo:B075HXBCL5", "abo:B073P1CJKL"], "soft_loft": ["abo:B075HWJ4K7", "abo:B073P1CJGC", "abo:B07HSJZZNY"], "tech_gaming": ["abo:B075HX5QDJ", "abo:B073P1CJGC", "abo:B075HWJ48Z"],
+                 "luxury_modern": ["abo:B075HWJ4K7", "abo:B075HX5QDJ", "abo:B075HWJ48Z"], "modern_classic": ["abo:B073P13P8Z", "abo:B075HX5QDJ", "abo:B073P1CJKL"],
+                 "mongolian": ["abo:B073P1BJQF", "abo:B075HWJ48Z", "abo:B073P13P8Z"], "trend_2026": ["abo:B073P1BJQF", "abo:B075HXBCL5", "abo:B075HWJ48Z"]},
+    "art_wide": {"*": ["abo:B073P1RD5Z", "abo:B073P117XZ"], "soft_loft": ["abo:B073P19TDR", "abo:B073P1N45L"], "tech_gaming": ["abo:B073P1H7KQ", "abo:B073P19TDR"], "luxury_modern": ["abo:B073P1RDCZ", "abo:B073P1N45L"],
+                 "mongolian": ["abo:B073P117XZ", "abo:B073P1RD5Z"], "modern_classic": ["abo:B073P1H7KQ", "abo:B073P117XZ"]},
+    "vase": {"*": ["abo:B075HWDT12", "abo:B07JLBDT51", "abo:B07QD6ZV9Q"], "luxury_modern": ["abo:B07B8TGC9Z", "abo:B07QD6ZV9Q", "abo:B075HXLWT5"], "mongolian": ["abo:B07B8PXTSY", "abo:B07B8NZQ68", "abo:B07JM6GHC8"]},
+    "plant": {"*": ["ph:potted_plant_04"]},
+    "tree": {"*": ["ph:pachira_aquatica_01"]},
+    "pot": {"*": ["abo:B07QB748ZB"], "luxury_modern": ["abo:B07QF8RJZN"], "soft_loft": ["abo:B07QF8RJZN"], "tech_gaming": ["abo:B07QF8RJZN"], "warm_minimal": ["abo:B07QC6X16K"], "mongolian": ["abo:B07QC6X16K"],
+            "organic_modern": ["abo:B0831PV6X6"], "japandi": ["abo:B075HWR58K"], "japanese": ["abo:B075HWR58K"], "hanok": ["abo:B075HWR58K"]},
+    "rug": {"*": ["abo:B07TS84DKQ"], "scandinavian": ["abo:B0735SFWRS"], "luxury_modern": ["abo:B072PXBV55"], "modern_classic": ["abo:B075ZDXBR4"], "mongolian": ["abo:B07HSHG86Y"], "soft_loft": ["abo:B07QB8KHWL"],
+            "trend_2026": ["abo:B07B4ZQVSZ"], "tech_gaming": ["abo:B075Z9KY9D"], "japandi": ["abo:B071J4VX71"], "japanese": ["abo:B071J4VX71"]},
+    "table": {"*": ["abo:B07VDD47LW"], "scandinavian": ["abo:B07QC85YG7"], "japandi": ["abo:B07QC85YG7"], "japanese": ["abo:B07QC85YG7"], "hanok": ["abo:B07QC85YG7"], "organic_modern": ["abo:B07QC85YG7"],
+              "warm_minimal": ["abo:B075Z85K2F"], "luxury_modern": ["abo:B07QVRRMLK"], "modern_classic": ["abo:B07QPZJ947"]},
+    "flamp": {"*": ["abo:B0742F7GT8"], "luxury_modern": ["abo:B07374SBFN"], "modern_classic": ["abo:B07HKF28GD"], "soft_loft": ["abo:B07374K536"], "tech_gaming": ["abo:B07HKGKSMM"]},
+    "tlamp": {"*": ["abo:B07HK68BTZ"], "luxury_modern": ["abo:B07MF1RNW1"], "modern_classic": ["abo:B07MF1RNW1"], "soft_loft": ["abo:B075WZVRWX"]},
+    "wood": {"*": ["tex:oak_veneer_01"]},
+    "city": {"*": ["hdr:docklands_02"]},
+    "city_evening": {"*": ["hdr:neuer_zollhof"]},
+    "books": {"*": ["ph:decorative_book_set_01"]},
+    "keyboard": {"*": ["gso:Kanex_MultiSync_Wireless_Keyboard"], "tech_gaming": ["gso:Razer_Blackwidow_Tournament_Edition_Keyboard"], "soft_loft": ["gso:Razer_Blackwidow_Tournament_Edition_Keyboard"]},
+    "mouse": {"*": ["gso:Razer_Abyssus_Ambidextrous_Gaming_Mouse"]},
+    "mug": {"*": ["gso:Threshold_Porcelain_Coffee_Mug_All_Over_Bead_White", "gso:Room_Essentials_Mug_White_Yellow"]},
+    "bottles": {"*": ["ph:wine_bottles_01"]},
+    "cakes": {"*": ["ph:croissant", "ph:carrot_cake", "ph:strawberry_chocolate_cake"]},
+}
+# Өөрийн сонголтгүй хэв маяг ойролцоо маягийнхаа загварыг авна
+LIKE = {"speakeasy": "luxury_modern", "neo_bar": "soft_loft", "velvet_lounge": "luxury_modern", "earthy_cafe": "organic_modern", "green_office": "scandinavian", "mid_century": "organic_modern"}
+for _slot, _st, _k in (("sofa", "speakeasy", "B07DBDX446"), ("sofa", "mid_century", "B07P5LN16X"), ("sofa", "earthy_cafe", "B07B4MFJZT"), ("chair", "green_office", "B07MDJYKXR"), ("side", "earthy_cafe", "B07QGWNJFG"),
+                       ("side", "velvet_lounge", "B07QFRSG35"), ("chair", "mid_century", "B07QC84LP1"), ("rug", "mid_century", "B07QC8B6R3")):
+    PICK[_slot][_st] = ["abo:" + _k]
+_lock = threading.Lock()
+
+
+def get(url, timeout=60, limit=LIMIT):
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
+        data = r.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("файл хэт том")
+    return data
+
+
+def _safe(name):
+    if not re.fullmatch(r"[\w\-]+", name):
+        raise ValueError(f"загварын нэр буруу: {name}")
+    return name
+
+
+class Library:
+    """Компьютер дээрх сан: <root>/<эх>/<нэр>/... ба <root>/library.json."""
+
+    def __init__(self, root, log=print):
+        self.root, self.log = Path(root), log
+        self.file = self.root / "library.json"
+        try:
+            self.data = json.loads(self.file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.data = {}
+        self.data.setdefault("models", {})
+        self.data.setdefault("pick", {})
+        self._abo = None
+
+    def save(self):
+        self.root.mkdir(parents=True, exist_ok=True)
+        tmp = self.file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(self.file)
+
+    # ---------- Хайлт ----------
+    def abo(self):
+        if self._abo is None:
+            with gzip.open(INDEX, "rt", encoding="utf-8") as f:
+                self._abo = {r[0]: r for r in json.load(f)}
+        return self._abo
+
+    def search(self, slot, words="", n=12):
+        """Төрлөөр (нэмэлт англи үгээр шүүж) хайна: [{'key', 'name', 'thumb'}]."""
+        _, _, kinds, pat = SLOTS[slot]
+        extra = [w for w in words.lower().split() if w]
+        out = []
+        if kinds:
+            for r in self.abo().values():
+                text = (r[2] + " " + r[3]).lower()
+                if re.fullmatch(kinds, r[1]) and re.search(pat, text) and all(w in text for w in extra) and self._fits(slot, r[4]):
+                    out.append({"key": "abo:" + r[0], "name": r[2], "thumb": ABO + "images/small/" + r[5] if r[5] else None})
+        elif pat:
+            for k, v in json.loads(get("https://api.polyhaven.com/assets?type=models")).items():
+                text = k + " " + v.get("name", "").lower() + " " + " ".join(v.get("tags", []))
+                if re.search(pat, k + " " + v.get("name", "").lower()) and all(w in text for w in extra):
+                    out.append({"key": "ph:" + k, "name": v.get("name", k), "thumb": f"https://cdn.polyhaven.com/asset_img/thumbs/{k}.png?width=256&height=256"})
+        if slot in ("keyboard", "mouse", "mug"):
+            q = slot
+            for m in json.loads(get(f"https://fuel.gazebosim.org/1.0/models?per_page=60&q={q}")):
+                nm = m.get("name", "")
+                if m.get("owner") == "GoogleResearch" and re.fullmatch(r"[\w\-]+", nm) and q in nm.lower() and not re.search("mat|moving", nm.lower()):
+                    out.append({"key": "gso:" + nm, "name": nm.replace("_", " "), "thumb": f"{FUEL}{nm}/tip/files/thumbnails/1.jpg"})
+        step = max(1, len(out) // n)                                  # олон бол тал бүрээс нь: ижил барааны өнгөнүүд дараалсан байдаг
+        return out[::step][:n]
+
+    @staticmethod
+    def _fits(slot, e):
+        x, y, z = e
+        return {"clock": 0.25 < x < 0.6 and abs(x - y) < 0.05, "art": 0.5 < x < 1.6 and 0.4 < y < 1.6, "stool": 0.58 < y < 1.12, "side": x < 0.65 and 0.7 < y < 1.0,
+                "sofa": 1.3 < x < 2.4,
+                "rug": 1.8 < x < 3.6 and 1.2 < z < 2.8, "table": 0.7 < x < 1.5 and y < 0.55, "flamp": y > 1.2, "tlamp": 0.3 < y < 0.75, "pot": 0.24 < x < 0.42 and y > 0.25}.get(slot, True)
+
+    # ---------- Татах ----------
+    def folder(self, key):
+        src, _, name = key.partition(":")
+        return self.root / src / _safe(name)
+
+    def have(self, key):
+        """Санд байгаа бол үндсэн файлын зам."""
+        if key.startswith("my:"):
+            p = self.root / "minii" / key[3:]
+            return p if p.is_file() else None
+        m = self.data["models"].get(key)
+        if not m:
+            return None
+        p = self.root / m["file"]
+        ready = p.with_name("ready.blend")                            # Blender бэлдсэн жижиг хувилбар
+        return ready if ready.is_file() else p if p.is_file() else None
+
+    def fetch(self, key):
+        """Санд байвал тэр файл, үгүй бол татаж хадгална. Файлын зам."""
+        p = self.have(key)
+        if p or key.startswith("my:"):
+            return p
+        src, _, name = key.partition(":")
+        d = self.folder(key)
+        d.mkdir(parents=True, exist_ok=True)
+        main, title = getattr(self, "_get_" + src)(name, d)
+        with _lock:
+            self.data["models"][key] = {"file": main.relative_to(self.root).as_posix(), "name": title, "license": CREDIT[src], "added": time.strftime("%Y-%m-%d"),
+                                        "size": sum(f.stat().st_size for f in d.rglob("*") if f.is_file())}
+            self.save()
+        return main
+
+    def _get_abo(self, name, d):
+        p = d / f"{name}.glb"
+        body = get(f"{ABO}3dmodels/original/{name[-1]}/{name}.glb", 180)
+        if body[:4] != b"glTF":
+            raise ValueError("glb файл биш")
+        self._write(p, body)
+        return p, (self.abo().get(name) or [0, 0, name])[2]
+
+    def _get_ph(self, name, d):
+        info = json.loads(get(f"https://api.polyhaven.com/files/{name}"))
+        kind = "gltf" if info.get("gltf") else "blend"
+        f = (info[kind].get("1k") or info[kind][sorted(info[kind])[0]])[kind]
+        for rel, e in f.get("include", {}).items():
+            q = (d / rel).resolve()
+            if d.resolve() not in q.parents or not e["url"].startswith("https://dl.polyhaven.org/"):
+                raise ValueError(f"аюултай зам: {rel}")
+            q.parent.mkdir(parents=True, exist_ok=True)
+            self._write(q, self._md5(get(e["url"], 180), e))
+        p = d / f"{name}.{kind}"
+        self._write(p, self._md5(get(f["url"], 180), f))
+        return p, name.replace("_", " ")
+
+    def _get_hdr(self, name, d):
+        info = json.loads(get(f"https://api.polyhaven.com/files/{name}"))["hdri"]
+        f = (info.get("4k") or info[sorted(info)[0]])["hdr"]
+        p = d / f"{name}.hdr"
+        self._write(p, self._md5(get(f["url"], 180), f))
+        return p, name.replace("_", " ")
+
+    def _get_tex(self, name, d):
+        f = json.loads(get(f"https://api.polyhaven.com/files/{name}"))["Diffuse"]
+        f = (f.get("2k") or f[sorted(f)[0]])["jpg"]
+        p = d / f"{name}.jpg"
+        self._write(p, self._md5(get(f["url"], 180), f))
+        return p, name.replace("_", " ")
+
+    def _get_gso(self, name, d):
+        z = zipfile.ZipFile(io.BytesIO(get(f"{FUEL}{name}.zip", 180)))
+        obj = tex = None
+        for i in z.infolist():
+            low = i.filename.lower()
+            if i.file_size > LIMIT:
+                raise ValueError("файл хэт том")
+            if low.endswith(".obj") and obj is None:                  # замыг нь ашиглахгүй: зөвхөн агуулгыг нь өөрийн нэрээр хадгална
+                obj = z.read(i)
+            elif low.endswith("texture.png") or low.endswith((".png", ".jpg")) and "texture" in low and "thumb" not in low and tex is None:
+                tex = z.read(i)
+        if not obj:
+            raise ValueError("obj файл алга")
+        obj = b"\n".join(ln for ln in obj.splitlines() if not ln.startswith(b"mtllib"))
+        if tex:
+            self._write(d / "texture.png", tex)
+        p = d / f"{name}.obj"
+        self._write(p, obj)
+        return p, name.replace("_", " ")
+
+    @staticmethod
+    def _md5(body, e):
+        if e.get("md5") and hashlib.md5(body).hexdigest() != e["md5"]:
+            raise ValueError("файл гэмтэлтэй татагдсан")
+        return body
+
+    @staticmethod
+    def _write(p, body):
+        t = p.with_name(p.name + ".part")
+        t.write_bytes(body)
+        t.replace(p)
+
+    # ---------- Сонголт ----------
+    def mine(self, slot):
+        d = self.root / "minii" / slot
+        return ["my:" + p.relative_to(self.root / "minii").as_posix() for p in sorted(d.rglob("*")) if p.suffix.lower() in MODELS] if d.is_dir() else []
+
+    def keys(self, slot, style):
+        """Энэ төрөлд тавих загварууд: өөрийн файл, хэрэглэгчийн сонголт, эсвэл хэв маягийнх нь."""
+        base = "art" if slot.startswith("art") else slot
+        own = self.mine(base) or self.data["pick"].get(base)
+        if own:
+            return list(own)
+        t = PICK.get(slot, {})
+        return t.get(style) or t.get(LIKE.get(style)) or t.get("*", [])
+
+    def choose(self, slot, key):
+        self.fetch(key)
+        self.data["pick"][slot] = [key]
+        self.save()
+
+    def reset(self):
+        self.data["pick"] = {}
+        self.save()
+
+    def prepare(self, slots, style, progress=None):
+        """Рендерт хэрэгтэй загваруудыг бэлдэнэ: {төрөл: [{'key', 'file'}]}. Татаж чадаагүйг алгасна (тэр зүйл өөрийн загвараар гарна)."""
+        want = {s: self.keys(s, style) for s in slots}
+        need = list(dict.fromkeys(k for ks in want.values() for k in ks if not self.have(k)))
+        if need and progress:
+            progress(len(need))
+        got = {}
+
+        def one(k):
+            try:
+                got[k] = self.fetch(k)
+            except Exception as e:
+                self.log(f"3d library {k}: {e!r}")
+        if need:
+            with ThreadPoolExecutor(4) as ex:
+                list(ex.map(one, need))
+        return {s: [{"key": k, "file": str(p)} for k in ks for p in [self.have(k)] if p] for s, ks in want.items()}
+
+    def credits(self, models):
+        """Рендертэй хамт хадгалах эх сурвалжийн жагсаалт (CC BY лиценз шаарддаг)."""
+        rows = []
+        for k in dict.fromkeys(e["key"] for es in models.values() for e in es):
+            m = self.data["models"].get(k, {})
+            rows.append(f"{m.get('name', k)}  [{k}]  {m.get('license', CREDIT['my'])}")
+        return "Рендерт ашигласан 3D загварууд. Хэмжээ, өнгийг тааруулж өөрчилсөн.\n\n" + "\n".join(rows) + "\n"
+
+    def report(self):
+        ms = self.data["models"]
+        mine = sum(len(self.mine(s)) for s in SLOTS)
+        size = sum(m.get("size", 0) for m in ms.values()) / 1e6
+        head = f"3D сан: {len(ms)} загвар татсан ({size:.0f} МБ)" + (f", таны өөрийн {mine} файл" if mine else "") + f".\n{self.root}"
+        picks = [f"• {SLOTS[s][0]}: {self.data['models'].get(k[0], {}).get('name', k[0])[:70]}" for s, k in self.data["pick"].items() if s in SLOTS]
+        return head + ("\nТаны сонгосон:\n" + "\n".join(picks) if picks else "")
+
+
+def slot_of(text, has):
+    """Командад нэрлэсэн зүйлийн төрөл. Урт үгтэйгээс нь шалгана: "барын сандал" нь "сандал"-аас түрүүлнэ."""
+    for s, (_, words, _, _) in SLOTS.items():
+        if has(words):
+            return s
+    return None
+
+
+TRIGGER = re.compile(r"(?<!\w)3\s*[dд]\s*-?\s*(?:загварын\s+|zagvariin\s+)?(?:san|сан)(?!d|д|t|т)")
+
+
+def request(c, has):
+    """None | 'list' | 'reset' | 'folder' | дугаар | төрөл ('clock' ...). "3д сан ..." гэж эхэлсэн команд л."""
+    m = TRIGGER.search(c)
+    if not m or has(["зур!", "zur!", "зураарай", "zuraarai", "рендер", "render", "sketchup", "скечап"]):
+        return None
+    n = re.search(r"(?<![\w.])(\d{1,2})(?![\w.]*[dд])", c[m.end():])
+    if n:
+        return int(n.group(1))
+    if has(["буцаа", "butsaa", "болиул", "boliul", "анхны", "anhnii"]):
+        return "reset"
+    if has(["хавтас", "havtas", "нэм", "nem", "folder"]):
+        return "folder"
+    return slot_of(c, has) or "list"
+
+
+def slots_for(sc):
+    """Сценд хэрэгтэй төрлүүд."""
+    names, things = {i["name"] for i in sc["items"]}, {t[0] for t in sc["things"]}
+    art = [a[0] for r in sc["rooms"] for w in r["walls"] for a in w["art"]]
+    out = []
+    if "ХЦ-1" in art:
+        out.append("clock")
+    if {"ЗР-1", "ЗР-3"} & set(art):
+        out.append("art_tall")
+    if "ЗР-2" in art:
+        out.append("art_wide")
+    food = sc["purpose"] in ("cafe", "restaurant")
+    out += ["wood", "city" if (sc.get("mood") or {}).get("window", "dusk" if sc["evening"] else "day") == "day" else "city_evening"]
+    if sc.get("dress"):                                               # өрөөг амьд болгох ургамал, хивс (дэлгээсэд тавихгүй)
+        out += ["tree", "pot", "plant"]
+        if names & {"couch", "sofa_set"}:
+            out += ["rug", "flamp"]
+        if food:
+            out += ["mug", "cakes"]
+    if things & {"desk", "meeting"} or names & {"front_desk", "desk"}:
+        out += ["chair"]
+    if things & {"desk"} or names & {"front_desk", "desk", "boss_set"}:
+        out += ["keyboard", "mouse", "mug", "plant"]
+    if "boss_set" in names:
+        out += ["boss", "tlamp"]
+    if "chair" in things and food or names & {"boss_set", "round_table", "dining"}:
+        out.append("side")
+    if "stool" in things:
+        out.append("stool")
+    if names & {"couch", "sofa_set"}:
+        out.append("sofa")
+    if "sofa_set" in names:
+        out += ["table", "vase"]
+    if names & {"front_desk", "round_table", "dining"}:
+        out.append("vase")
+    if "shelf" in names:
+        out += ["books", "vase", "plant"]
+    if "backbar" in names:
+        out += ["mug", "bottles"]
+    if "showcase" in names:
+        out.append("cakes")
+    return list(dict.fromkeys(out))
+
+
+def thumbs(found, out):
+    """Хайлтын үр дүнг дугаартай нэг зураг болгоно (хэрэглэгч дугаараар нь сонгоно)."""
+    from PIL import Image, ImageDraw, ImageFont
+    try:
+        big, small = ImageFont.truetype("arialbd.ttf", 30), ImageFont.truetype("arial.ttf", 15)
+    except OSError:
+        big = small = ImageFont.load_default()
+
+    def one(f):
+        try:
+            return Image.open(io.BytesIO(get(f["thumb"], 30))).convert("RGBA") if f["thumb"] else None
+        except Exception:
+            return None
+    with ThreadPoolExecutor(6) as ex:
+        ims = list(ex.map(one, found))
+    c, n = 270, 4
+    sheet = Image.new("RGB", (n * c + 20, (len(found) + n - 1) // n * (c + 40) + 60), "white")
+    d = ImageDraw.Draw(sheet)
+    for i, (f, im) in enumerate(zip(found, ims)):
+        x, y = 10 + i % n * c, 10 + i // n * (c + 40)
+        if im:
+            im.thumbnail((c - 30, c - 30))
+            sheet.paste(im, (x + (c - im.width) // 2, y + 20), im)
+        d.text((x + 6, y + 2), str(i + 1), font=big, fill="#b03020")
+        d.text((x + 6, y + c + 2), re.sub(r"^(Amazon ?Basics|Amazon Brand\s*[–-]*)\s*", "", f["name"])[:36], font=small, fill="#444444")
+    d.text((12, sheet.height - 30), "Poly Haven (CC0), Amazon Berkeley Objects (CC BY 4.0), Google Scanned Objects (CC BY 4.0)", font=small, fill="#777777")
+    sheet.save(out)
+    return out

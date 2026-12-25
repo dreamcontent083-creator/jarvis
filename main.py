@@ -46,6 +46,8 @@ import jarvis_light
 import jarvis_lamps
 import jarvis_render3d
 import jarvis_styles
+import jarvis_models
+import jarvis_screens
 import jarvis_planview
 import jarvis_interior
 import jarvis_cafe
@@ -63,7 +65,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "20.2"
+APP_VERSION = "20.3"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -245,7 +247,7 @@ ASSISTANT_PROMPT = (
     "Do not use Markdown, lists or emojis in chat replies. "
     "Things JARVIS can do on this PC when the user gives a command (not a question): open Notepad, Calculator, Paint, "
     "File Explorer, Chrome, Blender, AutoCAD, SketchUp, Photoshop; search the web on Google; find and open files and "
-    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last plan in Blender Cycles: for an office, cafe or restaurant the ROOMS inside in colour with the same materials, lighting and furniture as the drawing ('hurliin uruug render hii' for one room, 'buh uruug render hii' for all), 'haniin delgees render hii' renders every wall straight on in colour, 'gadna talaas render hii' renders the outside. IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). DREAM AI (the user's own design AI on this PC): 'dream asaa' starts it and opens Layout Studio; 'dream shalga' runs its auto checks and lists every check by name; 'dream deer 12x8 restoran layout garga, 8 bar 4 booth 3 shiree' makes a room shell and a restaurant layout draft (SVG + DXF); 'dream studio-d hadgal' saves it to Layout Studio. KIDS COACH: 'huuhdiin tohirgoo' opens the parent settings (grade, school return time, bedtime, study and play minutes); Kiti then plans the child's day, gives homework, checks it and adapts the level; 'huuhdiin tailan' shows today's results. LOOK AT SCREEN: 'delgets har' or 'delgets har ene zurag yu ve' takes ONE screenshot on command and explains it (never watches continuously). SKETCHUP MATERIALS + ENSCAPE: 'sketchup deer material og' gives realistic materials (brick, wood, concrete, glass...) to the user's open SketchUp model after showing the list (backup copy, one Ctrl+Z undoes); 'enscape render hii' presses Render Image in the open Enscape window; 'sketchup-iin modeliig blender-eer render hii' renders the open SketchUp model in Blender from the current view. SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
+    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last plan in Blender Cycles: for an office, cafe or restaurant the ROOMS inside in colour with the same materials, lighting and furniture as the drawing ('hurliin uruug render hii' for one room, 'buh uruug render hii' for all), 'haniin delgees render hii' renders every wall straight on in colour, 'gadna talaas render hii' renders the outside. 3D MODEL LIBRARY for renders: real furniture, clocks and plants are downloaded once from free open libraries and kept on this PC; '3d san' lists them, '3d sangaas sandal hai' searches and shows numbered pictures, '3d san 3' picks number 3, '3d san butsaa' resets, '3d sangiin havtas neej' opens the folder for the user's own models. IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). DREAM AI (the user's own design AI on this PC): 'dream asaa' starts it and opens Layout Studio; 'dream shalga' runs its auto checks and lists every check by name; 'dream deer 12x8 restoran layout garga, 8 bar 4 booth 3 shiree' makes a room shell and a restaurant layout draft (SVG + DXF); 'dream studio-d hadgal' saves it to Layout Studio. KIDS COACH: 'huuhdiin tohirgoo' opens the parent settings (grade, school return time, bedtime, study and play minutes); Kiti then plans the child's day, gives homework, checks it and adapts the level; 'huuhdiin tailan' shows today's results. LOOK AT SCREEN: 'delgets har' or 'delgets har ene zurag yu ve' takes ONE screenshot on command and explains it (never watches continuously). SKETCHUP MATERIALS + ENSCAPE: 'sketchup deer material og' gives realistic materials (brick, wood, concrete, glass...) to the user's open SketchUp model after showing the list (backup copy, one Ctrl+Z undoes); 'enscape render hii' presses Render Image in the open Enscape window; 'sketchup-iin modeliig blender-eer render hii' renders the open SketchUp model in Blender from the current view. SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
     "script. If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
@@ -777,6 +779,7 @@ class JarvisApp:
         self.file_candidates = []  # сүүлд олдсон файлууд ("2-р файлыг унш")
         self.last_found = None  # сүүлд хайж олсон файл/хавтас
         self.skills = jarvis_skills.SkillManager(DATA_DIR)  # сурсан чадварууд (data/skills)
+        self._models_found = None                           # 3D сангаас сүүлд хайсан жагсаалт (төрөл, мөрүүд)
         self.my_styles = jarvis_styles.Mine(DATA_DIR)       # хэрэглэгчийн зургаас сурсан хэв маяг
         self._lamps_at = 0      # гэрлийн сангаа сүүлд харуулсан цаг: "3-r gerliig songo"
         self._materials, self._picked, self._shops = [], {}, None      # сайтаас олсон жагсаалт; зурагт орохыг хүлээж буй сонголт (jarvis_catalog)
@@ -1938,6 +1941,11 @@ class JarvisApp:
                 self.reply(f"Өмнөх засвар дуусаагүй байна ({job['stage']}). Дуусмагц дахин бичээрэй.")
                 return
             threading.Thread(target=self.cost_command, args=(command, want), daemon=True).start()
+            return
+        # Рендерийн 3D загварын сан: "3d sangaas sandal hai" нь дэлгүүрийн барааны хайлт биш тул түүнээс өмнө
+        what = jarvis_models.request(c, lambda ws: self._has(c, ws)) if self.mode == "chat" else None
+        if what is not None:
+            threading.Thread(target=self.library_command, args=(c, what), daemon=True).start()
             return
         # Гэрлийн сан: харуулах, нэрээр эсвэл дугаараар нь сонгож зурагт өлгөх
         want = None if self._is_capability_question(c) or self.mode != "chat" else jarvis_lamps.request(
@@ -4013,6 +4021,7 @@ class JarvisApp:
                    f"Зурагтай чинь ижил материал, гэрэл, тавилгаар ({jarvis_arch.STYLES[style][0]}). JARVIS-ийг ашиглаж болно, дуусмагц хэлнэ.")
         t0, device, made = time.time(), "?", []
         for sc in jobs:
+            self._dress_scene(sc, out_dir, walls)
             path = out_dir / f"scene_{sc['level'] + 1}.json"
             path.write_text(json.dumps(sc, ensure_ascii=False), encoding="utf-8")
             proc = subprocess.Popen([blender, "-b", "--factory-startup", "-P", str(BASE_DIR / "blender" / "jarvis_interior3d.py"), "--", str(path), quality],
@@ -4033,6 +4042,8 @@ class JarvisApp:
             proc.wait()
             guard.cancel()
             path.unlink(missing_ok=True)
+            for f in out_dir.glob("screen_*.png"):               # дэлгэцийн түр зураг
+                f.unlink(missing_ok=True)
             if proc.returncode or not all(os.path.exists(v["out"]) for v in sc["views"]):
                 log("room render failed:\n" + "\n".join(tail))
         done = [v for sc in jobs for v in sc["views"] if os.path.exists(v["out"])]      # "бэлэн" гэж зөвхөн файл нь байгаа зургийг
@@ -4055,8 +4066,74 @@ class JarvisApp:
             log(f"open render: {e}")
         more = "" if len(done) == todo else f" ⚠️ {todo - len(done)} нь гарсангүй, шалтгаан нь data\\jarvis.log-д."
         tip = "Нэг өрөөг: \"hurliin uruunii delgees render hii\"." if walls else "Оройн гэрлээр: \"oroin render hii\". Ханын дэлгээс: \"haniin delgees render hii\"."
+        got = [sum(map(len, (sc.get("models") or {}).values())) for sc in jobs]
+        if not any(got):
+            tip += "\n3D сангаас загвар татаж чадсангүй (интернэтээ шалгаарай), тиймээс JARVIS-ийн өөрийн энгийн загвараар зурлаа."
+        else:
+            tip += "\nЗарим 3D загвар Poly Haven, Amazon Berkeley Objects, Google Scanned Objects-ийнх. Зургийг нийтэлбэл хавтсан дахь 3d_zagvar_eh_survalj.txt-ийн эх сурвалжийг дурдаарай."
         self.reply(f"Рендер бэлэн ({(time.time() - t0) / 60:.1f} минут, {'видео карт' if device == 'GPU' else 'процессор'}): {len(files)} зураг.{more}\n"
                    f"{out_dir}\n{tip} Хамгийн өндөр чанараар бол \"etssiin\" гэж нэмээрэй.", speak="Рендер бэлэн боллоо.")
+
+    def _library(self):
+        return jarvis_models.Library(DATA_DIR / "3d_library", log)
+
+    def _dress_scene(self, sc, out_dir, walls):
+        """Сценд 3D сангийн загвар, дэлгэцийн зургийг өгнө. Болохгүй бол рендер JARVIS-ийн өөрийн загвараар үргэлжилнэ."""
+        sc["dress"] = not walls                          # ханын дэлгээст зурагт байхгүй ургамал, хөшиг тавихгүй
+        try:
+            lib = self._library()
+            sc["models"] = lib.prepare(jarvis_models.slots_for(sc), sc["style"], lambda n: self.reply(
+                f"Нээлттэй 3D сангаас {n} загвар татаж байна. Компьютер дээр тань хадгалагдах тул дараагийн удаа татахгүй."))
+            text = lib.credits(sc["models"])
+            if text.strip():
+                (out_dir / "3d_zagvar_eh_survalj.txt").write_text(text, encoding="utf-8")
+            sc["screens"] = jarvis_screens.make(sc, out_dir)
+        except Exception as e:
+            log(f"3d library: {e!r}")
+
+    def library_command(self, c, what):
+        """3D сан: харуулах, хайх ("3d sangaas tsag hai"), дугаараар сонгох ("3d san 3"), буцаах."""
+        L = jarvis_models
+        try:
+            lib = self._library()
+            if what == "reset":
+                lib.reset()
+                self.reply("За, 3D загварыг дахин хэв маягт нь тааруулж өөрөө сонгоно.")
+            elif what == "folder":
+                d = lib.root / "minii"
+                for s, (name, *_) in L.SLOTS.items():
+                    (d / s).mkdir(parents=True, exist_ok=True)
+                (d / "TAILBAR.txt").write_text("Өөрийн 3D загвараа тохирох хавтсанд хийнэ (glb, gltf, obj, blend).\n" + "\n".join(f"{s}: {v[0]}" for s, v in L.SLOTS.items()), encoding="utf-8")
+                os.startfile(str(d))
+                self.reply("Өөрийн 3D загварын хавтсыг нээлээ. glb, obj эсвэл blend файлаа тохирох хавтсанд нь хийвэл дараагийн рендерт орно.")
+            elif what == "list":
+                self.reply(lib.report() + "\nХайх: \"3d sangaas tsag hai\". Өөрийн файл нэмэх: \"3d sangiin havtas neej\".", raw=True, speak="3D сангаа харууллаа.")
+            elif isinstance(what, int):
+                found = self._models_found
+                if not found or not 0 < what <= len(found[1]):
+                    self.reply("Эхлээд хайгаарай, жишээ нь \"3d sangaas tsag hai\".")
+                    return
+                m = found[1][what - 1]
+                self.reply("Татаж байна...")
+                lib.choose(found[0], m["key"])
+                self.reply(f"{what}-р {L.SLOTS[found[0]][0]} компьютер дээрх санд орлоо. Дараагийн рендерт үүнийг тавина. Болиулах: \"3d san butsaa\".")
+            else:
+                self.reply(f"Нээлттэй 3D сангаас {L.SLOTS[what][0]} хайж байна...")
+                found = lib.search(what)
+                if not found:
+                    self.reply("Тохирох загвар олдсонгүй.")
+                    return
+                lib.root.mkdir(parents=True, exist_ok=True)
+                sheet = L.thumbs(found, lib.root / "hailt.png")
+                self._models_found = (what, found)
+                self.last_found = str(sheet)
+                os.startfile(str(sheet))
+                self.reply(f"{len(found)} {L.SLOTS[what][0]} олдлоо, зургийг нь нээлээ. Дугаараар нь сонгоорой: \"3d san 3\".")
+        except Exception as e:
+            log(f"3d library {what}: {e!r}")
+            self.reply(f"3D сангийн ажил болсонгүй: {type(e).__name__}: {e}. Интернэт холболтоо шалгаарай.")
+        finally:
+            self.ui(lambda: self.set_hud("idle"))
 
     def arch_render(self, command, quality=None, model_dir=None):
         """Blender + Cycles архитектурын рендер: сүүлийн байшингийн план (эсвэл шинэ) → эхлээд түргэн зураг →
@@ -7560,7 +7637,7 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
         assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
-        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts
+        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     HIDDEN = "--hidden" in sys.argv
