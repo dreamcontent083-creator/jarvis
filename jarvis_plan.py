@@ -152,6 +152,8 @@ def normalize(plan):
         import jarvis_wallpaint
         if jarvis_wallpaint.clean(plan["paints"]):
             p["paints"] = jarvis_wallpaint.clean(plan["paints"])
+    if isinstance(plan.get("bare"), list) and plan["bare"]:      # шавардлагын оронд будахаар сонгосон ханууд (jarvis_finish.wall_key)
+        p["bare"] = sorted({str(v)[:120] for v in plan["bare"]})
     levels = list(plan.get("levels") or [])
     out = []
     for i in range(p["floors"]):

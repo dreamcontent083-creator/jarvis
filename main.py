@@ -43,7 +43,6 @@ import jarvis_catalog
 import jarvis_cost
 import jarvis_delta
 import jarvis_furnish
-import jarvis_wallpaint
 import jarvis_finish
 import jarvis_facade
 import jarvis_house
@@ -76,7 +75,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "21.3"
+APP_VERSION = "21.4"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -5098,7 +5097,7 @@ class JarvisApp:
                 continue
             if not steel:  # хүсээгүй метал рам, сэндвич ханыг AI дур мэдэн нэмэхээс сэргийлнэ
                 plan["structure"] = "masonry"
-            for k in ("accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade", "tones", "paints", "decks"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
+            for k in ("accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade", "tones", "paints", "bare", "decks"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
                 if current is not None and current.get(k) is not None:
                     plan[k] = current[k]
             tall = jarvis_plan.door_height(change if current is not None else command)
@@ -5256,12 +5255,10 @@ class JarvisApp:
                     return False
                 self._use_products(plan, got, auto=True)
             code = want["code"]
-            if want["colors"] and not code:
-                name, err = shops.color(style, want["colors"])
-                code = jarvis_catalog.color_code(name)
-                if not code:
-                    self.reply(f"{want['colors'][0].capitalize()} өнгийн Samhwa код олдсонгүй{f' ({err})' if err else ''}. Зураг өөрчлөгдөөгүй.")
-                    return False
+            goal = next((jarvis_catalog.PAINT_GOAL[k] for k in want["colors"] if k in jarvis_catalog.PAINT_GOAL), None)
+            if goal and not code:               # нэрлэсэн өнгөний хананд тохирох зөөлөн, жинхэнэ код
+                L, C, h = jarvis_harmony.lch(goal[1:])
+                code = WP.near(max(L, 0.83), min(C, 0.045), h)
             walls = {t["n"]: t for t in self._plan_walls(plan)}
             done, left = [], []
             for n in want["walls"]:
@@ -5309,7 +5306,7 @@ class JarvisApp:
         edit, first = dict(last, direct=True) if last.get("handles") else None, last.get("command", "")
         told = (command, (), True)
         if plan.get("purpose", "house") in jarvis_finish.HOME:
-            return self._acad_pro(plan, "план, ханын дэлгээс", "Орон сууцны байшин", edit=edit, elevations=True, asked=told, autofix=False,
+            return self._acad_pro(plan, "план, ханын дэлгээс", self._home_name(plan), edit=edit, elevations=True, asked=told, autofix=False,
                                   columns=self._acad_columns(first, plan["storey"] * 1000))
         food = jarvis_cafe.is_food(plan)
         return self._acad_pro(plan, (jarvis_cafe.GEN[plan["purpose"]] if food else "оффисын") + " интерьерийн зураг",
@@ -5345,7 +5342,7 @@ class JarvisApp:
             self._acad_pro(plan, f"{jarvis_cafe.GEN[plan['purpose']]} интерьерийн зураг, ханын дэлгээс", name, interior=True,
                            style=jarvis_arch.style_of(plan, command))
         else:
-            self._acad_pro(plan, "план, ханын дэлгээс", "Ханын дэлгээс", elevations=True)
+            self._acad_pro(plan, "план, ханын дэлгээс", self._home_name(plan), elevations=True)
 
     def _acad_pro(self, plan, what, project, columns=None, edit=None, interior=False, style=None, elevations=False, asked=None,
                   autofix=True):
@@ -5819,6 +5816,14 @@ class JarvisApp:
         self._acad_pro(plan, f"{w:g}x{d:g} м өрөөний план", f"Өрөө {w:g}x{d:g} м", columns=cols, asked=(command, (), False), autofix=False)
 
     @staticmethod
+    def _home_name(plan):
+        """Штампын төслийн нэр. Засвар бүр ижил нэр бичнэ: нэр зөрвөл бүх хуудас өөрчлөгдсөнд тооцогдоно."""
+        if plan.get("purpose") == "dormitory":
+            return "Ажилчдын байр" + (f", {plan['occupants']} хүн" if plan.get("occupants") else "")
+        floors = len(plan["levels"])
+        return f"{floors} давхар орон сууцны байшин" if floors > 1 else "Орон сууцны байшин"
+
+    @staticmethod
     def _not_office(command):
         """"office bish, 2 davhar house" → "2 davhar house": үгүйсгэсэн "оффис" үгийг хасна."""
         return re.sub(r"(?i)\w*(?:off?ic|off?is|оффис|офис)\w*\s+(?:биш|bish|biw|bsh)\w*[,.]?\s*", "", command).strip() or command
@@ -5870,11 +5875,11 @@ class JarvisApp:
             self.reply("Засвар шууд бичээрэй (жишээ: \"гал тогоог томруул\"). PDF хэрэгтэй бол \"pdf garga\".", speak="")
             return done
         if plan.get("purpose") == "dormitory":
-            project = "Ажилчдын байр" + (f", {plan['occupants']} хүн" if plan.get("occupants") else "")
+            project = self._home_name(plan)
         elif plan.get("purpose") == "office":
             project = "Оффисын барилга"
         else:
-            project = f"{floors} давхар орон сууцны байшин" if floors > 1 else "Орон сууцны байшин"
+            project = self._home_name(plan)
         full = jarvis_house.is_full(plan, command)       # айлын байшин: дэлгээс, тавилга, ус, цахилгаантай бүрэн иж бүрдэл
         elev = self._has(command.lower(), jarvis_elev.WORDS) or any(plan.get(k) for k in ("accent", "decor", "light"))
         done = self._acad_pro(plan, "байшингийн бүрэн иж бүрдэл" if full else "байшингийн план", project, columns=cols, edit=edit,
@@ -5956,7 +5961,7 @@ class JarvisApp:
         """Хоёр план зурагт ижил гарах эсэх (AI хүсэлтийг ойлгоогүй буцаавал "засварлалаа" гэж хэлэхгүйн тулд)."""
         def key(p):
             p = jarvis_plan.repair(jarvis_plan.normalize(p))[0]
-            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade", "tones", "paints", "decks")},
+            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade", "tones", "paints", "bare", "decks")},
                                [[sorted(json.dumps(x, sort_keys=True, ensure_ascii=False) for x in lv[k]) for k in ("rooms", "openings")]
                                 for lv in p["levels"]], [lv.get("passes") for lv in p["levels"]]], sort_keys=True, ensure_ascii=False)
         try:
@@ -6390,6 +6395,7 @@ class JarvisApp:
             plan["lamps"] = jarvis_lamps.choose(restyle)
             plan.pop("products", None)
             plan.pop("paints", None)
+            plan.pop("bare", None)
         if lamps:
             base = dict(plan.get("lamps") or {}) if plan.get("light") else jarvis_lamps.choose(style)
             got, hung, why = jarvis_lamps.assign(base, lamps, jarvis_light.lamp_places(plan), jarvis_cafe.is_food(plan))
@@ -6451,7 +6457,7 @@ class JarvisApp:
             edit = dict(last, direct=True) if last.get("handles") else None
             told = (command, (), True)
             if home:
-                ok = bool(self._acad_pro(plan, "план, ханын дэлгээс, гэрэлтүүлэг", "Орон сууцны байшин", edit=edit, elevations=True, asked=told, autofix=False,
+                ok = bool(self._acad_pro(plan, "план, ханын дэлгээс, гэрэлтүүлэг", self._home_name(plan), edit=edit, elevations=True, asked=told, autofix=False,
                                          columns=self._acad_columns(first, plan["storey"] * 1000)))
             else:
                 food = jarvis_cafe.is_food(plan)
@@ -7130,8 +7136,7 @@ class JarvisApp:
         ok = False
         try:
             self._last_plan = dict(last, plan=plan, time=time.time())
-            n = len(plan["levels"])
-            ok = bool(self._acad_pro(plan, "байшингийн иж бүрдэл, фасад", f"{n} давхар орон сууцны байшин" if n > 1 else "Орон сууцны байшин",
+            ok = bool(self._acad_pro(plan, "байшингийн иж бүрдэл, фасад", self._home_name(plan),
                                      edit=dict(last, direct=True) if last.get("handles") else None, elevations=True, asked=(command, (), True), autofix=False,
                                      columns=self._acad_columns(last.get("command", ""), plan["storey"] * 1000)))
             if ok:
