@@ -26,10 +26,19 @@ module JarvisMat
     [c.red, c.green, c.blue]
   end
 
+  # Хэрэглэгч V-Ray (Cosmos) эсвэл Enscape-ийн сангаас өгсөн, өөрөө тохируулсан материал уу. V-Ray 6 энгийн материал бүрд
+  # "_HostMaterial" тэмдэг тавьдаг тул түүнийг тооцохгүй.
+  def self.library?(m)
+    return false if m.attribute_dictionaries.nil?
+    cls = m.get_attribute('VRayInfo', 'class')
+    return true if cls && !cls.to_s.empty? && cls.to_s != '_HostMaterial'
+    m.attribute_dictionaries.any? { |d| d.name =~ /enscape/i }
+  end
+
   # Бүх entities (загвар + бүх definition) нэг удаа
   def self.all_entities(model)
     list = [model.entities]
-    model.definitions.each { |d| list << d.entities unless d.image? }
+    model.definitions.each { |d| list << d.entities unless d.image? || d.instances.empty? }
     list
   end
 
@@ -52,11 +61,21 @@ module JarvisMat
           if m
             add.call('mat:' + m.name, m.display_name, color_of(m), e, 'material')
             units['mat:' + m.name]['textured'] = true if m.texture
+            units['mat:' + m.name]['library'] = true if library?(m)
           elsif ents.equal?(model.entities)
             tag = e.layer ? e.layer.name : 'Layer0'
             add.call('loose:' + tag, 'Group-гүй будаагүй гадаргуу (tag: ' + tag + ')', nil, e, 'loose')
           end
-        elsif (e.is_a?(Sketchup::Group) || e.is_a?(Sketchup::ComponentInstance)) && e.material.nil?
+        elsif (e.is_a?(Sketchup::Group) || e.is_a?(Sketchup::ComponentInstance)) && e.material
+          # Материалыг нь group дээр өгсөн (JARVIS-ийн зурсан байшин ийм): доторх будаагүй гадаргууг тэр материалд тооцно
+          m = e.material
+          e.definition.entities.grep(Sketchup::Face).each do |f|
+            next unless f.material.nil? && f.back_material.nil?
+            add.call('mat:' + m.name, m.display_name, color_of(m), f, 'material')
+            units['mat:' + m.name]['textured'] = true if m.texture
+            units['mat:' + m.name]['library'] = true if library?(m)
+          end
+        elsif e.is_a?(Sketchup::Group) || e.is_a?(Sketchup::ComponentInstance)
           d = e.definition
           painted = d.entities.grep(Sketchup::Face).count { |f| f.material.nil? && f.back_material.nil? }
           next if painted == 0

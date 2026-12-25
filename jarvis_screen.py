@@ -323,6 +323,10 @@ class WinBackend:
             if self._pid(h) == self.my_pid:
                 continue
             t = self.title(h).lower()
+            if program == "enscape" and (not t.startswith("enscape") or self.exe_name(h) in BROWSERS):
+                continue        # "Enscape" гэсэн вэб хуудас, хавтас биш, жинхэнэ рендерийн цонх
+            if program in ("sketchup", "скетчап") and t.startswith("enscape"):
+                continue        # Enscape-ийн цонх мөн SketchUp.exe-д харьяалагддаг
             if self.exe_name(h) in exes or any(x in t for x in titles):
                 return h
         return None

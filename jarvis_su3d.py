@@ -1,8 +1,10 @@
 """JARVIS: SketchUp-ийн 3D загварын гадна тал. Фасадын зураг, рендертэй ижил бүсчлэл, материалаар (jarvis_facade) ханын
 жинхэнэ нүх, хүрээтэй шил, өнгөлгөө, террас, тагт, саравч, цухуйсан дээврийг зурах Ruby мөрүүд. Хэмжээ метрээр.
 
-Материал бүр нэртэй ("JARVIS Онцлох хэсэг: термо модон өнгөлгөө, бор"), тусдаа group дээр тул V-Ray, Enscape-ийн материалаар нэг дор солиход бэлэн.
+Материал бүр нэртэй ("JARVIS Онцлох хэсэг - Бор термо модон өнгөлгөө"), тусдаа group дээр тул V-Ray, Enscape-ийн материалаар нэг дор солиход бэлэн.
 """
+import re
+
 import jarvis_facade as F
 
 BASE = F.BASE / 1000
@@ -14,14 +16,22 @@ def _q(s):
     return "'" + str(s).replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
+def mat_label(role, mat):
+    """V-Ray нэрэн дэх ":", "," тэмдгийг "_" болгодог, тэгвэл дараагийн үе шат материалаа олохгүй тул тэдгээрийг хэрэглэхгүй.
+    (Metal) гэх үгээр Enscape, V-Ray хоёулаа гялбааг нь таньдаг."""
+    name = re.sub(r"\s+", " ", re.sub(r"[^\w\s\-]", " ", F.mat_name(mat))).strip()
+    part = F.ROLE_MN[role].split(",")[0]
+    return f"JARVIS {part} - {name}" + (" (Metal)" if mat.startswith("metal") else "")
+
+
 def materials(plan):
     """Гадна материалууд. Нэртэй нь загварт байвал хэвээр авна: хэрэглэгчийн V-Ray-ээр сольсон материал үлдэнэ."""
     _, mats, _ = F.look(plan)
     out = []
     for r in F.ROLES:
-        name = f"JARVIS {F.ROLE_MN[r]}: {F.mat_name(mats[r])}"
+        name = mat_label(r, mats[r])
         out.append(f"{VAR[r]} = model.materials[{_q(name)}] || JarvisSU.mat(model, {_q(name)}, {list(F.rgb(mats[r]))})")
-    out.append("f_glass = model.materials['JARVIS Гадна шил'] || JarvisSU.mat(model, 'JARVIS Гадна шил', [150, 185, 200], 0.35)")
+    out.append("f_glass = model.materials['JARVIS Гадна шил (Glass)'] || JarvisSU.mat(model, 'JARVIS Гадна шил (Glass)', [150, 185, 200], 0.35)")
     return "\n".join(out) + "\n"
 
 
