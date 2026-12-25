@@ -940,7 +940,8 @@ def _legend(B, key, rooms, fin, plan):
         if any(LT.panel_room(plan, r["zone"]) for r in own):
             rows.append(("АХ", "Акустик хавтан 600x600 (тортой хэсэг)"))
         cols = [("Тэмдэг", 16), ("Тайлбар, гэрлийн бүлэг", 100)]
-        notes = [f"Таазны цэвэр өндөр +{EL.ceiling_z(plan) / 1000:.3f}", "ОГ-ийн үзүүр онцлох хана руугаа.", "Унжсан гэрэл ширээнээс ~800 дээш.",
+        lines = any(s[0] == "ШГ" for r in own for s in r["strips"])
+        notes = [f"Таазны цэвэр өндөр +{EL.ceiling_z(plan) / 1000:.3f}", "ОГ-ийн үзүүр онцлох хана руугаа.", f"ШГ-ийн доод ирмэг шалнаас {LT.hang_z(plan)} мм." if lines else "Унжсан гэрэл ширээнээс ~800 дээш.",
                  "Гэрлийн тоог инженер батална."]
         # айлын зурагт тавилгын түүвэр хуудас байхгүй тул чимэглэлийн жагсаалтыг энд
         deco = [tuple(a.split(" ", 1)) + (b, str(n)) for a, b, n in FN.art_rows(EL.collect(plan))] if plan.get("purpose") in FN.HOME and lv == 0 else []

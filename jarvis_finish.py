@@ -2,7 +2,7 @@
 Хүсэлтийг таних, тохирох ханыг сонгох, дэлгээс дээр хээ, чимэглэлийг зурах.
 
 Планд зөвхөн сонголтыг хадгална: plan["accent"] = ["artstone", "wood:meeting", ...] (материал[:өрөөний төрөл]),
-plan["decor"], plan["light"] = True/False. Аль хана, хаана өлгөхийг зурах бүрт планаас тооцдог тул өрөөг өөрчилсөн ч
+plan["decor"], plan["light"], plan["deskled"] = True/False. Аль хана, хаана өлгөхийг зурах бүрт планаас тооцдог тул өрөөг өөрчилсөн ч
 дэлгээс, өнгөлгөөний план, гэрэлтүүлэг, материалын хүснэгт хоорондоо таарна. Хэмжээ мм.
 """
 import re
@@ -75,6 +75,7 @@ DECOR = ["декор", "dekor", "decor", "чимэглэл!", "чимэглэл�
          "toliig", "зураг өлг", "zurag ulg", "zurag olg", "зураг чимэг", "zurag chimeg", "хөвдөн", "huvdun"]
 LIGHT = ["гэрэлтүүл", "gereltuul", "gereltvvl", "гэрэл!", "gerel!", "гэрлийг", "gerliig", "гэрлийн", "gerliin", "гэрэлтэй", "gereltei", "далд гэрэл", "dald gerel", "lighting",
          "подсветк", "podsvetk"]
+LED_LINE = ["унжлаг", "unjlag", "унжсан", "unjsan", "унждаг", "unjdag", "унжуул", "unjuul", "шугаман", "shugaman", "linear", "pendant"]      # ширээний дээгүүр урт LED
 SCREEN = ["дэлгэц", "delgets", "brightness", "монитор", "monitor", "нарны", "narnii"]        # компьютерын дэлгэц, нарны гэрэл биш
 PLAIN = ["энгийн", "engiin", "хуучин", "huuchin", "basic"]
 LUX_WORDS = ["тансаг", "tansag", "luxury", "luxurious", "lux!", "люкс", "атмосфер", "atmosfer", "уур амьсгал", "uur amisgal"]
@@ -105,11 +106,15 @@ def parse(c, has):
     if re.search(r"\d+\s*[*xх]\s*\d+", c) or any(re.search(re.escape(a) + r"[\s?.!]*$", c) for a in ASK):
         return None
     wall = has(WALL) or has(PANEL_WORDS)
-    out = {"add": [], "remove": [], "auto": False, "decor": None, "light": None}
+    out = {"add": [], "remove": [], "auto": False, "decor": None, "light": None, "deskled": None}
     drop = has(REMOVE) and not has(["оруул", "oruul", "оролц", "orolts", "нэм", "nem"])
     act = has(VERBS)
     light, decor = has(LIGHT) and not has(SCREEN), has(DECOR) or (has(["зураг", "zurag"]) and has(["хананд", "hanand", "ханан", "hanan"]) and has(["нэм", "nem", "өлг", "ulg", "olg", "тавь", "tavi"]))
-    if light and (drop or act or has(LUX_WORDS)):
+    hang = has(LED_LINE) and (light or has(["гэрл", "gerl", "гэрэл", "gerel", "led", "лед"])) and not has(SCREEN)
+    if hang and (drop or act):
+        out["deskled"] = not drop
+        out["light"] = None if drop else True
+    elif light and (drop or act or has(LUX_WORDS)):
         out["light"] = not (drop or has(PLAIN))
     if decor and (drop or act):
         out["decor"] = not drop
@@ -133,7 +138,7 @@ def parse(c, has):
     if act and not drop and has(LUX_WORDS) and not has(OTHER) and not mats and not light and not wall:       # "tansag bolgo": гурвууланг нь
         out.update(auto=True, decor=True, light=True)
     out["lux"] = has(LUX_WORDS)
-    return out if out["add"] or out["remove"] or out["auto"] or out["decor"] is not None or out["light"] is not None else None
+    return out if out["add"] or out["remove"] or out["auto"] or out["decor"] is not None or out["light"] is not None or out["deskled"] is not None else None
 
 
 def clean(value):
@@ -164,6 +169,12 @@ def apply(plan, req, style="scandinavian"):
     for k in ("decor", "light"):
         if req[k] is not None:
             new[k] = req[k]
+    led = req.get("deskled")
+    if plan.get("purpose") == "office":
+        if led is not None or req["light"] and "deskled" not in plan:
+            new["deskled"] = led is not False
+    elif led is False:                       # оффисоос өөр зурагт урт шугаман гэрэл байхгүй: давхаргат гэрлийг хасна
+        new["light"] = False
     if "board" in (new.get("products") or {}) and not any(v.split(":")[0] == "panel" for v in acc):
         new["products"] = {k: v for k, v in new["products"].items() if k != "board"}      # хавтангаа хасуулсан
     return new
@@ -177,6 +188,8 @@ def defaults(plan, style="scandinavian", req=None):
     for k in ("decor", "light"):
         if k not in plan:
             plan[k] = req[k] is not False
+    if plan.get("purpose") == "office" and "deskled" not in plan:       # ажлын, хурлын ширээ дагуу унжсан шугаман LED
+        plan["deskled"] = req.get("deskled") is not False
     return plan
 
 

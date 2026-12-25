@@ -114,7 +114,7 @@ def normalize(plan):
         p["accent"] = [str(a)[:30] for a in plan["accent"]][:20]
     if plan.get("style"):                      # дараа нь сольсон хэв маяг (jarvis_arch.STYLES-ийн түлхүүр)
         p["style"] = str(plan["style"])[:30]
-    for k in ("decor", "light"):               # ханын чимэглэл, давхаргат гэрэлтүүлэг
+    for k in ("decor", "light", "deskled"):               # ханын чимэглэл, давхаргат гэрэлтүүлэг
         if isinstance(plan.get(k), bool):
             p[k] = plan[k]
     if isinstance(plan.get("products"), dict):  # хэрэглэгчийн сонгосон бодит бараа (jarvis_catalog)
