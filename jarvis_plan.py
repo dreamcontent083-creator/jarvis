@@ -134,6 +134,10 @@ def normalize(plan):
         import jarvis_facade
         if jarvis_facade.clean(plan["facade"]):
             p["facade"] = jarvis_facade.clean(plan["facade"])
+    if isinstance(plan.get("tones"), dict):     # өрөөний өнгөний сонголт (jarvis_harmony)
+        import jarvis_harmony
+        if jarvis_harmony.clean(plan["tones"]):
+            p["tones"] = jarvis_harmony.clean(plan["tones"])
     if isinstance(plan.get("lamps"), dict):     # гэрлийн сангаас сонгосон төрлүүд (jarvis_lamps)
         import jarvis_lamps
         p["lamps"] = jarvis_lamps.clean(plan["lamps"])

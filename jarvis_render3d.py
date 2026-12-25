@@ -12,7 +12,9 @@ import jarvis_cafe as JC
 import jarvis_catalog as CT
 import jarvis_elev as EL
 import jarvis_finish as FN
+import jarvis_harmony as HM
 import jarvis_interior as JI
+import jarvis_kitchen as KT
 import jarvis_lamps as LP
 import jarvis_light as LT
 import jarvis_plan
@@ -246,8 +248,7 @@ def scene(plan, li=0, style="scandinavian", evening=False):
 
     def hung(idx, code, x, y):
         """Унжсан гэрлийн доод ирмэг: зурагтай ижил."""
-        zone = {"dining": "table"}.get(by[idx]["zone"], by[idx]["zone"])
-        return LP.pick(plan, "bar" if LT.over_bar(by[idx], x, y) else zone if zone in LP.PLACES else "table", ceil)[1]
+        return LP.pick(plan, LT.place_of(by[idx], x, y), ceil)[1]
     for idx, (rect, r, num, area) in enumerate(B.room_rects):
         kind = EL._kind(r["name"])
         zone = FN.zone(plan, kind, r["name"])
@@ -286,7 +287,25 @@ def scene(plan, li=0, style="scandinavian", evening=False):
                                      "room": idx, "z": [m(eq[4]), m(eq[3])] if eq else None})
     n = {"chair": 2, "stool": 2}                     # эхний хэдэн утга нь мм координат
     out["things"] = [[t[0]] + [m(v) for v in t[1:1 + n.get(t[0], 4)]] + list(t[1 + n.get(t[0], 4):]) for t in B.things]
+    _kits(plan, out, walls)
+    out["tones"] = HM.compose(out, plan)
     return out
+
+
+def _kits(plan, sc, walls):
+    """Гал тогооны тавилгад ханын дэлгээстэй яг ижил хэсэгчлэл (метрээр) өгнө; зэрэгцээ хөргөгч шүүгээнд суулгасан болно."""
+    for it in sc["items"]:
+        if it["name"] != "kitchen":
+            continue
+        t = next((t for t in walls if t["idx"] == it["room"] and t["side"] == it["side"]), None)
+        q = next((q for q in (t["wall"]["items"] if t else []) if q[0] == "_kitchen" and q[3]), None)
+        k = EL.kit(t["wall"], q[1], q[2], EL.ceiling_z(plan)) if q else KT.layout(it["L"] * 1000, (), EL.ceiling_z(plan), KT.seed(plan))
+        it["kit"] = {"top": m(k["top"]), "hob": k["hob"] and [m(v) for v in k["hob"]],
+                     **{g: [[m(v) if not isinstance(v, str) else v for v in u] for u in k[g]] for g in ("tall", "base", "wall")}}
+        for f in sc["items"]:
+            if f["name"] == "fridge" and f["room"] == it["room"] and f["side"] == it["side"] and t and not any(
+                    o[0] == "window" and any(n == "_fridge" and a < o[2] and b > o[1] for n, a, b, _ in t["wall"]["items"]) for o in t["wall"]["open"]):
+                f["built"] = m(k["top"])
 
 
 # ---------- Камер ----------
@@ -294,7 +313,7 @@ def _spots_in(sc, room):
     """Камераас халхалж болох тавилга: [(x0, y0, x1, y1, өндөр)]."""
     tall = {"shelf": 2.0, "rack": 2.0, "wardrobe": 2.1, "fridge": 1.85, "stall": 2.0, "vestibule": 2.4, "shower": 2.0, "highbar": 1.05, "frontbar": 1.3,
             "backbar": 0.9, "front_desk": 1.1, "counter": 0.9, "kitchen": 0.9, "banquette": 1.1, "bed": 1.0, "sofa_set": 0.85, "couch": 0.85,
-            "nightstand": 0.5, "armchair": 0.82, "bench": 0.46, "washer": 0.85, "boiler": 1.4, "tank": 1.5}
+            "nightstand": 0.5, "island": 0.95, "armchair": 0.82, "bench": 0.46, "washer": 0.85, "boiler": 1.4, "tank": 1.5}
     out = []
     for it in sc["items"]:
         if it["room"] == room["idx"] and it["name"] not in ("screen", "hood"):
@@ -354,7 +373,7 @@ def cameras(sc, room, n=1):
         goals += [(*_on(room, w["side"], (h[0] + h[2]) / 2), 1.0) for h in w["holes"] if h[1] > 0]
     goals += [((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, 0.5) for b in boxes]
     goals += [((i["box"][0] + i["box"][2]) / 2, (i["box"][1] + i["box"][3]) / 2, 3.0) for i in sc["items"]
-              if i["room"] == room["idx"] and i["name"] in ("front_desk", "boss_set", "frontbar", "sofa_set", "bed", "screen")]
+              if i["room"] == room["idx"] and i["name"] in ("front_desk", "boss_set", "frontbar", "sofa_set", "bed", "screen", "kitchen", "island")]
     block = [b[:4] for b in boxes if b[4] > 1.5]
     cand = []
     nx, ny = max(2, int(W / 0.45)), max(2, int(D / 0.45))
@@ -403,6 +422,8 @@ def _pick(sc, kinds, everything):
     rooms = [r for r in sc["rooms"] if r["zone"] != "stairs"]
     if kinds:
         pick = [r for r in rooms if r["zone"] in kinds or r["kind"] in kinds]
+        if any(r.get("kit") for r in pick):              # "gal togoo": айлд тавцантай өрөө, хоолны өрөө биш
+            pick = [r for r in pick if r.get("kit") or r["kind"] != "kitchen" or "dining" in kinds]
     elif everything:
         pick = rooms
     else:
@@ -413,6 +434,7 @@ def _pick(sc, kinds, everything):
             if r["zone"] not in seen:
                 seen.add(r["zone"])
                 one.append(r)
+        one[1:1] = [r for r in rooms if r.get("kit") and r not in pick]          # айлд гал тогоо заавал орно
         pick = (one + [r for r in pick if r not in one]) or sorted(rooms, key=lambda r: -r["area"])[:2]
     return pick
 
@@ -439,10 +461,10 @@ def closeup(sc, room):
     boxes = _spots_in(sc, room)
     aim = []                                         # (жин, хайрцаг, харах өндөр, тал)
     for i in sc["items"]:
-        w = {"boss_set": 5, "sofa_set": 5, "couch": 3, "round_table": 3, "dining": 4}.get(i["name"])
+        w = {"boss_set": 5, "sofa_set": 5, "couch": 3, "round_table": 3, "dining": 4, "kitchen": 6, "island": 5, "bed": 4.5}.get(i["name"])
         if i["room"] == room["idx"] and w:
             front = {"back": (0, -1), "front": (0, 1), "left": (1, 0), "right": (-1, 0)}[i["side"]]
-            aim.append((w, i["box"], {"sofa_set": 0.5, "couch": 0.5}.get(i["name"], 0.8), front if i["name"] in ("sofa_set", "couch") else None))
+            aim.append((w, i["box"], {"sofa_set": 0.5, "couch": 0.5, "kitchen": 1.15, "bed": 0.6}.get(i["name"], 0.8), front if i["name"] in ("sofa_set", "couch", "kitchen", "bed") else None))
     for t in sc["things"]:
         w = {"meeting": 3, "desk": 2, "table4": 2, "table2": 2}.get(t[0])
         if w and x0 <= (t[1] + t[3]) / 2 <= x1 and y0 <= (t[2] + t[4]) / 2 <= y1:

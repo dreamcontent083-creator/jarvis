@@ -14,6 +14,7 @@ import jarvis_arch as AR
 import jarvis_elev as EL
 import jarvis_finish as FN
 import jarvis_interior as JI
+import jarvis_kitchen as KT
 import jarvis_light as LT
 import jarvis_mep as MEP
 import jarvis_plan
@@ -61,6 +62,21 @@ def _tank(L, D):
     return [("circle", (L / 2, D / 2), min(L, D) / 2 - 10), ("circle", (L / 2, D / 2), min(L, D) / 2 - 70)]
 
 
+def _island(L, D, r=300):
+    """Арал: дугуй булантай 900 гүн тавцан, цаад талдаа барын сандалтай. v=0 нь гал тогооны тал."""
+    n = max(2, int(L // 600))
+    top = [(u + r * math.cos(math.radians(a + 15 * k)), v + r * math.sin(math.radians(a + 15 * k)))
+           for u, v, a in ((L - r, r, -90), (L - r, 900 - r, 0), (r, 900 - r, 90), (r, r, 180)) for k in range(7)] if r else PR._rect(0, 0, L, 900)
+    return [("pl", top), ("line", (0, 600), (L, 600))] + [("circle", (L * (k + 0.5) / n, 1080), 180) for k in range(n)]
+
+
+def _island_square(L, D):
+    return _island(L, D, 0)
+
+
+_island_square.__name__ = "_island"                        # зураг, рендер, хэмжээнд ижил тавилга
+
+
 def _washer(L, D):
     return [("pl", PR._rect(0, 0, L, D)), ("circle", (L / 2, D / 2), 190), ("line", (0, D - 60), (L, D - 60))]
 
@@ -69,10 +85,10 @@ NAMES = {
     "_bed": "Ор, матрастай", "_nightstand": "Орны шүүгээ", "_wardrobe": "Хувцасны шүүгээ, h=2100", "_sofa_set": "Буйдан, намхан ширээтэй",
     "_armchair": "Түшлэгтэй сандал", "_tv": "ТВ тавиур, дэлгэцтэй", "_kitchen": "Гал тогооны тавцан, плитатай", "_dining": "Хоолны ширээ, 6 сандалтай",
     "_desk": "Ажлын ширээ, сандалтай", "_bench": "Гутлын суудал, тавиуртай", "_boiler": "Халаалтын зуух", "_tank": "Ус халаагуур, босоо",
-    "_washer": "Угаалгын машин", "_shower": "Шүршүүрийн кабин", "_bath": "Угаалгын онгоц", "_car": "Машины зогсоол",
+    "_washer": "Угаалгын машин", "_island": "Гал тогооны арал, барын сандалтай", "_shower": "Шүршүүрийн кабин", "_bath": "Угаалгын онгоц", "_car": "Машины зогсоол",
 }
 JI.FURN_MN.update({k: v for k, v in NAMES.items() if k not in JI.FURN_MN})
-SIZE = {"_sofa_set": lambda L, D: (L, 900), "_dining": lambda L, D: (L - 900, D - 1100)}
+SIZE = {"_sofa_set": lambda L, D: (L, 900), "_dining": lambda L, D: (L - 900, D - 1100), "_island": lambda L, D: (L, 900)}
 
 
 def size(name, L, D):
@@ -274,6 +290,44 @@ def _bedroom(R, area, child):
         R.wall(PR._tv, [(1400, 400), (1200, 400)], 500, R.middle, window=False)
 
 
+def _tall(R, side, box):
+    """Өндөр (зуух, шилэн) шүүгээг планд тэмдэглэнэ: дэлгээс, рендертэй ижил."""
+    x0, y0, x1, y1 = box
+    L = max(x1 - x0, y1 - y0)
+    head = {"back": (x1 - 600, y0, x1, y1), "front": (x0, y0, x0 + 600, y1), "left": (x0, y0, x1, y0 + 600), "right": (x0, y1 - 600, x1, y1)}[side]
+    if L >= KT.TALL_L and not any(PR._overlap(head, w) for w in R.B.winz):
+        a, b, c, d = head
+        R.B.pl("A-FURN", PR._rect(a, b, c, d))
+        R.B.line("A-FURN", (a, b), (c, d))
+
+
+def _put_island(R, side, box):
+    """Арал: гал тогооны тавцангаас 1.1 м зайд, цаана нь хүн явах зайтай. Хоолны ширээ энэ давхарт багтахгүй болох бол тавихгүй."""
+    x0, y0, x1, y1 = box
+    c = (x0 + x1) / 2 if side in ("back", "front") else (y0 + y1) / 2
+    gap, D = 1100, 1300
+    for L in (2400, 2100, 1800):
+        q = {"back": (c - L / 2, y0 - gap - D, c + L / 2, y0 - gap), "front": (c - L / 2, y1 + gap, c + L / 2, y1 + gap + D),
+             "left": (x1 + gap, c - L / 2, x1 + gap + D, c + L / 2), "right": (x0 - gap - D, c - L / 2, x0 - gap, c + L / 2)}[side]
+        use = {"back": (q[0], q[1] - 600, q[2], q[3]), "front": (q[0], q[1], q[2], q[3] + 600), "left": (q[0], q[1], q[2] + 600, q[3]), "right": (q[0] - 600, q[1], q[2], q[3])}[side]
+        if not R.ok(q, use, False):
+            continue
+        keep = R.solid[:]
+        R.solid.append(q)
+        eat = any(it[0] in ("_dining", "_round_table") for it in R.B.items) or any("хоолн" in PR._fold(r["name"]) for r in R.B.plan_lv["rooms"]) or _fits_table(R)
+        R.solid = keep
+        if eat:
+            square = ((R.B.plan.get("tones") or {}).get("kitchen") or {}).get("island") == "square"
+            R.draw(side, q, _island_square if square else _island, L, D, 0)
+            return
+
+
+def _fits_table(R):
+    x0, y0, x1, y1 = R.rect
+    return any(R.ok(b, b, False) for L, D in ((2400, 1900), (1900, 2400), (1500, 1500)) for i in range(int((x1 - x0 - L - 200) // 200) + 1)
+               for j in range(int((y1 - y0 - D - 200) // 200) + 1) for b in [(x0 + 100 + i * 200, y0 + 100 + j * 200, x0 + 100 + i * 200 + L, y0 + 100 + j * 200 + D)])
+
+
 def _kitchen(R, area, name):
     n = PR._fold(name)
     if "тогоо" in n or "кофе" in n or "togoo" in n:
@@ -295,7 +349,11 @@ def _kitchen(R, area, name):
         sizes = [L for L in sizes if any(not under_window(q) for q in R.spots(L, 600, 800, False))] or sizes
         got = R.wall(PR._kitchen, [(L, 600) for L in sizes + [1500, 1200]], 800, stove)
         near = JI._center(got[1]) if got else JI._center(R.rect)
+        if got:
+            _tall(R, *got)
         R.wall(PR._fridge, [(700, 700), (600, 600)], 700, lambda side, s, b: (bool(got) and side == got[0]) - math.dist(JI._center(b), near) / 1000)
+        if got and area > 14:
+            _put_island(R, *got)
     if area > 8.5 or "хоолн" in n:
         R.free(PR._dining, [(2400, 1900)]) or R.free(JI._round_table, [(1700, 1700), (1500, 1500)])
 

@@ -12,9 +12,10 @@ import math
 PLACES = {   # байр: (нэр, доод ирмэгийн өндөр, товчилсон тайлбар)
     "table": ("хоолны ширээ", 1550, "ширээнээс 800"), "bar": ("барын тавцан", 1900, "тавцангаас 800"),
     "reception": ("хүлээн авах тавцан", 1900, "тавцангаас 800"), "meeting": ("хурлын ширээ", 1650, "ширээнээс 900"),
-    "living": ("зочны өрөө", 2150, "шалнаас ≥ 2130"), "bedroom": ("унтлагын өрөө", 2150, "шалнаас ≥ 2130"),
+    "living": ("зочны өрөө", 2150, "шалнаас ≥ 2130"), "bedroom": ("унтлагын өрөө", 2150, "шалнаас ≥ 2130"), "island": ("гал тогооны арал", 1700, "аралаас 800"),
 }
 PLACE_WORDS = {
+    "island": ["арал", "арлын", "aral!", "arald", "arali", "aralyn", "arlin", "arliin", "arlyn"],
     "bar": ["барын", "bariin", "баар", "baar", "бар!", "bar!", "тавцан", "tavtsan", "counter"],
     "reception": ["ресепш", "resepsh", "reception", "хүлээн авах", "huleen avah"],
     "meeting": ["хурлын", "hurliin", "hurlin", "meeting"],
@@ -153,7 +154,8 @@ KEY = {v["code"]: k for k, v in LAMPS.items()}
 
 def pick(plan, place, ceil):
     """Тухайн байрны төрөл: (түлхүүр, доод ирмэгийн өндөр); сонголтгүй хуучин зурагт None. Намхан таазанд таазанд наадаг нь."""
-    key = clean(plan.get("lamps")).get(place)
+    own = clean(plan.get("lamps"))
+    key = own.get(place) or ({"tube": "globe"}.get(own.get("bar"), own.get("bar")) if place == "island" else None)      # арал: сонгоогүй бол барын тавцангийнх, нарийн цилиндрийн оронд шилэн бөмбөлөг
     if not key:
         return None
     z = PLACES[place][1]
@@ -276,7 +278,7 @@ def assign(old, want, there, small=False):
             return None, [], "Замтай гэрлийг кофе шоп, ресторан, бар, тоглоомын заалд тавьдаг. Энэ зурагт тийм заал алга."
         return dict(old, general=key), places, ""
     v = LAMPS[key]
-    ok = [p for p in v["places"] if not (small and p == "table" and v["d"] > 600)]
+    ok = [p for p in (*v["places"], *(("island",) if "bar" in v["places"] or "table" in v["places"] and v["d"] <= 500 else ())) if not (small and p == "table" and v["d"] > 600)]
     good = [PLACES[p][0] for p in ok]
     got = [p for p in places or ok if p in there]
     if not got:
