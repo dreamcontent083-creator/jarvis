@@ -384,9 +384,12 @@ def _openings(rooms, W, D, ground):
                 if s == "front":
                     add("door", s, a, b, 1.0)
         elif _habit(r["name"]) or _has(r["name"], "гал тогоо"):
-            need = w * d / 7 / WIN_H
+            need = max(w * d / 7, r["w"] * r["d"] / 7.9) / WIN_H
             for s, a, b in sides:
-                if need > 0.25:
+                if need > 2.45 and b - a > 5.6:         # урт хананд хоёр цонх
+                    for p, q in ((a, (a + b) / 2), ((a + b) / 2, b)):
+                        need -= add("window", s, p, q, min(2.4, math.ceil(need * 5) / 10) if p == a else max(1.0, min(2.4, math.ceil(need * 10) / 10)))
+                elif need > 0.25:
                     need -= add("window", s, a, b, max(1.0, min(2.4, math.ceil(need * 10) / 10)))
         elif sides and (P.is_stair(r["name"]) or _is_wet(r["name"]) or _has(r["name"], "техник")):
             s, a, b = sides[-1]
@@ -467,7 +470,7 @@ def _plan(W, D, levels, storey, roof):
 
 def _programs(floors, beds, office, garage, small=0):
     """({(1-р давхрын өмнө, хойд)}, {(2-р давхрын өмнө, хойд)}) өрөөний бүрдэл.
-    small (жижиг нэг давхар байшинд): 1 бол хоёр дахь ариун цэврийн өрөөгүй, 2 бол техникийн өрөө ч үгүй."""
+    small: 2 давхарт 1 бол гал тогоог өмнө эгнээнд тавьсан бүрдлийг нэмнэ; нэг давхарт 1 бол хоёр дахь ариун цэврийн өрөөгүй, 2 бол техникийн өрөө ч үгүй."""
     bed = lambda n, master=True: (("Мастер унтлагын өрөө",) if n and master else ()) + ("Унтлагын өрөө",) * (n - (1 if master and n else 0))
     hall, live, kit, wc, bath = "Үүдний танхим", "Зочны өрөө", "Гал тогоо", "Ариун цэврийн өрөө", "Угаалгын өрөө"
     pair = lambda n: n + "+" + BACK[n]
@@ -489,6 +492,8 @@ def _programs(floors, beds, office, garage, small=0):
                        (extra + ("Хоолны өрөө",), down)):
         for w in (wc, pair(wc)):
             low.add(((hall, live) + ex_s, (kit, w) + tech + ex_n))
+            if small:
+                low.add(((hall, live, kit) + ex_s, (w,) + tech + ex_n))      # хэвтээ шат хойд эгнээг эзлэхэд гал тогоо урд
     for k in range(max(0, len(over) - 3), len(over) + 1):
         for w in (bath, pair(bath)):
             for more_s, more_n in (((), ()), ((), ("Хадгалах өрөө",)), (("Гэр бүлийн өрөө",), ()), ((), ("Гэр бүлийн өрөө",)),
@@ -521,7 +526,7 @@ def design(W, D, floors=1, beds=3, office=False, garage=0, storey=3.0, roof="gab
     need = stair_need(storey)[1] + T + TI / 2
     gw = _garage_w(garage)
     box, inner = ((gw, 6.4) if garage else None), round(W - gw, 2)
-    low, up = _programs(floors, beds, office, garage)
+    low, up = _programs(floors, beds, office, garage, 1 if floors == 2 and (D < 10 or inner < 11) else 0)
     found = {}
 
     def level(rooms, ground):
@@ -600,8 +605,24 @@ def _keep(found, plan, key):
         found[key] = (plan, q)
 
 
+def _drawn(plan):
+    """Планыг үнэхээр зурж шалгасан торгууль: зураг дээрх анхааруулга бүр 1.5; алдаатай бол None."""
+    import jarvis_acadpro as A
+    states = [c[0] for c in A.build(plan)["checks"]]
+    return None if "fail" in states else 1.5 * states.count("warn")
+
+
 def _best(found, top):
-    return [(P.normalize(p), q) for p, q in sorted(found.values(), key=lambda t: -t[1]["total"])[:top]]
+    """Оноогоор эрэмбэлж, тэргүүлэгчдийг зурж шалгаад алдаатайг хасна, анхааруулгатайг хойш тавина."""
+    ok = []
+    for p, q in sorted(found.values(), key=lambda t: -t[1]["total"]):
+        plan = P.normalize(p)
+        minus = _drawn(plan)
+        if minus is not None:
+            ok.append((minus - q["total"], len(ok), plan, q))
+        if len(ok) == top + 3:
+            break
+    return [(p, q) for *_, p, q in sorted(ok, key=lambda t: t[:2])[:top]]
 
 
 # ---------- Хүсэлт, тайлбар ----------
@@ -626,6 +647,10 @@ def cars(text):
     return 2 if re.search(r"(?:\b2|хоёр|hoyr|hoyor)\s*(?:машин|mashin|car)", t) else 1
 
 
+STUDY_WORDS = ["ажлын өрөө", "ajliin oroo", "ajliin uruu", "кабинет", "kabinet", "study"]
+# Айлын байшин биш, эсвэл өөр схем шаардах барилга: AI төлөвлөнө
+OTHER_WORDS = ["орон сууц", "oron suuts", "oron suuc", "apartment", "ажилч", "ajilch", "ажилтн", "ajiltn", "кэмп", "kemp", "camp", "дотуур байр", "dotuur bair",
+               "гейм", "game", "geim", "дэлгүүр", "delguur", "агуулахын байр", "сургууль", "surguuli", "эмнэлэг", "emneleg", "зочид буудал", "zochid buudal", "hotel"]
 # Схемд байхгүй зүйл хэлсэн бол AI нэмж тусгана
 EXTRA_WORDS = ["саун", "saun", "террас", "terras", "тагт", "tagt", "балкон", "balkon", "бассейн", "basein", "зоорь", "zoori", "подвал", "podval",
                "мансард", "mansard", "хоолны өрөө", "hoolnii oroo", "hoolnii uruu", "хувцасны", "huvtsasnii", "номын", "nomiin", "спорт", "sport", "фитнес", "fitnes", "кино", "kino",
@@ -640,22 +665,30 @@ def default_size(floors, beds, garage=0):
     return round(area / d * 2) / 2 + _garage_w(garage), d
 
 
-def report(items):
-    """Хувилбаруудын харьцуулалт, яагаад эхнийхийг сонгосон тайлбар."""
+def default_beds(W, D, floors, garage=0):
+    """Унтлагын өрөөний тоо хэлээгүй үед амьдрах хэсгийн талбайгаар."""
+    area = (W - _garage_w(garage)) * D * floors
+    return max(2, min(5, round(area / 70))) if floors > 1 else max(1, min(4, round(area / 40)))
+
+
+def report(items, pick=0):
+    """Сонгосон (pick) хувилбарын оноо, шалтгаан, бусадтай нь харьцуулалт."""
     if not items:
         return ""
     names = {k: n for k, n, _ in CRITERIA}
-    plan, q = items[0]
-    lines = [f"Төлөвлөлтийн оноо: {q['total']:.0f}/100" + (f" ({len(items)} өөр хувилбараас сонгосон)" if len(items) > 1 else "")]
+    q = items[pick][1]
+    lines = [f"Төлөвлөлтийн оноо: {q['total']:.0f}/100" + (f" ({len(items)} өөр хувилбараас {pick + 1}-р нь)" if len(items) > 1 else "")]
     for k, n, _ in CRITERIA:
         if k in q["parts"]:
             lines.append(f"  {n}: {q['parts'][k] * 100:.0f}% ({q['facts'][k]})")
-    for i, (_, other) in enumerate(items[1:], start=2):
+    for i, (_, other) in enumerate(items):
+        if i == pick:
+            continue
         diff = sorted((q["parts"][k] - other["parts"][k], k) for k in q["parts"])
         less = [names[k].lower() for d, k in reversed(diff[-2:]) if d > 0.04]
         more = [names[k].lower() for d, k in diff[:1] if d < -0.04]
-        lines.append(f"{i}-р хувилбар {other['total']:.0f}: " + (("шат " + other["facts"]["stairs"].split(",")[0] + "; ") if "stairs" in other["facts"] else "") +
-                     ("сул нь " + ", ".join(less) if less else "бараг ижил") + ("; давуу нь " + more[0] if more else ""))
+        lines.append(f"{i + 1}-р хувилбар {other['total']:.0f}: " + (("шат " + other["facts"]["stairs"].split(",")[0] + "; ") if "stairs" in other["facts"] else "") +
+                     "; ".join((["сул нь " + ", ".join(less)] if less else []) + (["давуу нь " + more[0]] if more else []) or ["оноо бараг ижил, өрөөний байрлал өөр"]))
     if len(items) > 1:
         lines.append("Өөр хувилбарыг авах бол \"2-r huvilbar\" гэж бичнэ.")
     lines.append("Оноо нь JARVIS-ийн дүрмээр бодсон харьцуулалт, архитекторын дүгнэлт биш. Дүрмийн эх сурвалж: \"tolovloltiin durem haruul\".")
