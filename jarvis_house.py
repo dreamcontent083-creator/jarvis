@@ -286,7 +286,9 @@ def furniture(B, rect, room, door_zones):
     area = (rect[2] - rect[0]) * (rect[3] - rect[1]) / 1e6
     R = _Room(B, rect, room)
     if any(PR._fold(w) in n for w in AR.WET):
-        PR._place_items(B, rect, PR._furniture_for(room["name"], 0), list(door_zones) + R.doors + list(B.boxes))
+        home = B.plan.get("purpose", "house") in FULL
+        zones = [z for z in door_zones if not home or z not in B.winz]      # суултуур, угаалтуур цонхны доор байж болно
+        PR._place_items(B, rect, PR._furniture_for(room["name"], 0, home), zones + R.doors + list(B.boxes))
         R.solid += [b for b in B.furn if PR._overlap(b, rect)]
         if has("угаалг") and area > 4.5:
             R.wall(_washer, [(600, 600)], 600)
