@@ -68,6 +68,11 @@ def hexa(L, C, H):
     return "".join(f"{round(255 * (12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055)):02X}" for v in (min(1.0, max(0.0, v)) for v in rgb))
 
 
+def _soft(H):
+    """Өргөлт өнгөний ханалт: рендерийн тодосгол нэмэгддэг тул зөөлөн, хүйтэн өнгө бүр бага."""
+    return 0.054 if H < 140 else 0.038
+
+
 def _named(h):
     """Өнгөний ойролцоо нэр."""
     L, C, H = lch(h)
@@ -195,7 +200,7 @@ def textiles(pal, temp, seed, anchor=None, v=0, fix=None):
                 continue
             for h2, name2 in HUES[t] + HUES["cool" if t == "warm" else "warm"]:
                 main = hexa(0.60 if lwall > 0.6 else 0.48, 0.042, h)
-                acc = hexa(0.52, 0.064, h2)
+                acc = hexa(0.52, _soft(h2), h2)
                 s = 1.5 * relation(main, acc) + 0.8 * relation(main, pal["wood"]) + (0.0 if h != h2 else -0.9)
                 s += 1.2 * relation(main, anchor) + 0.4 * relation(acc, anchor) if anchor else 0.0
                 s -= 0.8 * (tone(acc) != tone(main) and bool(temp))             # нэрлэсэн аясаас гарахгүй
@@ -210,7 +215,7 @@ def textiles(pal, temp, seed, anchor=None, v=0, fix=None):
     uniq = good + [r for r in uniq if r not in good]
     _, t, h, name, h2, name2 = uniq[v % len(uniq)]
     light = lwall > 0.6
-    out = {"fabric": hexa(0.62 if light else 0.48, 0.034, h), "seat": hexa(0.42, 0.045, h), "accent": hexa(0.53, 0.064, h2), "linen": hexa(0.945, 0.010 if t == "warm" else 0.007, 82 if t == "warm" else 240),
+    out = {"fabric": hexa(0.62 if light else 0.48, 0.034, h), "seat": hexa(0.42, 0.045, h), "accent": hexa(0.53, _soft(h2), h2), "linen": hexa(0.945, 0.010 if t == "warm" else 0.007, 82 if t == "warm" else 240),
            "curtain": hexa(0.80 if light else 0.5, 0.022, h), "temp": t, "text": f"{name} гол өнгө, {name2} өргөлт"}
     for k, to in (("main", "fabric"), ("accent", "accent")):       # зургаас авсан яг өнгө
         if (fix or {}).get(k):
