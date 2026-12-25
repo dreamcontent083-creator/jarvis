@@ -213,7 +213,7 @@ def _dining_elsewhere(B):
     return any(it[0] in ("_dining", "_round_table") for it in B.items)
 
 
-def _living(R, area):
+def _living(R, area, family=False):
     """Буйдан ба ТВ нүүр тулж, нэг тэнхлэгт."""
     opp = {"back": "front", "front": "back", "left": "right", "right": "left"}
     best = None
@@ -243,7 +243,7 @@ def _living(R, area):
     else:
         R.wall(PR._sofa_set, [(2200, 1900), (1900, 1900)], 0, R.middle)
         R.wall(PR._tv, [(1400, 450), (1200, 400)], 500, R.middle)
-    if area > 24 and not _dining_elsewhere(R.B):
+    if area > 24 and not family and not _dining_elsewhere(R.B):
         c = JI._center(best[2]) if best else JI._center(R.rect)
         R.free(PR._dining, [(2400, 1900)], c) or R.free(JI._round_table, [(1700, 1700), (1500, 1500)], c)
     if area > 14:
@@ -338,8 +338,8 @@ def furniture(B, rect, room, door_zones):
     elif has("унтлаг", "мастер", "untlag", "хүүхд", "huuhd"):
         _bedroom(R, area, has("хүүхд", "huuhd"))
     elif has("зочн", "амрал", "гэр бүл", "zochn"):
-        _living(R, area)
-        eat = any(k in PR._fold(r["name"]) for r in B.plan_lv["rooms"] for k in ("хоолн", "тогоо") if k == "хоолн" or r["w"] * r["d"] > 11)
+        _living(R, area, has("гэр бүл"))
+        eat = has("гэр бүл") or any(k in PR._fold(r["name"]) for r in B.plan_lv["rooms"] for k in ("хоолн", "тогоо") if k == "хоолн" or r["w"] * r["d"] > 11)
         if area > 30 and not eat:
             R.free(PR._dining, [(2400, 1900)])
     elif has("ажлын", "номын", "кабинет", "ajlin"):

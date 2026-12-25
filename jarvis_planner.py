@@ -139,7 +139,7 @@ def score(plan):
                 continue
             w, d = _net(r, W, D)
             q = w * d
-            v.append(0.0 if q < lo else 0.6 + 0.4 * (q - lo) / max(0.1, a - lo) if q < a else 1.0 if q <= b else _clip(1 - (q - b) / b))
+            v.append(0.0 if q < lo else 0.6 + 0.4 * (q - lo) / max(0.1, a - lo) if q < a else 1.0 if q <= b else _clip(1 - 1.6 * (q - b) / b))
             if q < lo:
                 low.append(f"{r['name']} {q:.1f} м²")
     parts["area"] = _clip(_mean(v) - 0.25 * len(low))
@@ -273,13 +273,13 @@ def _fill(items, depth, total):
     base = [max(m, a / depth) for _, m, a, _ in items]
     low = [m for _, m, _, _ in items]
     extra = total - sum(base)
-    if extra < 0:
+    if extra < -1e-6:
         room = sum(b - m for b, m in zip(base, low))
         if room < -extra - 1e-6:
             return None
         base = [b + extra * (b - m) / room for b, m in zip(base, low)]
     else:
-        flex = sum(f for *_, f in items)
+        extra, flex = max(0.0, extra), sum(f for *_, f in items)
         if not flex:
             return None if extra > 0.6 else [b + extra / len(base) for b in base]
         base = [b + extra * f / flex for b, (*_, f) in zip(base, items)]
@@ -456,7 +456,7 @@ def _search(programs, W, D, s, c, full, garage=None, fixed=None, keep=6):
         Ns.sort(key=lambda t: -t[0])
         for _, _, S in Ss:
             for _, _, N in Ns[:14]:
-                if any(_is_wet(r["name"]) and r["w"] * r["d"] > 15 for r in N):
+                if any(r["w"] * r["d"] > 15 and (_is_wet(r["name"]) or _has(r["name"], "хадгал")) for r in N):
                     continue
                 for rooms in _rooms(S, N, W, D, s, c, garage, fixed):
                     out.append((_fast(rooms, full, D), len(out), rooms))
@@ -470,7 +470,7 @@ def _plan(W, D, levels, storey, roof):
 
 def _programs(floors, beds, office, garage, small=0):
     """({(1-р давхрын өмнө, хойд)}, {(2-р давхрын өмнө, хойд)}) өрөөний бүрдэл.
-    small: 2 давхарт 1 бол гал тогоог өмнө эгнээнд тавьсан бүрдлийг нэмнэ; нэг давхарт 1 бол хоёр дахь ариун цэврийн өрөөгүй, 2 бол техникийн өрөө ч үгүй."""
+    small: 2 давхарт -1 бол том дээд давхарт ажлын өрөө нэмнэ, 1 бол гал тогоог өмнө эгнээнд тавьсан бүрдлийг нэмнэ; нэг давхарт 1 бол хоёр дахь ариун цэврийн өрөөгүй, 2 бол техникийн өрөө ч үгүй."""
     bed = lambda n, master=True: (("Мастер унтлагын өрөө",) if n and master else ()) + ("Унтлагын өрөө",) * (n - (1 if master and n else 0))
     hall, live, kit, wc, bath = "Үүдний танхим", "Зочны өрөө", "Гал тогоо", "Ариун цэврийн өрөө", "Угаалгын өрөө"
     pair = lambda n: n + "+" + BACK[n]
@@ -494,10 +494,11 @@ def _programs(floors, beds, office, garage, small=0):
             low.add(((hall, live) + ex_s, (kit, w) + tech + ex_n))
             if small:
                 low.add(((hall, live, kit) + ex_s, (w,) + tech + ex_n))      # хэвтээ шат хойд эгнээг эзлэхэд гал тогоо урд
+    big = ((("Гэр бүлийн өрөө",), ("Ажлын өрөө",)), (("Гэр бүлийн өрөө",), ("Ажлын өрөө", "Хадгалах өрөө"))) if small < 0 and not office else ()
     for k in range(max(0, len(over) - 3), len(over) + 1):
         for w in (bath, pair(bath)):
             for more_s, more_n in (((), ()), ((), ("Хадгалах өрөө",)), (("Гэр бүлийн өрөө",), ()), ((), ("Гэр бүлийн өрөө",)),
-                                   ((), ("Гэр бүлийн өрөө", "Хадгалах өрөө")), (("Гэр бүлийн өрөө",), ("Хадгалах өрөө",))):
+                                   ((), ("Гэр бүлийн өрөө", "Хадгалах өрөө")), (("Гэр бүлийн өрөө",), ("Хадгалах өрөө",))) + big:
                 up.add((over[:k] + more_s, (w,) + over[k:] + more_n))
     return low, {(a, b) for a, b in up if a and len(b) <= 5}
 
@@ -526,7 +527,7 @@ def design(W, D, floors=1, beds=3, office=False, garage=0, storey=3.0, roof="gab
     need = stair_need(storey)[1] + T + TI / 2
     gw = _garage_w(garage)
     box, inner = ((gw, 6.4) if garage else None), round(W - gw, 2)
-    low, up = _programs(floors, beds, office, garage, 1 if floors == 2 and (D < 10 or inner < 11) else 0)
+    low, up = _programs(floors, beds, office, garage, 1 if floors == 2 and (D < 10 or inner < 11) else -1 if W * D > 150 else 0)
     found = {}
 
     def level(rooms, ground):
@@ -584,7 +585,7 @@ def _fast(rooms, W, D):
         w, d = _net(r, W, D)
         q = w * d
         if lo:
-            v += -2.0 if q < lo else (q - lo) / max(0.1, a - lo) * 0.4 + 0.6 if q < a else 1.0 if q <= b else max(0.0, 1 - (q - b) / b)
+            v += -2.0 if q < lo else (q - lo) / max(0.1, a - lo) * 0.4 + 0.6 if q < a else 1.0 if q <= b else max(0.0, 1 - 1.6 * (q - b) / b)
             k += 1
         if _habit(r["name"]):
             rr = max(w, d) / max(0.1, min(w, d))
