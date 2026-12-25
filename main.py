@@ -72,7 +72,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "20.8"
+APP_VERSION = "20.9"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -6378,19 +6378,34 @@ class JarvisApp:
         if not last or not last.get("plan"):
             self.reply(f"Санааг оруулах зураг алга. Шинэ зурагт ингэж бичээрэй: \"autocad deer 12x10 baishin zur, {n}-r {room}toi\".", raw=True)
             return
-        plan = json.loads(json.dumps(last["plan"]))
+        plan = jarvis_plan.repair(jarvis_plan.normalize(json.loads(json.dumps(last["plan"]))))[0]
+        store = jarvis_harmony.Store(DATA_DIR)
+        home = plan.get("purpose") in jarvis_harmony.HOME
+        if home:
+            plan["tones"] = store.get(plan)
+        old = jarvis_arch.style_of(plan, last.get("command") or "")
         used, unfit = I.apply(plan, picked, whole)
         if not used:
             self.reply(f"{unfit[0]}-р санаа ({I.ROOMS[picked[0]['room']][0]}) одоогийн зургийн төрөлд тохирохгүй байна.")
             return
-        if plan.get("style") != last["plan"].get("style"):              # хэв маяг солигдвол материал, гэрэл, хуудсууд цуг шинэчлэгдэнэ
-            if plan.get("tones"):
-                jarvis_harmony.Store(DATA_DIR).put(plan, plan["tones"])
-            self.acad_finish_edit(command, None, plan["style"])
+        if plan.get("style") in (I.style_key(i) for i in used) and plan["style"] != old:     # хэв маяг солигдвол материал, гэрэл, хуудсууд цуг шинэчлэгдэнэ
+            if self.acad_finish_edit(command, None, plan["style"]) and home and plan.get("tones"):
+                store.put(plan, plan["tones"])
             return
-        jarvis_harmony.Store(DATA_DIR).put(plan, plan["tones"])
+        if not plan.get("tones"):
+            self.reply(f"Одоогийн зураг {n}-р санаагаар хийгдсэн байна.")
+            return
+        lines = []
+        for li in range(len(plan["levels"])):                            # тэр өрөө нь зурагт байгаа эсэх, юу зохиогдсоныг рендерийн өмнө
+            sc = jarvis_render3d.scene(plan, li, old, False)
+            names = {r["name"] for r in sc["rooms"] if any(p["room"] == r["zone"] or p["room"] == "kitchen" and r.get("kit") for p in picked)}
+            lines += [t for t in sc["tones"] if t.split(":")[0] in names]
+        if not lines:
+            self.reply(f"Энэ зурагт {', '.join(dict.fromkeys(I.ROOMS[r['room']][0] for r in picked))} алга.")
+            return
+        store.put(plan, plan["tones"])
         last["plan"]["tones"] = plan["tones"]
-        self.reply("Санааг зурагт орууллаа: " + "; ".join(I.line(r) for r in picked) + ".\nБайрлал, хэмжээ нь өрөөндөө тааруулсан хэвээр, өнгө, материал, гэрэл нь солигдлоо. Рендерлэж байна...", raw=True,
+        self.reply("Санааг зурагт орууллаа: " + "; ".join(I.line(r) for r in picked) + ".\nЗохиосон нь: " + "\n".join(dict.fromkeys(lines)) + "\nБайрлал, хэмжээ нь өрөөндөө тааруулсан хэвээр. Рендерлэж байна...", raw=True,
                    speak="Санааг зурагт орууллаа.")
         self.arch_render(" ".join(I.SAY[r["room"]] for r in picked) + " render hii")
 

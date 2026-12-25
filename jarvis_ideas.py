@@ -270,7 +270,8 @@ def apply(plan, ideas, whole=False):
         t = tones_for(r)
         same = ROOMS[r["room"]][1] == kind
         if kind == "house" and same and t:
-            plan["tones"] = HM.clean({**(plan.get("tones") or {}), **t})
+            base = {"all": {"temp": r["tones"].get("temp")}} if whole else plan.get("tones") or {}       # бүх байшин: хуучин өрөөний сонголт үлдэхгүй
+            plan["tones"] = HM.clean({**base, **t})
         if same and (whole or kind != "house" or not t):
             plan["style"] = style_key(r["id"])
         (used if same else unfit).append(r["id"])
