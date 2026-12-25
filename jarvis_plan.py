@@ -134,6 +134,9 @@ def normalize(plan):
         import jarvis_facade
         if jarvis_facade.clean(plan["facade"]):
             p["facade"] = jarvis_facade.clean(plan["facade"])
+    decks = clean_decks(plan.get("decks"), p["w"], p["d"], p["floors"])
+    if decks:
+        p["decks"] = decks
     if isinstance(plan.get("tones"), dict):     # өрөөний өнгөний сонголт (jarvis_harmony)
         import jarvis_harmony
         if jarvis_harmony.clean(plan["tones"]):
@@ -256,6 +259,24 @@ def coverage_problems(plan):
 # ---------- Хаалганы өндөр (AI-гүй ойлгоно) ----------
 _DOOR = r"(?:хаалг|haalg|xaalg)[а-яёөүa-z]*"
 _HEIGHT = r"(?:[өоуү]нд[өоуүр][а-яёөү]*|[ouöü]nd[ouöür][a-zöü]*)"
+
+
+def clean_decks(decks, w, d, floors):
+    """Террас (1-р давхар, хучлагатай), тагт (дээд давхар, шилэн хашлагатай): гадна хананы гадна тал. Багтахгүйг нь хаяна.
+    [{"kind": "terrace" | "balcony", "li", "side", "pos", "width", "depth"}]"""
+    out = []
+    for q in decks if isinstance(decks, list) else []:
+        if not isinstance(q, dict) or q.get("side") not in SIDES or q.get("kind") not in ("terrace", "balcony"):
+            continue
+        li, length = int(_num(q.get("li"), 0, 0, 30)), w if q["side"] in ("front", "back") else d
+        width = min(_num(q.get("width"), 3, 1.5, 12), length)
+        if li < floors and (li == 0) == (q["kind"] == "terrace"):
+            out.append({"kind": q["kind"], "li": li, "side": q["side"], "pos": round(_num(q.get("pos"), 0, 0, length - width), 2),
+                        "width": round(width, 2), "depth": round(_num(q.get("depth"), 1.5, 1.0, 5.0), 2)})
+    return out[:6]
+
+
+DECK_MN = {"terrace": "Террас", "balcony": "Тагт"}
 
 
 def door_height(text):
@@ -554,7 +575,7 @@ def _door_links(level, w, d, door):
                     if not (office or food) and is_stair(rooms[j]["name"]) and _kind(rooms[i]["name"]) == "aux":
                         cand.append(((1, 7.5, 0), i, j))       # агуулах, хувцасны өрөө шатны өрөөнөөс биш, хажуугийн өрөөнөөс орно
                         continue
-                    sc = (0 if j in circ else 1, rank(j), -(rooms[j]["w"] * rooms[j]["d"]))
+                    sc = (-1 if (min(i, j), max(i, j)) in opened else 0 if j in circ else 1, rank(j), -(rooms[j]["w"] * rooms[j]["d"]))
                     cand.append((sc, i, j))
         if not cand:
             break
@@ -612,6 +633,8 @@ def render_plan(plan, path, px_per_m=None):
     w, d, n = plan["w"], plan["d"], plan["floors"]
     scale = px_per_m or max(18, min(60, int(520 / max(w, d))))
     pad, gap, head = 60, 50, 40
+    out = int(scale * max([q["depth"] for q in plan.get("decks") or []] or [0]))      # террас, тагтны зай
+    pad, gap = pad + out, gap + out
     pw, ph = int(w * scale), int(d * scale)
     img = Image.new("RGB", (pad * 2 + n * pw + (n - 1) * gap, pad * 2 + ph + head + 30), "white")
     dr = ImageDraw.Draw(img)
@@ -644,6 +667,12 @@ def render_plan(plan, path, px_per_m=None):
                     dr.line([P(pa, c), P(pb, c)], fill="black", width=max(3, int(0.12 * scale)))
                 else:
                     dr.line([P(c, pa), P(c, pb)], fill="black", width=max(3, int(0.12 * scale)))
+        for q in plan.get("decks") or []:
+            if q["li"] == i:
+                a, b, e = q["pos"], q["pos"] + q["width"], q["depth"]
+                qx0, qy0, qx1, qy1 = {"front": (a, -e, b, 0), "back": (a, d, b, d + e), "left": (-e, a, 0, b), "right": (w, a, w + e, b)}[q["side"]]
+                dr.rectangle([P(qx0, qy1), P(qx1, qy0)], fill=(238, 234, 224), outline=(120, 120, 120), width=2)
+                dr.text(P((qx0 + qx1) / 2, (qy0 + qy1) / 2), DECK_MN[q["kind"]], fill=(20, 20, 20), font=f_r, anchor="mm")
         tw = max(4, int(t * scale))
         x0, y0 = P(0, d)
         x1, y1 = P(w, 0)
@@ -683,6 +712,7 @@ def summary(plan):
         rooms = ", ".join(f"{r['name']} {r['w'] * r['d']:.0f}м²" for r in lv["rooms"])
         wins = sum(1 for o in lv["openings"] if o["type"] == "window")
         doors = sum(1 for o in lv["openings"] if o["type"] == "door")
+        rooms += "".join(f", {DECK_MN[q['kind']].lower()} {q['width']:g}×{q['depth']:g} м" for q in plan.get("decks") or [] if q["li"] == i)
         lines.append(f"{i + 1}-р давхар: {rooms}. Цонх {wins}" + (f", гадна хаалга {doors}" if doors else ""))
     if plan.get("notes"):
         lines.append("Планд тусгаагүй: " + "; ".join(plan["notes"]))
