@@ -291,9 +291,9 @@ def _fill(items, depth, total):
 
 def _item(name):
     """(нэр, хамгийн бага өргөн, зорилтот м² (гадна хэмжээ), сул зай авах жин)."""
-    for keys, row in ((("зочны өрөө",), (3.9, 27, 3)), (("мастер",), (3.3, 19, 2)), (("унтлаг",), (3.0, 15, 1.6)), (("гал тогоо",), (3.0, 16, 1.6)),
-                      (("гэр бүл",), (3.2, 16, 2)), (("ажлын", "хоолны"), (2.6, 11, 0.8)), (("үүдний",), (2.0, 7, 0.15)), (("шат",), (2.4, 0, 0)),
-                      (("угаал",), (2.1, 6, 0.1)), (("ариун",), (1.5, 3.5, 0)), (("техник",), (1.8, 6, 0.1)), (("хадгал", "хувцас"), (1.7, 5, 0.1))):
+    for keys, row in ((("зочны өрөө",), (3.9, 27, 3)), (("мастер",), (3.2, 19, 2)), (("унтлаг",), (2.9, 15, 1.6)), (("гал тогоо",), (3.0, 16, 1.6)),
+                      (("гэр бүл",), (3.2, 16, 2)), (("ажлын", "хоолны"), (2.6, 11, 0.8)), (("үүдний",), (1.8, 7.5, 0.15)), (("шат",), (2.4, 0, 0)),
+                      (("угаал",), (2.4, 7, 0.1)), (("ариун",), (1.5, 3.5, 0)), (("техник",), (1.8, 6, 0.1)), (("хадгал", "хувцас"), (1.7, 5, 0.1))):
         if _has(name, *keys):
             return (name,) + row
     return name, 1.8, 6, 0.2
@@ -307,7 +307,7 @@ def _band(names, x0, x1, y0, y1, corridor_low):
     """Нэг эгнээ → өрөөнүүд. "A+B": A нь коридор талд, B нь ард нь."""
     if any("+" in n and y1 - y0 - (1.9 if "Ариун" in n else 2.8) < 1.4 for n in names):
         return None
-    got = _fill([_item(n) if "+" not in n else (n, 2.1 if "Ариун" in n else 2.4, 0, 0) for n in names], y1 - y0, x1 - x0)
+    got = _fill([_item(n) if "+" not in n else (n, 2.1 if "Ариун" in n else 2.6, 0, 0) for n in names], y1 - y0, x1 - x0)
     if got is None:
         return None
     out, x = [], x0
@@ -352,8 +352,9 @@ def _with_corridor(south, north, W, D, s, c, garage=False):
                 continue
             for r in S + N:         # коридорт тулж байсан өрөө бүр ≥1.25 м-ээр тулсан хэвээр
                 touch = abs(r["y"] + r["d"] - s) < 0.01 or abs(r["y"] - s - c) < 0.01
-                if touch and min(b, r["x"] + r["w"]) - max(a, r["x"]) < 1.25:
-                    ok = False
+                if touch and min(b, r["x"] + r["w"]) - max(a, r["x"]) < 1.25 and not (_has(r["name"], "гал тогоо") and any(
+                        _living(q["name"]) and q["d"] > s and min(q["x"] + q["w"], r["x"] + r["w"]) - max(q["x"], r["x"]) > 1.25 for q in S)):
+                    ok = False      # (гал тогоо зочны өрөөнөөс орж болно)
             if ok:
                 yield S + N + [dict(name="Коридор", x=round(a, 2), y=s, w=round(b - a, 2), d=c)]
 
@@ -461,19 +462,20 @@ def _plan(W, D, levels, storey, roof):
     return dict(w=W, d=D, floors=len(levels), storey=storey, wall=T, roof=roof, purpose="house", structure="masonry", occupants=0, notes=[], luxury=False, levels=levels)
 
 
-def _programs(floors, beds, office, garage):
-    """({(1-р давхрын өмнө, хойд)}, {(2-р давхрын өмнө, хойд)}) өрөөний бүрдэл."""
+def _programs(floors, beds, office, garage, small=0):
+    """({(1-р давхрын өмнө, хойд)}, {(2-р давхрын өмнө, хойд)}) өрөөний бүрдэл.
+    small (жижиг нэг давхар байшинд): 1 бол хоёр дахь ариун цэврийн өрөөгүй, 2 бол техникийн өрөө ч үгүй."""
     bed = lambda n, master=True: (("Мастер унтлагын өрөө",) if n and master else ()) + ("Унтлагын өрөө",) * (n - (1 if master and n else 0))
     hall, live, kit, wc, bath = "Үүдний танхим", "Зочны өрөө", "Гал тогоо", "Ариун цэврийн өрөө", "Угаалгын өрөө"
     pair = lambda n: n + "+" + BACK[n]
-    tech = () if garage else ("Техникийн өрөө",)
+    tech = () if garage or small > 1 else ("Техникийн өрөө",)
     extra = ("Ажлын өрөө",) if office else ()
     low, up = set(), set()
     if floors == 1:
         for k in range(beds + 1):
             b = bed(beds)
             for w in (bath, pair(bath)):
-                wet = (w,) + ((wc,) if beds >= 3 else ())
+                wet = (w,) + ((wc,) if beds >= 3 and not small else ())
                 for ex_s, ex_n in ((extra, ()), ((), extra)):
                     for store in ((), ("Хадгалах өрөө",)):
                         low.add(((hall, live) + b[:k] + ex_s, (kit,) + tech + wet + b[k:] + ex_n + store))
@@ -520,10 +522,13 @@ def design(W, D, floors=1, beds=3, office=False, garage=0, storey=3.0, roof="gab
     def level(rooms, ground):
         return dict(rooms=rooms, openings=_openings(rooms, W, D, ground))
     if floors == 1:
-        for s, c in _depths(D, None):
-            for rooms in _search(low, inner, D, s, c, W, box, keep=40):
-                S = [r["name"] for r in sorted(rooms, key=lambda r: r["x"]) if r["y"] < 0.01 and _habit(r["name"])]
-                _keep(found, _plan(W, D, [level(rooms, True)], storey, roof), tuple(S))
+        for small in (0, 1, 2):
+            for s, c in _depths(D, None):
+                for rooms in _search(_programs(1, beds, office, garage, small)[0], inner, D, s, c, W, box, keep=40):
+                    S = [r["name"] for r in sorted(rooms, key=lambda r: r["x"]) if r["y"] < 0.01 and _habit(r["name"])]
+                    _keep(found, _plan(W, D, [level(rooms, True)], storey, roof), tuple(S))
+            if found:
+                break
         return _best(found, top)
     for s, c in _depths(D, need):
         n = round(D - s - c, 2)
