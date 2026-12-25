@@ -422,9 +422,14 @@ def _draw_group(D, B, R, m, box, sheet_k, no=1, floor=""):
     else:
         to = (edge[0] + away[0] * D.h(5), base[1])
         D.line(TX, base, to)
-        D.text(TX, names, (to[0] + away[0] * D.h(23), to[1]), 2.5)
+        if floor:               # хажуу талын зай богино: давхрыг тусдаа мөрөнд
+            D.text(TX, floor.strip(), (to[0] + away[0] * D.h(23), to[1] + D.h(3.8)), 2.5)
+        D.text(TX, names[len(floor):], (to[0] + away[0] * D.h(23), to[1]), 2.5)
         if prod:
             D.text(TX, "өөх баригчтай", (to[0] + away[0] * D.h(23), to[1] + D.h(3.6)), 2.0)
+        # шугамын бичгийг босоо хоолойн бичгээс холдуулна
+        near = lambda q: (q[0], max(q[1], base[1] + D.h(8)) if q[1] >= base[1] else min(q[1], base[1] - D.h(5)))
+        ends = [(near(to_)[1], mid, near(to_), near(t), lab) for _, mid, to_, t, lab in ends]
     ends.sort()
     last = None
     for v, mid, to, t, lab in ends:
