@@ -217,6 +217,9 @@ def hung_on(plan, rooms, t, ceil, near=2500):
             u, v = uv(x, y)
             if key and v <= (near if r["zone"] in ("living", "bedroom") else 1500) and not any(o[0] == "lamp" and abs(o[2] - u) < LP.LAMPS[key]["d"] for o in out):
                 own = LP.pick(plan, zone if zone in LP.PLACES else "table", ceil)
+                if place_of(r, x, y) == "island":
+                    out.append(("lamp", key, u, LP.pick(plan, "island", ceil)[1]))
+                    continue
                 out.append(("lamp", key, u, (own if own and own[0] == key and not over_bar(r, x, y) else bar or own)[1]))
     return sorted(set(out), key=str)
 
@@ -225,6 +228,14 @@ def over_bar(r, x, y):
     """Гэрэл барын тавцан дээр байгаа эсэх."""
     b = r.get("bar")
     return bool(b) and b[0] <= x <= b[2] and b[1] <= y <= b[3]
+
+
+def place_of(r, x, y):
+    """Гэрэл аль байрных вэ: jarvis_lamps.PLACES-ийн түлхүүр."""
+    b, zone = r.get("island"), {"dining": "table"}.get(r["zone"], r["zone"])
+    if b and b[0] <= x <= b[2] and b[1] <= y <= b[3]:
+        return "island"
+    return "bar" if over_bar(r, x, y) else zone if zone in LP.PLACES else "table"
 
 
 def draw_hung(S, hung, ceil):
@@ -268,6 +279,24 @@ def _bar_row(plan, B, rect, d):
     return _row(a, b, d, max(1, int(math.dist(a, b) // max(LP.PITCH, d + 400))))
 
 
+def _island_row(B, rect, d):
+    """Гал тогооны арлын тавцан дээрх эгнээ. Арлын хүрээнд сандлын зай багтсан тул тавцан нь гал тогооны талд 900 гүн."""
+    for name, b, L, D in B.items:
+        c = ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+        if name != "_island" or not (rect[0] <= c[0] <= rect[2] and rect[1] <= c[1] <= rect[3]):
+            continue
+        near = min((((q[0] + q[2]) / 2, (q[1] + q[3]) / 2) for n, q, *_ in B.items if n == "_kitchen"), key=lambda p: math.dist(p, c), default=c)
+        off, n = (D - 900) / 2, max(1, min(3, int(L // max(700, d + 400))))
+        if abs(b[2] - b[0] - L) < 2:
+            y = c[1] + (off if near[1] > c[1] else -off)
+            box, row = (b[0], y - 450, b[2], y + 450), [(b[0] + L * (k + 0.5) / n, y) for k in range(n)]
+        else:
+            x = c[0] + (off if near[0] > c[0] else -off)
+            box, row = (x - 450, b[1], x + 450, b[3]), [(x, b[1] + L * (k + 0.5) / n) for k in range(n)]
+        return box, row
+    return None, []
+
+
 def pendants(plan, B, rect, zone, ceil):
     """Унжсан гэрлүүд: [(код, x, y)]. Сангаас сонгосон төрөлтэй бол тэр нь (jarvis_lamps), сонголтгүй хуучин зурагт ердийн УГ."""
     place = {"dining": "table", "living": "living", "bedroom": "bedroom", "meeting": "meeting", "reception": "reception"}.get(zone, "table")
@@ -278,6 +307,8 @@ def pendants(plan, B, rect, zone, ceil):
     if bar:
         v = LP.LAMPS[bar[0]]
         out += [(v["code"], x, y) for x, y in _bar_row(plan, B, rect, v["d"]) if all(math.dist((x, y), p) > 500 for p in pts)]
+    isl = LP.pick(plan, "island", ceil)
+    out += [(LP.LAMPS[isl[0]]["code"] if isl else "УГ", x, y) for x, y in _island_row(B, rect, LP.LAMPS[isl[0]]["d"] if isl else 0)[1]]
     return out
 
 
@@ -387,7 +418,7 @@ def design(plan):
             for code, _, *q in strips:
                 g[FIX[code][3]] += FIX[code][2] * math.dist(q[:2], q[2:]) / 1000
             out.append({"level": li, "idx": idx, "rect": rect, "zone": zone, "num": num, "name": r["name"], "area": area, "fix": fix,
-                        "bar": tuple(B.bar["box"]) if zone == "dining" and getattr(B, "bar", None) else None, "strips": strips, "target": lux_target(zone), "lux": {k: v * UTIL[k] / max(area, 1) for k, v in g.items()}})
+                        "bar": tuple(B.bar["box"]) if zone == "dining" and getattr(B, "bar", None) else None, "island": _island_row(B, rect, 0)[0], "strips": strips, "target": lux_target(zone), "lux": {k: v * UTIL[k] / max(area, 1) for k, v in g.items()}})
     return out
 
 
@@ -568,10 +599,9 @@ def kinds_used(plan, rooms, ceil):
     """Зурагт орсон сангийн гэрлүүд: [(байр, төрөл, доод ирмэгийн өндөр, тоо)]."""
     n = {}
     for r in rooms:
-        zone = {"dining": "table"}.get(r["zone"], r["zone"])
         for code, x, y, _ in r["fix"]:
             if code in LP.KEY:
-                place = "bar" if over_bar(r, x, y) else zone if zone in LP.PLACES else "table"
+                place = place_of(r, x, y)
                 n[place] = n.get(place, 0) + 1
     return [(p, *LP.pick(plan, p, ceil), n[p]) for p in LP.PLACES if p in n]
 
@@ -603,7 +633,7 @@ def _types(D, x0, W, H, kinds, ceil):
         D.line("A-WALL-EXT", (c - half, base + ceil), (c + half, base + ceil))
         S = D.sub(c, base) if hasattr(D, "sub") else __import__("jarvis_elev")._Sub(D, c, base)
         LP.draw(S, ACC, key, 0, z, ceil)
-        top = {"table": 750, "meeting": 750, "bar": 1100, "reception": 1100}.get(place, 0)
+        top = {"table": 750, "meeting": 750, "bar": 1100, "reception": 1100, "island": 900}.get(place, 0)
         q = min(half - D.h(12), 450)
         if top:
             S.pl("I-FURN", [(-q, top - 40), (q, top - 40), (q, top), (-q, top)])

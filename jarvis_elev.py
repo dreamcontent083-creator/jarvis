@@ -9,6 +9,7 @@ from datetime import date
 import jarvis_acadpro as PR
 import jarvis_catalog as CT
 import jarvis_finish as FN
+import jarvis_kitchen as KT
 import jarvis_light as LT
 import jarvis_plan
 
@@ -41,7 +42,7 @@ def room_walls(B, plan, lv, idx, rect):
     ox, oy = rect[0] - nx0, rect[1] - ny0
     L = {"back": nx1 - nx0, "front": nx1 - nx0, "left": ny1 - ny0, "right": ny1 - ny0}
     # mirror: тавилгын зурагчийн u дэлгээсний u-тай эсрэг (дээд, доод хана)
-    out = {s: {"L": L[s], "door_h": PR.door_h(plan), "garage_h": PR.garage_h(plan), "open": [], "glass": [], "items": [], "mirror": s in ("back", "front")} for s in ORDER}
+    out = {s: {"L": L[s], "door_h": PR.door_h(plan), "garage_h": PR.garage_h(plan), "open": [], "glass": [], "items": [], "mirror": s in ("back", "front"), "seed": KT.seed(plan)} for s in ORDER}
 
     def span(side, a, b):  # барилгын координат (мм) → u
         lo, hi = {"back": (a - nx0, b - nx0), "right": (ny1 - b, ny1 - a),
@@ -207,6 +208,62 @@ def _rc(a, z0, b, z1):
     return [(a, z0), (b, z0), (b, z1), (a, z1)]
 
 
+def kit(w, a, b, ceil):
+    """Энэ ханын гал тогооны хэсэгчлэл, тавилгын өөрийн координатаар (рендертэй ижил)."""
+    loc = lambda u: b - u if w.get("mirror") else u - a
+    return KT.layout(b - a, [tuple(sorted((loc(p), loc(q)))) for t, p, q in w["open"]], ceil, w.get("seed", 0))
+
+
+def _kitchen(D, a, b, face, w, ceil):
+    """Гал тогооны нүүр: шүүгээ, зуух, сорогч, гэрэлтэй тавиур (jarvis_kitchen.layout)."""
+    pl = lambda *r: D.pl(F, _rc(*r))
+    ln = lambda p, q: D.line(F, p, q)
+    if not face:
+        pl(a, 0, b, KT.BASE_H)
+        return
+    k = kit(w, a, b, ceil)
+    at = lambda u, v: sorted((along(w, a, b, u / (b - a)), along(w, a, b, v / (b - a))))
+    s0 = k["tall"][0][1] if k["tall"] else 0.0
+    p, q = at(s0, b - a)
+    pl(p, 0, q, KT.BASE_H)
+    ln((p, KT.BASE_H - 20), (q, KT.BASE_H - 20))
+    ln((p, 100), (q, 100))
+    for u, v, kind in k["base"]:
+        p, q = at(u, v)
+        ln((p, 100), (p, KT.BASE_H - 20))
+        ln((q, 100), (q, KT.BASE_H - 20))
+        if kind == "drawers":
+            for z in (360, 620):
+                ln((p, z), (q, z))
+        elif kind == "oven":
+            pl(p + 20, 160, q - 20, 740)
+            ln((p + 70, 670), (q - 70, 670))
+        elif q - p > 620:
+            ln(((p + q) / 2, 100), ((p + q) / 2, KT.BASE_H - 20))
+    for u, v, kind in k["tall"]:
+        p, q = at(u, v)
+        pl(p, 0, q, k["top"])
+        for z in (100, 700, 1300, 1700) if kind == "oven" else (100, 500, 900, 1300, 1700, 2100):
+            ln((p, z), (q, z))
+        if kind == "oven":
+            pl(p + 60, 780, q - 60, 1150)
+    sx = along(w, a, b, 0.3)
+    D.pl(F, [(sx - 30, KT.BASE_H), (sx - 30, 1180), (sx + 120, 1180)], closed=False)   # холигч
+    if k["hob"]:
+        p, q = at(*k["hob"])
+        pl(p + 10, KT.BASE_H, q - 10, KT.BASE_H + 10)
+    for u, v, z0, z1, kind in k["wall"]:
+        p, q = at(u, v)
+        pl(p, z0, q, z1)
+        if kind == "hood":
+            ln((p, KT.HOOD_Z), (q, KT.HOOD_Z))
+        elif kind == "niche":
+            for z in (1800, 2150):
+                ln((p, z), (q, z))
+        elif kind == "glass":
+            pl(p + 30, z0 + 30, q - 30, z1 - 30)
+
+
 def _item(D, name, a, b, face, w, ceil):
     """Тавилгын нүүр (face) эсвэл хажуугийн дүрс."""
     L = b - a
@@ -229,11 +286,18 @@ def _item(D, name, a, b, face, w, ceil):
                     n = max(1, round(L / 600))
                     for k in range(1, n):
                         ln((a + L * k / n, 100), (a + L * k / n, top))
+    elif name == "_fridge" and any(n == "_kitchen" and f for n, _, _, f in w["items"]) and not _hit(a, b, [(p, q) for t, p, q in w["open"] if t == "window"]):
+        pl(a, 0, b, KT.top_z(ceil))                       # тавилгын нүүртэй, шүүгээнд суулгасан хөргөгч
+        if face:
+            for z in (100, 700, 2150):
+                ln((a, z), (b, z))
     elif name == "_fridge":
         pl(a, 0, b, 1850)
         if face:
             ln((a, 1200), (b, 1200))
-    elif name in ("_counter", "_kitchen"):
+    elif name == "_kitchen":
+        _kitchen(D, a, b, face, w, ceil)
+    elif name == "_counter":
         pl(a, 0, b, 850)
         ln((a, 810), (b, 810))
         if face:
@@ -248,13 +312,6 @@ def _item(D, name, a, b, face, w, ceil):
                 p, q = a + L * k / n, a + L * (k + 1) / n
                 if not _hit(p, q, busy):
                     pl(p, 1450, q, 2150)
-            if name == "_kitchen" and L >= 1800:      # плита, доорх зуух, утаа сорогч
-                cx = along(w, a, b, 0.72)
-                pl(cx - 290, 850, cx + 290, 865)
-                pl(cx - 270, 160, cx + 270, 700)
-                ln((cx - 220, 640), (cx + 220, 640))
-                if not _hit(cx - 300, cx + 300, busy):
-                    pl(cx - 300, 1450, cx + 300, 1560)
     elif name == "_screen":
         if face:
             hh = L * 0.57 / 2

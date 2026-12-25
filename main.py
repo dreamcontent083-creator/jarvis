@@ -63,6 +63,7 @@ import jarvis_struct
 import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
+import jarvis_harmony
 import subprocess
 import webbrowser
 from pathlib import Path
@@ -71,7 +72,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "20.7"
+APP_VERSION = "20.9"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -1922,6 +1923,12 @@ class JarvisApp:
                 self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
                 return
             threading.Thread(target=self.idea_command, args=(command, want), daemon=True).start()
+            return
+        # Гал тогоо, өрөөний өнгө: "nogoon gal togoo bolgo", "untlagiin oroog dulaan ongotoi bolgo", "oor gal togoo sanal bolgo"
+        want = None if self.mode != "chat" or self._is_capability_question(c) or self._has(c, self.SKETCHUP_WORDS + self.ENSCAPE_WORDS + jarvis_dream.WORDS) \
+            else jarvis_harmony.request(c, lambda ws: self._has(c, ws))
+        if want and (self._last_plan or self.SAVED_PLAN.exists() or jarvis_system.is_running("acad")):
+            threading.Thread(target=self.tone_command, args=(command, want), daemon=True).start()
             return
         # Рендер: AutoCAD горимд ч "haniin delgees render hii" гэдгийг дэлгээсийн зураг гэж ойлгохоос өмнө
         if self.mode == "chat" and self._has(c, self.RENDER_WORDS) and not self._is_capability_question(c) and not self._finish_request(c) and not self._has(
@@ -4027,9 +4034,43 @@ class JarvisApp:
             self._rendering = False
         return True
 
+    def tone_command(self, command, want):
+        """Гал тогоо, өрөөний өнгийн сонголтыг сүүлийн зурагт холбож хадгална, зохиосон хослолоо хэлнэ. "render" гэж цуг хэлбэл рендерлэнэ."""
+        try:
+            last = self._render_plan()
+            if not last:
+                self.reply("Өнгийг нь сонгох байшингийн зураг алга. Эхлээд план зуруулаарай, жишээ нь \"autocad deer 12x10 baishin zur\".")
+                return
+            plan = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]))[0]
+            if plan.get("purpose") not in jarvis_harmony.HOME:
+                self.reply("Өрөөний өнгийн зохицлыг айлын зурагт хийдэг. Одоогийн зураг айлынх биш тул хана, гэрлийг нь \"haniig goyo bolgo\" гэж өөрчилж болно.")
+                return
+            store = jarvis_harmony.Store(DATA_DIR)
+            plan["tones"] = jarvis_harmony.merge(store.get(plan), want)
+            style, lines = jarvis_arch.style_of(plan, last.get("command") or ""), []
+            for li in range(len(plan["levels"])):
+                sc = jarvis_render3d.scene(plan, li, style, False)
+                names = {r["name"] for r in sc["rooms"] if "all" in want or r["zone"] in want or r.get("kit") and "kitchen" in want}
+                lines += [t for t in sc["tones"] if t.split(":")[0] in names]
+            if not lines:
+                self.reply(f"Энэ зурагт {', '.join(jarvis_harmony.ROOM_MN[z] for z in want)} алга.")
+                return
+            store.put(plan, plan["tones"])
+        except Exception as e:
+            log(f"tones: {e!r}")
+            self.reply(f"Өнгийг сольж чадсангүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
+            return
+        now = self._has(command.lower(), self.RENDER_WORDS)
+        self.reply("Өнгийг ингэж зохиолоо.\n" + "\n".join(dict.fromkeys(lines)) + "\nЭнэ нь 3D рендерт орно, AutoCAD зургийн хана, материалын жагсаалт хэвээр. " +
+                   ("" if now else "Харах бол \"gal togoo render hii\" эсвэл өрөөнийхөө нэрээр бичээрэй. Таалагдахгүй бол \"oor ongo sanal bolgo\" гэж өрөөтэй нь хэлээрэй."),
+                   speak="Өнгийг зохиолоо.")
+        if now:
+            self.arch_render(command)
+
     def _room_render_run(self, blender, last, c, has, evening, walls, quality):
         R = jarvis_render3d
         plan = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]))[0]
+        plan["tones"] = jarvis_harmony.Store(DATA_DIR).get(plan)       # айлын өрөөний өнгийн сонголт
         style = jarvis_arch.style_of(plan, last.get("command") or "")
         evening = evening or style in jarvis_styles.EVENING and not has(["өдөр", "udur", "odor", "өдрийн", "udriin", "odriin"])
         kinds, everything = R.wanted(c, has), has(R.ALL)
@@ -4108,6 +4149,10 @@ class JarvisApp:
             log(f"open render: {e}")
         more = "" if len(done) == todo else f" ⚠️ {todo - len(done)} нь гарсангүй, шалтгаан нь data\\jarvis.log-д."
         tip = "Нэг өрөөг: \"hurliin uruunii delgees render hii\"." if walls else "Оройн гэрлээр: \"oroin render hii\". Ханын дэлгээс: \"haniin delgees render hii\"."
+        shown = {v["name"] for v in done}
+        lines = [t for sc in jobs for t in sc.get("tones") or [] if t.split(":")[0] in shown]
+        if lines and not walls:
+            tip = "Өнгө: " + "; ".join(dict.fromkeys(lines)) + ".\nӨөр өнгөөр: \"nogoon gal togoo bolgo\", \"untlagiin oroog dulaan ongotoi bolgo\", \"oor gal togoo sanal bolgo\".\n" + tip
         got = [sum(map(len, (sc.get("models") or {}).values())) for sc in jobs]
         if not any(got):
             tip += "\n3D сангаас загвар татаж чадсангүй (интернэтээ шалгаарай), тиймээс JARVIS-ийн өөрийн энгийн загвараар зурлаа."
@@ -4867,7 +4912,7 @@ class JarvisApp:
                 continue
             if not steel:  # хүсээгүй метал рам, сэндвич ханыг AI дур мэдэн нэмэхээс сэргийлнэ
                 plan["structure"] = "masonry"
-            for k in ("accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
+            for k in ("accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade", "tones"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
                 if current is not None and current.get(k) is not None:
                     plan[k] = current[k]
             tall = jarvis_plan.door_height(change if current is not None else command)
@@ -5520,7 +5565,7 @@ class JarvisApp:
         """Хоёр план зурагт ижил гарах эсэх (AI хүсэлтийг ойлгоогүй буцаавал "засварлалаа" гэж хэлэхгүйн тулд)."""
         def key(p):
             p = jarvis_plan.repair(jarvis_plan.normalize(p))[0]
-            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade")},
+            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade", "tones")},
                                [[sorted(json.dumps(x, sort_keys=True, ensure_ascii=False) for x in lv[k]) for k in ("rooms", "openings")]
                                 for lv in p["levels"]], [lv.get("passes") for lv in p["levels"]]], sort_keys=True, ensure_ascii=False)
         try:
@@ -5560,6 +5605,11 @@ class JarvisApp:
             self._picked = {}
         if "accent" in plan and not self._has(c, ["сайтгүй", "saitgui"]):
             self._auto_products(plan, jarvis_arch.style_of(plan, command), named=bool(req and req["add"]))
+        if plan.get("purpose", "house") in jarvis_harmony.HOME:      # "12x10 baishin zur, nogoon gal togootoi"; планд аль хэдийн байгаа сонголт давуу
+            tones = {**(jarvis_harmony.request(c, lambda ws: self._has(c, ws), new=True) or {}), **jarvis_harmony.clean(plan.get("tones"))}
+            if tones:
+                plan["tones"] = tones
+                jarvis_harmony.Store(DATA_DIR).put(plan, tones)
         return plan
 
     @staticmethod
@@ -6328,19 +6378,34 @@ class JarvisApp:
         if not last or not last.get("plan"):
             self.reply(f"Санааг оруулах зураг алга. Шинэ зурагт ингэж бичээрэй: \"autocad deer 12x10 baishin zur, {n}-r {room}toi\".", raw=True)
             return
-        plan = json.loads(json.dumps(last["plan"]))
+        plan = jarvis_plan.repair(jarvis_plan.normalize(json.loads(json.dumps(last["plan"]))))[0]
+        store = jarvis_harmony.Store(DATA_DIR)
+        home = plan.get("purpose") in jarvis_harmony.HOME
+        if home:
+            plan["tones"] = store.get(plan)
+        old = jarvis_arch.style_of(plan, last.get("command") or "")
         used, unfit = I.apply(plan, picked, whole)
         if not used:
             self.reply(f"{unfit[0]}-р санаа ({I.ROOMS[picked[0]['room']][0]}) одоогийн зургийн төрөлд тохирохгүй байна.")
             return
-        if plan.get("style") != last["plan"].get("style"):              # хэв маяг солигдвол материал, гэрэл, хуудсууд цуг шинэчлэгдэнэ
-            if plan.get("tones"):
-                jarvis_harmony.Store(DATA_DIR).put(plan, plan["tones"])
-            self.acad_finish_edit(command, None, plan["style"])
+        if plan.get("style") in (I.style_key(i) for i in used) and plan["style"] != old:     # хэв маяг солигдвол материал, гэрэл, хуудсууд цуг шинэчлэгдэнэ
+            if self.acad_finish_edit(command, None, plan["style"]) and home and plan.get("tones"):
+                store.put(plan, plan["tones"])
             return
-        jarvis_harmony.Store(DATA_DIR).put(plan, plan["tones"])
+        if not plan.get("tones"):
+            self.reply(f"Одоогийн зураг {n}-р санаагаар хийгдсэн байна.")
+            return
+        lines = []
+        for li in range(len(plan["levels"])):                            # тэр өрөө нь зурагт байгаа эсэх, юу зохиогдсоныг рендерийн өмнө
+            sc = jarvis_render3d.scene(plan, li, old, False)
+            names = {r["name"] for r in sc["rooms"] if any(p["room"] == r["zone"] or p["room"] == "kitchen" and r.get("kit") for p in picked)}
+            lines += [t for t in sc["tones"] if t.split(":")[0] in names]
+        if not lines:
+            self.reply(f"Энэ зурагт {', '.join(dict.fromkeys(I.ROOMS[r['room']][0] for r in picked))} алга.")
+            return
+        store.put(plan, plan["tones"])
         last["plan"]["tones"] = plan["tones"]
-        self.reply("Санааг зурагт орууллаа: " + "; ".join(I.line(r) for r in picked) + ".\nБайрлал, хэмжээ нь өрөөндөө тааруулсан хэвээр, өнгө, материал, гэрэл нь солигдлоо. Рендерлэж байна...", raw=True,
+        self.reply("Санааг зурагт орууллаа: " + "; ".join(I.line(r) for r in picked) + ".\nЗохиосон нь: " + "\n".join(dict.fromkeys(lines)) + "\nБайрлал, хэмжээ нь өрөөндөө тааруулсан хэвээр. Рендерлэж байна...", raw=True,
                    speak="Санааг зурагт орууллаа.")
         self.arch_render(" ".join(I.SAY[r["room"]] for r in picked) + " render hii")
 
