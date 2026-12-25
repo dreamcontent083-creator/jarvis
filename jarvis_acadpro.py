@@ -43,6 +43,20 @@ def door_h(plan):
     return int(round(float((plan or {}).get("door_h") or DOOR_H / 1000) * 1000))
 
 
+OPENING_MN = {"window": "Цонх", "door": "Хаалга", "garage": "Гаражийн хаалга"}
+
+
+def garage_h(plan):
+    """Гаражийн хаалганы өндөр, мм."""
+    return int(round(1000 * next((o.get("height") or jarvis_plan.GARAGE_H for lv in plan["levels"] for o in lv["openings"] if o["type"] == "garage"),
+                                 jarvis_plan.GARAGE_H)))
+
+
+def opening_h(plan, key):
+    """key: (төрөл, өргөн мм) → өндөр, мм."""
+    return WIN_H if key[0] == "window" else garage_h(plan) if key[0] == "garage" else door_h(plan)
+
+
 
 LAYERS = {  # нэр: (өнгө, шугамын зузаан 1/100 мм, шугамын төрөл, тайлбар)
     "A-WALL-EXT": (7, 50, "Continuous", "Гадна хана"),
@@ -413,9 +427,12 @@ def _stair_run(B, rect, storey):
 # ---------- Төрлүүд (хаалга, цонх) ----------
 def opening_types(plan):
     """Бүх давхрын цонх, хаалгыг өргөнөөр нь бүлэглэж тэмдэг өгнө: {('window', 1500): 'Ц-1', ...}"""
-    wins, doors = set(), set()
+    wins, doors, gates = set(), set(), set()
     for lv in plan["levels"]:
         for o in lv["openings"]:
+            if o["type"] == "garage":
+                gates.add(int(round(o["width"] * 1000)))
+                continue
             (wins if o["type"] == "window" else doors).add(int(round(o["width"] * 1000)))
         _, gaps = jarvis_plan.interior_walls(lv, plan["w"], plan["d"])
         for g in gaps:
@@ -425,6 +442,8 @@ def opening_types(plan):
         types[("window", w)] = f"Ц-{k + 1}"
     for k, w in enumerate(sorted(doors, reverse=True)):
         types[("door", w)] = f"Д-{k + 1}"
+    for k, w in enumerate(sorted(gates, reverse=True)):
+        types[("garage", w)] = f"ГХ-{k + 1}"
     return types
 
 
@@ -531,6 +550,19 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
                 q0, q1 = P(p0[0] + nx * (T + 700), p0[1] + ny * (T + 700)), P(*p1)
                 door_zones.append((min(q0[0], q1[0]), min(q0[1], q1[1]), max(q0[0], q1[0]), max(q0[1], q1[1])))
                 B.winz.append(door_zones[-1])
+            elif o["type"] == "garage":      # дээш өргөгдөх хаалга: хавтан ба нээгдсэн байрлал (тасархай)
+                for k in (0.35, 0.6):
+                    B.line("A-DOOR", P(p0[0] + nx * T * k, p0[1] + ny * T * k), P(p1[0] + nx * T * k, p1[1] + ny * T * k))
+                up = 2000.0
+                for u0, v0, u1, v1 in ((0, T, 0, up), (1, T, 1, up), (0, up, 1, up)):
+                    q0, q1 = [(p0[0] + (p1[0] - p0[0]) * u + nx * v, p0[1] + (p1[1] - p0[1]) * u + ny * v) for u, v in ((u0, v0), (u1, v1))]
+                    m = max(1, int(math.dist(q0, q1) // 300))
+                    for i in range(m):
+                        f0, f1 = i / m, (i + 0.55) / m
+                        B.line("A-DOOR", *[P(q0[0] + (q1[0] - q0[0]) * f, q0[1] + (q1[1] - q0[1]) * f) for f in (f0, f1)])
+                q0, q1 = P(p0[0], p0[1]), P(p1[0] + nx * (T + 300), p1[1] + ny * (T + 300))
+                door_zones.append((min(q0[0], q1[0]), min(q0[1], q1[1]), max(q0[0], q1[0]), max(q0[1], q1[1])))
+                B.tag(tag, P(mid[0] - nx * B.h(3.5), mid[1] - ny * B.h(3.5)), 2.5)
             elif plan.get("purpose") in PUBLIC:  # олон хүнтэй байр: гадна хаалга гарах зүгт (гадагш) нээгдэнэ
                 door_zones.append(_door(B, P(p0[0] + nx * T, p0[1] + ny * T), (dx, dy), (-nx, -ny), b - a, T))
                 q0, q1 = P(p0[0] + nx * T, p0[1] + ny * T), P(p1[0] + nx * (T + 1200), p1[1] + ny * (T + 1200))
@@ -706,10 +738,10 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
     rows = []
     for key, tag in sorted(types.items(), key=lambda kv: kv[1]):
         if key in counts:
-            hgt = WIN_H if key[0] == "window" else door_h(plan)
-            rows.append((tag, "Цонх" if key[0] == "window" else "Хаалга", f"{key[1]}x{hgt}", str(counts[key])))
+            hgt = opening_h(plan, key)
+            rows.append((tag, OPENING_MN[key[0]], f"{key[1]}x{hgt}", str(counts[key])))
     ty = _table(B, tx, ty - B.h(10), "Цонх, хаалганы жагсаалт",
-                [("Тэмдэг", 16), ("Төрөл", 22), ("Хэмжээ, мм", 28), ("Тоо", 16)], rows)
+                [("Тэмдэг", 16), ("Төрөл", 34 if any(k[0] == "garage" for k in counts) else 22), ("Хэмжээ, мм", 28), ("Тоо", 16)], rows)
     if is_steel(plan):
         ty = _table(B, tx, ty - B.h(10), "Метал рам, хана", [("Тэмдэг", 16), ("Нэр", 38), ("Хэмжээ", 28)],
                     [("МК-1", "Метал багана", "инженер тогтооно"), ("СХ-1", "Гадна сэндвич хавтан", f"{SANDWICH_EXT:.0f} мм"),
@@ -1328,8 +1360,11 @@ def checks(plan, floors):
             for rect, r, num, _a in getattr(B, "room_rects", []):
                 if any(k in _fold(r["name"]) for k in ("ариун цэвр", "жорлон")) and not any(
                         it[0] in ("_toilet", "_stall") and _overlap(it[1], rect) for it in B.items):
-                    bad.append(f"{num} {r['name']}")
-        add(not bad, "Ариун цэврийн өрөөнд суултуур багтсан", ", ".join(bad) + ": суултуур багтсангүй" if bad else "тийм", warn=True)
+                    bad.append(f"{num} {r['name']}: суултуур")
+                elif "угаалг" in _fold(r["name"]) and "тасалгаа" not in _fold(r["name"]) and not any(
+                        it[0] in ("_bath", "_shower") and _overlap(it[1], rect) for it in B.items):
+                    bad.append(f"{num} {r['name']}: ванн, шүршүүр")
+        add(not bad, "Нойтон өрөөний тоноглол багтсан", ", ".join(bad) + " багтсангүй" if bad else "тийм", warn=True)
     if len(plan["levels"]) > 1:      # шатны хаалга бүх давхарт нэг үзүүрт
         ends = []
         for li, lv in enumerate(plan["levels"]):

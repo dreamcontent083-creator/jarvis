@@ -17,7 +17,7 @@ Schema:
  "notes": ["Mongolian: any part of the request this JSON cannot show"],
  "levels": [  // one entry per floor, ground floor first
    {"rooms": [{"name": "Mongolian Cyrillic room name", "x": 0, "y": 0, "w": 4, "d": 3, "beds": 0}, ...],
-    "openings": [{"type": "window" | "door", "side": "front" | "back" | "left" | "right", "pos": 1.5, "width": 1.2}, ...]}
+    "openings": [{"type": "window" | "door" | "garage", "side": "front" | "back" | "left" | "right", "pos": 1.5, "width": 1.2}, ...]}
  ]}
 Rules:
 - x,y = room corner measured from the house's outer front-left corner; front side is y=0, back is y=d, left x=0, right x=w.
@@ -74,6 +74,8 @@ Rules:
   fixed: use exactly the count the client asked for; if none was given, fit what the space allows at that pitch and
   write that count in the hall name and in notes as "захиалагчтай тохирох".
 - Family house: a boiler/technical room ("Техникийн өрөө"), storage, a guest WC near the day zone when 3+ bedrooms.
+  Garage (only when asked): a room named "Гараж", at least 4 x 6.2 m for one car, 6.5 x 6.2 m for two, on an outer wall, with one opening
+  of type "garage" (width 2.6 for one car, 5.0 for two, "height" 2.2) on the driveway side; it touches the corridor or hall.
   Luxury house (тансаг, lux, премиум): set "luxury": true; master suite (bedroom + own bathroom + walk-in wardrobe
   "Хувцасны өрөө"), open kitchen-dining-living, guest WC, garage or mudroom, terrace, generous sizes (living 30-50 m2).
 - notes: list (in Mongolian) ONLY things the user explicitly asked for that the plan cannot show (e.g. foundation, heating,
@@ -87,6 +89,8 @@ The user wants this change: {change}
 Return the WHOLE updated plan JSON only, following the same schema and rules (rooms must still tile each floor exactly)."""
 
 SIDES = ("front", "back", "left", "right")
+GARAGE_H = 2.2      # гаражийн хаалганы өндөр, м
+DOORS = ("door", "garage")
 
 
 def parse_json(text):
@@ -158,10 +162,12 @@ def normalize(plan):
         for o in lv.get("openings") or []:
             side = o.get("side") if o.get("side") in SIDES else "front"
             length = p["w"] if side in ("front", "back") else p["d"]
-            typ = "door" if o.get("type") == "door" else "window"
-            width = _num(o.get("width"), 1.0 if typ == "door" else 1.2, 0.6, min(4.0, length - 0.6))
+            typ = o.get("type") if o.get("type") in ("door", "garage") else "window"
+            width = _num(o.get("width"), {"door": 1.0, "garage": 2.6}.get(typ, 1.2), 0.6, min(6.0 if typ == "garage" else 4.0, length - 0.6))
             pos = _num(o.get("pos"), 1.0, 0.3, length - width - 0.3)
             ops.append({"type": typ, "side": side, "pos": round(pos, 2), "width": round(width, 2)})
+            if typ == "garage":
+                ops[-1]["height"] = round(_num(o.get("height"), GARAGE_H, 1.9, min(3.0, p["storey"] - 0.4)), 2)
         out.append({"rooms": rooms, "openings": ops})
     p["levels"] = out
     return p
@@ -480,6 +486,9 @@ def door_links(level, w, d, door=0.9):
                 continue
             for j in done:
                 if (i, j) in shared:
+                    if not (office or food) and is_stair(rooms[j]["name"]) and _kind(rooms[i]["name"]) == "aux":
+                        cand.append(((1, 7.5, 0), i, j))       # агуулах, хувцасны өрөө шатны өрөөнөөс биш, хажуугийн өрөөнөөс орно
+                        continue
                     sc = (0 if j in circ else 1, rank(j), -(rooms[j]["w"] * rooms[j]["d"]))
                     cand.append((sc, i, j))
         if not cand:
@@ -678,6 +687,8 @@ def stage_bodies(plan):
         for op in lv["openings"]:
             if op["type"] == "door":
                 b.append(f"JarvisSU.opening(ents, :{op['side']}, 0, 0, {w}, {d}, {op['pos']}, {z}, {op['width']}, {dh}, doorm, frame)")
+            elif op["type"] == "garage":
+                b.append(f"JarvisSU.opening(ents, :{op['side']}, 0, 0, {w}, {d}, {op['pos']}, {z}, {op['width']}, {op.get('height') or GARAGE_H}, doorm, frame)")
             else:
                 b.append(f"JarvisSU.opening(ents, :{op['side']}, 0, 0, {w}, {d}, {op['pos']}, {z + 0.9}, {op['width']}, 1.4, glass, frame)")
     stages.append(("Цонх, хаалга", "\n".join(b)))
@@ -857,7 +868,7 @@ def _level_access(lv, w, d, ground=True):
         k = _kind(r["name"])
         for q in via[i]:
             name, cost, kq = rooms[q]["name"], pass_cost(rooms[q]["name"]), _kind(rooms[q]["name"])
-            if cost < 2 or (kq == "bed" and k in ("wet", "aux")) or (cost == 2 and k == "aux"):
+            if cost < 2 or ("гараж" in _f(name) and k == "aux") or (kq == "bed" and k in ("wet", "aux")) or (cost == 2 and k == "aux"):
                 continue
             out.append((1 if cost == 2 else 2, i, f"{r['name']} руу зөвхөн {name}-өөр дамжин орно"))
             break
@@ -1097,6 +1108,22 @@ def repair(plan, access=False):
                     p["levels"][li - 1] = got[0]
                     notes.append(f"{li}-р давхарт {got[1]} өрөөнүүдийн холболтыг заслаа")
         left += access_problems(p)
+        for li, lv in enumerate(p["levels"], start=1):      # гараж машины хаалгатай байна
+            for r in lv["rooms"]:
+                sides = sorted(_outer_sides(r, W, D), key=lambda t: SIDES.index(t[0]))
+                if "гараж" not in _f(r["name"]) or not access or li > 1 or any(
+                        o["type"] == "garage" and o["side"] == s and a <= o["pos"] + o["width"] / 2 <= b for o in lv["openings"] for s, a, b in sides):
+                    continue
+                spot = next(((s, a, b) for s, a, b in sides if b - a >= 3.4), None)
+                if not spot:
+                    left.append("гаражид машины хаалга багтах гадна хана алга")
+                    continue
+                s, a, b = spot
+                wdt = 5.0 if b - a >= 6.2 else 2.6
+                pos = round((a + b - wdt) / 2, 2)
+                lv["openings"] = [o for o in lv["openings"] if o["side"] != s or o["pos"] + o["width"] < a or o["pos"] > b]
+                lv["openings"].append({"type": "garage", "side": s, "pos": pos, "width": wdt, "height": GARAGE_H})
+                notes.append(f"гаражид {wdt:g} м өргөн хаалга нэмлээ")
     # 3) Амьдрах өрөө бүрт цонх
     for li, lv in enumerate(p["levels"], start=1):
         for r in lv["rooms"]:
@@ -1139,8 +1166,8 @@ def repair(plan, access=False):
                 continue
             old = dict(o)
             wdt = min(o["width"], max(hi - lo, 0))
-            if wdt < (0.8 if o["type"] == "door" else 0.6):
-                left.append(f"{li}-р давхрын {s} талын {'хаалга' if o['type'] == 'door' else 'цонх'} булангийн ойролцоо, багтахгүй")
+            if wdt < ({"door": 0.8, "garage": 2.3}.get(o["type"], 0.6)):
+                left.append(f"{li}-р давхрын {s} талын {'хаалга' if o['type'] in DOORS else 'цонх'} булангийн ойролцоо, багтахгүй")
                 continue
             pos = min(max(o["pos"], lo), hi - wdt)
             others = [(q["pos"], q["pos"] + q["width"]) for q in lv["openings"] if q is not o and q["side"] == s]
@@ -1148,7 +1175,7 @@ def repair(plan, access=False):
                 left.append(f"{li}-р давхрын {s} талын нүхийг булангаас холдуулах зай алга")
                 continue
             o["pos"], o["width"] = round(pos, 2), round(wdt, 2)
-            what = "хаалга" if o["type"] == "door" else "цонх"
+            what = "хаалга" if o["type"] in DOORS else "цонх"
             notes.append(f"{li}-р давхрын {s} талын {what}-ыг булан/хананаас холдуулж {old['pos']:.2f}→{o['pos']:.2f} м болголоо"
                          + (f", өргөн {old['width']:.2f}→{o['width']:.2f}" if abs(wdt - old['width']) > 0.005 else ""))
     return normalize(p), notes, left

@@ -237,6 +237,7 @@ def _floor(plan, level, name, wall):
                 edges[side] = e
     openings, count = [], {"door": 0, "window": 0}
     for o in level["openings"]:
+        o = dict(o, type="door") if o["type"] == "garage" else o      # Studio гаражийн хаалгыг ялгадаггүй
         e = edges[o["side"]]
         ax = 0 if o["side"] in ("front", "back") else 1
         f = fx if ax == 0 else fy
