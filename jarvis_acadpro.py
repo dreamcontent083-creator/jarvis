@@ -268,7 +268,7 @@ def _furniture_for(name, beds=0, home=False):
         return [(_dining, 2400, 1900, "A-FURN", False)]
     for keys, items in FURNITURE:
         if any(_fold(k) in n for k in keys):
-            return items
+            return items[-1:] + items[:-1] if home and items[-1][0] is _bath else items      # айлд ванныг түрүүлж буланд
     return []
 
 
@@ -294,7 +294,7 @@ def _place_items(B, room_rect, items, blocked):
                 along = rw
             if L > along - 100 or D > (rd if side in ("back", "front", "center") else rw) - 200:
                 continue
-            for frac in (0.5, 0.0, 1.0, 0.25, 0.75):
+            for frac in (0.0, 1.0, 0.5) if items[0][0] is _bath else (0.5, 0.0, 1.0, 0.25, 0.75):
                 s = 50 + (along - 100 - L) * frac
                 if side == "back":
                     T = lambda u, v, s=s: (x0 + s + L - u, y1 - v)
@@ -1104,13 +1104,14 @@ def build_columns_only(cs, example, project="Төмөр бетон багана"
 
 def build(plan, project="Орон сууцны байшин", sc=None, author="JARVIS", columns=None, elevations=False):
     """Бүх давхрын загварын үйлдэл, хуудаснууд. {'model', 'sheets':[{'name','center','sc','paper'}], 'sc'}"""
-    types = opening_types(plan)
+    import jarvis_light
+    types, furn = opening_types(plan), jarvis_light.furniture_fn(plan)
     vw, vh = VIEW[2] - VIEW[0] - 10, VIEW[3] - VIEW[1] - 10
     for s in ([sc] if sc else SCALES):
         floors, ok = [], True
         ox = 0.0
         for i in range(len(plan["levels"])):
-            B, rooms = floor_ops(plan, i, s, types, ox=ox, cols=columns["spec"] if columns else None)
+            B, rooms = floor_ops(plan, i, s, types, ox=ox, cols=columns["spec"] if columns else None, furniture_fn=furn)
             bb = _bbox(B.ops)
             floors.append((B, rooms, bb))
             if (bb[2] - bb[0]) / s > vw or (bb[3] - bb[1]) / s > vh:
@@ -1152,7 +1153,11 @@ def build(plan, project="Орон сууцны байшин", sc=None, author="J
     res = {"model": model, "sheets": sheets, "sc": s, "types": types, "checks": chk}
     if elevations:      # өрөө бүрийн ханын дэлгээс (хэрэглэгч хүссэн үед)
         import jarvis_elev
+        import jarvis_finish
         import jarvis_interior
+        if plan.get("purpose", "house") in jarvis_finish.HOME:       # айл: тавилга, шал, тааз, залгуур, ус, чадал, дэлгээс бүгд
+            import jarvis_house
+            return jarvis_house.append(res, plan, s, project, author)
         if plan.get("light"):
             jarvis_interior.home_sheets(res, plan, s, project, author)
         jarvis_elev.append(res, plan, project=project, author=author)
