@@ -193,9 +193,9 @@ class _Room:
         for L, D in sizes:
             got = []
             for w, d in {(L, D), (D, L)}:
-                for i in range(int((x1 - x0 - w - 100) // 100) + 1):
-                    for j in range(int((y1 - y0 - d - 100) // 100) + 1):
-                        box = (x0 + 50 + i * 100, y0 + 50 + j * 100, x0 + 50 + i * 100 + w, y0 + 50 + j * 100 + d)
+                for i in range(int((x1 - x0 - w - 200) // 100) + 1):
+                    for j in range(int((y1 - y0 - d - 200) // 100) + 1):
+                        box = (x0 + 100 + i * 100, y0 + 100 + j * 100, x0 + 100 + i * 100 + w, y0 + 100 + j * 100 + d)      # ханын тавилга биш: дэлгээст орохгүй
                         if self.ok(box, box, False):
                             got.append((math.dist(JI._center(box), want), box, w == L))
             if got:
@@ -509,8 +509,11 @@ def _furn_overlay(B, P, rects, door_zones):
     for no, _, _, _, boxes in item_rows(B):
         for b in boxes:
             w, h = B.h(1.5 * len(no) + 0.8), B.h(2.6)
-            q = next((c for c in [(JI._center(b)[0] + dx * (b[2] - b[0]), JI._center(b)[1] + dy * (b[3] - b[1])) for dx, dy in
-                      ((0, 0), (0, 0.25), (0, -0.25), (0.25, 0), (-0.25, 0))]), None)
+            spots = [(JI._center(b)[0] + dx * (b[2] - b[0]), JI._center(b)[1] + dy * (b[3] - b[1])) for dx, dy in
+                     ((0, 0), (0, 0.25), (0, -0.25), (0.25, 0), (-0.25, 0), (0.3, 0.3), (-0.3, -0.3), (0.3, -0.3), (-0.3, 0.3))]
+            boxed = lambda c: (c[0] - w / 2, c[1] - h / 2, c[0] + w / 2, c[1] + h / 2)
+            texts = [t for _, t in PR.text_boxes(B.ops)]
+            q = next((c for c in spots if not any(PR._overlap(boxed(c), t) for t in texts)), spots[0])      # өрөөний дугаар дээр биш
             B.pl("A-ANNO-SYMB", PR._rect(q[0] - w / 2, q[1] - h / 2, q[0] + w / 2, q[1] + h / 2), hatch=None)
             B.text("A-ANNO-TEXT", no, q, 2.0)
 
