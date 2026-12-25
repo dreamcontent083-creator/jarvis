@@ -9,6 +9,7 @@ import math
 
 import jarvis_acadpro as PR
 import jarvis_elev as EL
+import jarvis_finish as FN
 import jarvis_light as LT
 
 LAYERS = {
@@ -27,6 +28,10 @@ FIXTURES = {
     "_basin": ("Угаалтуур", 50, True, 500, 550),
     "_counter": ("Цайны тавцангийн угаалтуур", 50, True, 450, 550),
     "_kitchen": ("Гал тогооны угаалтуур", 50, True, 450, 550),
+    "_bath": ("Угаалгын онгоц", 50, True, 100, 700),
+    "_shower": ("Шүршүүр", 50, True, 0, 1100),
+    "_washer": ("Угаалгын машин", 50, False, 600, 750),
+    "_tank": ("Ус халаагуур", 0, True, 0, 1200),
 }
 STALL_W = 950
 
@@ -108,7 +113,18 @@ class _Frame:
 EDGE = {"back": 3, "front": 1, "left": 0, "right": 2}
 
 
-def route(group):
+def routes(floors):
+    """Давхар бүрийн бүлгүүдийн шугам, доороос дээш: босоо хоолой аль болох доод давхрынхаа дээр. [[route()]]
+    floors: бүгд нэг эхлэлтэй (ox=0) floor_ops-ийн B-үүд."""
+    out, low = [], []
+    for B in floors:
+        rs = [route(g, low) for g in wet_groups(B)]
+        low = [R["frame"].pt(R["stack"], 0) for R in rs]
+        out.append(rs)
+    return out
+
+
+def route(group, below=()):
     """Нэг бүлгийн шугам: {'frame', 'stack', 'runs': [(давхарга, [цэг], диаметр)], 'traps', 'cleanouts', 'points'}."""
     fx = [(room, f) for room in group for f in room[3]]
     toilets = [(room, f) for room, f in fx if FIXTURES[f["name"]][1] >= 100] or fx
@@ -132,7 +148,8 @@ def route(group):
         for t in [t0 + 130 + (t1 - t0 - 260) * i / steps for i in range(steps + 1)]:
             box = (t - 90, t + 90)
             hits = sum(1 for f in items if fr.span(f["box"])[2] < 560 and box[0] < fr.span(f["box"])[1] and box[1] > fr.span(f["box"])[0])
-            key = (hits, min(t - t0, t1 - t) > 150, sum(abs(t - q) for q in ts), t)   # чөлөөт зай, булан, ойр
+            off = min((math.dist(fr.pt(t, 0), q) for q in below), default=0)
+            key = (hits, off if off < 4000 else 4000, min(t - t0, t1 - t) > 150, sum(abs(t - q) for q in ts), t)   # чөлөөт зай, булан, ойр
             if best is None or key < best[0]:
                 best = (key, t, rect)
     _, st, srect = best
@@ -160,7 +177,7 @@ def route(group):
     # шалны трап: ариун цэврийн өрөө бүрт, хэрэгсэл, хаалганаас зайдуу
     traps = []
     for rect, r, num, items in group:
-        if not any(FIXTURES[f["name"]][1] >= 100 or f["name"] == "_sink3" for f in items):
+        if not any(FIXTURES[f["name"]][1] >= 100 or f["name"] in ("_sink3", "_tank", "_shower") for f in items):
             continue
         t0, t1, n0, n1 = fr.span(rect)
         cand = []
@@ -420,19 +437,18 @@ def _draw_group(D, B, R, m, box, sheet_k, no=1, floor=""):
     far = max(fr.span(r)[3] for r in rects)
     far_pt = m(fr.pt(vals[0], far + PR.wall_t(B.plan)[1]))
     for k, seq in enumerate((vals, [vals[0], vals[-1]])):
-        for a, b in zip(seq, seq[1:]):
-            if b - a < 15:
-                continue
+        segs = [(a, b) for a, b in zip(seq, seq[1:]) if b - a >= 15]
+        for (a, b), slot in zip(segs, PR._dim_text_slots(D, segs)):
             p, q = m(fr.pt(a, far)), m(fr.pt(b, far))
             narrow = (b - a) / D.sc < 7
             if horiz:
                 y = far_pt[1] - away[1] * D.h(9 + 7 * k)
                 D.dim((p[0], far_pt[1]), (q[0], far_pt[1]), ((p[0] + q[0]) / 2, y),
-                      ((p[0] + q[0]) / 2, y - D.h(2.2)) if narrow else None)
+                      (m(fr.pt(slot, far))[0], y - D.h(2.2)) if narrow else None)
             else:
                 x = far_pt[0] - away[0] * D.h(9 + 7 * k)
                 D.dim((far_pt[0], p[1]), (far_pt[0], q[1]), (x, (p[1] + q[1]) / 2),
-                      (x + D.h(2.4), (p[1] + q[1]) / 2) if narrow else None)
+                      (x + D.h(2.4), m(fr.pt(slot, far))[1]) if narrow else None)
 
 
 def _legend(D, x, y, food=False):
@@ -469,15 +485,15 @@ def water_sheets(plan, floors, x0):
     """Ус, бохирын хуудсууд: [(нэр, Builder, төв, масштаб)]. floors: тавилгатай floor_ops-ийн B-үүд."""
     vw, vh = PR.VIEW[2] - PR.VIEW[0], PR.VIEW[3] - PR.VIEW[1]
     T, TI = PR.wall_t(plan)
-    todo, routes = [], []
+    todo, found, lines = [], [], routes(floors)
     food = _food().is_food(plan)
     for li, B in enumerate(floors):
-        for no, g in enumerate(wet_groups(B), 1):
-            R = route(g)
+        for no, R in enumerate(lines[li], 1):
+            g = R["group"]
             R["no"] = no
             u = (min(r[0][0] for r in g), min(r[0][1] for r in g), max(r[0][2] for r in g), max(r[0][3] for r in g))
             todo.append((li, B, R, tuple(v + sg * (T if out_ else TI + 60) for v, sg, out_ in zip(u, (-1, -1, 1, 1), _outer(u, plan, T))), R["frame"].side in ("left", "right")))
-            routes.append(R)
+            found.append(R)
     if not todo:
         return []
     top = 7.0 if all(t[4] for t in todo) else 17.0
@@ -495,11 +511,11 @@ def water_sheets(plan, floors, x0):
         used += w
     out = []
     count = {}
-    for R in routes:
+    for R in found:
         for room in R["group"]:
             for f in room[3]:
                 count[f["name"]] = count.get(f["name"], 0) + 1
-    ntrap = sum(len(R["traps"]) for R in routes)
+    ntrap = sum(len(R["traps"]) for R in found)
     if food:
         pages.append([])            # олон төхөөрөмжтэй: хүснэгтүүд тусдаа хуудсанд
     for k, page in enumerate(pages):
@@ -519,13 +535,15 @@ def water_sheets(plan, floors, x0):
                     _is_sanitary(q) for q in R["group"]))), "Ø50", "0", "-", "-"))
             by = PR._table(D, x0 + 4 * sc, y, "Холболтын хүснэгт", [("№", 8), ("Хэрэгсэл", 62), ("Тоо", 12), ("Бохир", 16), ("h, мм", 14), ("Ус", 18),
                                                                 ("h, мм", 14)], rows)
-            m = lengths(routes)
+            m = lengths(found)
             rows = [(f"{ {K1: 'К1, К3' if food else 'К1', B1: 'В1', T3: 'Т3'}[a]}", f"{'PVC бохирын хоолой' if a == K1 else 'PP-R/PEX усны хоолой'} Ø{d}", f"{v:.1f} м")
                     for (a, d), v in sorted(m.items(), key=lambda kv: ([K1, B1, T3].index(kv[0][0]), -kv[0][1]))]
             PR._table(D, x0 + 156 * sc, y, "Хоолойн урт (план дээр)", [("Систем", 16), ("Материал", 62), ("Урт", 18)], rows)
             _legend(D, x0 + 262 * sc, y, food)
+            own = plan.get("purpose", "house") == "house"
             for i, s in enumerate(("Налуу: Ø50 i=0.03, Ø110 i=0.02", "(СНиП 2.04.01-85*, гадаад жишиг).", "Урт: босоо хэсэг, холбох хэрэгсэл ороогүй.",
-                                   "Босоо хоолойг барилгын байгаа", "босоо хоолойн байрлалтай тулгана.", "Хоолой гадна ханын дотор талд, дулаанд.",
+                                   *(("Гадна ус, бохирын холболт (төв шугам,", "худаг, септик) энэ зурагт ороогүй.") if own else
+                                     ("Босоо хоолойг барилгын байгаа", "босоо хоолойн байрлалтай тулгана.")), "Хоолой гадна ханын дотор талд, дулаанд.",
                                    "Диаметр, даралтыг инженер батална.")):
                 D.text(TX, s, (x0 + 318 * sc, y - D.h(1 + 4.6 * i)), 1.8, "l")
         title = "Ус, бохирын байгуулалт" + (f" {k + 1}" if len(pages) > 1 else "")
@@ -545,6 +563,7 @@ WATT = {   # нэр: (Вт, эх сурвалж)
     "rack": ("Серверийн тавиур, сүлжээ", 1500), "boiler": ("Ус халаагуур (төвийн халуун усгүй бол)", 2000),
     "outlet": ("Ханын залгуур, чөлөөт", 150),
 }
+HOME_DEMAND = 0.5        # нэг айл: таамаг, инженер баталгаажуулна
 FOOD_DEMAND = 0.7        # кофе шоп, ресторан: таамаг, инженер баталгаажуулна
 DEMAND = 0.6             # оффисын барилгын нийт хэрэглээний коэффициент 0.5-0.6 (СП 256-ийн жишиг тооцоо); инженер баталгаажуулна
 GROUP_W = 2200           # нэг бүлгийн зорилтот дээд ачаалал, Вт (16 А автоматад нөөцтэй)
@@ -553,6 +572,9 @@ COS = 0.95
 
 def loads(plan, floors, panels):
     """[(түлхүүр, байршил, тоо)] зурсан планаас. panels(w, d, өрөөний төрөл) → хавтангийн тоо."""
+    if plan.get("purpose", "house") in FN.HOME:
+        import jarvis_house
+        return jarvis_house.home_loads(plan, floors)
     n = {}
 
     def add(key, where, k=1):
@@ -648,7 +670,8 @@ def power_sheets(plan, floors, panels, x0):
     top = (vh - 12) * sc
     total = sum(WATT[k][1] * q for k, _, q in rows)
     food = _food().is_food(plan)
-    demand = FOOD_DEMAND if food else DEMAND
+    home = plan.get("purpose", "house") in FN.HOME
+    demand = FOOD_DEMAND if food else HOME_DEMAND if home else DEMAND
     body = [(str(i + 1), WATT[k][0], w if len(w) <= 20 else w[:w.rfind(",", 0, 18)] + "...", str(q), str(WATT[k][1]), f"{WATT[k][1] * q / 1000:.2f}")
             for i, (k, w, q) in enumerate(rows)]
     body += [("", "Суурилуулсан чадал, нийт", "", "", "", f"{total / 1000:.2f}"),
@@ -662,7 +685,12 @@ def power_sheets(plan, floors, panels, x0):
     if food:
         notes[:2] = ["Чадал нь ердийн загварын жишиг утга (KitchenAll, IPEC). Гэрлийн чадал, Кс нь таамаг.",
                      "Худалдаж авах загварын паспортын чадлаар солино. 3ф: гурван фаз, 400 В."]
-    gr = [(f"Гр. {i + 1}", s, f"{w / 1000:.2f}", f"{a:.1f}") for i, (s, w, a) in enumerate(groups(rows))]
+    if home:
+        import jarvis_house
+        notes[:2] = ["Чадал нь ердийн хэрэгслийн жишиг утга, гэрлийн чадал ба Кс нь таамаг.", "Худалдаж авах загварын паспортын чадлаар солино. 3ф: гурван фаз, 400 В."]
+        notes[2] = "Цахилгаан халаалт, агаар хөргөгчийн чадал ороогүй."
+    gr = [(f"Гр. {i + 1}", s, f"{w / 1000:.2f}", f"{a:.1f}") for i, (s, w, a) in
+          enumerate(jarvis_house.groups(plan, floors) if home else groups(rows))]
     cols = [("Групп", 14), ("Хэрэглэгч", 60), ("кВт", 13), ("А, 230В", 15)]
     if len(gr) > 20:                                  # олон бүлэг: хоёр баганад
         cols[3] = ("А", 11)

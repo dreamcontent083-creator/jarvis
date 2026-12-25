@@ -17,10 +17,12 @@ SIDE_MN = {"back": "А", "right": "Б", "front": "В", "left": "Г"}   # пла�
 ORDER = ("back", "right", "front", "left")
 SILL = 900                       # цонхны тавцангийн өндөр
 SOCKET_Z, COUNTER_Z, SWITCH_Z = 300, 1100, 900
+BED_Z = 650                      # орны хажуугийн залгуур
 SCREEN_Z = 1400                  # хурлын өрөөний дэлгэцийн төв ба ардах залгуур
 TILE_Z = 2100                    # нойтон өрөөний хавтангийн өндөр
+POINTS = {"_washer": COUNTER_Z, "_tv": 1150, "_tank": 1650, "_boiler": 1500, "_fridge": SOCKET_Z}      # айлын тусдаа залгууртай хэрэгсэл
 F, E_, T_ = "I-FURN", "I-ELEC", "A-ANNO-TEXT"
-TALL = {"_shelf", "_rack", "_fridge", "_wardrobe", "_stall", "_fridge2", "_freezer", "_combi", "_oven", "_dishwasher"}
+TALL = {"_shelf", "_rack", "_fridge", "_wardrobe", "_stall", "_fridge2", "_freezer", "_combi", "_oven", "_dishwasher", "_boiler", "_tank"}
 
 
 def _kind(name):
@@ -38,7 +40,8 @@ def room_walls(B, plan, lv, idx, rect):
     nx0, ny0, nx1, ny1 = PR.net_rect(r, plan)
     ox, oy = rect[0] - nx0, rect[1] - ny0
     L = {"back": nx1 - nx0, "front": nx1 - nx0, "left": ny1 - ny0, "right": ny1 - ny0}
-    out = {s: {"L": L[s], "open": [], "glass": [], "items": []} for s in ORDER}
+    # mirror: тавилгын зурагчийн u дэлгээсний u-тай эсрэг (дээд, доод хана)
+    out = {s: {"L": L[s], "open": [], "glass": [], "items": [], "mirror": s in ("back", "front")} for s in ORDER}
 
     def span(side, a, b):  # барилгын координат (мм) → u
         lo, hi = {"back": (a - nx0, b - nx0), "right": (ny1 - b, ny1 - a),
@@ -127,12 +130,16 @@ def devices(walls, kind, first_door=True):
             counter = [(a, b) for n, a, b, face in w["items"] if n in ("_counter", "_kitchen") and face]
             if counter:
                 a, b = counter[0]
-                out += [(s, a + (b - a) * k, COUNTER_Z, "socket") for k in (0.55, 0.85)
-                        if not _hit(a + (b - a) * k - 60, a + (b - a) * k + 60,
+                spots = (0.55, 0.85) if not any(n == "_kitchen" for n, *_ in w["items"]) else (0.5, 0.96)       # плитын хоёр талд
+                out += [(s, along(w, a, b, k), COUNTER_Z, "socket") for k in spots
+                        if not _hit(along(w, a, b, k) - 60, along(w, a, b, k) + 60,
                                     [(p, q) for t, p, q in w["open"]])]
                 continue
+            seen = [(a + b) / 2 for n, a, b, face in w["items"] if n == "_nightstand" and face]       # орны хоёр талд
+            out += [(s, u, BED_Z, "socket") for u in seen]
+            if any(n in ("_bed", "_nightstand") and face for n, _, _, face in w["items"]) and seen:
+                continue
             n = max(1, int(round(w["L"] / 4000)))
-            seen = []
             for i in range(n):
                 u = _free_u(w, w["L"] * (i + 0.5) / n)
                 if u is not None and all(abs(u - v) > 500 for v in seen):
@@ -140,6 +147,13 @@ def devices(walls, kind, first_door=True):
                     out.append((s, u, SOCKET_Z, "socket"))
     for s in ORDER:      # хурлын дэлгэцийн ард; шалны залгуурын тэмдэгтэй план дээр давхцуулахгүй зайтай
         out += [(s, (a + b) / 2 + 300, SCREEN_Z, "socket") for n, a, b, face in walls[s]["items"] if n == "_screen" and face]
+    cooks = any(n == "_kitchen" for s in ORDER for n, *_ in walls[s]["items"])
+    for s in ORDER:
+        for n, a, b, face in walls[s]["items"]:
+            if n in POINTS and face and (n != "_fridge" or cooks):
+                lit = _hit(a, b, [(p, q) for t, p, q in walls[s]["open"] if t == "window"])
+                out = [d for d in out if d[0] != s or d[2] != SOCKET_Z or abs(d[1] - (a + b) / 2) > 500]
+                out.append((s, (a + b) / 2, SOCKET_Z if lit else POINTS[n], "socket"))
     import jarvis_cafe
     out += jarvis_cafe.devices(walls, ORDER)
     for s in ORDER:  # унтраалга: эхний хаалганы хажууд
@@ -151,8 +165,17 @@ def devices(walls, kind, first_door=True):
                      [(p, q) for n, p, q, _ in w["items"] if n in TALL]
             for u in (b + 150, a - 150):
                 if 60 <= u <= w["L"] - 60 and not _hit(u - 50, u + 50, others):
+                    away = 350 if u > b else -350          # унтраалгын яг доорх залгуурыг хаалганаас цааш: план дээр давхцахгүй
+                    for i, (q, v, z, what) in enumerate(out):
+                        if q == s and z == SOCKET_Z and abs(v - u) < 250 and _free_u(w, u + away) == u + away:
+                            out[i] = (q, u + away, z, what)
                     return out + [(s, u, SWITCH_Z, "switch")]
     return out
+
+
+def along(w, a, b, k):
+    """Тавилгын уртын k хувь дахь цэг, планы зурагчийн чиглэлээр (дээд, доод хананд дэлгээс нь эсрэг талаас эхэлнэ)."""
+    return b - (b - a) * k if w.get("mirror") else a + (b - a) * k
 
 
 def FOOD_EQUIP():
@@ -211,13 +234,20 @@ def _item(D, name, a, b, face, w, ceil):
             for k in range(1, n):
                 ln((a + L * k / n, 100), (a + L * k / n, 810))
             ln((a, 100), (b, 100))
-            sx = a + L * 0.3
+            sx = along(w, a, b, 0.3)
             D.pl(F, [(sx - 30, 850), (sx - 30, 1100), (sx + 120, 1100)], closed=False)   # холигч
             busy = [(p, q) for _, p, q in w["open"]]
             for k in range(n):   # дээд шүүгээ: цонхгүй хэсэгт
                 p, q = a + L * k / n, a + L * (k + 1) / n
                 if not _hit(p, q, busy):
                     pl(p, 1450, q, 2150)
+            if name == "_kitchen" and L >= 1800:      # плита, доорх зуух, утаа сорогч
+                cx = along(w, a, b, 0.72)
+                pl(cx - 290, 850, cx + 290, 865)
+                pl(cx - 270, 160, cx + 270, 700)
+                ln((cx - 220, 640), (cx + 220, 640))
+                if not _hit(cx - 300, cx + 300, busy):
+                    pl(cx - 300, 1450, cx + 300, 1560)
     elif name == "_screen":
         if face:
             hh = L * 0.57 / 2
@@ -225,7 +255,28 @@ def _item(D, name, a, b, face, w, ceil):
             pl(a + 25, SCREEN_Z - hh + 25, b - 25, SCREEN_Z + hh - 25)
         else:
             pl(a, SCREEN_Z - 410, b, SCREEN_Z + 410)
-    elif name in ("_couch", "_sofa_set"):
+    elif name == "_nightstand":
+        pl(a, 0, b, 550)
+        if face:
+            ln((a, 290), (b, 290))
+    elif name == "_bench":
+        pl(a, 0, b, 450)
+        if face:
+            ln((a, 220), (b, 220))
+    elif name == "_boiler":
+        pl(a, 0, b, 1400)
+        if face:
+            pl(a + 100, 900, b - 100, 1200)
+    elif name == "_tank":
+        pl(a + 30, 150, b - 30, 1500)
+        ln((a + 100, 0), (a + 100, 150))
+        ln((b - 100, 0), (b - 100, 150))
+    elif name == "_washer":
+        pl(a, 0, b, 850)
+        if face:
+            ln((a, 740), (b, 740))
+            D.circle(F, ((a + b) / 2, 400), 180)
+    elif name in ("_couch", "_sofa_set", "_armchair"):
         pl(a, 100, b, 800)
         if face:
             ln((a, 420), (b, 420))
@@ -537,7 +588,7 @@ def _legend(D, x, y, finish, plan, shown, ceil):
                   row_mm=min(7, (STRIP - 10) / (len(rows) + 1)))     # олон мөртэй бол зурвасандаа багтаана
     nx = x + D.h(156)
     tv = any(n == "_screen" for t in shown for n, *_ in t["wall"]["items"])
-    for i, s in enumerate((f"○ залгуур h={SOCKET_Z} (тавцан {COUNTER_Z}" + (f", дэлгэц {SCREEN_Z})" if tv else ")"), f"□ унтраалга h={SWITCH_Z}",
+    for i, s in enumerate((f"○ залгуур h={SOCKET_Z} (тавцан {COUNTER_Z}" + (f", дэлгэц {SCREEN_Z})" if tv else f", ор {BED_Z})" if any(z == BED_Z for t in shown for _, z, _ in t["dev"]) else ")"), f"□ унтраалга h={SWITCH_Z}",
                            "А дээд, Б баруун, В доод, Г зүүн хана", "Хэмжээ цэвэр, хаягдал ороогүй.", "Бүх хэмжээг газар дээр нь",
                            "хэмжиж баталгаажуулна.") + (("ЗР, ТЛ, НХ, ХЦ: чимэглэлийн тэмдэг.",) if any(t.get("art") for t in shown) else ())):
         D.text(T_, s, (nx, y - D.h(2 + 4.6 * i)), 2.0, "l")

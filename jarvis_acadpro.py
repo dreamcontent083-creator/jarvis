@@ -996,13 +996,14 @@ def build_columns_only(cs, example, project="Төмөр бетон багана"
 
 def build(plan, project="Орон сууцны байшин", sc=None, author="JARVIS", columns=None, elevations=False):
     """Бүх давхрын загварын үйлдэл, хуудаснууд. {'model', 'sheets':[{'name','center','sc','paper'}], 'sc'}"""
-    types = opening_types(plan)
+    import jarvis_light
+    types, furn = opening_types(plan), jarvis_light.furniture_fn(plan)
     vw, vh = VIEW[2] - VIEW[0] - 10, VIEW[3] - VIEW[1] - 10
     for s in ([sc] if sc else SCALES):
         floors, ok = [], True
         ox = 0.0
         for i in range(len(plan["levels"])):
-            B, rooms = floor_ops(plan, i, s, types, ox=ox, cols=columns["spec"] if columns else None)
+            B, rooms = floor_ops(plan, i, s, types, ox=ox, cols=columns["spec"] if columns else None, furniture_fn=furn)
             bb = _bbox(B.ops)
             floors.append((B, rooms, bb))
             if (bb[2] - bb[0]) / s > vw or (bb[3] - bb[1]) / s > vh:
@@ -1044,7 +1045,11 @@ def build(plan, project="Орон сууцны байшин", sc=None, author="J
     res = {"model": model, "sheets": sheets, "sc": s, "types": types, "checks": chk}
     if elevations:      # өрөө бүрийн ханын дэлгээс (хэрэглэгч хүссэн үед)
         import jarvis_elev
+        import jarvis_finish
         import jarvis_interior
+        if plan.get("purpose", "house") in jarvis_finish.HOME:       # айл: тавилга, шал, тааз, залгуур, ус, чадал, дэлгээс бүгд
+            import jarvis_house
+            return jarvis_house.append(res, plan, s, project, author)
         if plan.get("light"):
             jarvis_interior.home_sheets(res, plan, s, project, author)
         jarvis_elev.append(res, plan, project=project, author=author)
