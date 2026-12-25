@@ -10,6 +10,7 @@ import math
 import jarvis_acadpro as PR
 import jarvis_elev as EL
 import jarvis_finish as FN
+import jarvis_plan
 import jarvis_light as LT
 
 LAYERS = {
@@ -113,18 +114,32 @@ class _Frame:
 EDGE = {"back": 3, "front": 1, "left": 0, "right": 2}
 
 
+def _doorways(B):
+    """Дотор хаалга, задгай гарцын нүх, хоёр тал руугаа 300 мм (B-ийн координат): босоо хоолой энд зогсохгүй."""
+    if not getattr(B, "room_rects", None):
+        return []
+    rect, r, *_ = B.room_rects[0]
+    nx0, ny0, _, _ = PR.net_rect(r, B.plan)
+    ox, oy = rect[0] - nx0, rect[1] - ny0
+    out = []
+    for go, gc, ga, gb in jarvis_plan.interior_walls(B.plan_lv, B.plan["w"], B.plan["d"])[1]:
+        c, a, b = gc * 1000, ga * 1000, gb * 1000
+        out.append((ox + a, oy + c - 300, ox + b, oy + c + 300) if go == "h" else (ox + c - 300, oy + a, ox + c + 300, oy + b))
+    return out
+
+
 def routes(floors):
     """Давхар бүрийн бүлгүүдийн шугам, доороос дээш: босоо хоолой аль болох доод давхрынхаа дээр. [[route()]]
     floors: бүгд нэг эхлэлтэй (ox=0) floor_ops-ийн B-үүд."""
     out, low = [], []
     for B in floors:
-        rs = [route(g, low) for g in wet_groups(B)]
+        rs = [route(g, low, _doorways(B)) for g in wet_groups(B)]
         low = [R["frame"].pt(R["stack"], 0) for R in rs]
         out.append(rs)
     return out
 
 
-def route(group, below=()):
+def route(group, below=(), doorways=()):
     """Нэг бүлгийн шугам: {'frame', 'stack', 'runs': [(давхарга, [цэг], диаметр)], 'traps', 'cleanouts', 'points'}."""
     fx = [(room, f) for room in group for f in room[3]]
     toilets = [(room, f) for room, f in fx if FIXTURES[f["name"]][1] >= 100] or fx
@@ -147,7 +162,9 @@ def route(group, below=()):
         steps = max(1, int((t1 - t0 - 260) // 50))
         for t in [t0 + 130 + (t1 - t0 - 260) * i / steps for i in range(steps + 1)]:
             box = (t - 90, t + 90)
-            hits = sum(1 for f in items if fr.span(f["box"])[2] < 560 and box[0] < fr.span(f["box"])[1] and box[1] > fr.span(f["box"])[0])
+            a, b = fr.pt(t - 90, 0), fr.pt(t + 90, 180)
+            spot = (min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))
+            hits = 9 * any(PR._overlap(spot, d) for d in doorways) + sum(1 for f in items if fr.span(f["box"])[2] < 560 and box[0] < fr.span(f["box"])[1] and box[1] > fr.span(f["box"])[0])
             off = min((math.dist(fr.pt(t, 0), q) for q in below), default=0)
             key = (hits, off if off < 4000 else 4000, min(t - t0, t1 - t) > 150, sum(abs(t - q) for q in ts), t)   # чөлөөт зай, булан, ойр
             if best is None or key < best[0]:

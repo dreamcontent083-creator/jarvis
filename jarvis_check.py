@@ -17,6 +17,7 @@ import jarvis_acadpro as PR
 import jarvis_cafe as JC
 import jarvis_elev as EL
 import jarvis_finish as FN
+import jarvis_house
 import jarvis_interior as JI
 import jarvis_light as LT
 import jarvis_lamps as LP
@@ -219,6 +220,7 @@ def sheet_rows(plan, res):
     """Хуудас бүр байгаа, хоосон биш, таслагдаагүй, дугаар нь дараалсан."""
     out, sheets = [], res["sheets"]
     interior = plan is not None and (plan.get("purpose") == "office" or JC.is_food(plan)) and any("жагсаалт" in s["name"].lower() for s in sheets)
+    home = plan is not None and jarvis_house.is_full(plan) and any("жагсаалт" in s["name"].lower() for s in sheets)
 
     def add(ok, name, good, bad, warn=False):
         out.append(("pass" if ok else "warn" if warn else "fail", name, good if ok else bad))
@@ -228,8 +230,12 @@ def sheet_rows(plan, res):
     add(not cut, "Зураг хуудсандаа багтсан", "таслагдсан хуудас алга", "хүрээнээс гарсан: " + ", ".join(cut[:4]))
     names = [s["name"] for s in sheets]
     add(len(set(names)) == len(names), "Хуудасны нэр давхардаагүй", "зөв", "ижил нэртэй хуудас байна")
-    if interior:
+    if interior or home:
         need = ["Хаалт хана", "Тавилгын байгуулалт", "Таазны", "Шал", "Залгуур", "Чадлын жагсаалт", "Дэлгээс"]
+        if home:
+            many = len(plan["levels"]) > 1
+            need = [(f"{i + 1}-р давхрын " if many else "") + s for i in range(len(plan["levels"])) for s in
+                    (("план", "тавилга", "шал", "тааз", "залгуур") if many else ("Тавилгын байгуулалт", "Шалны", "Таазны", "Залгуурын"))] + ["Чадлын жагсаалт", "Дэлгээс"]
         if any(JI._kind(r["name"]) == "wc" for lv in plan["levels"] for r in lv["rooms"]):
             need.append("Ус, бохир")
         lack = [n for n in need if not any(title(s).split(": ")[-1].startswith(n) for s in sheets) and not any(n in s["name"] for s in sheets)]
@@ -248,15 +254,18 @@ def sheet_rows(plan, res):
 POWER_ITEM = {"tv": "_screen", "rack": "_rack"}        # чадлын жагсаалтын мөр → зурагт заавал байх тавилга
 
 
+HOME_ITEM = {"hm_stove": "_kitchen", "hm_wash": "_washer", "hm_tv": "_tv", "fridge": "_fridge"}
+
+
 def item_rows(plan):
-    """Тавилга, төхөөрөмж хуудас хооронд таарсан эсэх (зөвхөн оффис, кофе шоп, ресторан)."""
+    """Тавилга, төхөөрөмж хуудас хооронд таарсан эсэх (оффис, кофе шоп, ресторан, айлын байшин)."""
     types, grid = PR.opening_types(plan), PR.shared_axes(plan)
-    floors = [PR.floor_ops(plan, i, 100, types, grid=grid, furniture_fn=JI.furniture, tables=False)[0] for i in range(len(plan["levels"]))]
+    floors = [PR.floor_ops(plan, i, 100, types, grid=grid, furniture_fn=LT.furniture_fn(plan), tables=False)[0] for i in range(len(plan["levels"]))]
     out = []
     inside = [n for B in floors for n, *_ in B.items]
     rows = {k: (q, w) for k, w, q in MEP.loads(plan, floors, lambda w, d, k: 1)}
     bad = []
-    for key, item in POWER_ITEM.items():
+    for key, item in (HOME_ITEM if jarvis_house.is_full(plan) else POWER_ITEM).items():
         q, where = rows.get(key, (0, ""))
         if q > inside.count(item):
             bad.append(f"{MEP.WATT[key][0]}: жагсаалтад {q}, планд {inside.count(item)} (өрөө {where})")
@@ -294,7 +303,7 @@ def inspect(plan, res, want):
     if plan is not None:
         part("Хүсэлтийн шалгалт", lambda: asked_rows(plan, res, want))
     part("Хуудасны шалгалт", lambda: sheet_rows(plan, res))
-    if plan is not None and (plan.get("purpose") == "office" or JC.is_food(plan)) and res.get("elevations"):
+    if plan is not None and (plan.get("purpose") == "office" or JC.is_food(plan) or jarvis_house.is_full(plan)) and res.get("elevations"):
         part("Төхөөрөмжийн шалгалт", lambda: item_rows(plan))
     return out
 

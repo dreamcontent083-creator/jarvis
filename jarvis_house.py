@@ -23,10 +23,21 @@ PLAN_ONLY = ["зөвхөн план", "зөвхөн зохион байгуул�
 TABL = "A-ANNO-TABL"
 
 
+# AI-аар айлын байшин төлөвлүүлэхэд нэмдэг шаардлага: тавилга, сантехник нь багтахаар
+HINT = ("\nHouse rooms must hold real furniture: a bathroom (Угаалгын өрөө) with a toilet, basin and shower or bath needs at least 2.6 x 2.2 m "
+        "(outer cell size), a guest WC at least 1.6 x 1.9 m, a kitchen with a dining table at least 3.6 m on its short side (or put the dining "
+        "table in a living room of 24 m2 or more), a double bedroom at least 3.2 m on its short side. Every house needs at least one bathroom.")
+
+
+def plan_only(command):
+    """Хэрэглэгч зөвхөн план хүссэн эсэх."""
+    c = (command or "").lower() + " "
+    return any(w in c for w in PLAN_ONLY)
+
+
 def is_full(plan, command=""):
     """Энэ планд бүрэн иж бүрдэл гаргах эсэх. "зөвхөн план" гэвэл үгүй."""
-    c = (command or "").lower() + " "
-    return plan.get("purpose", "house") in FULL and not any(w in c for w in PLAN_ONLY)
+    return plan.get("purpose", "house") in FULL and not plan_only(command)
 
 
 # ---------- Тавилгын дүрс (u: ханын дагуу, v: ханаас) ----------
@@ -103,7 +114,7 @@ class _Room:
         self.B, self.rect = B, rect
         B.now = room
         self.doors = _landings(B, rect)
-        self.hard = list(B.doorz) + list(B.keep) + self.doors + [b for b in B.boxes if PR._overlap(b, rect)]
+        self.hard = list(B.doorz) + list(B.keep) + self.doors      # бичгийн хүрээг оруулахгүй: масштабаас хамаарч тавилга өөрчлөгдөх ёсгүй
         self.solid, self.use = [], []
 
     def ok(self, box, use, tall):
@@ -193,6 +204,15 @@ class _Room:
         return None
 
 
+def _dining_elsewhere(B):
+    """Энэ давхарт хоолны ширээ багтах гал тогоо, хоолны өрөө бий эсэх (богино тал ≥ 3.1 м)."""
+    for r in B.plan_lv["rooms"]:
+        x0, y0, x1, y1 = PR.net_rect(r, B.plan)
+        if any(k in PR._fold(r["name"]) for k in ("тогоо", "хоолн")) and min(x1 - x0, y1 - y0) >= 3100 and max(x1 - x0, y1 - y0) >= 3600:
+            return True
+    return any(it[0] in ("_dining", "_round_table") for it in B.items)
+
+
 def _living(R, area):
     """Буйдан ба ТВ нүүр тулж, нэг тэнхлэгт."""
     opp = {"back": "front", "front": "back", "left": "right", "right": "left"}
@@ -223,6 +243,9 @@ def _living(R, area):
     else:
         R.wall(PR._sofa_set, [(2200, 1900), (1900, 1900)], 0, R.middle)
         R.wall(PR._tv, [(1400, 450), (1200, 400)], 500, R.middle)
+    if area > 24 and not _dining_elsewhere(R.B):
+        c = JI._center(best[2]) if best else JI._center(R.rect)
+        R.free(PR._dining, [(2400, 1900)], c) or R.free(JI._round_table, [(1700, 1700), (1500, 1500)], c)
     if area > 14:
         R.wall(JI._shelf, [(1500, 400), (1200, 400), (900, 400)])
 
@@ -288,7 +311,7 @@ def furniture(B, rect, room, door_zones):
     if any(PR._fold(w) in n for w in AR.WET):
         home = B.plan.get("purpose", "house") in FULL
         zones = [z for z in door_zones if not home or z not in B.winz]      # суултуур, угаалтуур цонхны доор байж болно
-        PR._place_items(B, rect, PR._furniture_for(room["name"], 0, home), zones + R.doors + list(B.boxes))
+        PR._place_items(B, rect, PR._furniture_for(room["name"], 0, home), zones + R.doors)
         R.solid += [b for b in B.furn if PR._overlap(b, rect)]
         if has("угаалг") and area > 4.5:
             R.wall(_washer, [(600, 600)], 600)
@@ -507,17 +530,24 @@ def _power_overlay(B, P, rects, door_zones):
     for rect, r, num, _ in rects:
         if num in own:
             s = "Гр. " + ", ".join(own[num])
-            c, box, _ = _spot(B, rect, B.h(len(s) * 1.45), B.h(3), JI._center(rect))
+            c, box, hit = _spot(B, rect, B.h(len(s) * 1.45), B.h(3), JI._center(rect))
+            if hit:            # багтахгүй жижиг өрөө: групп нь баруун талын хүснэгтэд өрөөний дугаартай бий
+                continue
             B.boxes.append(box)
             B.text("I-ELEC", s, c, 2.0)
 
 
 def _board(B, rects):
     """Хуваарилах самбар: гадна орох хаалгатай өрөөний хананд, хаалга, өндөр тавилгагүй хэсэгт."""
-    for idx, (rect, r, num, _) in enumerate(rects):
-        if not any(o["type"] == "door" and s == o["side"] and a <= o["pos"] + o["width"] / 2 <= b
-                   for o in B.plan_lv["openings"] for s, a, b in jarvis_plan._outer_sides(r, B.plan["w"], B.plan["d"])):
-            continue
+    def entry(r):
+        return any(o["type"] == "door" and s == o["side"] and a <= o["pos"] + o["width"] / 2 <= b
+                   for o in B.plan_lv["openings"] for s, a, b in jarvis_plan._outer_sides(r, B.plan["w"], B.plan["d"]))
+    # орох хэсэгт багтахгүй бол коридор, техникийн өрөөнд
+    order = [i for i, q in enumerate(rects) if entry(q[1])]
+    order += [i for i, q in enumerate(rects) if i not in order and "шат" not in PR._fold(q[1]["name"]) and
+              (jarvis_plan.is_circulation(q[1]["name"]) or "техник" in PR._fold(q[1]["name"]))]
+    for idx in order:
+        rect = rects[idx][0]
         for side, w in EL.room_walls(B, B.plan, B.plan_lv, idx, rect).items():
             for u in range(300, int(w["L"]) - 300, 100):
                 p, q = EL.world(rect, side, u - 200, 0), EL.world(rect, side, u + 200, 150)
@@ -644,6 +674,11 @@ def checks(plan, floors):
                 if PR._fold(key) in PR._fold(r["name"]):
                     lack += [f"{num} {r['name']}: {JI.FURN_MN.get(i, i.strip('_')).split(',')[0].lower()}" for i in items if i not in have]
     out = [("warn" if lack else "pass", "Өрөө бүрийн үндсэн тавилга багтсан", ("багтаагүй: " + "; ".join(lack[:4])) if lack else "бүгд байрласан")]
+    whole = [(it[0] in ("_dining", "_round_table"), it[0] in ("_bath", "_shower")) for B in floors for it in B.items]
+    out.append(("pass" if any(a for a, _ in whole) else "warn", "Хоолны ширээтэй", "тийм" if any(a for a, _ in whole) else
+                "гал тогоо, зочны өрөөнд хоолны ширээ багтсангүй: аль нэгийг нь өргөсгөх"))
+    out.append(("pass" if any(b for _, b in whole) else "warn", "Шүршүүр эсвэл онгоцтой", "тийм" if any(b for _, b in whole) else
+                "угаалгын өрөөнд багтсангүй: ойролцоогоор 2.4x2.2 м болгож томруулах"))
     stacks, lines = [], dict(zip(floors, MEP.routes(floors)))
     for B in floors:
         rs = lines[B]

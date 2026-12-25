@@ -6,9 +6,11 @@ import itertools
 import math
 import re
 
+import jarvis_acadpro
 import jarvis_catalog as CT
 import jarvis_elev
 import jarvis_furnish
+import jarvis_house
 import jarvis_interior
 import jarvis_light
 
@@ -62,6 +64,8 @@ def areas(plan):
     """{'ХӨ-1': м², ..., 'Ш-1': м²}: материалын түүврийн хүснэгтэд гардаг яг тэр хэмжээ."""
     if plan.get("purpose") == "office" or jarvis_interior.JC.is_food(plan):
         return jarvis_interior.build_office(plan)["areas"]
+    if jarvis_house.is_full(plan):
+        return jarvis_acadpro.build(plan, elevations=True)["areas"]
     return jarvis_elev.wall_totals(plan, jarvis_light.furniture_fn(plan))
 
 
