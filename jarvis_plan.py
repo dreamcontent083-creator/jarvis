@@ -740,8 +740,12 @@ def stage_bodies(plan):
     w, d, sh, t = plan["w"], plan["d"], plan["storey"], plan["wall"]
     dh = plan.get("door_h") or 2.1
     stages = []
+    su = None
+    if plan.get("facade") or plan.get("decks"):      # гадна талыг сонгосон: фасадын зурагтай ижил материал, жинхэнэ нүхтэй хана
+        import jarvis_su3d as su
+    MATS = globals()["MATS"] + (su.materials(plan) if su else "")
     # 1. Суурь + план шугам + өрөөний нэр
-    b = [MATS, f"JarvisSU.box(ents, -0.3, -0.3, 0, {w + 0.6}, {d + 0.6}, {BASE}, slab, 'Суурь')"]
+    b = [MATS, f"JarvisSU.box(ents, -0.3, -0.3, 0, {w + 0.6}, {d + 0.6}, {BASE}, {'f_plinth' if su else 'slab'}, 'Суурь')"]
     b.append("pl = ents.add_group\npl.name = 'План (1-р давхар)'\npe = pl.entities")
     for r in plan["levels"][0]["rooms"]:
         x, y, rw, rd = r["x"], r["y"], r["w"], r["d"]
@@ -756,7 +760,7 @@ def stage_bodies(plan):
     for i, lv in enumerate(plan["levels"]):
         z = BASE + i * sh
         b.append(f"fl = ents.add_group\nfl.name = '{i + 1}-р давхарын хана'\ne = fl.entities")
-        b += [f"JarvisSU.box(e, 0, 0, {z}, {w}, {t}, {sh}, wall)",
+        b += [su.walls(plan, i, side) for side in SIDES] if su else [f"JarvisSU.box(e, 0, 0, {z}, {w}, {t}, {sh}, wall)",
               f"JarvisSU.box(e, 0, {d - t}, {z}, {w}, {t}, {sh}, wall)",
               f"JarvisSU.box(e, 0, {t}, {z}, {t}, {d - 2 * t}, {sh}, wall)",
               f"JarvisSU.box(e, {w - t}, {t}, {z}, {t}, {d - 2 * t}, {sh}, wall)"]
@@ -770,16 +774,22 @@ def stage_bodies(plan):
                     b.append(f"JarvisSU.box(e, {pa:.3f}, {c - it / 2:.3f}, {z}, {pb - pa:.3f}, {it}, {sh - 0.2}, iwall)")
                 else:
                     b.append(f"JarvisSU.box(e, {c - it / 2:.3f}, {pa:.3f}, {z}, {it}, {pb - pa:.3f}, {sh - 0.2}, iwall)")
-            holes += [(ga, gb) for _, _, (go, gc, ga, gb), kind in passes(lv) if kind == "arch" and go == o and abs(gc - c) < 0.05 and abs(ga - bb) < 0.02]
+            arcs = [(ga, gb) for _, _, (go, gc, ga, gb), kind in passes(lv) if kind == "arch" and go == o and abs(gc - c) < 0.05]
+            holes += [q for q in arcs if abs(q[0] - bb) < 0.02]
             for ga, gb in holes:  # хаалга, аркын дээд хэсэг
-                if o == "h":
+                if any(abs(ga - p) < 0.02 and abs(gb - q) < 0.02 for p, q in arcs):         # нуман доод ирмэгтэй
+                    line = [((u0 + u1) / 2, low) for u0, u1, low in arch_boxes(gb - ga, sh - 0.2, 0.06)]
+                    line = [(ga, sh - 0.2), (ga, ARCH_Z)] + [(ga + u, low) for u, low in line] + [(gb, ARCH_Z), (gb, sh - 0.2)]
+                    pts = ", ".join(f"[{u:.3f}, {c - it / 2:.3f}, {z + h:.3f}]" if o == "h" else f"[{c - it / 2:.3f}, {u:.3f}, {z + h:.3f}]" for u, h in line)
+                    b.append(f"JarvisSU.sheet(e, [{pts}], [], {'0, 1' if o == 'h' else '1, 0'}, {it}, iwall)")
+                elif o == "h":
                     b.append(f"JarvisSU.box(e, {ga:.3f}, {c - it / 2:.3f}, {z + dh:.3f}, {gb - ga:.3f}, {it}, {sh - 0.2 - dh:.2f}, iwall)")
                 else:
                     b.append(f"JarvisSU.box(e, {c - it / 2:.3f}, {ga:.3f}, {z + dh:.3f}, {it}, {gb - ga:.3f}, {sh - 0.2 - dh:.2f}, iwall)")
     stages.append(("Хана", "\n".join(b)))
     # 3. Цонх, хаалга
-    b = [MATS]
-    for i, lv in enumerate(plan["levels"]):
+    b = [MATS] + (su.openings(plan) if su else [])
+    for i, lv in enumerate([] if su else plan["levels"]):
         z = BASE + i * sh
         for op in lv["openings"]:
             if op["type"] == "door":
@@ -819,13 +829,20 @@ def stage_bodies(plan):
     stages.append(("Шал, тааз, шат", "\n".join(b)))
     # 5. Дээвэр
     top = BASE + plan["floors"] * sh
-    if plan["roof"] == "flat":
-        body = f"JarvisSU.flat_roof(ents, 0, 0, {top}, {w}, {d}, slab)"
-    elif plan["roof"] == "hip":
-        body = f"JarvisSU.hip_roof(ents, 0, 0, {top}, {w}, {d}, {min(d * 0.3, 3.5):.2f}, roofm)"
+    if su:
+        stages.append(("Гадна өнгөлгөө, террас, тагт", "\n".join([MATS] + su.cladding(plan) + su.outside(plan))))
+        roofm, gable = "f_roof", "f_wall"
     else:
-        body = (f"JarvisSU.gable_roof(ents, 0, 0, {top}, {w}, {d}, {min(min(w, d) * 0.35, 4.0):.2f}, roofm, 0.5, "
-                f"{':x' if w >= d else ':y'}, wall)")
+        roofm, gable = "roofm", "wall"
+    if su and plan["roof"] == "flat" and "eaves" in ((plan.get("facade") or {}).get("extra") or []):
+        body = su.eaves(plan)
+    elif plan["roof"] == "flat":
+        body = f"JarvisSU.flat_roof(ents, 0, 0, {top}, {w}, {d}, {roofm if su else 'slab'})"
+    elif plan["roof"] == "hip":
+        body = f"JarvisSU.hip_roof(ents, 0, 0, {top}, {w}, {d}, {min(d * 0.3, 3.5):.2f}, {roofm})"
+    else:
+        body = (f"JarvisSU.gable_roof(ents, 0, 0, {top}, {w}, {d}, {min(min(w, d) * 0.35, 4.0):.2f}, {roofm}, 0.5, "
+                f"{':x' if w >= d else ':y'}, {gable})")
     stages.append(("Дээвэр", MATS + body))
     return stages
 

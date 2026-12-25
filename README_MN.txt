@@ -1,10 +1,10 @@
-JARVIS AI - Ultimate Desktop v20.9 (Windows 10/11)
+JARVIS AI - Ultimate Desktop v21.0 (Windows 10/11)
 
 СУУЛГАХ (run_jarvis.bat дутуу сангуудыг өөрөө суулгадаг болсон):
 1. Python 3.9+ (3.11 эсвэл 3.12 хамгийн тохиромжтой) суулгасан байх. install.bat байгаа Python-ийг өөрөө олно.
 2. ZIP файлыг задлана (хуучин хувилбарын хавтсыг устгах эсвэл нэрийг нь өөрчлөх).
 3. install.bat дээр давхар дарна (шинэ сангууд нэмэгдсэн тул заавал дахин ажиллуулна).
-4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v20.9" гэж гарна.
+4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v21.0" гэж гарна.
 5. ⚙ Тохиргоо хэсэгт Gemini түлхүүрээ оруулна (монгол хэлэнд хамгийн сайн, үнэгүй):
    https://aistudio.google.com/apikey → Google бүртгэлээр нэвтрэх → "Create API key" → AIza... түлхүүрийг хуулна.
    NVIDIA түлхүүр (nvapi-...) нөөц болж ажиллана: Gemini хариулахгүй бол NVIDIA руу автоматаар шилжинэ.
@@ -233,6 +233,17 @@ AutoCAD (v17.0, бүтэн AutoCAD 2022+; LT-г гаднаас удирдах б
   "sanaanuudaa haruul", "nogoon gal togoonii sanaanuud haruul", "7, 8-r sanaag ustga". Зургийг хадгалахгүй, Gemini руу нэг удаа илгээнэ.
   JARVIS ӨӨРӨӨ ХАЙХ: "gal togoonii sanaa hai", "nogoon gal togoonii sanaa ol" - Openverse, Wikimedia Commons-ийн нээлттэй лицензтэй зургаас
   сайныг нь сонгож, зохиогч, холбоостой нь хадгална. Зургийн сонголт, чанар нь Pinterest-ээс хамаагүй ядуу.
+- ЗУРГААС САНАА АВЧ БАЙШИН ЗУРАХ (v21.0): Pinterest дээр байшингийн зураг (гадна тал, план)-аа дарж томруулаад JARVIS-т
+  "pinterest deerh zurag shig baishin zur" гэнэ. Зургийг НЭГ удаа харж (Google Gemini руу илгээнэ, эхний удаа зөвшөөрөл асууна) давхар,
+  өрөөний бүрдэл, байрлал, гадна талын материал, дээвэр, террас, тагтыг нь ойлгосноо харуулна. Буруу бол бичээд засуулна, дараа нь зурна.
+  Copy image хийсэн зураг: "huulsan zurag shig baishin zur". Зөвхөн хадгалах: "pinterest deerh baishingiin zagvariig hadgal".
+  ӨӨРИЙН ХЭМЖЭЭНД: хэв шинж нь дугаартай хадгалагдана. "iim hev mayagtai 15x10 baishin zur, 3 untlagiin oroo", "uuntei tostei baishin 14x10
+  deer zur", "2-r zagvaraar 16x12 baishin zur, garajgui, ulaan toosgoor". Хуулбарлахгүй, санаагаар нь шинэ план гаргана. Багтаагүй зүйлээ хэлнэ.
+  ӨӨРИЙН ПЛАНД: JARVIS-ийн зурсан план нээлттэй үед "ene hev mayagiig minii pland oruul". Өрөөг хөдөлгөхгүй: гадна тал, дээвэр, задгай хэсэг,
+  террас, тагтыг л нэмнэ. Өөр хүний DWG-г уншиж чадахгүй, хэмжээ, өрөөг нь хэлж өгнө.
+  SKETCHUP ДЭЭР: "iim hev mayagtai 15x10 baishin sketchup deer zur", эсвэл AutoCAD-д зурсан планаа "ene planaa sketchup deer zur". Жинхэнэ нүхтэй хана,
+  шилэн цонх, модон өнгөлгөө, цухуйсан дээвэр, террас, тагт. Материал бүр "JARVIS ..." нэртэй тул V-Ray, Enscape-ийнхээр нэг дор солино.
+  "baishingiin zagvaruudaa haruul", "2-r baishingiin zagvariig ustga". Зургаас авсан хэмжээ нь таамаг. Бүтээцийг инженерээр шалгуулна.
 - ҮСЭГ АНДУУРСАН КОМАНД (v20.9): "delgest har", "pinterst har" гэх мэтийг ойлгоно. Өөр командыг ойролцоо бичвэл "... гэх гэсэн үү?" гэж асууна.
 - ГЭРЛИЙН САН (v20.2): "gerliin san haruul" → 14 төрлийн унжсан, таазны гэрлийг зураг, дугаар, хэмжээ, гэрлийн хүчтэй нь харуулна (төмөр
   бүрхүүлтэй, сүүн шилэн бөмбөлөг, цаасан дэнлүү, ротан, цилиндр, Эдисон чийдэн, шилэн хонх, даавуун, LED цагираг, лаан люстр, спутник,

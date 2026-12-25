@@ -59,6 +59,22 @@ module JarvisSU
     g
   end
 
+  # Босоо хавтан (хана, аркын дээд хэсэг): outline, holes нь [x, y, z] цэгүүд; (vx, vy) чиглэлд t метр зузаална
+  def self.sheet(ents, outline, holes, vx, vy, t, material = nil, name = nil)
+    g = ents.add_group
+    g.name = name if name
+    e = g.entities
+    f = e.add_face(outline.map { |p| pt(*p) })
+    holes.each do |h|
+      cut = e.add_face(h.map { |p| pt(*p) })
+      cut.erase! if cut
+    end
+    f = e.to_a.select { |q| q.is_a?(Sketchup::Face) }.max_by { |q| q.area } unless f.valid?
+    f.pushpull(f.normal.x * vx + f.normal.y * vy > 0 ? t.m : -t.m)
+    g.material = material if material
+    g
+  end
+
   # Цилиндр (багана, хоолой): төв (cx, cy), доод z, радиус r, өндөр h
   def self.cylinder(ents, cx, cy, z, r, h, material = nil, segments = 24)
     g = ents.add_group

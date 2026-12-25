@@ -6297,8 +6297,9 @@ class JarvisApp:
         if not confirm:
             self.reply(f"{item['id']}-р хэв шинжээр зурж байна" + (f" ({', '.join(said)})" if said else "") + ": " + ". ".join(H.describe(look)[:1]) + ".")
         self._house_look = look
-        if self._has(command.lower(), self.SKETCHUP_WORDS):
-            self.sketchup_command(asked)
+        c = command.lower()
+        if self._has(c, self.SKETCHUP_WORDS + ["sketch!", "скетч!", "skech!"]) or self.last_app == "sketchup" and not self._has(c, ["autocad", "автокад", "autokad", "cad", "кад"]):
+            self.house_plan_task(asked)
         else:
             self.last_app = "autocad"
             self._acad_house(asked)
@@ -6319,7 +6320,7 @@ class JarvisApp:
             self.reply("Байшингийн хэв шинжийг зөвхөн айлын байшингийн планд оруулна. Энэ зураг өөр төрлийнх тул өөрчлөөгүй.")
             return
         look, _ = H.tweak(item["look"], command)
-        new, got, left = H.apply(jarvis_plan.normalize(last["plan"]), look, jarvis_facade.parse(command, self._has))
+        new, got, left = H.apply(jarvis_plan.normalize(last["plan"]), look, H.named(command, self._has))
         if self._same_plan(new, last["plan"]):
             self.reply("Энэ хэв шинж планд тань аль хэдийн орсон байна, зураг өөрчлөгдөөгүй.")
             return
@@ -6339,9 +6340,17 @@ class JarvisApp:
     def _look_house(self, command, look):
         """Хэв шинжээр шинэ байшин: хэлсэн хэмжээ, давхар, өрөөг баримталж, хэлээгүйг нь зургаас авна. Хувилбарууд эсвэл []."""
         H, N, c = jarvis_housepic, jarvis_planner, command.lower()
+        self._look_left = []
         p, floors, cars = jarvis_sketchup.parse_house(command), look["floors"], look["cars"]
         if re.search(r"(?:\d|нэг|neg|хоёр|hoyor|гурван|gurvan)\s*-?\s*(?:давхар|davhar)", c):
             floors = p["floors"]
+        if floors == 1 and (look["floors"] > 1 or {"lounge", "balcony"} & set(look["feat"])):
+            look = copy.deepcopy(look)
+            look["feat"] = [k for k in look["feat"] if k not in ("lounge", "balcony")]
+            if look["facade"]:
+                look["facade"]["extra"] = [k for k in look["facade"].get("extra") or [] if k != "glazed"]
+            self._house_look = look
+            self.reply("1 давхар тул зургийн 2-р давхрын хэсэг (тагт, дээд холл, өндөр шил)-ийг авсангүй.")
         sized, told = re.search(r"\d\s*(?:m|м|metr|метр)?\s*[xх×*]\s*\d", c), N.bedrooms(command)
         beds = min(5, told or H.beds_of(look) or (3 if floors > 1 else 2))
         if sized:
@@ -6355,6 +6364,7 @@ class JarvisApp:
         items, left = H.design(look, w, d, floors, beds, storey=p["storey"], fixed_beds=bool(told))
         if (told or 0) > 5:
             left.append(f"{told} унтлагын өрөө (төлөвлөгч 5 хүртэл гаргадаг)")
+        self._look_left = left
         if left and items:
             self.reply(f"{w:g}x{d:g} м-т багтаагүй тул хассан, өөрчилсөн: " + "; ".join(left) + ".")
         return items
@@ -7013,9 +7023,10 @@ class JarvisApp:
             if has_ai:
                 self.reply("AI план гаргаж чадсангүй, энгийн загвар планаар эхэллээ.")
         if self._house_look and start is None and not office and not food:      # үзүүлсэн зургийн гадна тал, задгай хэсэг, террас, тагт
-            named = jarvis_facade.parse(command, self._has)
+            named = jarvis_housepic.named(command, self._has)
             plan, got, left = jarvis_housepic.apply(plan, self._house_look, named)
             self._plan_variants = [jarvis_housepic.apply(v, self._house_look, named)[0] for v in self._plan_variants]
+            left = [x for x in left if not any(x in t for t in getattr(self, "_look_left", []))]      # багтаагүйг нь нэг л удаа хэлнэ
             self.reply("Зургийн хэв шинжээс орсон: " + ", ".join(got) + "." + (f"\nЭнэ планд ороогүй: {', '.join(left)}." if left else ""))
         if start is None and not office and not food:       # "ark", "neelttei gal togoo": хувилбар бүрт
             req = jarvis_plan.pass_request(command, plan)
@@ -7130,7 +7141,19 @@ class JarvisApp:
     def house_plan_task(self, command):
         """1) План гаргана → 2) харуулж засуулна → 3) SketchUp-д суурнаас нь эхэлж үе шаттай зурна."""
         self.last_app = "sketchup"
-        got = self._plan_loop(command)
+        start, c = None, command.lower()
+        if not self._house_look and re.search(r"(?<!\w)(?:энэ|ene|энийг|eniig|нөгөө|nuguu|nogoo|сүүлийн|suuliin|suuld|түрүүний|turuunii|зурсан|zursan|нээлттэй байгаа)(?!\w)", c) and \
+                not re.search(r"\d\s*(?:m|м|metr|метр)?\s*[xх×*]\s*\d|(?<!\w)(?:шинэ|shine)(?!\w)", c):      # AutoCAD-д зурсан планаа SketchUp-д: шинээр төлөвлөхгүй
+            try:
+                start = self._plan_from_open_drawing()
+            except Exception as e:
+                log(f"sketchup from drawing: {e}")
+            start = (start or self._last_plan or {}).get("plan")
+            if start and start.get("purpose", "house") != "house":
+                start = None
+            if start:
+                self.reply("AutoCAD-д зурсан планыг тань SketchUp-д 3D болгоно. Өрөө, хэмжээ хэвээр.")
+        got = self._plan_loop(command, start=copy.deepcopy(start) if start else None)
         if not got:
             return
         plan, text, job = got
@@ -7156,7 +7179,8 @@ class JarvisApp:
                 return
             time.sleep(0.6)  # хэрэглэгч шат бүрийг харах
         self.ui(lambda: self.set_hud("idle"))
-        self.reply(f"Бэлэн! {text.splitlines()[0]}. Суурь, хана, цонх хаалга, шал шат, дээвэр гэсэн дарааллаар зурлаа. "
+        self.reply(f"Бэлэн! {text.splitlines()[0]}. " + ", ".join(name.lower() for name, _ in stages).capitalize() + " гэсэн дарааллаар зурлаа. " +
+                   ("Гадна материал бүр \"JARVIS ...\" нэртэй тул V-Ray, Enscape-ийн материалаар нэг дор сольж болно. " if plan.get("facade") else "") +
                    "Шат бүр тусдаа undo тул Ctrl+Z дарах бүрт нэг шат буцна. План data\\sketchup_plans хавтсанд байна.")
 
     def _su_ai_body(self, command, previous=None, error=None):

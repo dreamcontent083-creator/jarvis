@@ -211,9 +211,9 @@ _PIC = r"(?<!\w)(?:зураг|зург|zurag|zurg)\w*"
 _SCREEN = r"(?:дэлгэц|delgets|delgec|screen)"
 _COPIED = r"(?:хуулсан|huulsan|clipboard)"
 _PAST = r"(?<!\w)(?:харсан|harsan|hasan|үзсэн|uzsen|үзүүлсэн|uzuulsen|хадгалсан|hadgalsan|өмнөх|omnoh|umnuh|сүүлийн|suuliin|нөгөө|nogoo|nuguu)"
-_STYLE = r"(?:хэв\s*маяг|hev\s*ma[yi]*g|хэв\s*шинж|hev\s*shinj|загвар|zagvar|маягийн|mayagiin|маягтай|mayagtai|маягаар|mayagaar|шинж|shinj)"
+_STYLE = r"(?:хэв\s*маяг|hev\s*ma[yai]*g|хэв\s*шинж|hev\s*shinj|загвар|zagvar|маягийн|mayagiin|маягтай|mayagtai|маягаар|mayagaar|шинж|shinj)"
 _LIKE = r"(?<!\w)(?:шиг|shig|төстэй|t[ou]stei|адил|adil|адилхан|adilhan|маягийн|mayagiin)(?!\w)"
-_THIS = r"(?<!\w)(?:ийм|iim|иймэрхүү|iimerhuu|тийм|tiim|энэ|ene|тэр|ter)(?!\w)"
+_THIS = r"(?<!\w)(?:ийм|iim|иймэрхүү|iimerhuu|тийм|tiim|энэ|ene|тэр|ter|үүнтэй|[uv]{2}ntei|үүнээс|[uv]{2}nees|үүн|[uv]{2}n)(?!\w)"
 _SIZE = r"\d+(?:[.,]\d+)?\s*(?:м|m|metr|метр)?\s*[*xх×]\s*\d+"
 _NOT_LOOK = r"(?:ийм|iim|энэ|ene)\s+(?:хэмжээ|hemjee|том|tom|жижиг|jijig|өрөө|oroo|талбай|talbai|үнэ|une)"
 _NUM = r"(?<![\dx*х.])(\d{1,3})\s*-?\s*(?:р|r|дугаар|dugaar)\s+(?:байшингийн\s+|baishin\w*\s+)?" + _STYLE
@@ -248,7 +248,7 @@ def request(c):
         return None
     if m or f(_PAST) and (styled or f(_PIC) or f(_LIKE)) or f(_THIS + r"\s+(?:\w+\s+){0,2}?" + _STYLE):
         return dict(out, do="use")
-    if f(_PIC) and (f(_LIKE) or f(r"(?:зургаас|zurgaas|зургаар|zurgaar)")) or f(_THIS) and f(_LIKE):
+    if f(_PIC) and (f(_LIKE) or f(r"(?:зургаас|zurgaas|зургаар|zurgaar)")) or f(_THIS) and (f(_LIKE) or f(r"(?:санаа|sanaa)\w*\s+(?:ав|av)")):
         return dict(out, do="use")
     if f(r"(?<!\w)(?:ийм|iim|иймэрхүү|iimerhuu)(?!\w)") and not f(_NOT_LOOK):
         return dict(out, do="use")
@@ -344,48 +344,56 @@ def default_size(look, floors, beds, cars):
 
 
 def design(look, W, D, floors, beds, storey=3.0, fixed_beds=False):
-    """(хувилбарууд [(план, үнэлгээ)], хассан зүйлс [нэр]). Багтахгүй онцлогийг нэг нэгээр хасаж туршина."""
+    """(хувилбарууд [(план, үнэлгээ)], хассан зүйлс [нэр]). Багтахгүй бол эхлээд ганц зүйл хасаж, болохгүй бол нэг нэгээр нэмж хасна."""
     import jarvis_planner as N
-    feat, cars, left = [k for k in look["feat"] if k not in ("open", "terrace", "balcony")], look["cars"], []
-    asked = beds
-    down = min(1, (look.get("beds") or [0])[0]) if beds >= 3 and floors == 2 else 0
-    steps = ["study", "lounge", "cars", "beds", "down", "dining", "cars", "beds", "ensuite", "beds"]
-    while True:
-        if N.fits(W, D, floors, beds, cars):
-            wish = dict({k: k in feat for k in ("study", "lounge", "dining", "ensuite")}, down=down, like=likeness(look))
-            items = N.design(W, D, floors, beds, office="study" in feat, garage=cars, storey=storey, roof=look["roof"] or "gable", wish=wish if floors == 2 else None)
-            if items:
-                if floors == 1:
-                    left += [FEATURES[k][0] for k in ("ensuite", "lounge") if k in feat]
-                    left += [FEATURES["dining"][0]] if "dining" in feat and not any("хоолны" in r["name"].lower() for r in items[0][0]["levels"][0]["rooms"]) else []
-                if flipped(look):
-                    items = [(mirror(p), q) for p, q in items]
-                return items, left
-        elif cars and N._garage_w(cars) + 8.5 > W and "cars" in steps:        # нарийн байшинд гараж түрүүлж багасна
-            left = [x for x in left if "машины гараж" not in x] + [f"{look['cars']} машины гараж" + (" (1 машиных болгов)" if cars == 2 else "")]
-            cars -= 1
-            steps.remove("cars")
+    wants = [k for k in look["feat"] if k in ("study", "lounge", "dining", "ensuite")]
+    full = {"feat": wants, "cars": look["cars"], "beds": beds, "down": min(1, (look.get("beds") or [0])[0]) if beds >= 3 and floors == 2 else 0}
+
+    def drop(s, k):
+        """Нэг зүйл хассан хуулбар; хасах зүйлгүй бол None."""
+        if k in s["feat"]:
+            return dict(s, feat=[x for x in s["feat"] if x != k])
+        if k in ("cars", "down") and s[k]:
+            return dict(s, **{k: s[k] - 1})
+        return dict(s, beds=beds - 1 if s["beds"] == beds else s["beds"] - 1) if k == "beds" and s["beds"] > 2 and not fixed_beds else None
+
+    def left(s):
+        out = [f"{look['cars']} машины гараж" + (" (1 машиных болгов)" if s["cars"] else "")] if s["cars"] < look["cars"] else []
+        out += [f"унтлагын өрөө {beds} биш {s['beds']}"] if s["beds"] < beds else []
+        out += ["1-р давхрын унтлагын өрөө (дээд давхарт гарлаа)"] if s["down"] < full["down"] else []
+        return out + [FEATURES[k][0] for k in wants if k not in s["feat"]]
+
+    def attempt(s):
+        if not N.fits(W, D, floors, s["beds"], s["cars"]):
+            return []
+        wish = dict({k: k in s["feat"] for k in ("study", "lounge", "dining", "ensuite")}, down=s["down"], like=likeness(look))
+        return N.design(W, D, floors, s["beds"], office="study" in s["feat"], garage=s["cars"], storey=storey, roof=look["roof"] or "gable", wish=wish if floors == 2 else None)
+
+    start = full
+    while start["cars"] and N._garage_w(start["cars"]) + 8.5 > W:       # нарийн байшинд гараж түрүүлж багасна
+        start = drop(start, "cars")
+    tries = [start] + [drop(start, k) for k in ("study", "lounge", "cars", "beds", "down", "dining", "ensuite")]
+    s = start
+    for k in ("study", "lounge", "cars", "beds", "down", "dining", "cars", "beds", "ensuite", "beds"):
+        s = drop(s, k) or s
+        tries.append(s)
+    seen = []
+    for s in tries:
+        if not s or s in seen:
             continue
-        while steps:
-            k = steps.pop(0)
-            if k == "cars" and cars:
-                left = [x for x in left if "машины гараж" not in x] + [f"{look['cars']} машины гараж" + (" (1 машиных болгов)" if cars == 2 else "")]
-                cars -= 1
-                break
-            if k == "beds" and beds > 2 and not fixed_beds:
-                beds -= 1
-                left = [x for x in left if not x.startswith("унтлагын өрөө")] + [f"унтлагын өрөө {asked} биш {beds}"]
-                break
-            if k == "down" and down:
-                down = 0
-                left.append("1-р давхрын унтлагын өрөө (дээд давхарт гарлаа)")
-                break
-            if k in feat:
-                feat.remove(k)
-                left.append(FEATURES[k][0])
-                break
-        else:
-            return [], left
+        seen.append(s)
+        items = attempt(s)
+        if items:
+            missing = left(s)
+            if floors == 1:         # нэг давхрын схемд тусад нь гардаггүй өрөөнүүд
+                names = " ".join(r["name"].lower() for r in items[0][0]["levels"][0]["rooms"])
+                missing += [FEATURES[k][0] for k, w in (("ensuite", "хувийн угаалг"), ("lounge", "гэр бүл"), ("dining", "хоолны")) if k in s["feat"] and w not in names]
+            return [(mirror(p), q) for p, q in items] if flipped(look) else items, missing
+    for n in [beds] if fixed_beds else range(beds, 0, -1):      # жижиг байшин: зургийн бүрдэлгүй ердийн схем, гадна тал нь зургийнхаар
+        items = N.design(W, D, floors, n, storey=storey, roof=look["roof"] or "gable")
+        if items:
+            return items, left({"feat": [], "cars": 0, "beds": n, "down": full["down"]})
+    return [], left(dict(full, feat=[], cars=0))
 
 
 # ---------- Планд хэв шинжийг оруулах (өрөөг хөдөлгөхгүй) ----------
@@ -457,6 +465,15 @@ def _open_up(p):
             if tuple(sorted((names[i], names[j]))) not in have:
                 lv["passes"] = (lv.get("passes") or []) + [{"rooms": [names[i], names[j]], "kind": "open"}]
     return n > 0
+
+
+def named(text, has):
+    """Хүсэлтэд тусад нь хэлсэн гадна тал. "ulaan toosgoor" гэж аль хэсгийг хэлээгүй материалыг үндсэн хана гэж үзнэ."""
+    out = F.parse(text, has)
+    for s in re.split(r"[,.;]", text.lower()):
+        if "wall" not in out and has(s, sum((F.KINDS[k][2] for k in ("brick", "stone", "panel", "plaster")), [])) and not any(has(s, ws) for _, ws in F.ROLE_WORDS):
+            out.update({k: v for k, v in F.parse("хана " + s, has).items() if k == "wall"})
+    return out
 
 
 def apply(plan, look, named=None):
