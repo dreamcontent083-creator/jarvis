@@ -19,6 +19,7 @@ import jarvis_elev as EL
 import jarvis_finish as FN
 import jarvis_interior as JI
 import jarvis_light as LT
+import jarvis_lamps as LP
 import jarvis_mep as MEP
 import jarvis_plan
 
@@ -86,6 +87,9 @@ def wishes(command, has, changes=(), edit=False):
                     (out["rooms"].discard if drop else out["rooms"].add)(k)
 
     def finish_in(c):
+        lamp = LP.named(c, lambda ws: has(c, ws))
+        if lamp and lamp["do"] == "set" and lamp["key"] != "down":
+            out["lamp"] = lamp["key"]
         req = FN.parse(re.sub(r"\d+\s*[*xх×]\s*\d+", " ", c), lambda ws: has(c, ws))
         if not req:
             return
@@ -188,6 +192,10 @@ def asked_rows(plan, res, want):
         if want.get(k):
             n = sum(1 for sh in res["sheets"] for o in sh.get("ops", ()) if o[1] in layers)
             add(n > 0, name, "зурагдсан" if n else "зурагт ороогүй")
+    if want.get("lamp"):                       # нэрлэсэн гэрлийн төрөл таазны хуудас, жагсаалтад тэмдгээрээ орсон байх ёстой
+        code, name = (LP.RAIL, "замтай чиглүүлэгч") if want["lamp"] == "track" else (LP.LAMPS[want["lamp"]]["code"], LP.LAMPS[want["lamp"]]["name"])
+        n = sum(1 for sh in res["sheets"] if not sh.get("elev") for t in _texts(sh) if t == code)
+        add(n > 0, f"Хүссэн гэрэл: {name}", f"{code}: таазны хуудас, гэрлийн жагсаалтад орсон" if n else "зурагт ороогүй: энэ зурагт өлгөх тохиромжтой газар алга")
     return out
 
 

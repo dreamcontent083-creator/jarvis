@@ -259,6 +259,16 @@ def make(name):
         em.inputs[0].default_value = (*KELVIN[int(k)], 1)
         N.l(em.outputs[0], N.t.nodes.get("Material Output").inputs[0])
         return N.m
+    if kind == "shell":                                   # гэрэлтдэг бүрхүүл (сүүн шил, цаас, даавуу): shell:<өнгө>_<K>_<хүч>, ирмэг тийшээ бүдгэрнэ
+        col, k, e = arg.split("_")
+        lw, mr, em = N.n("LayerWeight", Blend=0.45), N.n("MapRange"), N.n("Emission")
+        for i, v in ((1, 0.0), (2, 1.0), (3, float(e)), (4, float(e) * 0.45)):
+            mr.inputs[i].default_value = v
+        em.inputs[0].default_value = (*(a * b for a, b in zip(rgb(col), KELVIN[int(k)])), 1)
+        N.l(lw.outputs["Facing"], mr.inputs[0])
+        N.l(mr.outputs[0], em.inputs[1])
+        N.l(em.outputs[0], N.t.nodes.get("Material Output").inputs[0])
+        return N.m
     if kind == "display":
         N.b.inputs["Emission Color"].default_value = (*c, 1)
         N.b.inputs["Emission Strength"].default_value = 0.15 if S["evening"] else 0.7
@@ -285,7 +295,7 @@ def mat(name):
     if name not in MATS:
         MATS[name] = make(name)
         MATS[name].cycles.emission_sampling = "NONE"      # гадаргууг гэрлийн эх үүсвэр гэж түүвэрлэхгүй: гэрлийг lamp() өгнө (10 дахин хурдан)
-        if name.partition(":")[0] not in ("glass", "glow") and any(v.get("ortho") for v in S["views"]):
+        if name.partition(":")[0] not in ("glass", "glow", "shell") and any(v.get("ortho") for v in S["views"]):
             section(MATS[name].node_tree)
     return MATS[name]
 
@@ -408,7 +418,7 @@ def flush():
             m.width, m.segments, m.limit_method, m.angle_limit = bevel, 2 if bevel < 0.02 else 4, "ANGLE", math.radians(40)
             m.harden_normals = False
             me.shade_smooth()
-        if material.startswith("glow"):
+        if material.startswith(("glow", "shell")):
             ob.visible_diffuse = False
             ob.visible_shadow = False
     GEO.clear()
@@ -783,11 +793,98 @@ def lamp(kind, loc, power, temp, **k):
     return o
 
 
+LAMP_MATS = {"dark": "powder:1E1E20", "brass": "metal:B48A4A", "wood": "wood:A9794A", "rattan": "wood:C49A62", "white": "powder:F2EFE8", "glass": "glass"}
+SHELLS = {"opal": ("FFF6E6", 5.0), "paper": ("FFEFD0", 3.2), "fabric": ("F3DFC0", 2.4)}
+
+
+def library_lamps(room):
+    """Гэрлийн сангийн төрлүүд (jarvis_lamps.scene): хэлбэр нь зургийнхтай яг ижил хэсгүүдээс, доод ирмэг нь дэлгээсийн өндөрт."""
+    ceil, g = S["ceil"], S["groups"]["Г4"] / 100.0
+    glow = max(0.05, g)
+    KELVIN.setdefault(2200, (1.0, 0.58, 0.28))
+    for key, x, y, z in room.get("lamps") or []:
+        v = S["lamp_types"][key]
+        k, W = v["k"], v["lm"] * g * LM
+        mats = dict(LAMP_MATS, glow=f"glow:{k}-{11 * glow:.2f}", bulb=f"glow:{k}-{16 * glow:.2f}", **{n: f"shell:{c}_{k}_{e * glow:.2f}" for n, (c, e) in SHELLS.items()})
+        at = lambda u, w, h, x=x, y=y, z=z: (x + u, y + w, min(z + h, ceil))
+        bulbs = []
+        for p in v["parts"]:
+            if p[0] == "turn":
+                (u, w), prof, m, closed = p[1], p[2], p[3], p[4]
+                turned(mats[m], [(max(r, 0.0005), h) for r, h in prof], (u, w), at, 56 if v["d"] > 0.3 else 36, cap=closed)
+                if m == "bulb":
+                    bulbs.append((u, w, sum(h for _, h in prof) / len(prof)))
+            else:
+                a, b, r, m = p[1:]
+                top = ceil - z
+                if b[2] > top > a[2]:                     # татлага таазанд тулаад зогсоно
+                    f = (top - a[2]) / (b[2] - a[2])
+                    b = [a[i] + (b[i] - a[i]) * f for i in range(3)]
+                tube(mats[m], at(*a), at(*b), r, 12)
+        if not v["flush"] and z + v["top"] < ceil:
+            tube(LAMP_MATS["dark"], (x, y, z + v["top"]), (x, y, ceil), 0.0025)
+            cyl(LAMP_MATS["dark"], (x, y), 0.05, ceil - 0.02, ceil, n=28)
+        if W <= 0.01:
+            continue
+        if v["emit"] == "down":
+            lamp("SPOT", (x, y, z + 0.02), W * 6, k, spot_size=math.radians(125), spot_blend=0.6, shadow_soft_size=0.04)
+            lamp("POINT", (x, y, z - 0.03), W * 0.12, k, shadow_soft_size=0.05)
+            if key == "rattan":                           # завсраар нь хананд сүүдрийн хээ тусна
+                lamp("POINT", (x, y, z + 0.1), W * 0.5, k, shadow_soft_size=0.02)
+        elif bulbs and len(bulbs) > 1:
+            for u, w, h in bulbs:
+                lamp("POINT", (x + u, y + w, z + h), W / len(bulbs), k, shadow_soft_size=0.02)
+        elif v["flush"]:
+            lamp("AREA", (x, y, z - 0.004), W, k, shape="DISK", size=v["d"])
+        else:
+            h = bulbs[0][2] if bulbs else min(v["top"], max([q[1] for p in v["parts"] if p[0] == "turn" for q in p[2]])) * 0.45
+            lamp("POINT", (x, y, z + h), W, k, shadow_soft_size=min(0.12, v["d"] * 0.3))
+
+
+def track(room):
+    """Замтай чиглүүлэгч: мөр бүрийн дээгүүр зам, толгойнууд доош."""
+    ceil, g, white = S["ceil"], S["groups"]["Г1"] / 100.0, LAMP_MATS["dark"]
+    rows = {}
+    for x, y in room.get("track") or []:
+        rows.setdefault(round(y, 2), []).append(x)
+    r = room["rect"]
+    for y, xs in rows.items():
+        box(white, max(r[0], min(xs) - 0.3), y - 0.018, ceil - 0.032, min(r[2], max(xs) + 0.3), y + 0.018, ceil - 0.001, bevel=0.002)
+        for x in xs:
+            cyl(white, (x, y), 0.012, ceil - 0.09, ceil - 0.032, n=16)
+            tube(white, (x, y, ceil - 0.08), (x, y, ceil - 0.22), 0.034, 28)
+            tube(f"glow:3000-{22 * max(0.05, g):.2f}", (x, y, ceil - 0.2205), (x, y, ceil - 0.221), 0.028, 24)
+            if g > 0.01:
+                lamp("SPOT", (x, y, ceil - 0.23), FLUX["ЦГ-1"] * g * LM * 8, 3000, spot_size=math.radians(80), spot_blend=0.85, shadow_soft_size=0.03)
+
+
+def shelf_light(s):
+    """Барын ар тавиурын доорх LED тууз: шилийг ардаас нь, ар тавцанг дээрээс нь гэрэлтүүлнэ."""
+    _, side, ax, ay, bx, by = s
+    g, L = S["groups"]["Г3"] / 100.0, math.hypot(bx - ax, by - ay)
+    if L < 0.2:
+        return
+    along = side in ("back", "front")
+    for z in (1.5, 1.9):                                  # хоёр тавиур
+        if along:
+            box(f"glow:2700-{9 * max(0.05, g):.2f}", ax, ay - 0.006, z - 0.006, bx, ay + 0.006, z - 0.001)
+        else:
+            box(f"glow:2700-{9 * max(0.05, g):.2f}", ax - 0.006, ay, z - 0.006, ax + 0.006, by, z - 0.001)
+        if g > 0.01:
+            o = lamp("AREA", ((ax + bx) / 2, (ay + by) / 2, z - 0.01), 400 * L * g * LM, 2700, shape="RECTANGLE", size=L, size_y=0.02)
+            o.rotation_euler = (0, 0, 0 if along else math.pi / 2)
+
+
 def lights(room):
+    library_lamps(room)
+    track(room)
+    heads = {(round(x, 2), round(y, 2)) for x, y in room.get("track") or []}
     z = S["ceil"]
     N = {"back": (0, 1), "front": (0, -1), "left": (-1, 0), "right": (1, 0)}
     white, dark = "paint:F2F0EA" if P["ceil"] > "80" else "paint:1B1B1D", metal()
     for code, x, y, side in room["fix"]:
+        if code == "УГ" and room.get("lamps") or code == "ЦГ-1" and (round(x, 2), round(y, 2)) in heads:
+            continue                                      # дээр нь зурсан
         g, t = S["groups"][GROUP[code]] / 100.0, TEMP[code]
         W = FLUX[code] * g * LM
         glow = max(0.05, g)
@@ -831,6 +928,9 @@ def lights(room):
             for zz, up in ((1.58, -1), (1.87, 1)):
                 lamp("SPOT", (x + nx * 0.0, y + ny * 0.0, zz), W * 5, t, aim=(nx * 0.12, ny * 0.12, up), spot_size=math.radians(95), spot_blend=0.8, shadow_soft_size=0.03)
     for code, side, ax, ay, bx, by in room["strips"]:
+        if code == "БГ":
+            shelf_light((code, side, ax, ay, bx, by))
+            continue
         g, t = S["groups"][GROUP[code]] / 100.0, TEMP[code]
         L = math.hypot(bx - ax, by - ay)
         if code == "ШГ":                                  # ширээний дээгүүр урт унжсан гэрэл
@@ -1596,7 +1696,7 @@ def camera(v):
     if v.get("ortho"):                                    # ханын дэлгээс: эгц урдаас, 1 метр = тогтмол цэг
         w, h = v["ortho"]
         for ob in bpy.data.objects:
-            if ob.name.startswith("glow"):
+            if ob.name.startswith(("glow", "shell")):
                 ob.visible_glossy = False                 # зүссэн хавтгайн ард үлдсэн чийдэн цонхонд тусахгүй
         k = min({"preview": 150, "good": 240, "final": 400}[QUALITY], 4096 / w)
         r.resolution_x, r.resolution_y = round(w * k), round(h * k)
