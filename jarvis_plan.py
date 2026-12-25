@@ -125,6 +125,10 @@ def normalize(plan):
     for k in ("decor", "light", "deskled"):               # ханын чимэглэл, давхаргат гэрэлтүүлэг
         if isinstance(plan.get(k), bool):
             p[k] = plan[k]
+    if isinstance(plan.get("facade"), dict):    # гадна талын хэв маяг, өнгө (jarvis_facade)
+        import jarvis_facade
+        if jarvis_facade.clean(plan["facade"]):
+            p["facade"] = jarvis_facade.clean(plan["facade"])
     if isinstance(plan.get("lamps"), dict):     # гэрлийн сангаас сонгосон төрлүүд (jarvis_lamps)
         import jarvis_lamps
         p["lamps"] = jarvis_lamps.clean(plan["lamps"])

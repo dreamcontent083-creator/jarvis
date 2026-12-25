@@ -236,6 +236,8 @@ def sheet_rows(plan, res):
             many = len(plan["levels"]) > 1
             need = [(f"{i + 1}-р давхрын " if many else "") + s for i in range(len(plan["levels"])) for s in
                     (("план", "тавилга", "шал", "тааз", "залгуур") if many else ("Тавилгын байгуулалт", "Шалны", "Таазны", "Залгуурын"))] + ["Чадлын жагсаалт", "Дэлгээс"]
+            if plan.get("purpose", "house") == "house":
+                need += ["Фасад", "Өнгөт фасад", "Дээврийн план"]
         if any(JI._kind(r["name"]) == "wc" for lv in plan["levels"] for r in lv["rooms"]):
             need.append("Ус, бохир")
         lack = [n for n in need if not any(title(s).split(": ")[-1].startswith(n) for s in sheets) and not any(n in s["name"] for s in sheets)]
