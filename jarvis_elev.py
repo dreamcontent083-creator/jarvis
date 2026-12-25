@@ -66,6 +66,9 @@ def room_walls(B, plan, lv, idx, rect):
         if idx in (i, j):
             s = wall_of(o, c)
             out[s]["open"].append(("pass",) + span(s, a * 1000, b * 1000))
+    for i, j, (o, c, a, b), kind in jarvis_plan.passes(lv):
+        if idx in (i, j) and kind == "arch":
+            out[wall_of(o, c)].setdefault("arch", []).append(span(wall_of(o, c), a * 1000, b * 1000))
     for j, q in enumerate(lv["rooms"]):
         if j != idx and is_glass(plan, r, q):
             for o, c, a, b in jarvis_plan._shared(r, q, 0.05):
@@ -369,6 +372,11 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
             S.pl("A-DOOR", _rc(a, 0, b, gh))
             for k in range(1, 4):       # хэвтээ хавтангууд
                 S.line("A-DOOR", (a, gh * k / 4), (b, gh * k / 4))
+        elif t == "pass" and (a, b) in w.get("arch", []):         # арк: босоо тал, нуман орой
+            pts = [((p + q) / 2000, z) for p, q, z in [(x * 1000, y * 1000, z * 1000) for x, y, z in jarvis_plan.arch_boxes((b - a) / 1000, ceil / 1000, 0.1)]]
+            S.pl("A-DOOR", [(a, 0), (a, jarvis_plan.ARCH_Z * 1000)] + [(a + u * 1000, z) for u, z in pts] + [(b, jarvis_plan.ARCH_Z * 1000), (b, 0)])
+            S.text(T_, "Арк", ((a + b) / 2, 1200), 2.0)
+            zs.add(max(z for _, z in pts))
         elif t == "pass":
             S.line("A-WALL-INT", (a, 0), (a, ceil))
             S.line("A-WALL-INT", (b, 0), (b, ceil))

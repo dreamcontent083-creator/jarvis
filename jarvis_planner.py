@@ -667,7 +667,7 @@ OTHER_WORDS = ["орон сууц", "oron suuts", "oron suuc", "apartment", "а�
 # Схемд байхгүй зүйл хэлсэн бол AI нэмж тусгана
 EXTRA_WORDS = ["саун", "saun", "террас", "terras", "тагт", "tagt", "балкон", "balkon", "бассейн", "basein", "зоорь", "zoori", "подвал", "podval",
                "мансард", "mansard", "хоолны өрөө", "hoolnii oroo", "hoolnii uruu", "хувцасны", "huvtsasnii", "номын", "nomiin", "спорт", "sport", "фитнес", "fitnes", "кино", "kino",
-               "ариун цэврийн өрөөтэй", "хүүхд", "huuhd", "huuhed", "тоглоом", "togloom", "задгай", "zadgai", "нээлттэй", "neelttei", "лифт", "lift", "студи", "studi",
+               "ариун цэврийн өрөөтэй", "хүүхд", "huuhd", "huuhed", "тоглоом", "togloom", "лифт", "lift", "студи", "studi",
                "угаалгын өрөөтэй", "ugaalgiin", "м2", "m2", "м²", "квадрат", "kvadrat", "зуух", "zuuh", "камин", "kamin", "baruun", "баруун", "zuun tal", "зүүн", "hoid", "хойд", "omno", "өмнө"]
 
 

@@ -582,6 +582,17 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
         for pa, pb in jarvis_plan._subtract(a, b, holes):
             r = _rect(pa, c - TI / 2, pb, c + TI / 2) if o == "h" else _rect(c - TI / 2, pa, c + TI / 2, pb)
             B.pl("A-WALL-INT", [P(*p) for p in r], hatch=hatch_int)
+    for _, _, (o, c, a, b), kind in jarvis_plan.passes(lv):       # арк, задгай: таазны доорх ирмэгийг тасархай шугамаар, урд нь тавилга тавихгүй
+        c, a, b = c * 1000, a * 1000, b * 1000
+        for k in (-TI / 2, TI / 2):
+            for p in range(int(a), int(b), 300):
+                q = min(p + 180, b)
+                B.line("A-DOOR", P(*((p, c + k) if o == "h" else (c + k, p))), P(*((q, c + k) if o == "h" else (c + k, q))))
+        free = 700 if kind == "arch" else 400
+        q0, q1 = (P(a, c - free), P(b, c + free)) if o == "h" else (P(c - free, a), P(c + free, b))
+        door_zones.append((min(q0[0], q1[0]), min(q0[1], q1[1]), max(q0[0], q1[0]), max(q0[1], q1[1])))
+        mid = P(*(((a + b) / 2, c + B.h(2.2)) if o == "h" else (c + B.h(8.5 if kind == "arch" else 6.5), (a + b) / 2)))
+        B.text("A-ANNO-TEXT", f"Арк {b - a:.0f}" if kind == "arch" else "Задгай", mid, 2.0)
     door_tags = []
     for o, c, a, b in gaps:
         c, a, b = c * 1000, a * 1000, b * 1000
@@ -1351,6 +1362,9 @@ def checks(plan, floors):
         for a_, b_, _ in links:
             cnt[a_] = cnt.get(a_, 0) + 1
             cnt[b_] = cnt.get(b_, 0) + 1
+        for x in jarvis_plan.passes(lv):        # аркаар орж болно
+            cnt.setdefault(x[0], 1)
+            cnt.setdefault(x[1], 1)
         for k, r in enumerate(lv["rooms"]):
             if jarvis_plan.is_circulation(r["name"]):
                 continue

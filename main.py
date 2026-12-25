@@ -4848,6 +4848,9 @@ class JarvisApp:
             if tall:
                 plan["door_h"] = tall
                 plan = jarvis_plan.normalize(plan)
+            if current is not None:        # арк, задгай холболтыг хадгална
+                keep = [dict(lv, passes=lv.get("passes") or old.get("passes") or []) for lv, old in zip(plan["levels"], current["levels"] + [{}] * len(plan["levels"]))]
+                plan = jarvis_plan.normalize(dict(plan, levels=keep))
             problems = jarvis_plan.coverage_problems(plan)
             if not problems:
                 try:  # коридор нэмээд ч хүрэх замгүй өрөө үлдвэл AI-аар нэг удаа дахин төлөвлүүлнэ
@@ -5431,6 +5434,8 @@ class JarvisApp:
             return False
         if jarvis_planner.choice(c) and getattr(self, "_plan_variants", None):
             return True
+        if self._last_plan and not jarvis_cafe.is_food(self._last_plan["plan"]) and not re.search(r"\d\s*[*xх]\s*\d|\b(?:zur|зур)", c) and jarvis_plan.pass_request(c, self._last_plan["plan"]):
+            return True         # "1.05 s 1.04 luu ark"
         room_ref = re.search(r"\b\d\.\d{2}\b", c)  # "2.06" — өрөөний дугаар
         return bool(room_ref) or (self._has(c, self.PLAN_EDIT_WORDS) and self._has(c, self.PLAN_THING_WORDS))
 
@@ -5491,7 +5496,7 @@ class JarvisApp:
             p = jarvis_plan.repair(jarvis_plan.normalize(p))[0]
             return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade")},
                                [[sorted(json.dumps(x, sort_keys=True, ensure_ascii=False) for x in lv[k]) for k in ("rooms", "openings")]
-                                for lv in p["levels"]]], sort_keys=True, ensure_ascii=False)
+                                for lv in p["levels"]], [lv.get("passes") for lv in p["levels"]]], sort_keys=True, ensure_ascii=False)
         try:
             return key(a) == key(b)
         except Exception as e:
@@ -6172,12 +6177,19 @@ class JarvisApp:
             return
         tall = jarvis_plan.door_height(command) if jarvis_plan.only_door_height(command) else None
         linked, other = None, self._variant(command)
+        req = None if tall or other else jarvis_plan.pass_request(command, last["plan"])
+        if isinstance(req, str) and not self._ai_attempts(False):
+            self.reply(f"Арк, задгай холболт хийсэнгүй: {req}. Өрөөний дугаараар бичээрэй (жишээ: \"1.05, 1.04 хооронд арк\").")
+            return
+        if isinstance(req, tuple):
+            linked = jarvis_plan.add_pass(last["plan"], req)
+            notes = [self._pass_text(linked, req)[:-1]]
         if other:
             if other[1] is None:
                 self.reply(f"{other[0]}-р хувилбар алга (хувилбарууд JARVIS-ийг хаах хүртэл хадгалагдана). Планыг дахин зуруулбал шинээр гаргана.")
                 return
             linked, notes = other[1], [f"{other[0]}-р хувилбарыг авлаа"]
-        if not tall and not other and jarvis_plan.access_request(command) and jarvis_plan.access_problems(last["plan"], soft=True):
+        if not tall and not other and not linked and jarvis_plan.access_request(command) and jarvis_plan.access_problems(last["plan"], soft=True):
             try:  # орох хаалга, шатнаас хүрэхгүй өрөө: коридор нэмж засна (AI хэрэггүй)
                 linked, notes, _ = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]), access=True)
                 if jarvis_plan.access_problems(linked):
@@ -6188,7 +6200,7 @@ class JarvisApp:
             self.reply("Планыг өөрчлөхөд AI түлхүүр хэрэгтэй. Тохиргоонд Gemini түлхүүрээ оруулаарай.")
             return
         self._acad_job = {"stage": "AI планы өөрчлөлтийг бодож байна", "start": time.time()}
-        self.reply("Нээлттэй зураг дээр " + (f"бүх хаалганы өндрийг {tall * 1000:.0f} мм болгож байна..." if tall else f"{other[0]}-р хувилбараар сольж байна..." if other else "өрөөнүүдийн холболтыг засаж байна: " + "; ".join(notes) + "." if linked else "засаж байна..."))
+        self.reply("Нээлттэй зураг дээр " + (f"бүх хаалганы өндрийг {tall * 1000:.0f} мм болгож байна..." if tall else f"{other[0]}-р хувилбараар сольж байна..." if other else notes[0] + "." if isinstance(req, tuple) else "өрөөнүүдийн холболтыг засаж байна: " + "; ".join(notes) + "." if linked else "засаж байна..."))
         self.ui(lambda: self.set_hud("thinking"))
         ok = False
         try:
@@ -6290,6 +6302,12 @@ class JarvisApp:
                 self.reply("Нэмэлт шаардлагыг тусгахад AI түлхүүр хэрэгтэй, шалгасан хувилбараар эхэллээ.")
         self._plan_variants = [plan for plan, _ in items]
         return items[0][0]
+
+    @staticmethod
+    def _pass_text(plan, req):
+        li, i, j, kind = req
+        a, b = (plan["levels"][li]["rooms"][k]["name"] for k in (i, j))
+        return f"{a}, {b} хоёрыг {'хаалгагүй аркаар' if kind == 'arch' else 'ханагүй нээлттэй'} холболоо. Тэр хана тулгуур бол дээр нь дам нуруу хэрэгтэй, инженерээр шалгуулаарай."
 
     def _variant(self, text):
         """"2-r huvilbar" → (дугаар, план). Хувилбар сонгоогүй бол None, тийм дугаар байхгүй бол (дугаар, None)."""
@@ -6448,6 +6466,14 @@ class JarvisApp:
             plan = jarvis_plan.default_plan(p["floors"], p["w"], p["d"], p["roof"])
             if has_ai:
                 self.reply("AI план гаргаж чадсангүй, энгийн загвар планаар эхэллээ.")
+        if start is None and not office and not food:       # "ark", "neelttei gal togoo": хувилбар бүрт
+            req = jarvis_plan.pass_request(command, plan)
+            opened = [(v, jarvis_plan.pass_request(command, v)) for v in self._plan_variants]
+            self._plan_variants = [jarvis_plan.add_pass(v, r) if isinstance(r, tuple) else v for v, r in opened]
+            if isinstance(req, tuple):
+                plan = jarvis_plan.add_pass(plan, req)
+            elif req:
+                self.reply(f"Арк, задгай холболт хийсэнгүй: {req}.")
         job = datetime.now().strftime("house_%Y%m%d_%H%M%S")
         self._plan_changes = []      # цонхонд бичсэн өөрчлөлтүүд: хянагч эцсийн зургийг эдгээртэй тулгана
         improved = ready
@@ -6517,6 +6543,14 @@ class JarvisApp:
                 self._plan_variants = [jarvis_plan.normalize(dict(v, door_h=plan["door_h"])) for v in self._plan_variants]
                 self._plan_changes.append(change)
                 self.reply(f"Бүх хаалганы өндрийг {plan['door_h'] * 1000:.0f} мм болголоо.")
+                continue
+            req = jarvis_plan.pass_request(change, plan) if action == "change" else None
+            if isinstance(req, tuple):
+                plan = jarvis_plan.add_pass(plan, req)
+                self._plan_variants = [jarvis_plan.add_pass(v, r) if isinstance(r, tuple) else v for v, r in [
+                    (v, jarvis_plan.pass_request(change, v)) for v in self._plan_variants]] if pick is None else self._plan_variants[:pick] + [plan] + self._plan_variants[pick + 1:]
+                self._plan_changes.append(change)
+                self.reply(self._pass_text(plan, req))
                 continue
             other = self._variant(change) if action == "change" else None
             if other:

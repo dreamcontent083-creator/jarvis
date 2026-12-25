@@ -187,6 +187,10 @@ def _structure(plan, li, H):
                 out["glass"].append({"box": [m(v) for v in box(*s)], "along": "x" if o == "h" else "y"})
             holes.append((p, 0, q, EL.ceiling_z(plan)))
         out["walls"] += [[m(v) for v in box(*s)] for s in _solids(a, 0, b, H, holes)]
+    for _, _, (o, c, a, b), kind in jarvis_plan.passes(lv):        # аркын дээд нуман хэсэг
+        for p, q, z in jarvis_plan.arch_boxes(b - a, H / 1000) if kind == "arch" else []:
+            p, q = a + p, a + q
+            out["walls"].append([p, c - TI / 2000, z, q, c + TI / 2000, H / 1000] if o == "h" else [c - TI / 2000, p, z, c + TI / 2000, q, H / 1000])
     if PR.is_steel(plan):
         xs, ys = PR.shared_axes(plan)
         h = PR.STEEL_COL / 2
