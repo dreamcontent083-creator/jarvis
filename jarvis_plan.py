@@ -136,6 +136,10 @@ def normalize(plan):
         import jarvis_facade
         if jarvis_facade.clean(plan["facade"]):
             p["facade"] = jarvis_facade.clean(plan["facade"])
+    if isinstance(plan.get("windows"), dict):   # цонхны загвар, рам (jarvis_window)
+        import jarvis_window
+        if jarvis_window.clean(plan["windows"]):
+            p["windows"] = jarvis_window.clean(plan["windows"])
     blind = [s for s in SIDES if s in (plan.get("blind") or [])] if isinstance(plan.get("blind"), (list, tuple)) else []
     if blind and len(blind) < 4:               # хөрш айл, нийтийн коридорын талын битүү хана: цонхгүй (jarvis_condo)
         p["blind"] = blind
@@ -759,7 +763,7 @@ def stage_bodies(plan):
     flat = bool(plan.get("blind")) and plan["floors"] == 1      # олон айлын байрны нэг айл: дээвэр, таазгүй, дотор нь дээрээс харагдана
     stages = []
     su = None
-    if plan.get("facade") or plan.get("decks") or flat:      # гадна талыг сонгосон: фасадын зурагтай ижил материал, жинхэнэ нүхтэй хана
+    if plan.get("facade") or plan.get("decks") or plan.get("windows") or flat:      # гадна талыг сонгосон: фасадын зурагтай ижил материал, жинхэнэ нүхтэй хана
         import jarvis_su3d as su
     MATS = globals()["MATS"] + (su.materials(plan) if su else "")
     import jarvis_wallpaint as WP

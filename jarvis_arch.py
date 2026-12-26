@@ -7,6 +7,7 @@
 import math
 
 import jarvis_plan
+import jarvis_window
 
 # Нэр, кодыг нь албан эх сурвалжаас (legalinfo.mn-ийн жагсаалт, төрийн байгууллагын баримт) шалгасан нормууд.
 # Заалтын агуулгыг JARVIS уншиж баталгаажуулаагүй: зөвхөн "аль нормыг харах вэ" гэдгийг заана.
@@ -224,7 +225,7 @@ def review(plan):
         for r in lv["rooms"]:
             if not _is(r, HABIT):
                 continue
-            area_w = sum(o["width"] * 1.5 for o in lv["openings"] if o["type"] == "window" and any(
+            area_w = sum(o["width"] * (jarvis_window.hole(w) / o["width"] / 1e6 if (w := jarvis_window.at(plan, i, o)) else 1.5) for o in lv["openings"] if o["type"] == "window" and any(
                 s == o["side"] and a < o["pos"] + o["width"] and o["pos"] < b for s, a, b in jarvis_plan._outer_sides(r, W, D)))
             if area_w and area_w < r["w"] * r["d"] / 8:
                 low.append(f"{i + 1}.{r['name']} 1:{r['w'] * r['d'] / area_w:.0f}")

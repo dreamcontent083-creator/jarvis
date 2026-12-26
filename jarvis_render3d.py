@@ -18,6 +18,7 @@ import jarvis_kitchen as KT
 import jarvis_lamps as LP
 import jarvis_light as LT
 import jarvis_plan
+import jarvis_window as WN
 
 # Хэв маяг → өнгө. Төрлүүд нь jarvis_interior.FINISH-ийн тайлбартай таарна (LVT, паркет, гантиг, хивс, задгай тааз ...).
 PALETTE = {
@@ -165,6 +166,11 @@ def _structure(plan, li, H):
             if o["side"] == side:
                 a, b = o["pos"] * 1000, (o["pos"] + o["width"]) * 1000
                 door = o["type"] in jarvis_plan.DOORS
+                look = WN.at(plan, li, o)
+                if look:
+                    holes += [(a + u, look["sill"], a + v, look["sill"] + h) for u, v, h in look["geom"]["cuts"]]
+                    out["windows"].append({"box": [m(v) for v in box(a, look["sill"], b, look["top"])], "side": side, "ext": True, "look": WN.scene(look)})
+                    continue
                 holes.append((a, 0 if door else EL.SILL, b, PR.opening_h(plan, (o["type"], 0)) if door else top))
                 out["doors" if door else "windows"].append({"box": [m(v) for v in box(*holes[-1])], "side": side, "ext": True})
         out["walls"] += [[m(v) for v in box(*q)] for q in _solids(lo, 0, hi, H, holes)]
@@ -274,10 +280,12 @@ def scene(plan, li=0, style="scandinavian", evening=False):
                 continue
             w = t["wall"]
             top = min(EL.SILL + PR.WIN_H, ceil - 50)
-            holes = [[m(a), 0, m(b), m(PR.opening_h(plan, (k, 0)))] if k in jarvis_plan.DOORS else [m(a), m(EL.SILL), m(b), m(top)] for k, a, b in w["open"]]
+            holes = [[m(a), 0, m(b), m(PR.opening_h(plan, (k, 0)))] if k in jarvis_plan.DOORS else [m(a), m(EL.SILL), m(b), m(top)] for k, a, b in w["open"] if (a, b) not in w["win"]]
+            cuts = [[m(a + u), m(s["sill"]), m(a + v), m(s["sill"] + h)] for (a, _), s in w["win"].items() for u, v, h in s["geom"]["cuts"]]
             code = FN.MATS[t["mat"]]["code"] if t.get("mat") else "ХӨ-2" if t["wet"] else t["paint"]
-            room["walls"].append({"label": code + " " + re.sub(r" \(дэлгээс [^)]*\)", "", names.get(code, "")), "n": t["n"], "side": t["side"], "L": m(w["L"]), "mat": t.get("mat"), "wet": t["wet"], "holes": holes,
-                                  "doors": [[m(a), m(b)] for k, a, b in w["open"] if k in jarvis_plan.DOORS],
+            room["walls"].append({"label": code + " " + re.sub(r" \(дэлгээс [^)]*\)", "", names.get(code, "")), "n": t["n"], "side": t["side"], "L": m(w["L"]), "mat": t.get("mat"), "wet": t["wet"], "holes": holes + cuts,
+                                  "win": [[m(a), m(s["sill"]), m(b), m(s["top"])] for (a, b), s in w["win"].items()],
+                                  "doors": [[m(a), m(b)] for k, a, b in w["open"] if k in jarvis_plan.DOORS or (a, b) in w["win"] and w["win"][(a, b)]["sill"] < 100],
                                   "glass": [[m(a), m(b)] for a, b in w["glass"]],
                                   "art": [[c] + [m(v) for v in q] for c, *q in t.get("art", [])],
                                   "dev": [[m(u), m(z), k] for u, z, k in t["dev"]]})
@@ -373,7 +381,7 @@ def cameras(sc, room, n=1):
         for i in range(k):
             goals.append((*_on(room, w["side"], w["L"] * (i + 0.5) / k), base * w["L"] / k))
         goals += [(*_on(room, w["side"], (a[1] + a[3]) / 2), 2.5) for a in w["art"]]
-        goals += [(*_on(room, w["side"], (h[0] + h[2]) / 2), 1.0) for h in w["holes"] if h[1] > 0]
+        goals += [(*_on(room, w["side"], (h[0] + h[2]) / 2), 1.0) for h in w["win"] + [q for q in w["holes"] if q[1] > 0 and q[2] - q[0] > 0.25]]
     goals += [((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, 0.5) for b in boxes]
     goals += [((i["box"][0] + i["box"][2]) / 2, (i["box"][1] + i["box"][3]) / 2, 3.0) for i in sc["items"]
               if i["room"] == room["idx"] and i["name"] in ("front_desk", "boss_set", "frontbar", "sofa_set", "bed", "screen", "kitchen", "island")]
