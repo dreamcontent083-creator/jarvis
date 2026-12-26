@@ -850,7 +850,7 @@ def _front_sheets(res, plan, fin, floors, project, author):
     rows = [(k, names[k], f"{total[k]:.1f} " + ("м" if k == "ПЛ-1" else "м²")) for k in names if k in total]
     rows += [("Ш-1", floor1, f"{dry:.1f} м²"), ("Ш-2", fin[1], f"{wet:.1f} м²")]
     rows += [("АХ", "Акустик хавтан 600x600" if plan.get("light") else fin[3], f"{dry + wet - gyp:.1f} м²"),
-             ("ГТ", "Гипсэн тааз" + (", далд гэрлийн ховилтой" if plan.get("light") else ""), f"{gyp:.1f} м²")]
+             ("ГТ", "Гипсэн тааз" + (", загвар Т-1 ... таазны хуудсанд" if plan.get("ceilings") and plan.get("light") else ", далд гэрлийн ховилтой" if plan.get("light") else ""), f"{gyp:.1f} м²")]
     rows = [q for q in rows if q[0] != "АХ" or dry + wet - gyp > 0.05]
     if any(k in total for k in ("ХӨ-5", "ХӨ-6", "ХӨ-9") if k not in CT.labels(plan)):
         rows.append(("", "Чулууны жин ~50-75 кг/м²: гипсэн хаалтын бэхэлгээг инженер шалгана", ""))
@@ -952,7 +952,7 @@ def _legend(B, key, rooms, fin, plan):
     elif key == "ceiling" and plan.get("light"):
         lv = next(i for i, v in enumerate(plan["levels"]) if v is B.plan_lv)
         own = [r for r in LT.design(plan) if r["level"] == lv]
-        rows = LT.legend(own) + [("ГТ", "Гипсэн тааз, хана дагуу 150 мм далд ховил")]
+        rows = LT.legend(own) + LT.ceiling_rows(plan, own)
         if any(LT.panel_room(plan, r["zone"]) for r in own):
             rows.append(("АХ", "Акустик хавтан 600x600 (тортой хэсэг)"))
         cols = [("Тэмдэг", 16), ("Тайлбар, гэрлийн бүлэг", 100)]
