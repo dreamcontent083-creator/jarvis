@@ -129,7 +129,7 @@ def normalize(plan):
         p["style"] = str(plan["style"])[:30]
     if plan.get("furn"):                       # рендерийн тавилгын иж бүрдлийн дугаар (jarvis_models.SETS); хуучин зурагт байхгүй
         p["furn"] = int(_num(plan["furn"], 0, 0, 999))
-    for k in ("decor", "light", "deskled"):               # ханын чимэглэл, давхаргат гэрэлтүүлэг
+    for k in ("decor", "light", "deskled", "barseat"):               # ханын чимэглэл, давхаргат гэрэлтүүлэг
         if isinstance(plan.get(k), bool):
             p[k] = plan[k]
     if isinstance(plan.get("facade"), dict):    # гадна талын хэв маяг, өнгө (jarvis_facade)
