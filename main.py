@@ -47,6 +47,7 @@ import jarvis_finish
 import jarvis_facade
 import jarvis_house
 import jarvis_planner
+import jarvis_condo
 import jarvis_light
 import jarvis_lamps
 import jarvis_render3d
@@ -75,7 +76,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "21.4"
+APP_VERSION = "21.5"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -1931,6 +1932,14 @@ class JarvisApp:
                 self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
                 return
             threading.Thread(target=self.acad_wall_paint, args=(command, want), daemon=True).start()
+            return
+        # Олон айлын байрны нэг айл: "3 oroo condo zur", "80 m2 condo house zagvar gargaj og, sketchup deer"
+        if self.mode == "chat" and self._condo_request(c) and not self._is_capability_question(c):
+            if self._acad_job:
+                self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            su = self._has(c, self.SKETCHUP_WORDS) or self.last_app == "sketchup" and not self._has(c, jarvis_acad.WORDS)
+            threading.Thread(target=self.sketchup_task if su else self.acad_command, args=(command,), daemon=True).start()
             return
         # Үзүүлсэн байшингийн хэв шинж: "pinterest deerh zurag shig baishin zur", "iim hev mayagtai 15x10 baishin zur", "ene hev mayagiig minii pland oruul"
         want = jarvis_housepic.request(c) if self.mode == "chat" and not self._is_capability_question(c) else None
@@ -4180,6 +4189,9 @@ class JarvisApp:
         R = jarvis_render3d
         walls = has(jarvis_elev.WORDS + ["хана!", "ханын", "ханаа", "ханануу", "hana!", "haniin", "hanaa", "hananuu"])
         if has(R.OUTSIDE):
+            if not re.search(r"\d+\s*[*xх]\s*\d+", c) and ((self._render_plan() or {}).get("plan") or {}).get("blind"):
+                self.reply("Энэ зураг олон айлын байрны нэг айлынх тул барилгын гадна тал байхгүй. Дотор талыг нь \"render hii\" эсвэл өрөөг нь нэрлэж рендерлүүлээрэй.")
+                return True
             return False
         if re.search(r"\d+\s*[*xх]\s*\d+", c) or has(["шинэ", "shine"]):
             if not (walls or has(jarvis_interior.OFFICE_WORDS + jarvis_interior.INTERIOR_WORDS) or jarvis_cafe.request(c)):
@@ -5097,7 +5109,7 @@ class JarvisApp:
                 continue
             if not steel:  # хүсээгүй метал рам, сэндвич ханыг AI дур мэдэн нэмэхээс сэргийлнэ
                 plan["structure"] = "masonry"
-            for k in ("accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade", "tones", "paints", "bare", "decks"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
+            for k in ("accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade", "tones", "paints", "bare", "decks", "blind"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
                 if current is not None and current.get(k) is not None:
                     plan[k] = current[k]
             tall = jarvis_plan.door_height(change if current is not None else command)
@@ -5166,6 +5178,8 @@ class JarvisApp:
                 self._acad_dims()
             elif has(jarvis_acad.LAYER_WORDS):
                 self._acad_layer(command)
+            elif self._condo_request(c):
+                self._acad_house(command)
             elif has(["pdf", "пдф"]) and not has(jarvis_acad.HOUSE_WORDS):
                 self._acad_pdf()
             elif has(jarvis_acad.DREAM_WORDS):
@@ -5821,6 +5835,8 @@ class JarvisApp:
         if plan.get("purpose") == "dormitory":
             return "Ажилчдын байр" + (f", {plan['occupants']} хүн" if plan.get("occupants") else "")
         floors = len(plan["levels"])
+        if jarvis_condo.is_unit(plan):
+            return jarvis_condo.title(plan)
         return f"{floors} давхар орон сууцны байшин" if floors > 1 else "Орон сууцны байшин"
 
     @staticmethod
@@ -5882,7 +5898,7 @@ class JarvisApp:
             project = self._home_name(plan)
         full = jarvis_house.is_full(plan, command)       # айлын байшин: дэлгээс, тавилга, ус, цахилгаантай бүрэн иж бүрдэл
         elev = self._has(command.lower(), jarvis_elev.WORDS) or any(plan.get(k) for k in ("accent", "decor", "light"))
-        done = self._acad_pro(plan, "байшингийн бүрэн иж бүрдэл" if full else "байшингийн план", project, columns=cols, edit=edit,
+        done = self._acad_pro(plan, ("байрны" if jarvis_condo.is_unit(plan) else "байшингийн") + (" бүрэн иж бүрдэл" if full else " план"), project, columns=cols, edit=edit,
                               elevations=full or (elev and not jarvis_house.plan_only(command)), asked=asked)
         self._tell_products(done, plan)
         self.reply("Зургийг засах бол шууд бичээрэй (жишээ: \"унтлагын өрөөнүүдийг 3 ортой болго\"), AutoCAD горимоос "
@@ -5961,7 +5977,7 @@ class JarvisApp:
         """Хоёр план зурагт ижил гарах эсэх (AI хүсэлтийг ойлгоогүй буцаавал "засварлалаа" гэж хэлэхгүйн тулд)."""
         def key(p):
             p = jarvis_plan.repair(jarvis_plan.normalize(p))[0]
-            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade", "tones", "paints", "bare", "decks")},
+            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade", "tones", "paints", "bare", "decks", "blind")},
                                [[sorted(json.dumps(x, sort_keys=True, ensure_ascii=False) for x in lv[k]) for k in ("rooms", "openings")]
                                 for lv in p["levels"]], [lv.get("passes") for lv in p["levels"]]], sort_keys=True, ensure_ascii=False)
         try:
@@ -7252,6 +7268,54 @@ class JarvisApp:
             self.reply("Нэмэлт шаардлагыг планд тусгаж чадсангүй, стандарт бүрдлээр эхэллээ. Өөрчлөх хэсэгт бичээрэй.")
         return plan
 
+    def _condo_request(self, c):
+        """Шинээр кондо, байр зурах хүсэлт бол задалсан нь, үгүй бол None. Рендер, PDF, дэлгээс, материал, засварын хүсэлт биш."""
+        got = jarvis_condo.request(c)
+        if not got or not got["draw"] or jarvis_cafe.request(c) or self._has(c, jarvis_interior.OFFICE_WORDS + self.STEEL_WORDS + jarvis_dream.WORDS + self.RENDER_WORDS + self.RENDERER_WORDS + [
+                "pdf", "пдф", "фасад", "fasad", "facade", "blender", "блендер", "word!", "excel", "photoshop", "pinterest", "пинтерест", "хай!", "hai!", "ажилч", "ajilch", "dotuur", "дотуур"]):
+            return None
+        sized = any(got[k] is not None for k in ("beds", "w", "area"))
+        if not sized and self._has(c, jarvis_elev.WORDS + jarvis_acad.DIM_WORDS + jarvis_acad.LAYER_WORDS + ["энэ", "ene", "зурсан", "zursan", "миний", "minii"]):
+            return None             # бэлэн зурагт хийх ажил
+        return got
+
+    def _condo_start(self, command, has_ai):
+        """Нэг айлын байрны план (AI-гүй): хувилбаруудаас хамгийн сайныг нь. Багтахгүй бол шалтгаанаа хэлээд None."""
+        K, c = jarvis_condo, command.lower()
+        q = K.request(c)
+        size = {k: q[k] for k in ("w", "d", "area")}
+        if q["building"]:
+            self.reply("Олон айлын бүтэн барилгыг хараахан зурдаггүй тул доторх нэг айлынх нь байрыг зурлаа.")
+        beds = q["beds"]
+        if beds is None and not q["w"] and not q["area"]:
+            beds = 2
+            self.reply("Өрөө, хэмжээ хэлээгүй тул 3 өрөө (зочны + 2 унтлагын), 70 м² орчмоор төлөвлөлөө.")
+        elif q["w"] and q["area"]:
+            size["area"] = None      # хоёуланг нь хэлсэн бол гадна хэмжээг нь барина
+        opts = dict(view=q["view"], split=q["split"], balcony=q["balcony"], storey=3.0)
+        self.reply("Өрөөний байрлалыг өөр өөрөөр туршиж, хувилбаруудыг харьцуулж байна...")
+        items = K.design(beds=beds, **size, **opts)
+        if not items and beds is None:       # өрөөний тоог JARVIS сонгосон: цөөлж үзнэ
+            first = K.beds_for(q["area"] or q["w"] * q["d"] * 0.83)
+            items = next((x for n in range(first - 1, -1, -1) for x in [K.design(beds=n, **size, **opts)] if x), [])
+        if not items and q["w"]:
+            items = K.design(beds=beds, w=q["d"], d=q["w"], area=None, **opts)
+            if items:
+                self.reply(f"{q['w']:g} м-ийн талыг цонхтой тал болговол өрөөнүүд багтахгүй тул {q['d']:g} м-ийн талыг цонхтой тал болголоо.")
+        if not items:
+            fit = K.design(beds=beds, **opts) if beds is not None and (q["w"] or q["area"]) else []
+            self.reply("Энэ хэмжээ, өрөөнд шаардлага хангасан план олдсонгүй. " + (
+                f"{K.title(fit[0][0])}анд {fit[0][0]['w']:g}x{fit[0][0]['d']:g} м (цэвэр {K.net_area(fit[0][0]):.0f} м²) орчим зөвлөж байна. " if fit else "") + K.LIMITS)
+            return None
+        if q["balcony"] and not items[0][0].get("decks"):
+            self.reply("Тагтны хаалга зочны өрөөний цонхны хажууд багтсангүй, тагтгүй зурлаа.")
+        self.reply(f"Барилгын зураг байхгүй тул {K.VIEW_MN[q['view']]} байр гэж үзлээ, бусад хана нь хөрш айл, нийтийн коридор. Өөр бол \"булангийн\" эсвэл "
+                   "\"2 талдаа цонхтой\" гэж бичээрэй." if q["view"] == "one" else f"{K.VIEW_MN[q['view']].capitalize()} байраар төлөвлөлөө.")
+        tall = jarvis_plan.door_height(command)
+        if tall:
+            items = [(jarvis_plan.normalize(dict(plan, door_h=tall)), s) for plan, s in items]
+        return self._house_extra(command, K.strip_known(c), items, has_ai, K.score)
+
     def _house_start(self, command, has_ai):
         """Айлын байшингийн план: олон хувилбар үүсгэж, шалгуураар оноо өгч хамгийн сайныг нь авна (AI-гүй). Хувилбаруудыг
         self._plan_variants-д үлдээнэ. Нэмэлт өрөө, нөхцөл хэлсэн бол AI тохируулна. Энэ схемд тохирохгүй бол None."""
@@ -7288,14 +7352,14 @@ class JarvisApp:
             items = [(jarvis_plan.normalize(dict(plan, door_h=tall)), q) for plan, q in items]
         return self._house_extra(command, c, items, has_ai)
 
-    def _house_extra(self, command, c, items, has_ai):
+    def _house_extra(self, command, c, items, has_ai, score=jarvis_planner.score):
         """Төлөвлөгчийн схемд байхгүй нэмэлт шаардлагыг (c-д үлдсэн үгээр) AI-аар тусгаж, хувилбаруудыг хадгална."""
         if self._has(c, jarvis_planner.EXTRA_WORDS):
             if has_ai:
                 new = self._ai_plan(command, items[0][0], "This is a checked house layout. Change only what this request asks beyond it, "
                                     "keep the entrance, corridor and stairs working: " + command)
                 fixed = jarvis_plan.repair(new, access=True)[0] if new is not None and not jarvis_plan.coverage_problems(new) else None
-                if fixed and not jarvis_plan.access_problems(fixed) and jarvis_planner.score(fixed)["total"] > items[0][1]["total"] - 20:
+                if fixed and not jarvis_plan.access_problems(fixed) and score(fixed)["total"] > items[0][1]["total"] - 20:
                     return new
                 self.reply("Нэмэлт шаардлагыг планд тусгаж чадсангүй, шалгасан хувилбараар эхэллээ. Өөрчлөх хэсэгт бичээрэй.")
             else:
@@ -7433,8 +7497,9 @@ class JarvisApp:
         command = self._not_office(command)
         food = jarvis_cafe.request(command)
         office = not food and self._has(command.lower(), jarvis_interior.OFFICE_WORDS)
+        condo = start is None and not food and not office and bool(self._condo_request(command.lower()))
         if start is None:
-            self.reply(f"Эхлээд {'оффисын' if office else jarvis_cafe.GEN[food] if food else 'байшингийн'} планыг гаргаж байна...")
+            self.reply(f"Эхлээд {'оффисын' if office else jarvis_cafe.GEN[food] if food else 'байрны' if condo else 'байшингийн'} планыг гаргаж байна...")
         self.ui(lambda: self.set_hud("thinking"))
         plan = start
         ready = False
@@ -7447,6 +7512,13 @@ class JarvisApp:
         pick = None         # төлөвлөгчийн хэддүгээр хувилбар; өөрчилсөн бол None
         if start is None:
             self._plan_variants = []
+        if condo:
+            self._house_look = None     # үзүүлсэн байшингийн гадна тал нэг айлын байранд хамаарахгүй
+            plan = self._condo_start(command, has_ai)
+            if plan is None:            # шалтгааныг нь хэлсэн: айлын байшин зурж орлуулахгүй
+                self.ui(lambda: self.set_hud("idle"))
+                return None
+            ready, pick = True, 0 if self._plan_variants else None
         if plan is None and not office and not food:
             try:
                 plan = self._house_start(command, has_ai)
@@ -7514,10 +7586,12 @@ class JarvisApp:
             self.ui(lambda: self.set_hud("idle"))
             arch = jarvis_arch.review(plan)
             text += "\nАрхитекторын үнэлгээ (дадлагын зөвлөмж):\n" + jarvis_arch.review_text(arch)
-            if start is None and plan.get("purpose") == "house" and len(plan["levels"]) <= 2:
+            unit = bool(plan.get("blind")) and jarvis_condo.is_unit(plan)
+            if start is None and (plan.get("purpose") == "house" and len(plan["levels"]) <= 2 or unit):
                 try:
-                    items = [(v, jarvis_planner.score(v)) for v in self._plan_variants] if pick is not None else []
-                    text += "\n" + jarvis_planner.report(items or [(plan, jarvis_planner.score(plan))], pick or 0)
+                    rate = jarvis_condo.score if unit else jarvis_planner.score
+                    items = [(v, rate(v)) for v in self._plan_variants] if pick is not None else []
+                    text += "\n" + jarvis_planner.report(items or [(plan, rate(plan))], pick or 0)
                 except Exception as e:
                     log(f"plan score: {e}")
             ideas = jarvis_trend.used(plan, jarvis_arch.style_of(plan, command)) if start is None else []
@@ -7593,7 +7667,7 @@ class JarvisApp:
             except Exception as e:
                 log(f"sketchup from drawing: {e}")
             start = (start or self._last_plan or {}).get("plan")
-            if start and start.get("purpose", "house") != "house":
+            if start and start.get("purpose", "house") != "house" and not start.get("blind"):
                 start = None
             if start:
                 self.reply("AutoCAD-д зурсан планыг тань SketchUp-д 3D болгоно. Өрөө, хэмжээ хэвээр.")
@@ -7609,7 +7683,7 @@ class JarvisApp:
         if not self._sketchup_ready(exe, bridge, command):
             return
         stages = jarvis_plan.stage_bodies(plan)
-        title = text.splitlines()[0].split(",")[0] + " байшин"
+        title = jarvis_condo.title(plan) if jarvis_condo.is_unit(plan) else text.splitlines()[0].split(",")[0] + " байшин"
         for k, (name, body) in enumerate(stages):
             self.reply(f"{k + 1}/{len(stages)}: {name} зурж байна...", speak=f"{name}")
             self.ui(lambda: self.set_hud("thinking"))
@@ -7708,7 +7782,7 @@ class JarvisApp:
     def sketchup_task(self, command):
         self.last_app = "sketchup"
         c = command.lower()
-        if self._has(c, self.HOUSE_WORDS) or self._has(c, self.PLAN_WORDS):
+        if self._has(c, self.HOUSE_WORDS) or self._has(c, self.PLAN_WORDS) or self._condo_request(c):
             self.house_plan_task(command)
             return
         setup = self._sketchup_setup(command)
@@ -8902,7 +8976,7 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
         assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
-        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA
+        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     HIDDEN = "--hidden" in sys.argv

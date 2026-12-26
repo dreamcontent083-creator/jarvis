@@ -212,7 +212,7 @@ def review(plan):
                 s == o["side"] and a < o["pos"] + o["width"] and o["pos"] < b for s, a, b in jarvis_plan._outer_sides(r, W, D))}
             if sides and sides <= {"back"}:
                 north_only.append(f"{i + 1}.{r['name']}")
-    if not office:
+    if not office and not plan.get("blind"):       # олон айлын байр: барилгын зүг мэдэгдэхгүй
         add(not north_only or dorm, "Амьдрах өрөө нарны тал руу (урд тал = өмнө гэж үзэв)",
             ("хоёр талдаа өрөөтэй коридорын төлөвлөлт: хойд талын өрөөнүүдийг зөвшөөрөгдөх гэж үзэв" if north_only and dorm
              else "; ".join(north_only[:4]) or "өмнө/зүүн/баруун тийш"),

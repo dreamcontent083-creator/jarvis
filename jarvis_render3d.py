@@ -77,7 +77,7 @@ def is_inside(plan, c, has):
     """Дотор рендер хийх үү: оффис, кофе шоп, ресторанд үндсэн нь дотор тал; айлд нэрлэсэн үед эсвэл өнгөлгөө сонгосон бол."""
     if has(OUTSIDE):
         return False
-    if plan.get("purpose") in PR.PUBLIC:
+    if plan.get("purpose") in PR.PUBLIC or plan.get("blind"):
         return True
     return has(WORDS) or bool(wanted(c, has)) or any(plan.get(k) for k in ("accent", "decor", "light"))
 
