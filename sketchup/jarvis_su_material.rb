@@ -105,7 +105,9 @@ module JarvisMat
     model = Sketchup.active_model
     plan = JSON.parse(File.read(plan_path, :encoding => 'UTF-8'))
     backup = nil
-    if plan['backup_dir'] && model.respond_to?(:save_copy)
+    # Нэг ч удаа хадгалаагүй загварыг SketchUp хуулж өгдөггүй ("Model must be saved before copying"): Ctrl+Z л үлдэнэ
+    saved = !model.path.to_s.empty?
+    if saved && plan['backup_dir'] && model.respond_to?(:save_copy)
       Dir.mkdir(plan['backup_dir']) unless Dir.exist?(plan['backup_dir'])
       base = model.title.to_s.empty? ? 'untitled' : model.title.to_s.gsub(/[^\w\-]/, '_')
       backup = File.join(plan['backup_dir'], base + '_' + Time.now.strftime('%Y%m%d_%H%M%S') + '.skp')
