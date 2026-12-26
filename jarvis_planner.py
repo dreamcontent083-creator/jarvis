@@ -686,7 +686,9 @@ def choices(*a, **k):
     items = design(*a, **dict(k, top=8))
     if items and (a[2] if len(a) > 2 else k.get("floors", 1)) == 1 and not any(r["name"] == OPEN for p, _ in items for r in p["levels"][0]["rooms"]):
         items += design(*a, **dict(k, top=2, joined=True))
-    return _ranked(items)
+    items = _ranked(items)
+    full = [t for t in items if (_drawn(t[0]) or 0) < 4]       # ор, буйдан, хоолны ширээ бүгд багтсан
+    return full if len(full) >= 3 and full[0] is items[0] else items       # багтаагүйг ээлжид оруулахгүй
 
 
 def _reach(lv, W, D):
