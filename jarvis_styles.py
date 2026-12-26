@@ -52,6 +52,14 @@ LIBRARY["lounge"] = ([("Гэрийн зочны өрөө шиг буйданта
 BY_TYPE = {"house": "scandinavian", "apartment": "scandinavian", "office": "green_office", "bar": "speakeasy", "lounge": "velvet_lounge", "cafe": "earthy_cafe", "restaurant": "trend_2026"}
 # Айлын ШИНЭ зурагт хэв маяг нэрлээгүй бол эндээс ээлжилнэ. Бараан, задгай таазтай (лофт, тех) болон ардын уламжлалт маягийг зөвхөн нэрлэхэд авна
 HOME_POOL = ["japandi", "mid_century", "warm_minimal", "organic_modern", "scandinavian", "trend_2026", "modern_classic", "luxury_modern"]
+POOLS = {   # бусад төрлийн шинэ зурагт ээлжлэх нь: тухайн газрын уур амьсгалд тохирох маягууд
+    "office": ["green_office", "warm_minimal", "soft_loft", "japandi", "mid_century", "scandinavian", "organic_modern", "trend_2026", "luxury_modern"],
+    "bar": ["speakeasy", "neo_bar", "soft_loft", "velvet_lounge", "luxury_modern", "mid_century"],
+    "lounge": ["velvet_lounge", "organic_modern", "luxury_modern", "trend_2026", "speakeasy", "mid_century"],
+    "cafe": ["earthy_cafe", "japandi", "soft_loft", "scandinavian", "mid_century", "organic_modern", "green_office", "trend_2026"],
+    "restaurant": ["trend_2026", "earthy_cafe", "modern_classic", "soft_loft", "organic_modern", "luxury_modern", "japandi"],
+    "house": HOME_POOL, "apartment": HOME_POOL,
+}
 BIG_ONLY = {"modern_classic": 70, "luxury_modern": 90}       # молдинг, гантиг, бараан хавтан жижиг айлд бүдүүн харагдана: хамгийн бага талбай, м²
 # Төрлийн мэдрэмж (рендерт): key = ерөнхий гэрэл, fill = сүүдрийн гэрэл (0-1), kelvin = гэрлийн өнгө, window = цонхны цаана, props = ширээ, тавиур дээрх амьд зүйлс
 MOOD = {
@@ -391,7 +399,7 @@ class Mine:
 
 
 class Rotation:
-    """Хэв маяг нэрлээгүй шинэ айлын зураг бүрд өөр хэв маяг: сүүлд хэрэглэснийг давтахгүй. data/style_history.json-д зөвхөн хэв маягийн нэрс."""
+    """Хэв маяг нэрлээгүй шинэ зураг бүрд (айл, оффис, бар, лаунж, кафе) өөр хэв маяг: сүүлд хэрэглэснийг давтахгүй. data/style_history.json-д зөвхөн хэв маягийн нэрс."""
 
     def __init__(self, data_dir):
         self.path = Path(data_dir) / "style_history.json"
@@ -407,7 +415,8 @@ class Rotation:
         area = plan["w"] * plan["d"] * len(plan.get("levels") or [1])
         used = self._read()
         last = {k: i for i, k in enumerate(used)}
-        pool = [k for k in HOME_POOL if area >= BIG_ONLY.get(k, 0) and k != avoid]
+        pool = POOLS.get(plan.get("purpose", "house"), HOME_POOL)
+        pool = [k for k in pool if (pool is not HOME_POOL or area >= BIG_ONLY.get(k, 0)) and k != avoid]
         return min(pool, key=lambda k: last.get(k, -1))
 
     def add(self, key):
