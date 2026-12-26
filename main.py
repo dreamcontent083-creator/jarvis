@@ -80,7 +80,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "22.1"
+APP_VERSION = "23.0"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -6088,16 +6088,16 @@ class JarvisApp:
         return jarvis_finish.parse(c, lambda ws: self._has(c, ws))
 
     def _new_style(self, command, plan, new=True):
-        """Шинэ зургийн хэв маяг: нэрлэсэн, эсвэл зургаас сурсан нь. Үгүй бол айлд өмнөхөөсөө өөр хэв маяг, тавилга; бусад төрөлд өөрийн үндсэн өнгө аяс.
+        """Шинэ зургийн хэв маяг: нэрлэсэн, эсвэл зургаас сурсан нь. Үгүй бол төрөлд нь (айл, оффис, бар, лаунж, кафе) тохирох, өмнөхөөсөө өөр хэв маяг, тавилга.
         new=False: аль хэдийн зурсан план. Хэв маяг нь бичигдээгүй хуучин зураг байсан хэвээрээ үлдэнэ."""
         if "style" in plan or "accent" in plan:
             return
         key, named = jarvis_arch.style_of(plan, command), jarvis_trend.named_style(command) is not None
         if not named:
             key = self.my_styles.default(plan) or key
-        if new and plan.get("purpose", "house") in ("house", "apartment"):
+        if new and plan.get("purpose", "house") in jarvis_styles.POOLS:
             if not self._auto_style:                 # нэг хүсэлтийн бүх хувилбар нэг хэв маяг, нэг иж бүрдэл тавилгатай
-                if not named and key in jarvis_styles.HOME_POOL:
+                if not named and not key.startswith("my_"):
                     key = self.style_turn.next(plan)
                     self.reply(f"Хэв маяг нэрлээгүй тул {jarvis_arch.STYLES[key][0]} маягийг сонголоо. Өөрийг хүсвэл нэрийг нь хэлэх, эсвэл зурсны дараа "
                                "\"hev mayagiig oor bolgo\" гэж бичээрэй.", speak="", raw=True)
@@ -6120,6 +6120,8 @@ class JarvisApp:
             plan["facade"] = jarvis_facade.clean(dict({"style": match}, **named))
             if "windows" not in plan:                            # цонх нь гадна талынхаа хэв маягт таарна
                 plan["windows"] = jarvis_window.auto(plan)
+        if new and "windows" not in plan and "accent" not in plan and plan.get("purpose") in jarvis_styles.POOLS and plan.get("purpose") != "house":
+            plan["windows"] = jarvis_window.indoor(plan)             # оффис, бар, кафе, кондо: цонх нь дотор хэв маягтаа таарна
         if plan.get("purpose") == "office" or jarvis_cafe.is_food(plan) or req or self._has(c, jarvis_elev.WORDS) or jarvis_house.is_full(plan, command):
             jarvis_finish.defaults(plan, jarvis_arch.style_of(plan, command), req)      # айлд: "зөвхөн план" гээгүй бол
         want = jarvis_lamps.named(c, lambda ws: self._has(c, ws)) if plan.get("light") else None      # "ротан гэрэлтэй"
@@ -6663,11 +6665,7 @@ class JarvisApp:
             return False
         if restyle == "other":                              # "hev mayagiig oor bolgo"
             now = jarvis_arch.style_of(last["plan"], last.get("command", ""))
-            if last["plan"].get("purpose", "house") in jarvis_finish.HOME:
-                restyle = self.style_turn.next(last["plan"], avoid=now)
-            else:
-                fit = jarvis_styles.LIBRARY[jarvis_styles.OF.get(last["plan"].get("purpose"), "office")][1]
-                restyle = (fit * 2)[fit.index(now) + 1] if now in fit else fit[0]
+            restyle = self.style_turn.next(last["plan"], avoid=now)
         F = jarvis_finish
         none = {"add": [], "remove": [], "auto": False, "decor": None, "light": None, "deskled": None}
         req = none if products or lamps or paint or ceiling or wall else self._finish_request(command.lower())

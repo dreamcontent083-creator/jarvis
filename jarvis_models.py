@@ -109,13 +109,29 @@ for _slot, _st, _k in (("sofa", "speakeasy", "B07DBDX446"), ("sofa", "mid_centur
 SETS = {
     "scandinavian": [("B07VSV4783", "B07QTD914H", "B01M4OYBOI", "B07B4YQGHN"), ("B07JW75VPK", "B085554J7Q", "B07K7K7GR1", "B075Z9MQRC")],
     "warm_minimal": [("B07K94M78Y", "B07QJ23JZG", "B07TLDNPXW", "B07B4WH5K3"), ("B07B4L56TX", "B0853KR33B", "B07QC876Z6", "B072C5W36Q")],
-    "japandi": [("B07BWMQQDR", "B075YMXWZM", "B07K7LVGKG", "B0719SX5T7"), ("B07K94M78Y", "B084S12MYC", "B07SG5G5JJ", "B0732L9718")],
-    "organic_modern": [("B07DBF3L36", "B07TYTPQ34", "B075Z8WD59", "B072FRNXQC"), ("B07B4DBBPG", "B07QGWLBBC", "B07B7GQ1J2", "B0725Z9MWX")],
+    "japandi": [("B07BWMQQDR", "B084RZVHD2", "B07K7LVGKG", "B0719SX5T7"), ("B07K94M78Y", "B084S12MYC", "B07SG5G5JJ", "B0732L9718")],
+    "organic_modern": [("B07DBF3L36", "B07QDNRFKJ", "B075Z8WD59", "B072FRNXQC"), ("B07B4DBBPG", "B07B7B9FH8", "B07B7GQ1J2", "B0725Z9MWX")],
     "mid_century": [("B082QCQ6Z8", "B07B7B9FH8", "B07GDYVV9M", "B07QD6YNB7"), ("B07QGSZ3CB", "B0853KTR7M", "B07B7DPKRJ", "B07MM5DHQ9")],
     "modern_classic": [("B07DBB75ZQ", "B07MJJX2KW", "B07DBF3VJY", "B072C5WNZF"), ("B07BW8PWHT", "B075YQXQJR", "B07DBGQ9DT", "B0719STLSH")],
     "trend_2026": [("B07JW72ZQ8", "B07HSKB7FP", "B07HSMYP14", "B075TZK7X2"), ("B07B4G612M", "B07HSBD6TF", "B07HSG2V2Y", "B071SHHZVC")],
     "luxury_modern": [("B082VN4F4K", "B07B7B1HCT", "B07DBFQV23", "B07MJL4ZQ9"), ("B075X33T32", "B07HSBRXD4", "B074KLRCPW", "B071SHHZVG")],
     "soft_loft": [("B071FMT3R7", "B07B7B244W", "B07DBFFFYZ", "B07HSLHG6R"), ("B07QCMB9HN", "B08568W87M", "B07B7NYQLK", "B075ZGBRBH")],
+    "speakeasy": [("B07BW8PWHT", "B07HSBD6TF", "B07DBGQ9DT", "B072C5WNZF"), ("B082VN4F4K", "B08568W891", "B07DBFQV23", "B0719STLSH")],
+    "neo_bar": [("B07B4G612M", "B075YN3HPQ", "B07QNWN1NZ", "B071SHHZVC"), ("B075X33T32", "B08568W87M", "B07HSMYP14", "B07HSLHG6R")],
+    "velvet_lounge": [("B07DBB75ZQ", "B07HSBRXD4", "B074KLRCPW", "B07MJL4ZQ9"), ("B07B4DBBPG", "B07HSKB7FP", "B07HSG2V2Y", "B075ZGBRBH")],
+    "earthy_cafe": [("B071FMT3R7", "B0853KR33B", "B07B7GQ1J2", "B075TZK7X2"), ("B07B4L56TX", "B07QDNRFKJ", "B075Z8WD59", "B072FRNXQC")],
+    "green_office": [("B07VSV4783", "B07B7B9FH8", "B07TLDNPXW", "B0725Z9MWX"), ("B0831XJQMC", "B084S12MYC", "B01M4OYBOI", "B07B4YQGHN")],
+}
+# Мөн адил ээлжлэх оффисын сандал, барын сандал (нуруугүй: суудлынх нь өндөр зурагтай таарна), захирлын сандал
+MORE = {
+    "chair": {"green_office": ("B07MDJXWGN", "B082BL4G1J"), "scandinavian": ("B082BLFMRC", "B07MNYTYR4"), "japandi": ("B07B7DKRVM", "B082BL45ZV"), "soft_loft": ("B07MNYG18D", "B07B7DMMTH"),
+              "warm_minimal": ("B07M66SYGT", "B082BL45ZV"), "mid_century": ("B07KXFJ12M", "B07B7DKRVM"), "organic_modern": ("B082BLFMRC", "B07M66SYGT"),
+              "trend_2026": ("B07MKQT7V4", "B07MDJYKXR"), "luxury_modern": ("B07KXFDD2H", "B07MNYTYQL")},
+    "stool": {"speakeasy": ("B07DBF3X2P", "B07DBFWCRH"), "neo_bar": ("B07DBDZ2PV", "B075ZBW1NL"), "soft_loft": ("B07B8445BB", "B07DBDZ2PV"), "velvet_lounge": ("B07QBQCG51", "B07QK35B88"),
+              "luxury_modern": ("B07QGWMTJT", "B07QK35B88"), "earthy_cafe": ("B085565X2N", "B075ZBW1NL"), "japandi": ("B085565X2N", "B07B7B3CVQ"), "scandinavian": ("B07B7B3CVQ", "B0861TDHVX"),
+              "mid_century": ("B07DBFWCRH", "B07B8445BB"), "organic_modern": ("B07QGWMTJT", "B085565X2N"), "green_office": ("B07B78M4DN", "B085565X2N"), "trend_2026": ("B07QBQCG51", "B07DBF3X2P")},
+    "boss": {**{k: ("B081H44MHD", "B07KXFDD2H") for k in ("scandinavian", "japandi", "warm_minimal", "organic_modern", "green_office")},
+             **{k: ("B01D7PG5EO", "B07KXFJ12M") for k in ("mid_century", "soft_loft", "trend_2026")}, "luxury_modern": ("B081HMS8YK", "B07S574Z4R")},
 }
 SET_SLOTS = ("sofa", "side", "table", "rug")
 _lock = threading.Lock()
@@ -304,10 +320,10 @@ class Library:
         own = self.mine(base) or self.data["pick"].get(base)
         if own:
             return list(own)
-        more = SETS.get(style, []) if slot in SET_SLOTS else []
+        more = [s[SET_SLOTS.index(slot)] for s in SETS.get(style, [])] if slot in SET_SLOTS else MORE.get(slot, {}).get(style, ())
         n = furn % (len(more) + 1)
         if n:
-            return ["abo:" + more[n - 1][SET_SLOTS.index(slot)]]
+            return ["abo:" + more[n - 1]]
         t = PICK.get(slot, {})
         return t.get(style) or t.get(LIKE.get(style)) or t.get("*", [])
 
