@@ -714,7 +714,7 @@ def schedule(floors):
         for name, size, n in getattr(B, "sched", []):
             out[(name, size)] = out.get((name, size), 0) + n
         for fn, _, L, D in B.items:
-            if fn[1:] in JC.EQUIP or fn in ("_vestibule", "_banquette", "_highbar", "_cafetable"):   # өөрийн жагсаалттай
+            if fn[1:] in JC.EQUIP or fn in ("_vestibule", "_banquette", "_highbar", "_cafetable") or fn == "_sofa_set" and JC.is_food(B.plan):   # өөрийн жагсаалттай
                 continue
             n = max(1, int(L // STALL_W)) if fn == "_stall" else 1
             size = {"_stall": f"{L / n:.0f}x{D:.0f}", "_boss_set": f"{L:.0f}x800", "_front_desk": f"{L:.0f}x600",
