@@ -435,11 +435,57 @@ class WinBackend:
             self.u32.mouse_event(0x0800, 0, 0, 120 if amount > 0 else -120, 0)
             time.sleep(0.04)
 
-    def keys(self, vks):
-        for vk in vks:
-            self.u32.keybd_event(vk, 0, 0, 0)
-        for vk in reversed(vks):
-            self.u32.keybd_event(vk, 0, 2, 0)
+    def keys(self, vks, hold=0.0):
+        """hold: 3D программ товчийг кадр тутамд шалгадаг тул богино хугацаанд дарж байна (scan код ч хэрэгтэй)."""
+        scan = [self.u32.MapVirtualKeyW(vk, 0) if hold else 0 for vk in vks]
+        for vk, sc in zip(vks, scan):
+            self.u32.keybd_event(vk, sc, 0, 0)
+            if hold:
+                time.sleep(0.03)
+        time.sleep(hold)
+        for vk, sc in reversed(list(zip(vks, scan))):
+            self.u32.keybd_event(vk, sc, 2, 0)
+
+    # --- "Save As" цонх
+    def _class(self, h):
+        buf = self.ct.create_unicode_buffer(256)
+        self.u32.GetClassNameW(h, buf, 256)
+        return buf.value
+
+    def _name_field(self, dlg):
+        """Windows-ийн хадгалах цонхны файлын нэрийн талбар (Edit, id 1001 эсвэл 1148), байхгүй бол None."""
+        found = []
+
+        def each(h, _):
+            if self._class(h) == "Edit" and self.u32.GetDlgCtrlID(h) in (1001, 1148) and self.u32.IsWindowVisible(h):
+                found.append(h)
+            return True
+        proc = self.ct.WINFUNCTYPE(self.wt.BOOL, self.wt.HWND, self.wt.LPARAM)(each)
+        self.u32.EnumChildWindows(dlg, proc, 0)
+        return found[0] if found else None
+
+    def save_dialogs(self, hwnd):
+        """hwnd-тэй нэг програмын нээлттэй хадгалах цонхнууд: {цонх: эзэн цонх}."""
+        pid, out, h = self._pid(hwnd), {}, self.u32.GetTopWindow(0)
+        while h:
+            if self.u32.IsWindowVisible(h) and self._pid(h) == pid and self._class(h) == "#32770" and self._name_field(h):
+                out[h] = self.u32.GetWindow(h, 4)  # GW_OWNER
+            h = self.u32.GetWindow(h, 2)
+        return out
+
+    def save_as(self, dlg, path):
+        """Хадгалах цонхонд нэрийг бичээд Save дарна. Нэр нь яг бичигдээгүй бол дарахгүй."""
+        edit, ok = self._name_field(dlg), self.u32.GetDlgItem(dlg, 1)  # IDOK
+        if not edit or not ok:
+            return False
+        path = str(path)
+        self.u32.SendMessageW(edit, 0x000C, 0, self.ct.c_wchar_p(path))  # WM_SETTEXT
+        buf = self.ct.create_unicode_buffer(600)
+        self.u32.SendMessageW(edit, 0x000D, 600, buf)  # WM_GETTEXT
+        if buf.value != path:
+            return False
+        self.u32.PostMessageW(ok, 0x00F5, 0, 0)  # BM_CLICK
+        return True
 
     def type_text(self, text):
         ct = self.ct
