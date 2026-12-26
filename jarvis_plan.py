@@ -90,6 +90,7 @@ The user wants this change: {change}
 Return the WHOLE updated plan JSON only, following the same schema and rules (rooms must still tile each floor exactly)."""
 
 SIDES = ("front", "back", "left", "right")
+SIDE_MN = {"front": "урд", "back": "ар", "left": "зүүн", "right": "баруун"}
 GARAGE_H = 2.2      # гаражийн хаалганы өндөр, м
 DOORS = ("door", "garage")
 
@@ -129,7 +130,7 @@ def normalize(plan):
         p["style"] = str(plan["style"])[:30]
     if plan.get("furn"):                       # рендерийн тавилгын иж бүрдлийн дугаар (jarvis_models.SETS); хуучин зурагт байхгүй
         p["furn"] = int(_num(plan["furn"], 0, 0, 999))
-    for k in ("decor", "light", "deskled"):               # ханын чимэглэл, давхаргат гэрэлтүүлэг
+    for k in ("decor", "light", "deskled", "barseat", "isle"):               # ханын чимэглэл, давхаргат гэрэлтүүлэг; isle: том гал тогооны арал (байхгүй бол хуучин зураг, өмнөх дүрмээр)
         if isinstance(plan.get(k), bool):
             p[k] = plan[k]
     if isinstance(plan.get("facade"), dict):    # гадна талын хэв маяг, өнгө (jarvis_facade)
@@ -1051,11 +1052,30 @@ _OPEN_ASK = re.compile(r"(?:задгай|zadgai|нээлттэй|neelttei|neelte
 _ARCH_ASK = re.compile(r"\b(?:арк|арка|ark|arka|arc|arch|арк[а-я]+|arkaar|arcaar|arktai|arctai|нуман|numan)\b")
 
 
+_JOIN_ASK = re.compile(r"нэгтгэ|нэгтэг|negtge|negteg|нийлүүл|нийлүл|niiluul|niilvvl|niilul|хамт|hamt|(?:нэг|neg)\s+(?:том\s+|tom\s+)?(?:өрөө|oroo|uruu|болго|bolgo|зай|zai)")
+
+
+def join_request(text):
+    """"gal togoo zochnii oroog negtge": гал тогоо, зочны өрөөг нэг болгох хүсэлт эсэх."""
+    t = str(text).lower()
+    f = _f(t)
+    return bool(_JOIN_ASK.search(t)) and any(k in f for k in ("гал тогоо", "gal togo", "kitchen")) and any(k in f for k in ("зочн", "zochn", "living"))
+
+
 def pass_request(text, plan):
     """"1.05 s 1.04 luu arc", "gal togoo zochnii oroog neelttei bolgo" → (давхар, i, j, "arch" | "open"). Хүсэлт биш бол None,
     хүссэн боловч болохгүй бол шалтгаан (str)."""
     t = str(text).lower()
     kind = "arch" if _ARCH_ASK.search(t) else "open" if _OPEN_ASK.search(t) else None
+    if not kind and _JOIN_ASK.search(t):        # "gal togoo zochnii oroog negtge": зөвхөн энэ хоёрт; хажуугийн өрөөг жижигрүүлэхгүй, хоорондын ханыг л авна
+        f = _f(t)
+        both = any(k in f for k in ("гал тогоо", "gal togo", "kitchen")) and any(k in f for k in ("зочн", "zochn", "living", "хоолн", "hooln"))
+        got = pass_request(t + " neelttei", plan) if both or re.search(r"\d", t) else None
+        if not isinstance(got, tuple):
+            return None
+        pair = [_f(plan["levels"][got[0]]["rooms"][k]["name"]) for k in got[1:3]]
+        day = [any(w in n for w in ("гал тогоо", "зочны ор", "хоолн")) for n in pair]
+        return got if all(day) else None
     if not kind:
         return None
     levels = plan["levels"]
@@ -1395,15 +1415,15 @@ def repair(plan, access=False):
             old = dict(o)
             wdt = min(o["width"], max(hi - lo, 0))
             if wdt < ({"door": 0.8, "garage": 2.3}.get(o["type"], 0.6)):
-                left.append(f"{li}-р давхрын {s} талын {'хаалга' if o['type'] in DOORS else 'цонх'} булангийн ойролцоо, багтахгүй")
+                left.append(f"{li}-р давхрын {SIDE_MN[s]} талын {'хаалга' if o['type'] in DOORS else 'цонх'} булангийн ойролцоо, багтахгүй")
                 continue
             pos = min(max(o["pos"], lo), hi - wdt)
             others = [(q["pos"], q["pos"] + q["width"]) for q in lv["openings"] if q is not o and q["side"] == s]
             if any(pos < e + 0.3 and pos + wdt > b0 - 0.3 for b0, e in others):
-                left.append(f"{li}-р давхрын {s} талын нүхийг булангаас холдуулах зай алга")
+                left.append(f"{li}-р давхрын {SIDE_MN[s]} талын нүхийг булангаас холдуулах зай алга")
                 continue
             o["pos"], o["width"] = round(pos, 2), round(wdt, 2)
             what = "хаалга" if o["type"] in DOORS else "цонх"
-            notes.append(f"{li}-р давхрын {s} талын {what}-ыг булан/хананаас холдуулж {old['pos']:.2f}→{o['pos']:.2f} м болголоо"
+            notes.append(f"{li}-р давхрын {SIDE_MN[s]} талын {what}-ыг булан/хананаас холдуулж {old['pos']:.2f}→{o['pos']:.2f} м болголоо"
                          + (f", өргөн {old['width']:.2f}→{o['width']:.2f}" if abs(wdt - old['width']) > 0.005 else ""))
     return normalize(p), notes, left
