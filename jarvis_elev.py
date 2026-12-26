@@ -169,7 +169,7 @@ def devices(walls, kind, first_door=True):
                         if not out and 100 <= u <= walls[s]["L"] - 100 and not _hit(u - 60, u + 60, busy):
                             out.append((s, u, COUNTER_Z, "socket"))
                             break
-    elif kind != "corridor":
+    elif kind not in ("corridor", "sauna", "pool"):       # саун, жакузитай өрөөнд чөлөөт залгуур байхгүй
         for s in ORDER:
             w = walls[s]
             if w["L"] < 1500:
@@ -235,7 +235,7 @@ def FOOD_EQUIP():
 
 def is_wet(plan, kind):
     """Ханын хавтан хэрэгтэй өрөө: ариун цэвэр, кофе шоп, рестораны гал тогоо."""
-    return kind == "wc" or (kind == "kitchen" and plan.get("purpose") in ("cafe", "restaurant", "bar", "lounge"))
+    return kind == "wc" or (kind == "kitchen" and plan.get("purpose") in ("cafe", "restaurant", "bar", "lounge")) or kind in ("pool", "groom")
 
 
 def world(rect, side, u, off=120):
@@ -577,7 +577,10 @@ class _Sub:
     """Builder-ийн зурах үйлдлүүдийг (dx, dy)-ээр шилжүүлсэн харагдац."""
 
     def __init__(self, B, dx, dy):
-        self.B, self.m = B, (lambda p: (p[0] + dx, p[1] + dy))
+        self.B, self.h, self.at, self.m = B, B.h, (dx, dy), (lambda p: (p[0] + dx, p[1] + dy))
+
+    def sub(self, dx, dy):
+        return _Sub(self.B, self.at[0] + dx, self.at[1] + dy)
 
     def pl(self, layer, pts, closed=True):
         self.B.pl(layer, [self.m(p) for p in pts], closed)

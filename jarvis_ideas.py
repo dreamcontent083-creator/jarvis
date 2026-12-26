@@ -112,7 +112,7 @@ def named(c):
 SYSTEM = S.LOOK_SYSTEM
 _FIELDS = ('{{"i": 1, "room": "' + "|".join(ROOMS) + '|other", "good": 1-5, "main": "RRGGBB", "accent": "RRGGBB", "temp": "warm|cool", "front": "RRGGBB", "skin": "satin|gloss|matt", '
            '"top": "' + "|".join(HM.STONES) + '", "splash": "' + "|".join(HM.STONES) + '", "metal": "' + "|".join(HM.METALS) + '", "woodkind": "' + "|".join(HM.WOODS) + '", "island": "round|square|none", '
-           + S.LOOK_PROMPT.split('"type": "office|house|bar|lounge|cafe|other", ', 1)[1].split("}}. ", 1)[0] + "}}")
+           + '"colors"' + S.LOOK_PROMPT.split('"colors"', 1)[1].split("}}. ", 1)[0] + "}}")
 _RULES = (". main = the dominant furniture or textile colour, accent = the one standout colour, front = kitchen cabinet fronts, top = kitchen worktop, splash = kitchen backsplash; "
           'use null for a kitchen field you cannot see. good = how clear, well lit and well designed the interior is (5 = magazine quality). In "colors" top = table and counter tops, wet = bathroom or '
           'kitchen tile; give the best matching colour when a part is not visible. room "other" when it is not a finished building interior.')

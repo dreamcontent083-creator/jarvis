@@ -72,9 +72,10 @@ POOL = {    # хэв маягт зохих төрлүүд
     "soft_loft": ("bulb", "swing", "box", "tube"), "mongolian": ("shade", "tube", "disc", "candle", "globe"), "japanese": ("paper", "bowl", "line", "disc"), "hanok": ("paper", "line", "bowl", "disc"),
     "trend_2026": ("ring", "glass", "bowl", "globe", "disc"), "tech_gaming": ("line", "ring", "box", "tube"), "mid_century": ("globe", "swing", "disc", "shade"), "green_office": ("rattan", "box", "line", "globe"),
     "earthy_cafe": ("rattan", "globe", "bowl", "bulb"), "speakeasy": ("bulb", "glass", "candle", "shade"), "neo_bar": ("ring", "line", "box", "tube"), "velvet_lounge": ("glass", "globe", "candle", "shade"),
+    "beige_boutique": ("line", "tube", "disc", "ring"), "olive_salon": ("globe", "glass", "ring", "disc"), "blush_beauty": ("globe", "ring", "glass", "tube"), "clay_spa": ("bowl", "rattan", "disc", "tube"),
 }
 ZONES = {"living": "зочны өрөө", "bedroom": "унтлагын өрөө", "dining": "заал", "reception": "хүлээн авах", "manager": "захирлын өрөө", "meeting": "хурлын өрөө",
-         "game": "тоглоомын өрөө"}         # бра тавигддаг өрөөнүүд (jarvis_finish.hang)
+         "game": "тоглоомын өрөө", "treat": "массажны өрөө", "relax": "тайвшрах өрөө"}         # бра тавигддаг өрөөнүүд (jarvis_finish.hang)
 SOURCES = "Төв нь шалнаас 1500-1800 мм (түгээмэл жишиг). Загвар, Вт, лм нь жишиг: худалдаж авах загварын паспортоор солино."
 
 

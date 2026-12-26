@@ -26,6 +26,7 @@ import jarvis_lamps as LP
 import jarvis_sconce as SC
 import jarvis_mep as MEP
 import jarvis_plan
+import jarvis_shop as SH
 
 ROUNDS = 2          # засварын дээд тоо
 BATCH = 3           # нэг AI дуудлагад өгөх хуудас
@@ -120,6 +121,8 @@ def wishes(command, has, changes=(), edit=False):
                 out["size"] = (w, d)
         if JC.request(c):
             out["people"] = JC.seat_count(c)
+        elif SH.request(c):
+            out["people"] = SH.unit_count(c)
         elif has(c, JI.OFFICE_WORDS):
             out["people"] = JI.headcount(c)
         elif m := re.search(r"(\d+)\s*(?:-?н\s*)?(?:ажилт|ажилч|ajilt|ajilch|хүн|hun\b|hunii)", c):
@@ -169,9 +172,9 @@ def asked_rows(plan, res, want):
             f"The building must have {want['floors']} floors.")
     if want.get("people"):
         n = res.get("seats", 0)
-        kind = "суудал" if JC.is_food(plan) else "ажлын байр"
+        kind = "суудал" if JC.is_food(plan) else SH.UNIT.get(plan.get("purpose"), "суудал") if SH.is_shop(plan) else "ажлын байр"
         # Багтаамжийг батлах цонхонд хэлсэн тул энд зөвхөн мэдээлнэ, өрөөг дур мэдэн өөрчлөхгүй
-        add(n >= want["people"], "Хүссэн суудлын тоо" if JC.is_food(plan) else "Хүссэн ажилтны тоо",
+        add(n >= want["people"], "Хүссэн суудлын тоо" if SH.is_public(plan) else "Хүссэн ажилтны тоо",
             f"{n} {kind} зурсан" + ("" if n >= want["people"] else f", {want['people']} гэж хэлсэн"))
     if want.get("beds") and plan.get("purpose") == "dormitory":
         n = sum(r.get("beds", 0) for lv in plan["levels"] for r in lv["rooms"])
@@ -242,7 +245,7 @@ def _cut(sh):
 def sheet_rows(plan, res):
     """Хуудас бүр байгаа, хоосон биш, таслагдаагүй, дугаар нь дараалсан."""
     out, sheets = [], res["sheets"]
-    interior = plan is not None and (plan.get("purpose") == "office" or JC.is_food(plan)) and any("жагсаалт" in s["name"].lower() for s in sheets)
+    interior = plan is not None and (plan.get("purpose") == "office" or SH.is_public(plan)) and any("жагсаалт" in s["name"].lower() for s in sheets)
     home = plan is not None and jarvis_house.is_full(plan) and any("жагсаалт" in s["name"].lower() for s in sheets)
 
     def add(ok, name, good, bad, warn=False):
@@ -328,7 +331,7 @@ def inspect(plan, res, want):
     if plan is not None:
         part("Хүсэлтийн шалгалт", lambda: asked_rows(plan, res, want))
     part("Хуудасны шалгалт", lambda: sheet_rows(plan, res))
-    if plan is not None and (plan.get("purpose") == "office" or JC.is_food(plan) or jarvis_house.is_full(plan)) and res.get("elevations"):
+    if plan is not None and (plan.get("purpose") == "office" or SH.is_public(plan) or jarvis_house.is_full(plan)) and res.get("elevations"):
         part("Төхөөрөмжийн шалгалт", lambda: item_rows(plan))
     return out
 

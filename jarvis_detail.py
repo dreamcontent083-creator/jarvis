@@ -294,3 +294,6 @@ def sheets(floors, x0):
                            "ТД-2: цонхтой хананд дээд шүүгээг ханын дэлгээсээр нь орхино.")):
         D.text(TX, s, (x + 165 * SC, y - D.h(5 + 4.6 * i)), 2.0, "l")
     return out
+
+
+detail_sheets = sheets                    # jarvis_cafe, jarvis_shop-той ижил нэр

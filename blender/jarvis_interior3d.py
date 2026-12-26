@@ -16,6 +16,7 @@ import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jarvis_models3d as M                                 # noqa: E402
 import jarvis_soft as F                                     # noqa: E402
+import jarvis_shop3d as SHOP                                # noqa: E402
 
 LM = 0.01                       # 1 люменд ногдох ватт (сценийн нэгж); тодыг камер бүрт автоматаар тааруулна
 SLOT = 0.15                     # далд гэрлийн ховил (jarvis_light.SLOT)
@@ -250,6 +251,12 @@ def make(name):
         a, f = N.bricks(uv, 0.5, 0.5, 0.0008, 0.0, shade(c, 0.86), shade(c, 1.14), shade(c, 0.7))
         n = N.noise(uv, 420, 2)
         return N.out(N.mix(a, N.ramp(n, (0.3, 0.55), (0.7, 1.0)), 1.0, "MULTIPLY"), 0.95, 0, n, 0.003, 0.1)
+    if kind == "mosaic":                                  # 25 мм мозайк: жижиг хавтан бүр өөр өнгөтэй
+        uv = N.uv()
+        a, f = N.bricks(uv, 0.026, 0.026, 0.0012, 0.0, shade(c, 0.6), shade(c, 1.35), shade((0.75, 0.73, 0.68), 0.9))
+        inv = N.n("Invert")
+        N.l(f, inv.inputs["Color"])
+        return N.out(a, 0.12, 0, inv.outputs[0], 0.0015)
     if kind == "brick":
         uv = N.uv()
         a, f = N.bricks(uv, 0.25, 0.075, 0.006, 0.5, shade(c, 0.75), shade(c, 1.12), (0.55, 0.52, 0.48))
@@ -2410,6 +2417,8 @@ def item(it, room):
         return front_bar(it, room)
     if k in ("cafetable",):
         return None                                       # things-д table4-өөр орсон
+    if SHOP.item(it, room, T, L, D):                  # дэлгүүр, салон, спа
+        return None
     if it["z"]:
         return appliance(it, T, L, D)
     if k == "backbar":
@@ -3026,8 +3035,8 @@ def dress(room):
                     lamp("POINT", T(u, 0.34, got[2] - 0.14), 5.0 if S["evening"] else 2.5, 2700, shadow_soft_size=0.12)
                     taken.append((x - 0.25, y - 0.25, x + 0.25, y + 0.25))
                 break
-    house = S["purpose"] not in ("office", "cafe", "restaurant")
-    if S["purpose"] in ("cafe", "restaurant"):
+    house = S["purpose"] not in ("office", "cafe", "restaurant", "shop")
+    if S["purpose"] in ("cafe", "restaurant") or S.get("shop") in ("boutique", "petshop", "cosmetics"):
         return
     for w in room["walls"]:
         if w["wet"]:
@@ -3119,6 +3128,7 @@ def main(argv):
             print(f"JARVIS_ROOM_DONE {i} {v['out']}", flush=True)
 
 
+SHOP.use(globals())
 if __name__ == "__main__":
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     if args:

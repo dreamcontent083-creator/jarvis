@@ -47,8 +47,9 @@ POOL = {    # хэв маягт зохих загварууд
     "trend_2026": ("soft", "slats", "track", "island", "lines", "tray"), "tech_gaming": ("frame", "lines", "track", "island"),
     "mid_century": ("slats", "tray", "lines", "ring", "slot"), "green_office": ("slats", "lines", "island", "soft"), "earthy_cafe": ("slats", "soft", "ring", "slot"),
     "speakeasy": ("coffer", "tray", "slats", "track"), "neo_bar": ("frame", "track", "lines", "island"), "velvet_lounge": ("ring", "tray", "soft", "coffer"),
+    "beige_boutique": ("slot", "track", "frame", "tray", "lines"), "olive_salon": ("ring", "slats", "island", "soft"), "blush_beauty": ("ring", "island", "soft", "slot"), "clay_spa": ("soft", "slot", "slats", "tray"),
 }
-ORDER = {"living": 0, "bedroom": 1, "dining": 0, "meeting": 1, "reception": 3, "manager": 2, "corridor": 0, "game": 2, "open": 1}      # сангийн хэд дэхээс эхлэх: зэргэлдээ өрөөнүүд өөр
+ORDER = {"living": 0, "bedroom": 1, "dining": 0, "meeting": 1, "reception": 3, "manager": 2, "corridor": 0, "game": 2, "open": 1, "treat": 1, "pool": 3, "relax": 2}      # сангийн хэд дэхээс эхлэх: зэргэлдээ өрөөнүүд өөр
 NARROW = ("corridor",)           # коридорт зөвхөн эдгээр:
 NARROW_OK = ("lines", "slats", "slot")
 WITH_RAIL = ("slot", "slats")    # заалын гадна замтай чиглүүлэгчтэй (jarvis_lamps.RAIL) зохих нь

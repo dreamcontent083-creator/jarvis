@@ -62,7 +62,7 @@ def request(c, has, active):
 # ---------- Тооцоо ----------
 def areas(plan):
     """{'ХӨ-1': м², ..., 'Ш-1': м²}: материалын түүврийн хүснэгтэд гардаг яг тэр хэмжээ."""
-    if plan.get("purpose") == "office" or jarvis_interior.JC.is_food(plan):
+    if plan.get("purpose") == "office" or jarvis_interior.venue(plan):
         return jarvis_interior.build_office(plan)["areas"]
     if jarvis_house.is_full(plan):
         return jarvis_acadpro.build(plan, elevations=True)["areas"]

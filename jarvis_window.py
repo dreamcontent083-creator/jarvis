@@ -60,7 +60,7 @@ PRESETS = [   # автоматаар сонгох багцууд: (фасады�
     ("classic", ("colonial", "pvc"), {"living": "arch"}),
     ("mongolian", ("mongol", "wood"), {}),
 ]
-SOFT = {"_sofa_set", "_couch", "_armchair", "_bench", "_desk", "_dining", "_round_table", "_nightstand", "_bed", "_tv", "_table", "_banquette", "_boss_set", "_screen"}      # шалнаас эхэлсэн шилний өмнө байж болох тавилга
+SOFT = {"_podium", "_mannequin", "_waitsofa", "_pouf", "_sofa_set", "_couch", "_armchair", "_bench", "_desk", "_dining", "_round_table", "_nightstand", "_bed", "_tv", "_table", "_banquette", "_boss_set", "_screen"}      # шалнаас эхэлсэн шилний өмнө байж болох тавилга
 _local, _cache = threading.local(), {}
 
 
@@ -337,7 +337,7 @@ def auto(plan, skip=None):
 
 INDOOR = {   # дотор хэв маяг → PRESETS-ийн багц: гадна талыг нь зурдаггүй оффис, бар, кафе, кондод
     "scandinavian": "scandinavian", "japandi": "scandinavian", "green_office": "scandinavian", "warm_minimal": "minimal", "trend_2026": "minimal", "japanese": "minimal", "hanok": "minimal",
-    "modern_classic": "classic", "earthy_cafe": "classic", "speakeasy": "classic", "soft_loft": "brick", "neo_bar": "brick", "mongolian": "mongolian"}
+    "modern_classic": "classic", "earthy_cafe": "classic", "speakeasy": "classic", "soft_loft": "brick", "neo_bar": "brick", "mongolian": "mongolian", "olive_salon": "scandinavian", "blush_beauty": "minimal", "clay_spa": "scandinavian"}
 
 
 def indoor(plan):
@@ -346,6 +346,8 @@ def indoor(plan):
     name = INDOOR.get(plan.get("style"), "modern")
     _, (key, mat), rooms = next(q for q in PRESETS if q[0] == name)
     color = "black" if plan.get("style") in EVENING and mat != "wood" else TYPES[key]["color"]
+    if plan.get("purpose") in ("boutique", "petshop", "cosmetics", "salon", "beauty"):       # гудамжны витрин: шалнаас эхэлсэн том шил
+        return {"all": {"type": "panorama", "mat": "alu", "color": color if color in ("black", "graphite") else "graphite"}, "rooms": {"wet": {"type": "ribbon"}}}
     return {"all": {"type": key, "mat": mat, "color": color}, "rooms": {k: {"type": t} for k, t in rooms.items()}}
 
 
