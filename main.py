@@ -69,6 +69,7 @@ import jarvis_sketchup
 import jarvis_plan
 import jarvis_harmony
 import jarvis_wallpaint
+import jarvis_kitchen3d
 import jarvis_window
 import subprocess
 import webbrowser
@@ -78,7 +79,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "21.7"
+APP_VERSION = "21.8"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -269,6 +270,8 @@ ASSISTANT_PROMPT = (
     "HOUSE FROM A PICTURE: the user opens a house picture (facade, floor plans) on Pinterest and says 'pinterest deerh zurag shig baishin zur': JARVIS reads its character once, shows what it "
     "understood and designs a new house in that spirit in AutoCAD; 'iim hev mayagtai 15x10 baishin zur' reuses it for any size, 'ene hev mayagiig minii pland oruul' puts it into the drawn plan "
     "without moving rooms, 'baishingiin zagvaruudaa haruul' lists the saved ones. "
+    "KITCHEN DRAWING: 'gal togoonii hemjeest 3d zurag zur' makes a dimensioned 3D drawing (PDF) of the kitchen in the drawn plan with every cabinet's size; "
+    "'delgees 4 gal togoog hemjeest 3d zur' picks the wall by its elevation number. "
     "Everything in this list is a real ability of this program: never say JARVIS cannot do it; when a request looks like one of them, even "
     "misspelled, tell the user the exact command to type. "
     "If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
@@ -1953,6 +1956,15 @@ class JarvisApp:
                 self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
                 return
             threading.Thread(target=self.look_command, args=(command, want), daemon=True).start()
+            return
+        # Гал тогооны хэмжээст 3D зураг: "ХӨ-1а гийн гал тогоог хэмжээст 3d зураг зур", "delgees 4 hemjeest 3d zur"
+        want = jarvis_kitchen3d.request(c, lambda ws: self._has(c, ws)) if self.mode == "chat" and not self._is_capability_question(c) \
+            and not self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS) else None
+        if want:
+            if want["cad"] and self._acad_job:
+                self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.kitchen_drawing, args=(command, want), daemon=True).start()
             return
         # Дизайны санаа: "pinterest har", "huulsan zurgaas sanaa av", "5-r gal togoog hii", "gal togoonii sanaa hai"
         want = jarvis_ideas.request(c, lambda ws: self._has(c, ws)) if self.mode == "chat" and not self._is_capability_question(c) else None
@@ -4246,6 +4258,54 @@ class JarvisApp:
         finally:
             self._rendering = False
         return True
+
+    def kitchen_drawing(self, command, want):
+        """Зурсан планы гал тогоог хэмжээст 3D зураг (PDF, PNG) болгоно; "autocad" гэвэл AutoCAD-д ч шинэ зургаар гаргана."""
+        K = jarvis_kitchen3d
+        try:
+            last = self._render_plan()
+            if not last:
+                self.reply("Гал тогоог нь зурах план алга. Эхлээд план зуруулаарай, жишээ нь \"3 oroo condo zur\" эсвэл \"autocad deer 12x10 baishin zur\".")
+                return
+            plan = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]))[0]
+            kitchens = K.find(plan) if plan.get("purpose", "house") in jarvis_harmony.HOME else []
+            if not kitchens:
+                self.reply("Энэ планд айлын гал тогооны тавилга алга, тиймээс хэмжээст 3D зураг гаргаж чадсангүй.")
+                return
+            chosen, notes = K.pick(kitchens, want)
+            if not chosen:
+                self.reply(" ".join(notes))
+                return
+            self.reply("Гал тогооны хэмжээст 3D зургийг гаргаж байна...", speak="")
+            plan["tones"] = jarvis_harmony.Store(DATA_DIR).get(plan) or plan.get("tones") or {}
+            res = K.build(plan, chosen)
+            out_dir = Path.home() / "Pictures" / "JARVIS" / "gal_togoo" / f"{datetime.now():%Y%m%d_%H%M%S}"
+            files, pdf = K.save(res, K.colors(plan, jarvis_arch.style_of(plan, last.get("command") or "")), out_dir)
+        except Exception as e:
+            log(f"kitchen drawing: {e!r}")
+            self.reply(f"Гал тогооны зураг гаргаж чадсангүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
+            return
+        self.last_found = pdf
+        try:
+            os.startfile(pdf)
+        except Exception as e:
+            log(f"open kitchen: {e}")
+        bad = [c for c in res["checks"] if c[0] != "pass"]
+        self.reply("\n".join(notes + ["Гал тогооны хэмжээст 3D зураг бэлэн: " + res["describe"] + "."] + ["• " + K.summary(k) for k in chosen] +
+                             (["Шалгалт:\n" + jarvis_acadpro.checks_text(bad)] if bad else []) + [f"{pdf}"] +
+                             ([] if want["cad"] else ["AutoCAD-д авах бол \"autocad deer gal togoonii hemjeest 3d zurag zur\" гэж бичээрэй."])),
+                   speak="Гал тогооны хэмжээст 3D зураг бэлэн боллоо.")
+        if want["cad"]:
+            self._acad_job = {"stage": "гал тогооны зургийг AutoCAD-д зурж байна", "start": time.time()}
+            keep, self._last_plan = self._last_plan, None          # тусдаа зураг: байшингийн үндсэн зургийн холбоос хэвээр үлдэнэ
+            try:
+                self._acad_run(res, "гал тогооны хэмжээст 3D зураг")
+            except Exception as e:
+                log(f"kitchen autocad: {e!r}")
+                self.reply(f"AutoCAD-д зурж чадсангүй: {e}. PDF, PNG нь дээрх хавтсанд бэлэн байгаа.")
+            finally:
+                self._last_plan, self._acad_job = keep, None
+                self.ui(lambda: self.set_hud("idle"))
 
     def tone_command(self, command, want):
         """Гал тогоо, өрөөний өнгийн сонголтыг сүүлийн зурагт холбож хадгална, зохиосон хослолоо хэлнэ. "render" гэж цуг хэлбэл рендерлэнэ."""
@@ -9139,7 +9199,7 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
         assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
-        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_window.TYPES
+        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_window.TYPES and jarvis_kitchen3d.request("gal togoo 3d", lambda ws: "3d" in ws or "gal togoo" in ws)
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     HIDDEN = "--hidden" in sys.argv
