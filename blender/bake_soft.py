@@ -145,7 +145,7 @@ def lean(v, at, tilt, turn=0.0, roll=0.0):
 
 
 DATA = {}
-ONLY = os.environ.get("ONLY")
+STEP = 0.034                                                # хөнжлийн торны алхам: нарийн тор орноос гулсдаг тул бүдүүнээр бодоод дараа нь нягтруулна
 
 
 def keep(name, v, f, uv, seam=(), mat=None):
@@ -170,6 +170,17 @@ def puffed(name, w, h, n, seed, pressure, corner, thick, **k):
     v *= (w / 1.09 / np.ptp(v[:, 0]), thick / np.ptp(v[:, 1]), h / 1.09 / np.ptp(v[:, 2]))
     ob.data.vertices.foreach_set("co", v.astype(np.float32).ravel())
     return ob, v, f, uv, seam
+
+
+def finer(co, nu, nv, uv):
+    """Торыг хоёр дахин нягтруулна (Catmull-Rom)."""
+    def up(g):
+        e = np.concatenate([2 * g[:1] - g[1:2], g, 2 * g[-1:] - g[-2:-1]])
+        out = np.empty((2 * len(g) - 1, *g.shape[1:]))
+        out[::2], out[1::2] = g, (9 * (g[:-1] + g[1:]) - e[:-3] - e[3:]) / 16
+        return out
+    a = [up(up(np.asarray(x, float).reshape(nv + 1, nu + 1, -1)).swapaxes(0, 1)).swapaxes(0, 1) for x in (co, uv)]
+    return a[0].reshape(-1, 3), 2 * nu, 2 * nv, a[1].reshape(-1, 2)
 
 
 def padded(name, co, nu, nv, uv, t, seed, rim_r=0.02, lump=0.004):
@@ -243,14 +254,11 @@ def bed(name, L, D=2.0):
     keep(ob.name, v, f, uv, seam)
     ob.data.vertices.foreach_set("co", v.astype(np.float32).ravel())
     solid(ob, 0.003, 60)
-    if ONLY == "pillows":
-        return
-    print("BAKE duvet", flush=True)
 
     # хөнжил: толгой талын 0.34 м нь буцааж эвхсэн
     over, foot, fold, v0, t = 0.3, 0.27, 0.34, 0.68, 0.012
     W, H = L + 2 * over, D - v0 + foot + fold
-    nu, nv = round(W / 0.021), round(H / 0.021)
+    nu, nv = round(W / STEP), round(H / STEP)
 
     def line(s):
         """Уртын дагуух байрлал: (v, z, нормал)."""
@@ -269,16 +277,16 @@ def bed(name, L, D=2.0):
         y, z, _, _ = line(H * j / nv)
         for i in range(nu + 1):
             x = -over + W * i / nu
-            e = 0.012 * sum(math.sin(a * x + b * H * j / nv + c) for a, b, c in waves) / 4
-            vs.append((x + 0.5 * e, y + 0.5 * e, z + e))
+            e = 0.004 * sum(math.sin(a * x + b * y + c) for a, b, c in waves) / 4      # эвхсэн хоёр давхар огтлолцохгүй
+            vs.append((x, y, z + e))
             uv.append((x, H * j / nv))
     f = [(j * (nu + 1) + i, j * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i) for j in range(nv) for i in range(nu)]
     ob = add(name + ".duvet", vs, f)
     q = np.array(uv)
     hold = 0.12 * np.clip(np.minimum(q[:, 0], L - q[:, 0]) / 0.25 - 0.4, 0, 1) * np.clip((q[:, 1] - fold - 0.15) / 0.2, 0, 1) * np.clip((D - 0.25 - (v0 + q[:, 1] - fold)) / 0.2, 0, 1)
-    v = cloth(ob, 65, mass=0.3, stiff=12, bend=0.35, shrink=-0.04, self_=True, gap=0.012, damp=6, hold=hold)
+    v = cloth(ob, 65, mass=0.3, stiff=12, bend=0.35, shrink=-0.04, self_=True, gap=0.01, damp=6, hold=hold)
     v[:, 2] += 0.012                                       # хөвөнгийн хагас зузаан: дор нь матрас руу орохгүй
-    padded(ob.name, v, nu, nv, np.array(uv), 0.028, 3)
+    padded(ob.name, *finer(v, nu, nv, uv), 0.028, 3)
     ob.data.vertices.foreach_set("co", v.astype(np.float32).ravel())
     ob.data.update()
     solid(ob, 0.02, 40)
