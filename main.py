@@ -1935,6 +1935,11 @@ class JarvisApp:
         if self.EXIT_MODE_RE.match(c):
             self.exit_mode()
             return
+        # Facebook, Instagram дэлгүүрийн зар оруулах: бичвэрт нь "үнэ", "цонх" гэх мэт үг байдаг тул бусад тушаалаас өмнө
+        want = None if self.mode != "chat" or self._is_capability_question(c) else jarvis_catalog.social_request(c, lambda ws: self._has(c, ws))
+        if want:
+            threading.Thread(target=self.goods_command, args=(command, want), daemon=True).start()
+            return
         # Нэг ханын өнгө: "delgees 10 ongiig soli". Зөвхөн тэр хана, түүнтэй холбоотой хуудас өөрчлөгдөнө
         want = jarvis_elev.paint_request(c, lambda ws: self._has(c, ws)) if self.mode == "chat" and not self._is_capability_question(c) else None
         if want:
@@ -1984,6 +1989,15 @@ class JarvisApp:
                 self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
                 return
             threading.Thread(target=self.window_command, args=(command, want), daemon=True).start()
+            return
+        # Гал тогооны арал: "gal togoond aral nem", "araliig has"
+        want = None if self.mode != "chat" or self._is_capability_question(c) or self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + jarvis_dream.WORDS) \
+            else jarvis_house.island_request(c, lambda ws: self._has(c, ws))
+        if want is not None and (self._last_plan or jarvis_system.is_running("acad")):
+            if self._acad_job:
+                self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.acad_island, args=(command, want), daemon=True).start()
             return
         # Гал тогоо, өрөөний өнгө: "nogoon gal togoo bolgo", "untlagiin oroog dulaan ongotoi bolgo", "oor gal togoo sanal bolgo"
         want = None if self.mode != "chat" or self._is_capability_question(c) or self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + jarvis_dream.WORDS) \
@@ -5194,7 +5208,7 @@ class JarvisApp:
                 continue
             if not steel:  # хүсээгүй метал рам, сэндвич ханыг AI дур мэдэн нэмэхээс сэргийлнэ
                 plan["structure"] = "masonry"
-            for k in ("accent", "decor", "light", "deskled", "lamps", "ceilings", "products", "style", "furn", "door_h", "facade", "tones", "paints", "bare", "decks", "blind", "windows"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
+            for k in ("accent", "decor", "light", "deskled", "barseat", "lamps", "ceilings", "products", "style", "furn", "door_h", "facade", "tones", "paints", "bare", "decks", "blind", "windows", "isle"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
                 if current is not None and current.get(k) is not None:
                     plan[k] = current[k]
             tall = jarvis_plan.door_height(change if current is not None else command)
@@ -6074,7 +6088,7 @@ class JarvisApp:
         """Хоёр план зурагт ижил гарах эсэх (AI хүсэлтийг ойлгоогүй буцаавал "засварлалаа" гэж хэлэхгүйн тулд)."""
         def key(p):
             p = jarvis_plan.repair(jarvis_plan.normalize(p))[0]
-            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "ceilings", "products", "style", "furn", "door_h", "facade", "tones", "paints", "bare", "decks", "blind", "windows")},
+            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "barseat", "lamps", "ceilings", "products", "style", "furn", "door_h", "facade", "tones", "paints", "bare", "decks", "blind", "windows", "isle")},
                                [[sorted(json.dumps(x, sort_keys=True, ensure_ascii=False) for x in lv[k]) for k in ("rooms", "openings")]
                                 for lv in p["levels"]], [lv.get("passes") for lv in p["levels"]]], sort_keys=True, ensure_ascii=False)
         try:
@@ -6113,6 +6127,8 @@ class JarvisApp:
             jarvis_ideas.apply(plan, picked, whole=len(picked) == 1 and picked[0]["room"] not in jarvis_ideas.TONED)
         req = self._finish_request(c)
         self._new_style(command, plan, new)
+        if new and plan.get("purpose", "house") in jarvis_harmony.HOME:              # том гал тогооны голд арал: "aralgui" гэвэл үгүй
+            plan["isle"] = not self._has(c, jarvis_house.NO_ISLE)
         if "facade" not in plan and plan.get("purpose", "house") == "house":       # гадна тал: нэрлэсэн өнгө, материал, эсвэл дотор хэв маягт нь тохируулна
             named = {k: v for k, v in jarvis_facade.parse(c, self._has).items() if k != "shape"} if self._has(
                 c, jarvis_facade.WORDS + jarvis_facade.ROLE_WORDS[0][1]) else {}
@@ -6388,6 +6404,65 @@ class JarvisApp:
         finally:
             self.ui(lambda: self.set_hud("idle"))
 
+    def goods_command(self, command, want):
+        """Facebook дэлгүүрийн барааг хэрэглэгчийн бичсэн, хуулсан зараас жагсаалтад нэмэх."""
+        CT, shops = jarvis_catalog, self._catalog()
+        try:
+            pages = [r for r in shops.links() if CT.is_social(r["site"])]
+            url = want["url"] or next((r["url"] for r in pages if r["site"].split("/")[-1] in command.lower()), pages[0]["url"] if len(pages) == 1 else None)
+            if not url:
+                self.reply("Аль хуудасных вэ? Хаягтай нь бичээрэй: \"https://facebook.com/miniibaishin baraa nem: Egger H1180 хавтан 165,000₮\".")
+                return
+            text = CT.goods_text(command, url)
+            if not text:
+                if want["url"]:
+                    self.reply(shops.add(url), raw=True)
+                self.ui(self.suppliers_dialog)
+                self.reply("Дэлгүүрээ сонгоод \"Бараа нэмэх\" дарж, зарынх нь бичвэрийг буулгаарай.")
+                return
+            self.reply(shops.add_goods(url, text), speak="Дэлгүүрийн барааг шалгалаа.", raw=True)
+        except CT.CatalogError as e:
+            self.reply(str(e), raw=True)
+        except Exception as e:
+            log(f"goods: {type(e).__name__}: {e}")
+            self.reply(f"Бараа нэмж чадсангүй: {type(e).__name__}: {e}")
+
+    def goods_dialog(self, parent, shop, done):
+        """Нэг Facebook дэлгүүрийн зарын бичвэрийг буулгаж бараа нэмэх. done(мэдээ): жагсаалтыг шинэчилнэ."""
+        CT = jarvis_catalog
+        win = tk.Toplevel(parent)
+        win.title("Бараа нэмэх: " + shop["site"])
+        win.configure(bg="#0b2030")
+        win.geometry("620x420")
+        tk.Label(win, text="Зарын бичвэрийг Facebook-ээс хуулаад энд буулгана (Ctrl+V), эсвэл өөрөө бичнэ. Нэг мөрөнд нэг бараа, үнэтэй нь.\n"
+                           "Жишээ: Egger H1180 хавтан 2800x2070x18 мм, 165,000₮", fg="#c6e8f3", bg="#0b2030", justify="left", wraplength=580).pack(anchor="w", padx=16, pady=(14, 6))
+        box = tk.Text(win, bg="#0d2638", fg="#e4f6fc", insertbackground="white", relief="flat", font=("Segoe UI", 10), height=12)
+        box.pack(fill="both", expand=True, padx=16)
+        row = tk.Frame(win, bg="#0b2030")
+        row.pack(fill="x", padx=16, pady=10)
+        auto = "Өөрөө таних"
+        kinds = {auto: None, **{CT.KIND_MN[k]: k for k in CT.CODE}}
+        var = tk.StringVar(value=auto)
+        tk.Label(row, text="Төрөл:", fg="#c6e8f3", bg="#0b2030").pack(side="left")
+        ttk.Combobox(row, textvariable=var, values=list(kinds), state="readonly", width=24).pack(side="left", padx=8)
+        info = tk.StringVar()
+
+        def save():
+            text = box.get("1.0", "end").strip()
+            if not text:
+                info.set("Эхлээд бичвэрээ буулгаарай.")
+                return
+            try:
+                msg = self._catalog().add_goods(shop["url"], text, kinds.get(var.get()))
+            except (CT.CatalogError, OSError) as e:
+                info.set(str(e))
+                return
+            win.destroy()
+            done(msg)
+        ttk.Button(row, text="Хадгалах", command=save).pack(side="right")
+        tk.Label(win, textvariable=info, fg="#ffb37a", bg="#0b2030", wraplength=580, justify="left").pack(anchor="w", padx=16, pady=(0, 10))
+        box.focus_set()
+
     def suppliers_dialog(self):
         """🏬 Материалын дэлгүүрүүд: холбоос нэмэх, шалгах, хасах. data/suppliers.json-д хадгална."""
         shops = self._catalog()
@@ -6411,9 +6486,13 @@ class JarvisApp:
             if not top.winfo_exists():
                 return
             box.delete(0, "end")
-            sites[:] = shops.links()
-            for r in sites:
+            sites.clear()
+            for r in shops.links():
+                sites.append(r)
                 box.insert("end", r["url"] + (f"   ({r['note']})" if r["note"] else ""))
+                for g in shops.goods(r["site"]) if jarvis_catalog.is_social(r["site"]) else ():
+                    sites.append(dict(r, good=g["url"], name=g["name"]))
+                    box.insert("end", f"        • {jarvis_catalog.KIND_MN[g['kind']]}: {g['name']}, {jarvis_catalog.money(g)} ({g['date']})")
 
         def add(_=None):
             url = var.get().strip()
@@ -6432,12 +6511,25 @@ class JarvisApp:
 
         def remove():
             if box.curselection():
-                site = sites[box.curselection()[0]]["site"]
-                shops.remove(site)
-                info.set(f"{site}-ийг хаслаа.")
+                r = sites[box.curselection()[0]]
+                if r.get("good"):
+                    shops.remove_goods(r["good"])
+                else:
+                    shops.remove(r["site"])
+                info.set(f"{r.get('name') or r['site']}-ийг хаслаа.")
                 fill()
+
+        def goods():
+            pick = [sites[i] for i in box.curselection()]
+            pages = [r for r in sites if jarvis_catalog.is_social(r["site"]) and not r.get("good")]
+            shop = next((r for r in pick if jarvis_catalog.is_social(r["site"])), pages[0] if len(pages) == 1 and not pick else None)
+            if not shop:
+                info.set("Жагсаалтаас Facebook эсвэл Instagram дэлгүүрээ сонгоорой. Бусад сайтын барааг JARVIS өөрөө уншина.")
+                return
+            self.goods_dialog(top, shop, lambda msg: (info.set(msg), fill()) if top.winfo_exists() else None)
         entry.bind("<Return>", add)
         ttk.Button(row, text="Нэмэх", command=add).pack(side="left", padx=(8, 0))
+        ttk.Button(row, text="Бараа нэмэх", command=goods).pack(side="left", padx=(8, 0))
         ttk.Button(row, text="Сонгосныг хасах", command=remove).pack(side="left", padx=(8, 0))
         tk.Label(top, textvariable=info, fg="#9ab7c5", bg="#0b2030", wraplength=720, justify="left").pack(anchor="w", padx=16, pady=(0, 12))
         fill()
@@ -6596,6 +6688,54 @@ class JarvisApp:
         except Exception as e:
             log(f"windows: {e!r}")
             self.reply(f"Цонхыг сольж чадсангүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
+        finally:
+            if not ok:
+                self._last_plan = last
+            self._acad_job = None
+            self.ui(lambda: self.set_hud("idle"))
+        return ok
+
+    def acad_island(self, command, on):
+        """Нээлттэй айлын зургийн гал тогоонд арал нэмнэ эсвэл хасна; план, гэрэл, түүвэр цуг шинэчлэгдэнэ."""
+        self.last_app = "autocad"
+        found = self._plan_from_open_drawing()
+        if found and (not self._last_plan or os.path.normcase(found["dwg"]) != os.path.normcase(str(self._last_plan.get("dwg")))):
+            self._last_plan = found
+        last = self._last_plan
+        if not last or not last.get("plan"):
+            self.reply("Өөрчлөх JARVIS-ийн зураг олдсонгүй, юу ч өөрчлөөгүй. JARVIS-ийн зурсан DWG-ээ AutoCAD-д нээгээд дахин бичээрэй.")
+            return False
+        old = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]))[0]
+        if old.get("purpose", "house") not in jarvis_harmony.HOME:
+            self.reply("Гал тогооны арлыг айлын зурагт тавьдаг. Зураг өөрчлөгдөөгүй.")
+            return False
+        plan = dict(old, isle=on)
+        count = lambda p: sum(i[0] == "_island" for B in jarvis_house._floors(p) for i in B.items)
+        before, after = count(old), count(plan)
+        if on and not after:
+            self.reply("Энэ гал тогоонд арал багтахгүй байна, зураг өөрчлөгдөөгүй. Ойролцоогоор 14 м²-аас том, 3.2 м-ээс өргөн байж, хоолны ширээнд ч зай үлдэх хэрэгтэй. "
+                       "Гал тогоогоо томруулах эсвэл зочны өрөөтэй нь нийлүүлээд дахин бичээрэй.")
+            return False
+        if on and before >= after or not on and not before:
+            self.reply("Гал тогоонд арал аль хэдийн байна, зураг өөрчлөгдөөгүй." if on else "Энэ зурагт арал алга, зураг өөрчлөгдөөгүй.")
+            return False
+        self._acad_job = {"stage": "гал тогооны арлыг зурж байна", "start": time.time()}
+        self.reply("Гал тогоонд арал нэмж байна..." if on else "Гал тогооны арлыг хасаж байна...")
+        self.ui(lambda: self.set_hud("thinking"))
+        ok = False
+        try:
+            self._last_plan = dict(last, plan=plan, time=time.time())
+            edit = dict(last, direct=True) if last.get("handles") else None
+            ok = bool(self._acad_pro(plan, "план, гал тогоо", self._home_name(plan), edit=edit, elevations=True, asked=(command, (), True), autofix=False,
+                                     columns=self._acad_columns(last.get("command", ""), plan["storey"] * 1000)))
+            if ok:
+                self.reply("Гал тогооны голд арал нэмлээ. План, гэрэл, тавилгын түүвэр цуг шинэчлэгдсэн. Хасах бол \"araliig has\"." if on else
+                           "Гал тогооны арлыг хаслаа. План, гэрэл, тавилгын түүвэр цуг шинэчлэгдсэн.")
+        except jarvis_acad.AcadError as e:
+            self.reply(f"Арлыг зурж чадсангүй: {e}")
+        except Exception as e:
+            log(f"island: {e!r}")
+            self.reply(f"Арлыг зурж чадсангүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
         finally:
             if not ok:
                 self._last_plan = last

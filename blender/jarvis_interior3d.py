@@ -1849,8 +1849,8 @@ def bar_chair(T, c, v, line):
         turned(f, [(0.012, 0.6), (0.0275, 0.62), (0.029, 0.66 + h / 2), (0.0275, 0.655 + h), (0.016, 0.67 + h), (0.002, 0.675 + h)], (x, y), T, 18)
 
 
-def island(T, L, kit):
-    """Арал: чулуун бүрээстэй дугуй үзүүр, гал тогооны талдаа шүүгээ, сандлын талдаа гэрэлтэй судалт хавтан, доогуураа металл хүрээ, далд гэрэл."""
+def island(T, L, kit, D=1.3):
+    """Арал (D: хүрээний гүн, 1.3 бол барын сандалтай, 0.8 бол сандалгүй): чулуун бүрээстэй дугуй үзүүр, гал тогооны талдаа шүүгээ, сандлын талдаа гэрэлтэй судалт хавтан, доогуураа металл хүрээ, далд гэрэл."""
     if not kit:
         kit = {"skin": "matt", "front": P["wood"], "top": ("ECE7DD", "B79B72"), "metal": P["metal"], "wood": P["wood"], "kelvin": 3000}
     m, line = f"{kit['skin']}:{kit['front']}", "metal:" + kit["metal"] if kit["metal"] > "3" else "powder:" + kit["metal"]
@@ -1880,8 +1880,8 @@ def island(T, L, kit):
     for i in range(ribs):
         turned(m, [(0.0205, 0.13), (0.0205, 0.838)], (e + (L - 2 * e) * (i + 0.5) / ribs, 0.598), T, 16, cap=False)
     led(T, e, L - e, 0.655, 0.838, 3.2, k, 9.0)
-    prism(stone, outline(0, 0, L, 0.9, r * 1.12), 0.84, 0.9, T)
-    n = max(2, int(L / 0.6))
+    prism(stone, outline(0, 0, L, min(D, 0.9), r * 1.12), 0.84, 0.9, T)
+    n = max(2, int(L / 0.6)) if D > 0.91 else 0
     for i in range(n):
         bar_chair(T, L * (i + 0.5) / n, 1.08, line)
     if S.get("dress"):
@@ -2295,7 +2295,7 @@ def item(it, room):
     elif k in ("counter", "kitchen"):
         kitchen(it, T, L, D, k == "kitchen")
     elif k == "island":
-        island(T, L, room.get("kit"))
+        island(T, L, room.get("kit"), D)
     elif k == "fridge" and it.get("built") and room.get("kit"):
         built_fridge(T, L, D, it["built"], room["kit"])
     elif k == "fridge":

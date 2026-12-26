@@ -246,5 +246,5 @@ def verdict(before, after, kind, limit):
 
 
 def swaps(old, new):
-    return "Сольсон:\n" + "\n".join(f"• {CT.CODE[k]}: {CT.label(k, old[k], 50)} → {CT.label(k, new[k], 60)} ({CT._host(new[k]['url'])})\n  {new[k]['url'].split('#')[0]}"
+    return "Сольсон:\n" + "\n".join(f"• {CT.CODE[k]}: {CT.label(k, old[k], 50)} → {CT.label(k, new[k], 60)} ({CT._site(new[k]['url'])})\n  {new[k]['url'].split('#')[0]}"
                                     for k in new if k in old and new[k]["url"] != old[k]["url"])

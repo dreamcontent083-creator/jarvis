@@ -37,6 +37,20 @@ def plan_only(command):
     return any(w in c for w in PLAN_ONLY)
 
 
+ISLE = ["арал", "арлыг", "арлаа", "aral!", "aralaa!", "araltai", "araliig", "aralyg", "arlig!", "arliig", "голын тавцан", "голд нь тавцан", "дунд нь тавцан", "дундаа тавцан",
+        "goliin tavtsan", "gold ni tavtsan", "dund ni tavtsan", "dundaa tavtsan", "kitchen island"]
+NO_ISLE = ["аралгүй", "aralgui", "aralgvi", "aralgu!"]
+
+
+def island_request(c, has):
+    """Нээлттэй зурагт: "gal togoond aral nem" бол True, "araliig has" бол False, өөр бол None. Арлын гэрэл, хөвөгч арал тааз, шинэ зураг энд хамаарахгүй."""
+    if not has(ISLE + NO_ISLE) or has(["тааз", "taaz", "гэрэл", "gerel", "өнгө", "ongo", "ungu", "ongiig", "render", "рендер", "байшин зур", "baishin zur", "condo", "кондо", "зураад", "zuraad"]):
+        return None
+    if has(NO_ISLE + ["хас", "has!", "hasaa", "hasaarai", "hasaad", "hasaach", "авч хая", "avch haya", "устга", "ustga", "хэрэггүй", "hereggui"]):
+        return False
+    return True if has(["нэм", "nem", "оруул", "oruul", "тави", "tavi", "tavih", "хий", "hii", "болго", "bolgo", "зур", "zur"]) else None
+
+
 def is_full(plan, command=""):
     """Энэ планд бүрэн иж бүрдэл гаргах эсэх. "зөвхөн план" гэвэл үгүй."""
     return plan.get("purpose", "house") in FULL and not plan_only(command)
@@ -64,11 +78,11 @@ def _tank(L, D):
 
 
 def _island(L, D, r=300):
-    """Арал: дугуй булантай 900 гүн тавцан, цаад талдаа барын сандалтай. v=0 нь гал тогооны тал."""
-    n = max(2, int(L // 600))
+    """Арал: дугуй булантай тавцан. D=1300 бол 900 гүн, цаад талдаа барын сандалтай; D=800 бол сандалгүй. v=0 нь гал тогооны тал."""
+    n, d = max(2, int(L // 600)), KT.island_top(D)
     top = [(u + r * math.cos(math.radians(a + 15 * k)), v + r * math.sin(math.radians(a + 15 * k)))
-           for u, v, a in ((L - r, r, -90), (L - r, 900 - r, 0), (r, 900 - r, 90), (r, r, 180)) for k in range(7)] if r else PR._rect(0, 0, L, 900)
-    return [("pl", top), ("line", (0, 600), (L, 600))] + [("circle", (L * (k + 0.5) / n, 1080), 180) for k in range(n)]
+           for u, v, a in ((L - r, r, -90), (L - r, d - r, 0), (r, d - r, 90), (r, r, 180)) for k in range(7)] if r else PR._rect(0, 0, L, d)
+    return [("pl", top), ("line", (0, 600), (L, 600))] + ([("circle", (L * (k + 0.5) / n, 1080), 180) for k in range(n)] if D > d else [])
 
 
 def _island_square(L, D):
@@ -86,10 +100,10 @@ NAMES = {
     "_bed": "Ор, матрастай", "_nightstand": "Орны шүүгээ", "_wardrobe": "Хувцасны шүүгээ, h=2100", "_sofa_set": "Буйдан, намхан ширээтэй",
     "_armchair": "Түшлэгтэй сандал", "_tv": "ТВ тавиур, дэлгэцтэй", "_kitchen": "Гал тогооны тавцан, плитатай", "_dining": "Хоолны ширээ, 6 сандалтай",
     "_desk": "Ажлын ширээ, сандалтай", "_bench": "Гутлын суудал, тавиуртай", "_boiler": "Халаалтын зуух", "_tank": "Ус халаагуур, босоо",
-    "_washer": "Угаалгын машин", "_island": "Гал тогооны арал, барын сандалтай", "_shower": "Шүршүүрийн кабин", "_bath": "Угаалгын онгоц", "_car": "Машины зогсоол",
+    "_washer": "Угаалгын машин", "_island": "Гал тогооны арал", "_shower": "Шүршүүрийн кабин", "_bath": "Угаалгын онгоц", "_car": "Машины зогсоол",
 }
 JI.FURN_MN.update({k: v for k, v in NAMES.items() if k not in JI.FURN_MN})
-SIZE = {"_sofa_set": lambda L, D: (L, 900), "_dining": lambda L, D: (L - 900, D - 1100), "_island": lambda L, D: (L, 900)}
+SIZE = {"_sofa_set": lambda L, D: (L, 900), "_dining": lambda L, D: (L - 900, D - 1100), "_island": lambda L, D: (L, KT.island_top(D))}
 
 
 def size(name, L, D):
@@ -304,30 +318,123 @@ def _tall(R, side, box):
         R.B.line("A-FURN", (a, b), (c, d))
 
 
-def _put_island(R, side, box):
-    """Арал: гал тогооны тавцангаас 1.1 м зайд, цаана нь хүн явах зайтай. Хоолны ширээ энэ давхарт багтахгүй болох бол тавихгүй."""
+def _legacy_island(R, side, box):
+    """v22.2-оос өмнөх дүрэм: хуучин зураг дахин зурахад тавилга нь өөрчлөгдөхгүй."""
     x0, y0, x1, y1 = box
     c = (x0 + x1) / 2 if side in ("back", "front") else (y0 + y1) / 2
-    gap, D = 1100, 1300
     for L in (2400, 2100, 1800):
-        q = {"back": (c - L / 2, y0 - gap - D, c + L / 2, y0 - gap), "front": (c - L / 2, y1 + gap, c + L / 2, y1 + gap + D),
-             "left": (x1 + gap, c - L / 2, x1 + gap + D, c + L / 2), "right": (x0 - gap - D, c - L / 2, x0 - gap, c + L / 2)}[side]
-        use = {"back": (q[0], q[1] - 600, q[2], q[3]), "front": (q[0], q[1], q[2], q[3] + 600), "left": (q[0], q[1], q[2] + 600, q[3]), "right": (q[0] - 600, q[1], q[2], q[3])}[side]
-        if not R.ok(q, use, False):
-            continue
-        keep = R.solid[:]
-        R.solid.append(q)
-        eat = any(it[0] in ("_dining", "_round_table") for it in R.B.items) or any("хоолн" in PR._fold(r["name"]) for r in R.B.plan_lv["rooms"]) or _fits_table(R)
+        q, use = _island_box(R, side, box, c - L / 2, L, 1300, 1100, 600)
+        if R.ok(q, use, False) and _can_eat(R, [q]):
+            return _draw_island(R, side, q, L, 1300)
+    return None
+
+
+def _island_box(R, side, box, u, L, D, gap, back):
+    """(аралын хүрээ, цаад талын явах зайтай хүрээ). u: хана дагуух эхлэл (планы координат), gap: тавцангаас, back: аралын ард."""
+    x0, y0, x1, y1 = box
+    put = {"back": lambda p, q: (u, y0 - q, u + L, y0 - p), "front": lambda p, q: (u, y1 + p, u + L, y1 + q),
+           "left": lambda p, q: (x1 + p, u, x1 + q, u + L), "right": lambda p, q: (x0 - q, u, x0 - p, u + L)}[side]
+    return put(gap, gap + D), put(gap, gap + D + back)
+
+
+def _can_eat(R, taken):
+    """Арал тавьсны дараа ч энэ давхарт хоолны ширээ байх эсэх."""
+    if any(it[0] in ("_dining", "_round_table") for it in R.B.items) or any("хоолн" in PR._fold(r["name"]) and r is not R.B.now for r in R.B.plan_lv["rooms"]):
+        return True
+    keep = R.solid
+    R.solid = keep + taken
+    try:
+        return _fits_table(R)
+    finally:
         R.solid = keep
-        if eat:
-            square = ((R.B.plan.get("tones") or {}).get("kitchen") or {}).get("island") == "square"
-            R.draw(side, q, _island_square if square else _island, L, D, 0)
-            return
+
+
+def _draw_island(R, side, q, L, D):
+    square = ((R.B.plan.get("tones") or {}).get("kitchen") or {}).get("island") == "square"
+    return R.draw(side, q, _island_square if square else _island, L, D, 0)
+
+
+# (хүрээний гүн, гал тогооны тавцангаас, цаана нь): эхлээд сандалтай, багтахгүй бол сандалгүй нарийн
+ISLES = ((1300, 1100, 900), (1300, 1100, 600), (1300, 1000, 600), (800, 1100, 750), (800, 1000, 750))
+
+
+def _put_island(R, side, box, deep=(1300, 800), eat=True):
+    """Арал: гал тогооны тавцангийн өмнө, өрөөний голд. Тавцангаас ≥ 1.0 м, хажуугаар нь ≥ 0.9 м (нэг талд нь ≥ 0.6 м) зайтай.
+    eat: хоолны ширээ энэ давхарт багтахгүй болох бол тавихгүй."""
+    on = R.B.plan.get("isle")
+    if on is None:
+        return _legacy_island(R, side, box) if eat else None
+    if not on:
+        return None
+    flat = side in ("back", "front")
+    lo, hi = (R.rect[0], R.rect[2]) if flat else (R.rect[1], R.rect[3])
+    a, b = (box[0], box[2]) if flat else (box[1], box[3])
+    for D, gap, back in ISLES:
+        if D not in deep:
+            continue
+        for L in ((3000, 2700) if hi - lo >= 6000 else ()) + (2400, 2100, 1800, 1500):
+            for ends in (900, 600):
+                spots = [u for u in (lo + 50.0 * k for k in range(int((hi - lo - L) // 50) + 1))
+                         if min(u - lo, hi - u - L) >= ends and max(u - lo, hi - u - L) >= 900 and a - 300 <= u + L / 2 <= b + 300]
+                for u in sorted(spots, key=lambda u: (abs(u + L / 2 - (a + b) / 2), u)):
+                    q, use = _island_box(R, side, box, u, L, D, gap, back)
+                    if R.ok(q, use, False) and (not eat or _can_eat(R, [q, use])):
+                        R.use.append(use)
+                        return _draw_island(R, side, q, L, D)
+    return None
+
+
+class _Save:
+    """Өрөөний тавилгыг туршиж тавиад буцаах боломж."""
+
+    def __init__(self, R):
+        B = R.B
+        self.R, self.lists = R, [(o, k, list(getattr(o, k))) for o, k in ((B, "ops"), (B, "items"), (B, "boxes"), (B, "furn"), (R, "solid"), (R, "use"))]
+        self.sides = dict(B.sides)
+
+    def back(self):
+        for o, k, v in self.lists:
+            getattr(o, k)[:] = v
+        self.R.B.sides.clear()
+        self.R.B.sides.update(self.sides)
 
 
 def _open_living(R, area, studio):
-    """Байрны нэгдсэн зочны өрөө, гал тогоо: тавцан, (студид ор), буйдан ба ТВ түрүүлж, хоолны ширээ, үлдсэн зайд арал."""
+    """Байрны нэгдсэн зочны өрөө, гал тогоо. Том бол аралыг буйдангаас түрүүлж тавина; ингэснээр өөр тавилга хасагдах, жижгэрэх бол аралгүй."""
+    save = _Save(R)
+    _open_set(R, area, studio, ())
+    if not R.B.plan.get("isle") or area <= 20:
+        return
+    need = _worth(R, save)
+    if "_island" in need:
+        return
+    for deep in ((1300,), (800,)):
+        save.back()
+        _open_set(R, area, studio, deep)
+        got = _worth(R, save)
+        if "_island" in got and all(got.get(k, 0) >= v for k, v in need.items()):
+            return
+    save.back()
+    _open_set(R, area, studio, ())
+
+
+def _worth(R, save):
+    """Энэ өрөөний гол тавилга: {нэр: урт}. Хоолны ширээ дугуй, тэгш өнцөгт аль нь ч болно, буйдан 2.2 м-ээс урт бол хангалттай."""
+    out = {}
+    for name, _, L, _ in R.B.items[len(save.lists[1][2]):]:
+        if name in ("_dining", "_round_table"):
+            out["table"] = 1
+        elif name == "_sofa_set":
+            out[name] = min(L, 2200)
+        elif name in ("_bed", "_wardrobe", "_island", "_kitchen", "_fridge", "_tv"):
+            out[name] = 1 if name in ("_tv", "_island") else L
+    return out
+
+
+def _open_set(R, area, studio, deep):
+    """Тавцан, (арал), (студид ор), буйдан ба ТВ, хоолны ширээ; арал түрүүлж ороогүй бол үлдсэн зайд нь."""
     got = _kitchen(R, area, "гал тогоо", extras=False)
+    isle = _put_island(R, *got, deep=deep, eat=False) if got and deep else None
     kit = JI._center(got[1]) if got else JI._center(R.rect)
     far = lambda side, s, b: math.dist(JI._center(b), kit) / 1000 + 0.5 * R.corner(side, s, b)      # гал тогооноос хол
     if studio:
@@ -340,7 +447,7 @@ def _open_living(R, area, studio):
     R.free(PR._dining, [(2400, 1900)], c) if area > 20 else None
     if not any(it[0] == "_dining" and PR._overlap(it[1], R.rect) for it in R.B.items):
         R.free(JI._round_table, [(1700, 1700), (1500, 1500)], c)
-    if got and area > 26:
+    if got and not isle and area > 26:
         _put_island(R, *got)
 
 
