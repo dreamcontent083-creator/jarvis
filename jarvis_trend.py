@@ -86,6 +86,7 @@ DESIGN = ["загвар", "zagvar", "дизайн", "dizain", "design", "инт�
           "baishin", "оффис", "офис", "ofis", "offis", "offic", "ofic", "кофе", "kofe", "coffee", "кафе", "kafe", "cafe", "ресторан", "restoran", "restaurant",
           "архитектур", "arhitektur", "architect", "гал тогоо", "gal togoo", "унтлаг", "untlag", "хана", "hana", "тавилга", "tavilga", "орон сууц", "oron suuts"]
 LIVE_WORDS = ["интернэт", "internet", "хай!", "hai!", "хайгаад", "haigaad", "хайж", "haij", "шинэ", "shine", "хамгийн сүүлийн", "hamgiin suuliin", "одоо", "odoo", "google"]
+WALLS = ["дэлгээс", "дэлгэс", "delgees", "delges", "dlgees"]
 MAKE = ["зур!", "zur!", "зураад", "zuraad", "зуруул", "zuruul", "зураарай", "zuraarai", "зурж", "zurj", "draw"]
 CHANGE = ["болго", "bolgo", "өөрчил", "oorchil", "uurchil", "соль", "soli", "оруул", "oruul", "хувирга", "huvirga"]
 
@@ -113,6 +114,9 @@ def request(c, has):
     sized = re.search(r"\d+\s*(?:m|м|metr|метр)?\s*[*xх×]\s*\d+", c)
     if has(PIN):
         return None if sized or has(MAKE) else "pinterest"
+    if not sized and has(WALLS) and named_style(c) and has(MAKE + CHANGE + ["хий!", "hii!", "хийгээд", "hiigeed", "хийж", "hiij", "хийгээч", "hiigeech", "хийгээрэй", "hiigeerei", "гарга", "garga"]) \
+            and not has(["рендер", "render", "rendr", "рэндэр", "санаа", "sanaa"]):
+        return "restyle"                   # "26 onii trend zagvaraar haniin delgees hii": нээлттэй зургийн ханыг тэр хэв маягаар
     if sized or has(MAKE):
         return None                        # шинэ зураг: хэв маягийг detect_style таньж хэрэглэнэ
     if has(CHANGE) and not has(["нэм", "nem"]) and named_style(c) and (has(TREND_WORDS + TRAD_WORDS) or has(["загвар", "zagvar", "хэв маяг", "hev mayag", "стиль", "stil", "style"])):

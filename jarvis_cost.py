@@ -217,8 +217,10 @@ def text(plan, need):
         if x["sum"] is None:
             out.append(f"• {name}, {x['area']:.1f}{'' if k in CT.FURN else ' м²'}: {x['why']}")
         else:
+            tones = [c for c, v in need.items() if k == "paint" and v and re.fullmatch(r"ХӨ-1[а-я]", c)]
+            name += f" (бусад өнгө {', '.join(tones)}-г оруулсан, өнгө бүрд тусдаа сав)" if tones else ""
             good.append(f"• {name}\n  {'' if k in CT.FURN else format(x['area'], '.1f') + ' м²: '}{x['qty']:g} {x['unit']} x {won(have[k]['price'])} = {won(x['sum'])}")
-    rest = [f"{c} ({v:.1f} м²)" for c, v in need.items() if c not in [CT.CODE[k] for k in rows] and c != "ПЛ-1" and v > 0]
+    rest = [f"{c} ({v:.1f} м²)" for c, v in need.items() if c not in [CT.CODE[k] for k in rows] and c != "ПЛ-1" and v > 0 and not ("paint" in rows and re.fullmatch(r"ХӨ-1[а-я]", c))]
     s = f"Сонгосон барааны урьдчилсан дүн: {won(total(rows))}\n" + "\n".join(good) if good else "Сонгосон барааны дүнг бодох мэдээлэл хүрэлцэхгүй байна."
     if out:
         s += "\nДүнд ОРООГҮЙ:\n" + "\n".join(out)

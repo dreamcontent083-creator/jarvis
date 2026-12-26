@@ -535,7 +535,8 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
         S.dim((0, 0), (L, 0), (L / 2, -h(12)))
     z = sorted(zs)
     segs = [(a, b) for a, b in zip(z, z[1:]) if b - a >= 30]
-    for (a, b), v in zip(segs, PR._dim_text_slots(D, segs)):
+    wide = max(len(title[0]) * 3.0, len(title[1]) * 2.2) * 0.72 > L / D.sc + 3        # нарийн ханын нэр баруун талын хэмжээс дээгүүр гарна
+    for (a, b), v in zip(segs, PR._dim_text_slots(D, segs, ceil + h(1.5) if wide else None)):
         S.dim((L, a), (L, b), (L + h(6), (a + b) / 2), (L + h(6) - h(2.3), v) if abs(v - (a + b) / 2) > 1 else None)
     if len(segs) > 1:
         S.dim((L, 0), (L, ceil), (L + h(12), ceil / 2))
