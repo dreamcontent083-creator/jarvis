@@ -16,6 +16,7 @@ import jarvis_harmony as HM
 import jarvis_interior as JI
 import jarvis_kitchen as KT
 import jarvis_lamps as LP
+import jarvis_ceiling as CL
 import jarvis_light as LT
 import jarvis_plan
 import jarvis_window as WN
@@ -272,6 +273,12 @@ def scene(plan, li=0, style="scandinavian", evening=False):
                 "lamps": [[LP.KEY[c], m(x), m(y), m(hung(idx, c, x, y))] for i, c, x, y, s in fix if i == idx and c in LP.KEY],
                 "track": [[m(x), m(y)] for i, c, x, y, s in fix if i == idx and c == LP.RAIL],
                 "strips": [[c, s] + [m(v) for v in q] for i, c, s, *q in strips if i == idx]}
+        shape = by[idx].get("ceil") if idx in by else None
+        if shape:                                    # таазны загвар: түвшин, рейк, зам; унжсан гэрэл, чиглүүлэгч тэр түвшнээсээ
+            room["ceiling"] = CL.scene(shape)
+            up = lambda q: m(CL.rise_at(shape, q[2], q[3]))
+            room["fix_up"] = [up(q) for q in fix if q[0] == idx]
+            room["lamps_up"] = [up(q) for q in fix if q[0] == idx and q[1] in LP.KEY]
         if food and kind == "dining" and getattr(B, "bar", None):
             room["bar"] = [m(v) for v in B.bar["box"]]
             room["bar_side"], room["bar_low"] = B.bar["side"], bool(B.bar["open_low"])

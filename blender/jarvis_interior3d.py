@@ -20,10 +20,10 @@ LM = 0.01                       # 1 люменд ногдох ватт (сцен
 SLOT = 0.15                     # далд гэрлийн ховил (jarvis_light.SLOT)
 VOID = 0.2                      # таазны дээрх зай
 SPOT_CD = 5000                  # jarvis_light.SPOT_CD
-FLUX = {"ШГ": 3300, "ГЛ": 3600, "ЦГ-1": 900, "ЦГ-2": 1800, "ХГ": 600, "ОГ": 900, "ТГ": 900, "УГ": 1200, "ХБ": 500}
-GROUP = {"ШГ": "Г1", "ГЛ": "Г1", "ЦГ-1": "Г1", "ЦГ-2": "Г1", "ХГ": "Г2", "ОГ": "Г3", "ТГ": "Г3", "УГ": "Г4", "ХБ": "Г4"}
+FLUX = {"ШЛ": 800, "СЗ": 1000, "ШГ": 3300, "ГЛ": 3600, "ЦГ-1": 900, "ЦГ-2": 1800, "ХГ": 600, "ОГ": 900, "ТГ": 900, "УГ": 1200, "ХБ": 500}
+GROUP = {"ШЛ": "Г1", "СЗ": "Г1", "ШГ": "Г1", "ГЛ": "Г1", "ЦГ-1": "Г1", "ЦГ-2": "Г1", "ХГ": "Г2", "ОГ": "Г3", "ТГ": "Г3", "УГ": "Г4", "ХБ": "Г4"}
 KELVIN = {2700: (1.0, 0.72, 0.45), 3000: (1.0, 0.78, 0.55), 3500: (1.0, 0.84, 0.67), 4000: (1.0, 0.90, 0.79)}
-TEMP = {"ШГ": 4000, "ГЛ": 4000, "ЦГ-1": 3000, "ЦГ-2": 3000, "ХГ": 2700, "ОГ": 3000, "ТГ": 3000, "УГ": 2700, "ХБ": 2700}
+TEMP = {"ШЛ": 3000, "СЗ": 3000, "ШГ": 4000, "ГЛ": 4000, "ЦГ-1": 3000, "ЦГ-2": 3000, "ХГ": 2700, "ОГ": 3000, "ТГ": 3000, "УГ": 2700, "ХБ": 2700}
 
 S = {}                          # сцен
 P = {}                          # өнгө
@@ -709,7 +709,94 @@ def floors(room):
     floor_rect(floor_mat(spec), r)
 
 
+def plate(material, outer, holes, z):
+    """Нүхтэй хэвтээ хавтан."""
+    from mathutils import Vector
+    from mathutils.geometry import tessellate_polygon
+    pts = [q for ring in [outer] + holes for q in ring]
+    for tri in tessellate_polygon([[Vector((*q, 0.0)) for q in ring] for ring in [outer] + holes]):
+        p = [tuple(pts[i]) for i in tri]
+        poly(material, [(*q, z) for q in p], p)
+
+
+def skirt(material, ring, z0, z1):
+    """Битүү шугамын дагуух босоо ирмэг."""
+    for a, b in zip(ring, ring[1:] + ring[:1]):
+        L = math.dist(a, b)
+        poly(material, [(*a, z0), (*b, z0), (*b, z1), (*a, z1)], [(0, z0), (L, z0), (L, z1), (0, z1)])
+
+
+def shaped_ceiling(room):
+    """Таазны загвар (jarvis_ceiling.shape): нам хавтан, өндөр хавтан, LED-ийн хаалт, рейк, соронзон зам."""
+    q, z, c = room["ceiling"], S["ceil"], "paint:" + P["ceil"]
+    x0, y0, x1, y1 = room["rect"]
+    corners = lambda r: [(r[0], r[1]), (r[2], r[1]), (r[2], r[3]), (r[0], r[3])]
+    inner, loops, high = q["inner"], [[tuple(p) for p in l] for l in q["loops"]], z + q["rise"]
+    if any(abs(a - b) > 0.01 for a, b in zip(inner, room["rect"])):          # хана шүргэх гэрлийн ховил
+        box("paint:F4F2EC", x0, y0, z + VOID, x1, y1, z + VOID + 0.02)
+        for a, b, edge in ((0, x0, (inner[0], inner[1], inner[0] + 0.012, inner[3])), (1, y0, (inner[0], inner[1], inner[2], inner[1] + 0.012)),
+                           (2, x1, (inner[2] - 0.012, inner[1], inner[2], inner[3])), (3, y1, (inner[0], inner[3] - 0.012, inner[2], inner[3]))):
+            if abs(inner[a] - b) > 0.01:
+                box(c, edge[0], edge[1], z, edge[2], edge[3], z + 0.1)
+    if q["wood"]:                                         # рейкний дээд дэвсгэр бараан
+        plate(c, corners(inner), [corners(q["wood"])], z)
+        skirt(c, corners(q["wood"]), z, z + q["slat_h"])
+        plate("paint:2A2521", corners(q["wood"]), [], z + q["slat_h"])
+        for s in q["slats"]:
+            box(wood(), s[0], s[1], z, s[2], s[3], z + q["slat_h"], bevel=0.002)
+    elif not loops:
+        plate(c, corners(inner), [], z)
+    elif q["up"] == "in":
+        plate(c, corners(inner), loops, z)
+        plate(c, corners(inner), [], high)
+    else:
+        for l in loops:
+            plate(c, l, [], z)
+        plate(c, corners(inner), [], high)
+    for l in loops:
+        skirt(c, l, z, z + (q["lip"] if q["back"] else q["rise"]))
+    for l in q["back"]:
+        skirt(c, [tuple(p) for p in l], z, high)
+    for r in q["rails"]:
+        box("powder:141416", min(r[0], r[2]) - 0.014, min(r[1], r[3]) - 0.014, z - 0.002, max(r[0], r[2]) + 0.014, max(r[1], r[3]) + 0.014, z + 0.03)
+
+
+def cove_light(room, s, code):
+    """Таазны загварын LED: ХГ нь хаалтын ард, өндөр хавтан руу; ШЛ нь тааздаа шигтгэсэн, доош."""
+    from mathutils import Matrix, Vector
+    ax, ay, bx, by = s
+    g, t, z = S["groups"][GROUP[code]] / 100.0, room.get("kelvin") or TEMP[code], S["ceil"]
+    L = math.hypot(bx - ax, by - ay)
+    if L < 0.02:
+        return
+    ux, uy, cx, cy = (bx - ax) / L, (by - ay) / L, (ax + bx) / 2, (ay + by) / 2
+    if code == "ШЛ":
+        w = 0.0175
+        p = [(ax - uy * w, ay + ux * w), (ax + uy * w, ay - ux * w), (bx + uy * w, by - ux * w), (bx - uy * w, by + ux * w)]
+        poly(f"glow:3000-{11 * max(0.05, g):.2f}", [(*q, z - 0.0015) for q in p], p)
+        aim, at, k, size = (0, 0, -1.0), z - 0.004, GENERAL(), 0.035
+    else:
+        q = room["ceiling"]
+        near = min((p for l in q["loops"] for a, b in zip(l, l[1:] + l[:1]) for f in (0.0, 0.25, 0.5, 0.75) for p in [(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f)]),
+                   key=lambda p: math.dist(p, (cx, cy)))
+        nx, ny = -uy, ux
+        if (near[0] - cx) * nx + (near[1] - cy) * ny < 0:
+            nx, ny = -nx, -ny
+        aim, at, k, size = (nx, ny, 0.55), z + 0.035, 1.0, 0.015
+    if g < 0.01:
+        return
+    o = lamp("AREA", (cx, cy, at), FLUX[code] * L * g * LM * k, t, shape="RECTANGLE", size=L, size_y=size)
+    zax = -Vector(aim).normalized()                       # гэрэл -Z тийш
+    xax = Vector((ux, uy, 0))
+    yax = zax.cross(xax).normalized()
+    o.matrix_world = Matrix.Translation((cx, cy, at)) @ Matrix((xax, yax, zax)).transposed().to_4x4()
+    o.visible_glossy = False
+
+
 def ceiling(room):
+    if room.get("ceiling"):
+        shaped_ceiling(room)
+        return
     x0, y0, x1, y1 = room["rect"]
     z = S["ceil"]
     c = P["ceil"]
@@ -757,7 +844,7 @@ def courses(mat_, L, top):
 def finish(room, w):
     """Нэг ханын өнгөлгөө: нүх, шилийг тойрсон хавтгай эсвэл товгор хавтан."""
     T = wall_frame(room["rect"], w["side"])
-    L, top = w["L"], S["ceil"] + (VOID if any(s[1] == w["side"] for s in room["strips"]) else 0.0)
+    L, top = w["L"], S["ceil"] + (VOID if any(s[1] == w["side"] for s in room["strips"]) else room["ceiling"]["rise"] if (room.get("ceiling") or {}).get("up") == "out" else 0.0)
     holes = [tuple(h) for h in w["holes"]] + [(a, 0, b, S["ceil"]) for a, b in w["glass"]]
     e = 0.004
 
@@ -936,14 +1023,16 @@ SHELLS = {"opal": ("FFF6E6", 5.0), "paper": ("FFEFD0", 3.2), "fabric": ("F3DFC0"
 
 def library_lamps(room):
     """Гэрлийн сангийн төрлүүд (jarvis_lamps.scene): хэлбэр нь зургийнхтай яг ижил хэсгүүдээс, доод ирмэг нь дэлгээсийн өндөрт."""
-    ceil, g = S["ceil"], S["groups"]["Г4"] / 100.0
+    base, g = S["ceil"], S["groups"]["Г4"] / 100.0
     glow = max(0.05, g)
     KELVIN.setdefault(2200, (1.0, 0.58, 0.28))
-    for key, x, y, z in room.get("lamps") or []:
-        v = S["lamp_types"][key]
+    for i, (key, x, y, z) in enumerate(room.get("lamps") or []):
+        v, up = S["lamp_types"][key], (room.get("lamps_up") or [0] * (i + 1))[i]
+        ceil = base + up                                  # шаталсан таазны өндөр хэсэгт
+        z += up if v["flush"] else 0.0
         k, W = v["k"], v["lm"] * g * LM
         mats = dict(LAMP_MATS, glow=f"glow:{k}-{11 * glow:.2f}", bulb=f"glow:{k}-{16 * glow:.2f}", **{n: f"shell:{c}_{k}_{e * glow:.2f}" for n, (c, e) in SHELLS.items()})
-        at = lambda u, w, h, x=x, y=y, z=z: (x + u, y + w, min(z + h, ceil))
+        at = lambda u, w, h, x=x, y=y, z=z, ceil=ceil: (x + u, y + w, min(z + h, ceil))
         bulbs = []
         for p in v["parts"]:
             if p[0] == "turn":
@@ -1016,10 +1105,11 @@ def lights(room):
     library_lamps(room)
     track(room)
     heads = {(round(x, 2), round(y, 2)) for x, y in room.get("track") or []}
-    z = S["ceil"]
+    base = S["ceil"]
     N = {"back": (0, 1), "front": (0, -1), "left": (-1, 0), "right": (1, 0)}
     white, dark = "paint:F2F0EA" if P["ceil"] > "80" else "paint:1B1B1D", metal()
-    for code, x, y, side in room["fix"]:
+    for (code, x, y, side), up in zip(room["fix"], room.get("fix_up") or [0.0] * len(room["fix"])):
+        z = base + up
         if code == "УГ" and room.get("lamps") or code == "ЦГ-1" and (round(x, 2), round(y, 2)) in heads:
             continue                                      # дээр нь зурсан
         g, t = S["groups"][GROUP[code]] / 100.0, room.get("kelvin") or TEMP[code]
@@ -1037,6 +1127,12 @@ def lights(room):
             cyl(f"glow:3000-{22 * glow:.2f}", (0, 0), r, z - 0.0035, z - 0.003, T, 32)
             if W > 0.01:
                 lamp("SPOT", (x, y, z - 0.02), W * 8, t, spot_size=math.radians(105), spot_blend=0.85, shadow_soft_size=r)
+        elif code == "СЗ":                                # соронзон замын чиглүүлэгч
+            box("powder:141416", -0.017, -0.017, z - 0.05, 0.017, 0.017, z, T)
+            tube("powder:141416", (x, y, z - 0.045), (x, y, z - 0.16), 0.026, 24)
+            tube(f"glow:3000-{22 * glow:.2f}", (x, y, z - 0.1605), (x, y, z - 0.161), 0.021, 24)
+            if W > 0.01:
+                lamp("SPOT", (x, y, z - 0.17), W * 8, t, spot_size=math.radians(80), spot_blend=0.85, shadow_soft_size=0.025)
         elif code == "ОГ":                                # чиглүүлэгч: хана руу 30°
             nx, ny = N[side]
             r = room["rect"]
@@ -1064,7 +1160,11 @@ def lights(room):
             nx, ny = N[side]
             for zz, up in ((1.58, -1), (1.87, 1)):
                 lamp("SPOT", (x + nx * 0.0, y + ny * 0.0, zz), W * 5, t, aim=(nx * 0.12, ny * 0.12, up), spot_size=math.radians(95), spot_blend=0.8, shadow_soft_size=0.03)
+    z = base
     for code, side, ax, ay, bx, by in room["strips"]:
+        if side is None and code in ("ХГ", "ШЛ"):
+            cove_light(room, (ax, ay, bx, by), code)
+            continue
         if code == "БГ":
             shelf_light((code, side, ax, ay, bx, by))
             continue
