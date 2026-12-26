@@ -163,7 +163,7 @@ def review(plan):
     """Архитекторын үнэлгээ: [(status, нэр, тайлбар, зөвлөмж)] status: pass/warn. Тоонууд нь дадлагын зөвлөмж."""
     out = []
     W, D = plan["w"], plan["d"]
-    office = plan.get("purpose") in ("office", "cafe", "restaurant", "bar", "lounge")     # олон нийтийн: тоог jarvis_norms шалгана
+    office = plan.get("purpose") in ("office", "cafe", "restaurant", "bar", "lounge", *jarvis_plan.SHOPS)     # олон нийтийн: тоог jarvis_norms шалгана
     dorm = office or plan.get("purpose") == "dormitory"
 
     def add(ok, name, detail, advice=""):

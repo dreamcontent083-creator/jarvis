@@ -502,7 +502,7 @@ def shared_axes(plan):
     return xs, ys
 
 
-PUBLIC = ("office", "cafe", "restaurant", "bar", "lounge")     # олон хүнтэй байр: jarvis_interior-ийн иж бүрдэлтэй төрлүүд
+PUBLIC = ("office", "cafe", "restaurant", "bar", "lounge", "boutique", "petshop", "cosmetics", "salon", "beauty", "massage", "spa")     # олон хүнтэй байр: jarvis_interior-ийн иж бүрдэлтэй төрлүүд
 
 
 def _swing_order(plan, lv, o, c, mid):

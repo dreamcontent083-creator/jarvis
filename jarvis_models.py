@@ -101,7 +101,8 @@ PICK = {
     "cakes": {"*": ["ph:croissant", "ph:carrot_cake", "ph:strawberry_chocolate_cake"]},
 }
 # Өөрийн сонголтгүй хэв маяг ойролцоо маягийнхаа загварыг авна
-LIKE = {"speakeasy": "luxury_modern", "neo_bar": "soft_loft", "velvet_lounge": "luxury_modern", "earthy_cafe": "organic_modern", "green_office": "scandinavian", "mid_century": "organic_modern"}
+LIKE = {"speakeasy": "luxury_modern", "neo_bar": "soft_loft", "velvet_lounge": "luxury_modern", "earthy_cafe": "organic_modern", "green_office": "scandinavian", "mid_century": "organic_modern", "beige_boutique": "warm_minimal", "olive_salon": "organic_modern",
+        "blush_beauty": "warm_minimal", "clay_spa": "organic_modern"}
 for _slot, _st, _k in (("sofa", "speakeasy", "B07DBDX446"), ("sofa", "mid_century", "B07P5LN16X"), ("sofa", "earthy_cafe", "B07B4MFJZT"), ("chair", "green_office", "B07MDJYKXR"), ("side", "earthy_cafe", "B07QGWNJFG"),
                        ("side", "velvet_lounge", "B07QFRSG35"), ("chair", "mid_century", "B07QC84LP1"), ("rug", "mid_century", "B07QC8B6R3")):
     PICK[_slot][_st] = ["abo:" + _k]
@@ -426,8 +427,10 @@ def slots_for(sc):
         out.append("side")
     if "stool" in things:
         out.append("stool")
-    if names & {"couch", "sofa_set"}:
+    if names & {"couch", "sofa_set", "waitsofa"}:
         out.append("sofa")
+    if "nail" in names:
+        out.append("chair")
     if "sofa_set" in names:
         out += ["table", "vase"]
     if names & {"front_desk", "round_table", "dining"}:

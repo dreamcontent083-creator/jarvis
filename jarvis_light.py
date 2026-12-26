@@ -18,6 +18,7 @@ import jarvis_kitchen as KT
 import jarvis_lamps as LP
 import jarvis_sconce as SC
 import jarvis_norms as NM
+import jarvis_plan
 
 LIT, ACC, COVE, LINE, SLATS = "I-LITE", "I-LITE-ACNT", "I-LITE-COVE", "I-LITE-LINE", "I-CLNG-SLAT"
 LAYERS = {ACC: (30, 25, "Continuous", "Онцлох, чимэглэлийн гэрэл"), COVE: (40, 35, "Continuous", "Далд LED тууз"),
@@ -53,8 +54,8 @@ SCENES = [   # нэр: Г1, Г2, Г3, Г4 (%)
     ("Орой, тансаг уур амьсгал", 10, 30, 100, 30), ("Шөнийн чиглүүлэг", 0, 10, 0, 0),
 ]
 EVENING = 3
-LUX = {"corridor": 100, "stairs": 100, "storage": 100, "living": 150, "bedroom": 100, "game": 200, "wc": 200, "other": 150}
-COVE_ROOMS = ("reception", "dining", "living", "meeting", "manager", "bedroom", "game", "corridor")
+LUX = {"treat": 150, "sauna": 100, "pool": 150, "change": 150, "relax": 100, "groom": 500, "lab": 300, "corridor": 100, "stairs": 100, "storage": 100, "living": 150, "bedroom": 100, "game": 200, "wc": 200, "other": 150}
+COVE_ROOMS = ("reception", "dining", "living", "meeting", "manager", "bedroom", "game", "corridor", "treat", "pool", "relax")
 SOURCES = "Эх сурвалж: Architect Magazine (хана шүргэх, угаах), Jon Gas Fine Art (зураг 30°, 3:1), EN 12464-1 (оффис)."
 
 
@@ -63,11 +64,11 @@ def furniture_fn(plan):
         import jarvis_house
         return jarvis_house.furniture
     import jarvis_interior
-    return jarvis_interior.furniture if plan.get("purpose") in ("office", "cafe", "restaurant", "bar", "lounge") else None
+    return jarvis_interior.furniture if plan.get("purpose") in PR.PUBLIC else None
 
 
-def lux_target(zone):
-    return NM.LUX.get(zone, LUX.get(zone, 150))
+def lux_target(zone, plan=None):
+    return plan and NM.lux_of(plan, zone) or NM.LUX.get(zone, LUX.get(zone, 150))
 
 
 def panel_room(plan, zone):
@@ -328,7 +329,7 @@ def pendants(plan, B, rect, zone, ceil):
 def _pendants(B, rect, zone, big=0):
     """Унжсан гэрлийн цэгүүд: ширээ, тавцангийн яг дээр. big: гэрлийн диаметр (том бол цөөлнө)."""
     inside = lambda x, y: rect[0] <= x <= rect[2] and rect[1] <= y <= rect[3]
-    if zone == "dining" and getattr(B, "lights", None):
+    if getattr(B, "lights", None) and (zone == "dining" or B.plan.get("purpose") in jarvis_plan.SHOPS):
         return [p for p in B.lights if inside(*p)]
     if zone == "meeting":
         for cx, cy, w, d in getattr(B, "tables", []):
@@ -467,7 +468,7 @@ def design(plan):
                 fix += [("ГЛ", x, y, None) for x, y in panel_spots(rect, zone, need, lines)]
             else:
                 pend = [] if lines else pendants(plan, B, rect, zone, ceil)
-                lux = lux_target(zone)
+                lux = lux_target(zone, plan)
                 code = "ЦГ-2" if lux >= 300 else "ЦГ-1"
                 rail = zone in ("dining", "game") and LP.clean(plan.get("lamps")).get("general") == "track"
                 key = CL.pick(plan, czone, sum(q["czone"] == czone for q in out), x1 - x0, y1 - y0, rail, tall) if czone in COVE_ROOMS or zone == "open" and plan.get("purpose") == "office" else None

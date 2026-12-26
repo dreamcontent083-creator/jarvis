@@ -69,8 +69,8 @@ def _points(name, box, L, side):
 def wet_groups(B):
     """Хана дундаа нийлдэг нойтон өрөөнүүдийн бүлэг: [[(rect, room, num, [fixture])]]."""
     rooms = []
-    food = _food().is_food(B.plan)
-    if food:
+    food, shop = _food().is_food(B.plan), _food().jarvis_shop.is_shop(B.plan)
+    if food or shop:
         FIXTURES.update(_food().FIXTURES)
     for rect, r, num, _ in B.room_rects:
         fx = []
@@ -81,6 +81,9 @@ def wet_groups(B):
             if name in FIXTURES and box[0] >= rect[0] - 1 and box[1] >= rect[1] - 1 and box[2] <= rect[2] + 1 and box[3] <= rect[3] + 1:
                 side = _side_of(box, L, D, rect)
                 fx += [{"name": name, "side": side, "at": p, "box": box} for p in _points(name, box, L, side)]
+        if fx and shop and EL._kind(r["name"]) in ("dining", "reception", "other"):      # том заалаас зөвхөн ус хэрэглэх хэсэг
+            bs = [f["box"] for f in fx]
+            rect = (max(rect[0], min(b[0] for b in bs) - 700), max(rect[1], min(b[1] for b in bs) - 700), min(rect[2], max(b[2] for b in bs) + 700), min(rect[3], max(b[3] for b in bs) + 700))
         if fx:
             rooms.append((rect, r, num, fx))
     groups = []
@@ -527,7 +530,7 @@ def water_sheets(plan, floors, x0):
         return []
     top = 7.0 if all(t[4] for t in todo) else 17.0
     side = 47.0 if any(t[4] for t in todo) else 24.0                      # фрагментийн дээд, хажуу зай (заагч, хэмжээс), хуудасны мм
-    area_h = vh - (4 if food else 72)                            # доор нь хүснэгт
+    area_h = vh - (4 if food or _food().jarvis_shop.is_shop(plan) else 72)                            # доор нь хүснэгт
     size = lambda b, s: ((b[2] - b[0]) / s + 2 * side, (b[3] - b[1]) / s + 2 * top + 2)
     sc = next((s for s in (25, 50, 100) if all(size(t[3], s)[0] <= vw and size(t[3], s)[1] <= area_h for t in todo)), 100)
     pages, used = [[]], 0.0
@@ -545,7 +548,8 @@ def water_sheets(plan, floors, x0):
             for f in room[3]:
                 count[f["name"]] = count.get(f["name"], 0) + 1
     ntrap = sum(len(R["traps"]) for R in found)
-    if food:
+    big = food or _food().jarvis_shop.is_shop(plan)
+    if big:
         pages.append([])            # олон төхөөрөмжтэй: хүснэгтүүд тусдаа хуудсанд
     for k, page in enumerate(pages):
         D = PR.Builder(sc)
@@ -554,8 +558,8 @@ def water_sheets(plan, floors, x0):
             oy = (vh - top) * sc - box[3]
             _draw_group(D, B, R, lambda p, ox=ox, oy=oy: (p[0] + ox, p[1] + oy), box, sc / B.sc, R["no"],
                         f"{li + 1}-р давхар: " if len(floors) > 1 else "")
-        y = (vh - 12 if food else 60) * sc
-        if k == (len(pages) - 1 if food else 0):
+        y = (vh - 12 if big else 60) * sc
+        if k == (len(pages) - 1 if big else 0):
             rows = [(str(i + 1), FIXTURES[n][0], str(count[n]), f"Ø{FIXTURES[n][1]}" if FIXTURES[n][1] else "-", str(FIXTURES[n][3]) if FIXTURES[n][1] else "-",
                      "В1, Т3" if FIXTURES[n][2] else "В1", str(FIXTURES[n][4])) for i, n in enumerate(q for q in FIXTURES if q in count)]
             rows.append((str(len(rows) + 1), "Шалны трап", str(ntrap), "Ø50", "0", "-", "-"))
@@ -576,7 +580,7 @@ def water_sheets(plan, floors, x0):
                                    "Диаметр, даралтыг инженер батална.")):
                 D.text(TX, s, (x0 + 318 * sc, y - D.h(1 + 4.6 * i)), 1.8, "l")
         title = "Ус, бохирын байгуулалт" + (f" {k + 1}" if len(pages) > 1 else "")
-        if food and not page:
+        if big and not page:
             title = "Ус, бохирын холболт"
         out.append((title, D, (x0 + vw * sc / 2, vh * sc / 2), sc))
         x0 += vw * sc + 5000
@@ -594,6 +598,7 @@ WATT = {   # нэр: (Вт, эх сурвалж)
 }
 HOME_DEMAND = 0.5        # нэг айл: таамаг, инженер баталгаажуулна
 FOOD_DEMAND = 0.7        # кофе шоп, ресторан: таамаг, инженер баталгаажуулна
+SHOP_DEMAND = 0.7       # дэлгүүр, салон, спа: таамаг, инженер баталгаажуулна
 DEMAND = 0.6             # оффисын барилгын нийт хэрэглээний коэффициент 0.5-0.6 (СП 256-ийн жишиг тооцоо); инженер баталгаажуулна
 GROUP_W = 2200           # нэг бүлгийн зорилтот дээд ачаалал, Вт (16 А автоматад нөөцтэй)
 COS = 0.95
@@ -612,7 +617,7 @@ def loads(plan, floors, panels):
             n[key][0] += k
             if where not in n[key][1]:
                 n[key][1].append(where)
-    food = _food().is_food(plan)
+    food = _food().is_food(plan) or _food().jarvis_shop.is_shop(plan)
     if food:
         WATT.update(_food().watts())
     for B in floors:
@@ -683,7 +688,11 @@ def groups(rows):
     split("Гэрэлтүүлэг", ("panel", "spot") + tuple(k for k in WATT if k.startswith("lt_")))
     split("Ажлын байр", ("desk",))
     split("Ханын залгуур", ("outlet",))
-    for k in ("printer", "tv", "kettle", "coffee", "micro", "fridge", "rack", "boiler") + tuple(k for k in by if k.startswith("eq_")):
+    import jarvis_shop
+    small = [k for k in by if k[3:] in jarvis_shop.OWN and WATT[k][1] <= 200] if any(k.startswith("eq_") for k in by) else []      # өлгүүр, тавиурын LED, касс: нийлүүлнэ
+    if small:
+        out.append(("Тавилгын гэрэл, касс", sum(WATT[k][1] * by[k] for k in small)))
+    for k in ("printer", "tv", "kettle", "coffee", "micro", "fridge", "rack", "boiler") + tuple(k for k in by if k.startswith("eq_") and k not in small):
         for _ in range(by.get(k, 0)):
             out.append((WATT[k][0].split(" (")[0], WATT[k][1]))
     # 5 кВт ба түүнээс их хэрэглэгч гурван фазаар (400 В)
@@ -700,7 +709,7 @@ def power_sheets(plan, floors, panels, x0):
     total = sum(WATT[k][1] * q for k, _, q in rows)
     food = _food().is_food(plan)
     home = plan.get("purpose", "house") in FN.HOME
-    demand = FOOD_DEMAND if food else HOME_DEMAND if home else DEMAND
+    demand = FOOD_DEMAND if food else SHOP_DEMAND if _food().jarvis_shop.is_shop(plan) else HOME_DEMAND if home else DEMAND
     body = [(str(i + 1), WATT[k][0], w if len(w) <= 20 else w[:w.rfind(",", 0, 18)] + "...", str(q), str(WATT[k][1]), f"{WATT[k][1] * q / 1000:.2f}")
             for i, (k, w, q) in enumerate(rows)]
     body += [("", "Суурилуулсан чадал, нийт", "", "", "", f"{total / 1000:.2f}"),

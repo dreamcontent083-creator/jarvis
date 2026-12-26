@@ -458,8 +458,11 @@ _SHAPE = {
 def su_furniture(plan, base):
     """Тавилга бүрийг энгийн хайрцгуудаас бүтсэн, нэртэй group болгож зурах Ruby мөрүүд."""
     import jarvis_house as H
+    import jarvis_cafe as JC
     import jarvis_interior as JI
+    import jarvis_shop as SH
     B = H._floors(plan)[0]
+    shapes = {**_SHAPE, **SH.su_shapes(_SOFT, _WOOD, _WHITE, _DARK)}
     import jarvis_render3d as R3
     rgb, pal = dict(_RGB), R3.PALETTE.get(plan.get("style"))
     if pal:                                    # рендертэй ижил мод, даавуу, металл
@@ -473,8 +476,8 @@ def su_furniture(plan, base):
         side = side if side in P.SIDES else "front"
         along = x1 - x0 if side in ("front", "back") else y1 - y0
         deep = y1 - y0 if side in ("front", "back") else x1 - x0
-        out.append(f"g = ents.add_group\ng.name = {P._rb(JI.FURN_MN.get(name, name.strip('_')))}\nge = g.entities")
-        for u0, v0, u1, v1, z0, z1, m in _SHAPE.get(name, [(0, 0, 1, 1, 0, 750, _WOOD)]):
+        out.append(f"g = ents.add_group\ng.name = {P._rb(JC.EQUIP[name[1:]][0] if name[1:] in SH.OWN else JI.FURN_MN.get(name, name.strip('_')))}\nge = g.entities")
+        for u0, v0, u1, v1, z0, z1, m in shapes.get(name, [(0, 0, 1, 1, 0, 750, _WOOD)]):
             a, c, b, d = at(u0, along), at(v0, deep), at(u1, along), min(at(v1, deep), deep)
             if b - a < 5 or d - c < 5:
                 continue

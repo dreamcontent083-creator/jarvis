@@ -57,11 +57,11 @@ AUTO = {
 }
 STONES = ("stone", "marble", "artstone")
 # (өрөөний төрөл, хэдэн өрөөнд); чулуунд эхний тохирсон нэг нь
-STONE_ROOMS = ("reception", "dining", "living", "game", "open", "corridor", "meeting", "manager", "other")
-PANEL_ROOMS = {"slat": (("meeting", 2), ("bedroom", 2), ("open", 1), ("dining", 1)), "bamboo": (("manager", 2), ("living", 1), ("dining", 1)),
+STONE_ROOMS = ("reception", "dining", "living", "game", "open", "corridor", "meeting", "manager", "relax", "other")
+PANEL_ROOMS = {"slat": (("meeting", 2), ("bedroom", 2), ("open", 1), ("dining", 1)), "bamboo": (("manager", 2), ("living", 1), ("dining", 1), ("treat", 2)),
                "panel": (("meeting", 1), ("manager", 1), ("living", 1), ("bedroom", 1), ("dining", 1)),
                "wood": (("manager", 2), ("meeting", 2), ("bedroom", 2), ("living", 1))}
-PLASTER_ROOMS = ("reception", "corridor", "dining", "living", "manager", "meeting")
+PLASTER_ROOMS = ("reception", "corridor", "dining", "living", "manager", "meeting", "treat", "relax", "change")
 
 # ---------- Хүсэлтийг таних ----------
 WOOD = ["мод!", "модон", "модоор", "модтой", "mod!", "modon", "modoor", "modtoi", "wood"]
@@ -98,7 +98,7 @@ ROOMS = {"meeting": ["хурлын", "hurliin", "hurlin", "meeting"], "manager":
          "kitchen": ["гал тогоо", "gal togoo", "кофе", "kofe"], "storage": ["агуулах", "aguulah"],
          "dining": ["заал", "zaal"], "living": ["зочны өрөө", "zochnii", "zochny", "living"], "bedroom": ["унтлаг", "untlag", "хүүхд", "huuhd", "bedroom"],
          "game": ["тоглоом", "togloom", "гейм", "game", "gaming"]}
-ROOM_MN = {"meeting": "хурлын өрөө", "manager": "захирлын өрөө", "reception": "хүлээн авах", "open": "ажлын талбай",
+ROOM_MN = {"meeting": "хурлын өрөө", "manager": "захирлын өрөө", "reception": "хүлээн авах", "open": "ажлын талбай", "treat": "массажны өрөө", "relax": "тайвшрах өрөө",
            "corridor": "коридор", "kitchen": "гал тогоо", "storage": "агуулах",
            "dining": "зочны заал", "living": "зочны өрөө", "bedroom": "унтлагын өрөө", "game": "тоглоомын заал"}
 
@@ -282,7 +282,7 @@ def choose(plan, walls):
             f = _free(t)
             if f < 0.55:
                 continue
-            behind = any(n in ("_boss_set", "_front_desk", "_bed", "_tv", "_backbar") for n, *_ in t["wall"]["items"])
+            behind = any(n in ("_boss_set", "_front_desk", "_bed", "_tv", "_backbar", "_deskback") for n, *_ in t["wall"]["items"])
             window = any(o[0] == "window" for o in t["wall"]["open"])
             key = (behind, not window, round(f, 1), t["wall"]["L"])
             if t["idx"] not in rooms or key > rooms[t["idx"]][0]:
@@ -369,7 +369,7 @@ DECO = {   # код: (нэр, хэмжээ, өргөн, өндөр)
 HANG = {   # өрөөний төрөл: [хана тус бүрт өлгөх зүйл, том нь багтахгүй бол дараагийнх]
     "reception": [("ЗР-3", "ЗР-2", "ЗР-1"), ("ТЛ-1",)], "corridor": [("ЗР-1",)], "open": [("НХ-1", "ЗР-2", "ЗР-1"), ("ХЦ-1",)],
     "manager": [("ЗР-2", "ЗР-1")], "meeting": [("ЗР-2", "ЗР-1")], "dining": [("ЗР-3", "ЗР-2", "ЗР-1"), ("ТЛ-1", "ЗР-1")],
-    "living": [("ЗР-3", "ЗР-2", "ЗР-1"), ("ТЛ-1",)], "bedroom": [("ЗР-2", "ЗР-1")], "game": [("ЗР-3", "ЗР-2")], "other": [("ЗР-1",)],
+    "living": [("ЗР-3", "ЗР-2", "ЗР-1"), ("ТЛ-1",)], "bedroom": [("ЗР-2", "ЗР-1")], "game": [("ЗР-3", "ЗР-2")], "other": [("ЗР-1",)], "treat": [("ЗР-1",)], "relax": [("ЗР-2", "ЗР-1")],
 }
 LOW = {"_sofa_set", "_couch", "_bed", "_banquette", "_boss_set", "_front_desk", "_desk"}       # дээгүүр нь зураг өлгөж болох тавилга
 

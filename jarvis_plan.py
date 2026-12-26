@@ -13,7 +13,7 @@ import re
 PLAN_PROMPT = """You are an architect. Design a FLOOR PLAN for a house and output ONLY JSON (no text), in METERS.
 Schema:
 {"w": width_x, "d": depth_y, "floors": N, "storey": 3.0, "wall": 0.25, "roof": "gable" | "hip" | "flat",
- "purpose": "house" | "apartment" | "dormitory" | "office" | "gaming" | "cafe" | "restaurant" | "bar" | "lounge", "structure": "masonry" | "steel_sandwich", "occupants": 0,
+ "purpose": "house" | "apartment" | "dormitory" | "office" | "gaming" | "cafe" | "restaurant" | "bar" | "lounge" | "boutique" | "petshop" | "cosmetics" | "salon" | "beauty" | "massage" | "spa", "structure": "masonry" | "steel_sandwich", "occupants": 0,
  "door_h": 2.1 (height of all doors, change only when the user asks),
  "notes": ["Mongolian: any part of the request this JSON cannot show"],
  "levels": [  // one entry per floor, ground floor first
@@ -69,6 +69,15 @@ Rules:
   drawn along that wall. "Агуулах" (storage) next to the kitchen with a service door outside. Toilets "Ариун цэврийн өрөө (эр)"
   and "(эм)", each at least 2.0 x 2.0 m, reached from a short "Коридор" off the hall, never from the kitchen. More than 49 people:
   a second outside door from the hall, far from the main one. Do not draw the bar as a room.
+- Shop (дэлгүүр): purpose "boutique" (clothes, shoes), "petshop" or "cosmetics"; salon (салон): "salon" (hair) or "beauty" (nails, face care);
+  floors 1, roof flat, "storey" 3.3. One big hall with the street entrance and shop windows on the front, by far the largest room, named exactly
+  "Худалдааны заал" (shops), "Үсчний заал" (salon) or "Гоо сайхны заал" (beauty); "Агуулах" with a service door outside, "Ариун цэврийн өрөө" (at least
+  1.8 x 2.2 m). Pet shop: also "Арчилгааны өрөө" (grooming); salon: "Будаг, ариутгалын өрөө"; beauty: "Гоо заслын өрөө" (3.1 x 3.7 m). Furniture, fitting
+  rooms and the cash desk are drawn by the program: do not draw them as rooms.
+- Massage place or spa (массаж, спа): purpose "massage" or "spa", occupants = number of massage beds, floors 1, roof flat. "Хүлээн авах" (reception, at least
+  4 x 4 m) at the street entrance, then a "Коридор" at least 1.4 m wide; every room opens to the corridor: "Массажны өрөө 1", "Массажны өрөө 2" ... (each at least
+  3.1 x 3.7 m clear), "Хувцас солих өрөө", "Шүршүүрийн өрөө", "Ариун цэврийн өрөө", "Агуулах"; spa also "Саунын өрөө" (~2.5 x 3 m), "Жакузитай өрөө" (~4 x 4 m)
+  and "Тайвшрах өрөө". Wet rooms side by side.
 - PC game center (гейм төв, game center, PC bang): purpose "gaming"; one big hall ("Тоглоомын заал (N PC)") with
   stations at 1.2-1.4 m pitch and aisles >= 1.2 m, a VIP/stream room, cashier/lobby ("Касс, лобби") at the entrance,
   a server/technical room, WC, small snack bar; few windows on the screen walls (glare). The number of PCs is NOT
@@ -110,6 +119,9 @@ def _num(v, default, lo, hi):
     return max(lo, min(v, hi))
 
 
+SHOPS = ("boutique", "petshop", "cosmetics", "salon", "beauty", "massage", "spa")        # jarvis_shop.MN-ийн түлхүүрүүд
+
+
 def normalize(plan):
     """Утгуудыг хязгаарт оруулж, дутууг нөхнө. Засварласан план буцаана."""
     p = {"w": _num(plan.get("w"), 10, 4, 120), "d": _num(plan.get("d"), 8, 4, 120)}
@@ -118,7 +130,7 @@ def normalize(plan):
     p["wall"] = _num(plan.get("wall"), 0.25, 0.15, 0.6)
     p["roof"] = plan.get("roof") if plan.get("roof") in ("gable", "hip", "flat") else "gable"
     p["structure"] = plan.get("structure") if plan.get("structure") in ("masonry", "steel_sandwich") else "masonry"
-    p["purpose"] = plan.get("purpose") if plan.get("purpose") in ("house", "dormitory", "office", "apartment", "gaming", "cafe", "restaurant", "bar", "lounge") else "house"
+    p["purpose"] = plan.get("purpose") if plan.get("purpose") in ("house", "dormitory", "office", "apartment", "gaming", "cafe", "restaurant", "bar", "lounge", *SHOPS) else "house"
     p["occupants"] = int(_num(plan.get("occupants"), 0, 0, 2000))
     p["notes"] = [str(n)[:200] for n in (plan.get("notes") or []) if str(n).strip()][:6]
     p["luxury"] = bool(plan.get("luxury"))
@@ -492,6 +504,8 @@ def _door_links(level, w, d, door):
     n = len(rooms)
     office = any(_open_space(r["name"]) for r in rooms)
     food = any("зочны заал" in r["name"].lower() for r in rooms)     # кофе шоп, ресторан
+    shop = any(k in r["name"].lower() for r in rooms for k in ("худалдааны заал", "үсчний заал", "гоо сайхны заал", "массажны өрөө", "саунын өрөө"))
+    aux = [k for k in range(n) if not is_circulation(rooms[k]["name"])]
     shared = {}
     for i in range(n):
         for j in range(i + 1, n):
@@ -517,6 +531,10 @@ def _door_links(level, w, d, door):
                 mid = min(max(mid, 0.45 + door / 2), (w if o == "h" else d) - 0.45 - door / 2)
         if not (office or food) and b - a >= 1.9 and any(_kind(rooms[q]["name"]) == "wet" for q in (i, j)):
             mid = a + 0.2 + door / 2        # жижиг ариун цэврийн өрөөнд суултуур, угаалтуур багтахаар хаалгыг ханын үзүүрт
+        if shop and b - a >= 1.9:               # дэлгүүр, салон, спа: хаалгууд хөрш хоёроороо зэрэгцэж, урт хана нь тавилгад үлдэнэ
+            q = min((i, j), key=lambda k: (is_circulation(rooms[k]["name"]), rooms[k]["w"] * rooms[k]["d"]))
+            mid = b - 0.2 - door / 2 if sum(rooms[k]["x"] + rooms[k]["y"] < rooms[q]["x"] + rooms[q]["y"] - 0.01 for k in aux) % 2 == 0 else a + 0.2 + door / 2
+            mid = min(max(mid, 0.5 + door / 2), (w if o == "h" else d) - 0.5 - door / 2)        # гадна хананд тулахгүй
         for q in (i, j):       # шатны урт талын хаалга гишгүүрийн голд биш, маршийн үзүүрт
             r = rooms[q]
             if not (office or food) and is_stair(r["name"]) and (o == "h") == (r["w"] > r["d"]):
@@ -736,6 +754,9 @@ def summary(plan):
     elif plan.get("purpose") in ("cafe", "restaurant", "bar", "lounge"):
         lines[0] = {"cafe": "Кофе шоп, ", "bar": "Бар, ", "lounge": "Лаунж, "}.get(plan["purpose"], "Ресторан, ") + lines[0] + \
             (f", {plan['occupants']} суудалд" if plan.get("occupants") else "")
+    elif plan.get("purpose") in SHOPS:
+        import jarvis_shop
+        lines[0] = f"{jarvis_shop.MN[plan['purpose']]}, " + lines[0] + (f", {plan['occupants']} {jarvis_shop.UNIT[plan['purpose']]}" if plan.get("occupants") and plan["purpose"] in jarvis_shop.UNIT else "")
     elif beds or plan.get("occupants"):
         need = plan.get("occupants") or 0
         lines[0] += f", нийт {beds} ор" + (f" ({need} хүнд)" if need else "")
@@ -770,7 +791,9 @@ def stage_bodies(plan):
     """[(нэр, ruby body)] — суурь+план → хана → цонх/хаалга → шал/шат → дээвэр."""
     w, d, sh, t = plan["w"], plan["d"], plan["storey"], plan["wall"]
     dh = plan.get("door_h") or 2.1
-    flat = bool(plan.get("blind")) and plan["floors"] == 1      # олон айлын байрны нэг айл: дээвэр, таазгүй, дотор нь дээрээс харагдана
+    import jarvis_shop as SH
+    shop = SH.is_shop(plan) and plan["floors"] == 1
+    flat = shop or bool(plan.get("blind")) and plan["floors"] == 1      # олон айлын байрны нэг айл, дэлгүүр, салон: дээвэр, таазгүй, дотор нь дээрээс харагдана
     stages = []
     su = None
     if plan.get("facade") or plan.get("decks") or plan.get("windows") or flat:      # гадна талыг сонгосон: фасадын зурагтай ижил материал, жинхэнэ нүхтэй хана
@@ -783,10 +806,16 @@ def stage_bodies(plan):
     # 1. Суурь + план шугам + өрөөний нэр
     if flat:      # тагтны ирмэг хүртэл л гарна: дээд гадаргуу нь тагттай давхцахгүй
         b = [MATS, f"JarvisSU.box(ents, -0.06, -0.06, 0, {w + 0.12:.3f}, {d + 0.12:.3f}, {BASE}, slab, 'Хучилт')"]
-        b.append("parquet = JarvisSU.mat(model, 'JARVIS паркет', [200, 168, 128])\ntilem = JarvisSU.mat(model, 'JARVIS плита', [206, 208, 206])")
+        pal = {}
+        if shop:                    # шал нь рендер, зурагтай ижил өнгөтэй
+            import jarvis_render3d as R3
+            pal = R3.PALETTE.get(plan.get("style")) or R3.PALETTE["warm_minimal"]
+        rgb = lambda k, old: [int(pal[k][1][i:i + 2], 16) for i in (0, 2, 4)] if pal else old
+        b.append(f"parquet = JarvisSU.mat(model, {_rb('JARVIS шал' if shop else 'JARVIS паркет')}, {rgb('floor', [200, 168, 128])})\n"
+                 f"tilem = JarvisSU.mat(model, 'JARVIS плита', {rgb('wet', [206, 208, 206])})")
         for r in plan["levels"][0]["rooms"]:
             x0, y0, x1, y1 = max(r["x"], t), max(r["y"], t), min(r["x"] + r["w"], w - t), min(r["y"] + r["d"], d - t)
-            m = "tilem" if _kind(r["name"]) == "wet" else "parquet"
+            m = "tilem" if _kind(r["name"]) == "wet" or shop and any(w in r["name"].lower() for w in ("жакузи", "шүршүүр", "арчилгааны", "будаг", "ариун цэвр")) else "parquet"
             b.append(f"JarvisSU.box(ents, {x0:.3f}, {y0:.3f}, {BASE}, {x1 - x0:.3f}, {y1 - y0:.3f}, 0.008, {m}, 'Шал')")
     else:
         b = [MATS, f"JarvisSU.box(ents, -0.3, -0.3, 0, {w + 0.6}, {d + 0.6}, {BASE}, {'f_plinth' if su else 'slab'}, 'Суурь')"]
@@ -845,7 +874,7 @@ def stage_bodies(plan):
                 b.append(f"JarvisSU.opening(ents, :{op['side']}, 0, 0, {w}, {d}, {op['pos']}, {z + 0.9}, {op['width']}, 1.4, glass, frame)")
     stages.append(("Цонх, хаалга", "\n".join(b)))
     if flat:
-        if su:
+        if su and not shop:
             stages.append(("Тагт", "\n".join([MATS] + su.outside(dict(plan, levels=[dict(lv, openings=[]) for lv in plan["levels"]])))))
         import jarvis_condo
         stages.append(("Тавилга", "\n".join([MATS] + jarvis_condo.su_furniture(plan, BASE))))

@@ -13,6 +13,7 @@ import jarvis_acadpro as PR
 import jarvis_window as WN
 import jarvis_arch as AR
 import jarvis_cafe as JC
+import jarvis_shop as SH
 import jarvis_detail as DT
 import jarvis_elev as EL
 import jarvis_catalog as CT
@@ -71,7 +72,7 @@ def _f(s):
 
 def _kind(name):
     n = _f(name)
-    for key, words in (("dining", ("зочны заал", "хоолны заал", "үйлчилгээний заал", "хоолны танхим")), ("meeting", ("хурл", "уулзал", "meeting")), ("manager", ("захирал", "захирл", "менежер", "дарга", "даргын", "кабинет")),
+    for key, words in SH.KINDS + (("dining", ("зочны заал", "хоолны заал", "үйлчилгээний заал", "хоолны танхим")), ("meeting", ("хурл", "уулзал", "meeting")), ("manager", ("захирал", "захирл", "менежер", "дарга", "даргын", "кабинет")),
                        ("reception", ("ресепшн", "хүлээн авах", "үүдний", "лобби", "reception")),
                        ("kitchen", ("гал тогоо", "кофе", "цайны", "хоол")), ("wc", jarvis_arch_wet()),
                        ("server", ("сервер", "техник")), ("storage", ("агуулах", "архив", "хадгал")),
@@ -83,6 +84,26 @@ def _kind(name):
 
 def jarvis_arch_wet():
     return AR.WET
+
+
+def venue(plan):
+    """Өөрийн тавилга, хуудастай төрлийн модуль: jarvis_cafe, jarvis_shop; оффис, айлд None."""
+    return JC if JC.is_food(plan) else SH if SH.is_shop(plan) else None
+
+
+def name_of(plan):
+    m = venue(plan)
+    return m.MN[plan["purpose"]] if m else "Оффисын интерьер"
+
+
+def _seats_text(plan, floors, short=False):
+    """Зурсан суудал, ажлын байр, дэлгэцийн урт."""
+    if SH.is_shop(plan):
+        return SH.count_text(plan, SH._metrics(plan, floors)).split(" (" if short else "\n")[0].capitalize()
+    n = sum(getattr(B, "seats", 0) for B, _ in floors)
+    if JC.is_food(plan):
+        return f"Суудал: {n}" if short else f"{n} суудал зурсан"
+    return f"{n} ажлын байр"
 
 
 def _rect(x0, y0, x1, y1):
@@ -341,8 +362,8 @@ def _center(box):
 
 def furniture(B, rect, room, door_zones):
     """floor_ops-ийн furniture_fn: оффисын өрөөний төрлөөр тавилга. True = тавьсан."""
-    if JC.is_food(B.plan):
-        return JC.furniture(B, rect, room, door_zones)
+    if venue(B.plan):
+        return venue(B.plan).furniture(B, rect, room, door_zones)
     if not hasattr(B, "ws"):
         B.ws, B.seats, B.mseats, B.open_seats, B.open_area = [], 0, 0, 0, 0.0
         rooms = B.plan_lv["rooms"]
@@ -463,7 +484,7 @@ def _ceiling(B, P, rects, door_zones):
     for rect, r, num, area in rects:
         x0, y0, x1, y1 = rect
         k = _kind(r["name"])
-        if JC.is_food(B.plan) and JC.ceiling_room(B, rect, k):
+        if venue(B.plan) and venue(B.plan).ceiling_room(B, rect, k):
             continue
         if k in ("wc", "server"):
             B.text("I-CLNG", "ГТ", ((x0 + x1) / 2, y0 + B.h(4)), 2.0)  # гипсэн тааз
@@ -545,8 +566,8 @@ def _power(B, P, rects, door_zones):
         B.pl("I-ELEC", _rect(x - 150, y - 150, x + 150, y + 150))
         B.line("I-ELEC", (x - 150, y), (x + 150, y))
         B.circle("I-ELEC", (x, y), 60)
-    if JC.is_food(B.plan):
-        JC.floor_points(B)
+    if venue(B.plan):
+        venue(B.plan).floor_points(B)
     for idx, (rect, r, num, area) in enumerate(rects):
         walls = EL.room_walls(B, B.plan, B.plan_lv, idx, rect)
         for side, u, z, what in EL.devices(walls, _kind(r["name"])):   # ханын дэлгээстэй нэг байрлал
@@ -612,10 +633,10 @@ def build_office(plan, project="Оффисын интерьер", style=None, au
     grid = PR.shared_axes(plan)
     vw, vh = PR.VIEW[2] - PR.VIEW[0] - 10, PR.VIEW[3] - PR.VIEW[1] - 4
     fin = FINISH.get(style, FINISH["scandinavian"])
-    food = JC.is_food(plan)
+    food = venue(plan)                     # кофе шоп, бар (jarvis_cafe) эсвэл дэлгүүр, салон, спа (jarvis_shop)
     if food:
         pre = [PR.floor_ops(plan, i, 100, types, grid=grid, furniture_fn=furniture, tables=False)[0] for i in range(len(plan["levels"]))]
-        JC.remember_lights(plan, pre)
+        food.remember_lights(plan, pre)
         BARS.clear()
         for B in pre:
             if getattr(B, "bar", None):
@@ -631,7 +652,7 @@ def build_office(plan, project="Оффисын интерьер", style=None, au
                 if key == "floor" and (plan.get("accent") or plan.get("wallart")):
                     title = "Шал, ханын өнгөлгөө"
                 if food and key == "ceiling":
-                    ffn = JC.ceiling_marks
+                    ffn = food.ceiling_marks
                 if key == "ceiling" and plan.get("light"):
                     ffn = LT.reserve(plan)
                 name = (f"{li + 1}-р давхар: " if len(plan["levels"]) > 1 else "") + title
@@ -659,8 +680,8 @@ def build_office(plan, project="Оффисын интерьер", style=None, au
                        "sc": s, "paper": PR.title_block(info), "bbox": bb, "ops": B.ops})
     chk = PR.checks(plan, all_floors)
     seats = sum(getattr(B, "seats", 0) for B, _ in all_floors)
-    chk += JC.checks(plan, all_floors) if food else seat_checks(plan, all_floors)
-    res = {"model": model, "sheets": sheets, "sc": s, "types": types, "checks": chk, "seats": seats, "style": style, "purpose": plan.get("purpose")}
+    chk += food.checks(plan, all_floors) if food else seat_checks(plan, all_floors)
+    res = {"model": model, "sheets": sheets, "sc": s, "types": types, "checks": chk, "seats": seats, "style": style, "purpose": plan.get("purpose"), "count": _seats_text(plan, all_floors)}
     if not elevations:
         return res
     if plan.get("light"):
@@ -678,7 +699,7 @@ def _extra_sheets(res, plan, project, author):
     def panels(w, d, kind):
         nx, ny = _panels(w, d, NM.LUX.get(kind, 200))
         return nx * ny
-    for make in (lambda x: WN.sheets(plan, x), lambda x: LT.sheets(plan, x), lambda x: JC.equipment_sheets(floors, x) if JC.is_food(plan) else [], lambda x: MEP.water_sheets(plan, floors, x), lambda x: (JC.detail_sheets if JC.is_food(plan) else DT.sheets)(floors, x), lambda x: MEP.power_sheets(plan, floors, panels, x)):
+    for make in (lambda x: WN.sheets(plan, x), lambda x: LT.sheets(plan, x), lambda x: venue(plan).equipment_sheets(floors, x) if venue(plan) else [], lambda x: MEP.water_sheets(plan, floors, x), lambda x: (venue(plan) or DT).detail_sheets(floors, x), lambda x: MEP.power_sheets(plan, floors, panels, x)):
         for title, D, center, sc in make(EL.right_edge(res) + 15000):
             scale = "-" if title.startswith("Чадлын") else f"1:{sc}"
             info = {"project": project, "sheet_title": title, "scale": scale, "sheet": "1/1", "date": date.today().strftime("%Y.%m.%d"), "author": author}
@@ -716,7 +737,7 @@ def schedule(floors):
         for name, size, n in getattr(B, "sched", []):
             out[(name, size)] = out.get((name, size), 0) + n
         for fn, _, L, D in B.items:
-            if fn[1:] in JC.EQUIP or fn in ("_vestibule", "_banquette", "_highbar", "_cafetable") or fn == "_sofa_set" and JC.is_food(B.plan):   # өөрийн жагсаалттай
+            if fn[1:] in JC.EQUIP and fn[1:] not in SH.SIZED or fn in ("_vestibule", "_banquette", "_highbar", "_cafetable") or fn == "_sofa_set" and JC.is_food(B.plan):   # өөрийн жагсаалттай
                 continue
             n = max(1, int(L // STALL_W)) if fn == "_stall" else 1
             size = {"_stall": f"{L / n:.0f}x{D:.0f}", "_boss_set": f"{L:.0f}x800", "_front_desk": f"{L:.0f}x600",
@@ -724,7 +745,7 @@ def schedule(floors):
             if B.plan.get("purpose", "house") in FN.HOME:
                 import jarvis_house
                 size = jarvis_house.size(fn, L, D)
-            key = (FURN_MN.get(fn, fn.strip("_")), size)
+            key = (FURN_MN.get(fn) or JC.EQUIP.get(fn[1:], (fn.strip("_"),))[0], size)
             out[key] = out.get(key, 0) + n
     return [(a, b or "жишиг загвар", n) for (a, b), n in out.items()]
 
@@ -820,9 +841,9 @@ def _front_sheets(res, plan, fin, floors, project, author):
     if home and len(rows) > 27:
         PR._table(B, x1 + 14500, top, "Зургийн жагсаалт, үргэлжлэл", [("Хуудас", 18), ("Зургийн нэр", 92), ("Масштаб", 22)], rows[27:])
     people = int(plan.get("occupants") or 0)
-    y = top - B.h(7 * max(0, len(rows) - 26)) if home else _source_table(B, x1 + 14500, top, JC.is_food(plan))
-    food = JC.is_food(plan)
-    notes = [f"{JC.MN[plan['purpose']]} {plan['w']:g} x {plan['d']:g} м (гадна хэмжээ), {res['seats']} суудал зурсан." if food else
+    y = top - B.h(7 * max(0, len(rows) - 26)) if home else _source_table(B, x1 + 14500, top, plan["purpose"] if SH.is_shop(plan) else JC.is_food(plan))
+    food = venue(plan)
+    notes = [f"{food.MN[plan['purpose']]} {plan['w']:g} x {plan['d']:g} м (гадна хэмжээ), {_seats_text(plan, floors)}." if food else
              f"Барилга {plan['w']:g} x {plan['d']:g} м (гадна хэмжээ), {people or res['seats']} ажилтан, {res['seats']} ажлын байр зурсан.",
              "Бүх хэмжээ миллиметрээр, түвшин метрээр. Хэмжээг зургаас масштабаар бүү хэмж, тоогоор нь дага.",
              "Захиалга, угсралтын өмнө бүх хэмжээг газар дээр нь хэмжиж баталгаажуулна.",
@@ -928,11 +949,11 @@ def _legend(B, key, rooms, fin, plan):
         tx, ty = (x_of(B, 0.5) + B.h(64), -B.h(54)) if beside else (bb[0] + B.h(30), -B.h(68))  # эсвэл нэрийн доор
     if key == "partition":
         PR._table(B, tx, ty, "Хаалт хананы төрөл", [("Тэмдэг", 16), ("Бүтэц", 104)],
-                  [(t, d[:60]) for t, d in PARTITIONS[:2 if JC.is_food(plan) else 3]])
+                  [(t, d[:60]) for t, d in PARTITIONS[:2 if venue(plan) else 3]])
         _side_note(B, tx, ty, ["А, Б, В, Г: ханын дэлгээсний чиг", "(дээд, баруун, доод, зүүн хана).", "Тэмдэггүй жижиг өрөөнд ч ижил чиглэл."], beside)
     elif key == "furniture":
-        food = JC.is_food(plan)
-        count = f"Суудал: {getattr(B, 'seats', 0)}" if food else f"Ажлын байр: {getattr(B, 'seats', 0)}"
+        food = venue(plan)
+        count = _seats_text(plan, [(B, None)], True) if food else f"Ажлын байр: {getattr(B, 'seats', 0)}"
         rows = [(n, nm, f"{a:.1f}") for n, nm, a in rooms] + [("", "Нийт", f"{sum(a for *_, a in rooms):.1f}")]
         cols = [("№", 10), ("Өрөөний нэр", 46), ("м²", 16)]
         if beside and len(rows) <= 12:       # урт план: нэрийн хоёр талд
@@ -981,10 +1002,10 @@ def _legend(B, key, rooms, fin, plan):
             return
         for i, t in enumerate(notes):
             B.text("A-ANNO-TABL", t, (tx + B.h(240), ty - B.h(3 + 5 * i)), 2.2, align="l")
-    elif key == "ceiling" and JC.is_food(plan):
+    elif key == "ceiling" and venue(plan):
         PR._table(B, tx, ty, "Тааз, гэрэлтүүлэг", [("Тэмдэг", 16), ("Тайлбар", 104)],
-                  [("УГ", "Унжсан гэрэл, ширээ бүрийн дээр (загалмайтай), h=1600"), ("ЦГ", "Цэгэн гэрэл (жижиг дугуй), дулаан өнгө 2700-3000K"),
-                   ("ГЛ", "Гал тогоо: битүү LED 600x600, арчигддаг хавтантай"), ("ЗТ", "Заал: " + fin[3][:50])])
+                  [("УГ", "Унжсан гэрэл, ширээ, тавцангийн дээр (загалмайтай), h=1600"), ("ЦГ", "Цэгэн гэрэл (жижиг дугуй), дулаан өнгө 2700-3000K"),
+                   ("ГЛ", ("Туслах өрөө" if SH.is_shop(plan) else "Гал тогоо") + ": битүү LED 600x600, арчигддаг хавтантай"), ("ЗТ", "Заал: " + fin[3][:50])])
         _side_note(B, tx, ty, [f"Таазны цэвэр өндөр +{EL.ceiling_z(plan) / 1000:.3f}", "Гэрэл, агааржуулалтыг инженер тооцно."], beside)
     elif key == "ceiling":
         PR._table(B, tx, ty, "Тааз, гэрэлтүүлэг", [("Тэмдэг", 16), ("Тайлбар", 104)],
@@ -998,9 +1019,9 @@ def _legend(B, key, rooms, fin, plan):
         rows += [(m["code"], real.get(m["code"], m["name"])) for k, m in FN.MATS.items() if k in used]
         PR._table(B, tx, ty, "Шал, онцлох ханын өнгөлгөө" if used else "Шалны өнгөлгөө", [("Тэмдэг", 16), ("Материал", 104)], rows,
                   row_mm=7 if tx > bb[2] or len(rows) < 4 else 4.7)      # зургийн доор олон мөр: масштабыг жижигрүүлэхгүй
-    elif key == "power" and JC.is_food(plan):
+    elif key == "power" and venue(plan):
         PR._table(B, tx, ty, "Залгуур", [("Тэмдэг", 16), ("Тайлбар", 104)],
-                  [("ШХ", "Урд тавцангийн доор: касс, хөргөлттэй тавиур, 230В + RJ45"), ("ЗЛ", "Залгуур h, мм: чөлөөт 300, тавцан 1150, доорх 500, дээд 2100"),
+                  [("ШХ", "Тавцангийн доор: касс, " + ("дэлгэц" if SH.is_shop(plan) else "хөргөлттэй тавиур") + ", 230В + RJ45"), ("ЗЛ", "Залгуур h, мм: чөлөөт 300, тавцан 1150, доорх 500, дээд 2100"),
                    ("", "5 кВт-аас их төхөөрөмж тусдаа 3 фазын шугамтай"), ("", "Ачаалал, кабель, автоматыг цахилгааны инженер тооцно")])
     elif key == "power":
         PR._table(B, tx, ty, "Залгуур, сүлжээ", [("Тэмдэг", 16), ("Тайлбар", 104)],
@@ -1010,7 +1031,7 @@ def _legend(B, key, rooms, fin, plan):
 
 def describe(res):
     extra = f" (үүнээс {res['elevations']} нь ханын дэлгээс)" if res.get("elevations") else ""
-    return f"{len(res['sheets'])} хуудас{extra}, масштаб 1:{res['sc']}, {res.get('seats', 0)} {'суудал' if res.get('purpose') in JC.MN else 'ажлын байр'}, хэв маяг: " + \
+    return f"{len(res['sheets'])} хуудас{extra}, масштаб 1:{res['sc']}, {res['count'] + ', ' if res.get('count') else ''}хэв маяг: " + \
         AR.STYLES[res.get("style", AR.DEFAULT_STYLE)][0]
 
 
@@ -1059,8 +1080,8 @@ def measure(plan):
 
 def capacity_text(plan):
     """Урьдчилсан цонхонд: хүн багтаж байгаа эсэх, шахуу бол бодит санал."""
-    if JC.is_food(plan):
-        return JC.capacity_text(plan)
+    if venue(plan):
+        return venue(plan).capacity_text(plan)
     chk, seats, openn, area = measure(plan)
     lines = ["Оффисын шалгалт (хаалтанд нь эх сурвалж):"] + PR.checks_text(chk).splitlines()
     want = int(plan.get("occupants") or 0)
@@ -1234,6 +1255,6 @@ def home_sheets(res, plan, sc, project, author):
 
 def preview(plan, path, style=None, px=3):
     """Батлах цонхонд: тавилгын план (иж бүрдлийн үндсэн хуудас), уншихад хангалттай томоор."""
-    res = build_office(plan, project=JC.MN.get(plan.get("purpose"), "Оффисын интерьер"), style=style, elevations=False)
+    res = build_office(plan, project=name_of(plan), style=style, elevations=False)
     pages = [s for s in res["sheets"] if "Тавилгын" in s["name"]] or res["sheets"][:1]
     return PR.preview(dict(res, sheets=pages), path, px=px)
