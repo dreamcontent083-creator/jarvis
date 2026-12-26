@@ -87,11 +87,12 @@ def auto(shops, plan, kinds=None):
         return {}, [], []
     rows, errors, _ = shops.rows(set(kinds))
     out, lost = {}, []
+    n = plan.get("furn")                      # шинэ зураг бүрт хамгийн хямд 3-аас ээлжилнэ; хуучин зурагт хамгийн хямд нь
     for k in kinds:
-        got, err = options(shops, dict(plan, products={**(plan.get("products") or {}), **out}), k, rows, sl)
+        got, err = options(shops, dict(plan, products={**(plan.get("products") or {}), **out}), k, rows, sl, want=1 if n is None else 3)
         errors += err
         if got:
-            out.update(CT.clean({k: got[0]}))
+            out.update(CT.clean({k: got[(n or 0) % len(got)]}))
         else:
             lost.append(CT.FURN[k])
     return out, errors, lost
