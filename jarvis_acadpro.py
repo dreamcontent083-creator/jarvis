@@ -898,30 +898,49 @@ def _dim_text_width(B, length):
     return B.h(len(f"{length:.0f}") * 2.5 * 0.72 + 1.0)
 
 
-def _dim_text_slots(B, segs):
-    """Эгнээн дэх хэмжээс бүрийн бичгийн төв (тэнхлэгийн дагуух координат). Багтахгүй богино хэсгийн
-    бичгийг гадна тал руу (баруун, дараа нь зүүн, цааш) гаргаж, бие биетэйгээ давхцуулахгүй."""
-    out = [None] * len(segs)
-    taken = []
+def _dim_text_slots(B, segs, hi=None):
+    """Эгнээн дэх хэмжээс бүрийн бичгийн төв (тэнхлэгийн дагуух координат). Багтахгүй богино хэсгийн бичгийг хамгийн ойрын сул зайд
+    гаргана; зай хүрэхгүй бол хажуугийн урт хэсгийн бичгийг өөрийнх нь хэсэг дотор түлхэж зай гаргана. hi: бичиг үүнээс цааш гарахгүй."""
+    out, small, g = [None] * len(segs), [], B.h(1.2)
+    width = [_dim_text_width(B, b - a) for a, b in segs]
     for i, (a, b) in enumerate(segs):
-        w = _dim_text_width(B, b - a)
-        if b - a >= w + B.h(1):
+        if b - a >= width[i] + B.h(1):
             out[i] = (a + b) / 2
-            taken.append(((a + b) / 2 - w / 2, (a + b) / 2 + w / 2))
-    for i, (a, b) in enumerate(segs):
-        if out[i] is not None:
-            continue
-        w = _dim_text_width(B, b - a)
-        g = B.h(1.2)
-        cands = [b + g + w / 2, a - g - w / 2]
-        for k in range(1, 4):
-            cands += [b + g + w / 2 + k * (w + g), a - g - w / 2 - k * (w + g)]
-        out[i] = cands[0]
-        for u in cands:
-            if not any(u + w / 2 > t0 - g / 2 and u - w / 2 < t1 + g / 2 for t0, t1 in taken):
-                out[i] = u
-                break
-        taken.append((out[i] - w / 2, out[i] + w / 2))
+        else:
+            small.append(i)
+
+    def clash(i, u):
+        """Бусад бичигтэй давхцсан урт (завсрыг оруулаад); 0 бол сул."""
+        return sum(max(0.0, (width[i] + width[k]) / 2 + g / 2 - abs(u - v)) for k, v in enumerate(out) if v is not None and k != i)
+
+    def nearest(i):
+        a, b = segs[i]
+        right, left = b + g + width[i] / 2, a - g - width[i] / 2
+        far = width[i] * 3 + 4 * g
+        spots = [(0.0, right), (0.01, left)]
+        for k, v in enumerate(out):         # бусад бичгийн яг хажууд
+            if v is not None:
+                e = (width[i] + width[k]) / 2 + g / 2
+                spots += [(abs(u - n) + 0.02, u) for u, n in ((v + e, right), (v - e, left)) if (u >= right or u <= left) and abs(u - n) <= far]
+        spots = [t for t in spots if hi is None or t[1] + width[i] / 2 <= hi] or spots[1:2]
+        return min(spots, key=lambda t: (clash(i, t[1]) > 1e-6, t[0] if clash(i, t[1]) <= 1e-6 else clash(i, t[1])))[1]
+
+    for i in small:
+        u = nearest(i)
+        if clash(i, u) > 1e-6:              # хажуугийн урт хэсгийн бичгийг түлхэнэ
+            for k, way in ((i + 1, 1), (i - 1, -1)):
+                if not 0 <= k < len(segs) or k in small:
+                    continue
+                a, b = segs[k]
+                n = segs[i][1] + g + width[i] / 2 if way == 1 else segs[i][0] - g - width[i] / 2
+                v = n + way * ((width[i] + width[k]) / 2 + g / 2)
+                if (hi is None or n + width[i] / 2 <= hi) and a <= v - width[k] / 2 and v + width[k] / 2 <= b and clash(k, v) <= 1e-6:
+                    was, out[k] = out[k], v
+                    if clash(i, n) <= 1e-6:
+                        u = n
+                        break
+                    out[k] = was
+        out[i] = u
     return out
 
 
@@ -1322,9 +1341,9 @@ def checks(plan, floors):
             first = rows[0]
             total = sum(b - a for a, b in zip(first, first[1:]))
             if first[0] == 0.0 and abs(total - length) > 1:
-                bad.append(f"{i + 1}-р давхар {side}: {total:.0f} ≠ {length:.0f}")
+                bad.append(f"{i + 1}-р давхар, {jarvis_plan.SIDE_MN[side]} тал: {total:.0f} ≠ {length:.0f}")
             if abs(rows[-1][-1] - rows[-1][0] - length) > 1:
-                bad.append(f"{i + 1}-р давхар {side}: нийт хэмжээ буруу")
+                bad.append(f"{i + 1}-р давхар, {jarvis_plan.SIDE_MN[side]} тал: нийт хэмжээ буруу")
     add(not bad, "Хэмжээсийн гинж нийт хэмжээтэй тэнцүү", "; ".join(bad[:3]) or "бүх тал тохирсон")
     # 3. Хаалганы нээгдэх талбай хоорондоо болон тавилгатай давхцахгүй
     hits = 0
@@ -1346,10 +1365,10 @@ def checks(plan, floors):
             length = plan["w"] if side in ("front", "back") else plan["d"]
             for (a0, a1), (b0, b1) in zip(ops, ops[1:]):
                 if b0 < a1 + 0.3:
-                    bad.append(f"{i + 1}-р давхар {side}: нүхнүүд хэт ойр")
+                    bad.append(f"{i + 1}-р давхар, {jarvis_plan.SIDE_MN[side]} тал: нүхнүүд хэт ойр")
             for a0, a1 in ops:
                 if a0 < wall_t(plan)[0] / 1000 + 0.1 or a1 > length - wall_t(plan)[0] / 1000 - 0.1:
-                    bad.append(f"{i + 1}-р давхар {side}: булангийн ханатай давхцсан")
+                    bad.append(f"{i + 1}-р давхар, {jarvis_plan.SIDE_MN[side]} тал: булангийн ханатай давхцсан")
     add(not bad, "Цонх, хаалга давхцалгүй, булангаас зайтай", "; ".join(bad[:3]) or "зөв", warn=True)
     # 5. Амьдрах өрөө бүр цонхтой
     bad = []

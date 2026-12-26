@@ -413,8 +413,8 @@ def furniture(B, rect, room, door_zones):
     elif has("үүдн", "тамбур", "холл"):
         R.wall(PR._wardrobe, [(1800, 600), (1500, 600), (1200, 600), (900, 600), (900, 450)], 700)
         R.wall(_bench, [(1000, 400), (800, 400), (600, 350)], 600)
-    elif B.plan.get("purpose") == "apartment" and has("гал тогоо") and has("зочн"):
-        _open_living(R, area, not any(jarvis_plan._kind(r["name"]) == "bed" for r in B.plan_lv["rooms"]))
+    elif (B.plan.get("purpose") == "apartment" or B.plan.get("isle") is not None) and has("гал тогоо") and has("зочн"):
+        _open_living(R, area, B.plan.get("purpose") == "apartment" and not any(jarvis_plan._kind(r["name"]) == "bed" for r in B.plan_lv["rooms"]))
     elif has("гал тогоо", "хоолн", "кофе", "gal togoo"):
         _kitchen(R, area, room["name"])
         if has("зочн"):
