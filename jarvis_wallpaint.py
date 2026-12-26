@@ -367,7 +367,8 @@ def su_paint(plan, base):
         if code not in colors or t.get("mat") or t["wall"]["glass"]:
             continue
         z, L = base + t["level"] * plan["storey"], t["wall"]["L"] / 1000
-        holes = [(a / 1000, b / 1000, *((0.0, 9.0) if k == "pass" else (0.0, dh) if k in jarvis_plan.DOORS else (sill, sill + 1.5))) for k, a, b in t["wall"]["open"]]
+        holes = [(a / 1000, b / 1000, *((0.0, 9.0) if k == "pass" else (0.0, dh) if k in jarvis_plan.DOORS else (sill, sill + 1.5))) for k, a, b in t["wall"]["open"] if k != "window" or not t["wall"]["win"].get((a, b))]
+        holes += [((a + u) / 1000, (a + v) / 1000, s["sill"] / 1000, (s["sill"] + h) / 1000) for (a, _), s in t["wall"]["win"].items() if s for u, v, h in s["geom"]["cuts"]]
         for a, b, p, q in SU._free(0.0, L, EL.TILE_Z / 1000 if t["wet"] else 0.0, top, holes):
             (x0, y0), (x1, y1) = EL.world(t["rect"], t["side"], a * 1000, 0), EL.world(t["rect"], t["side"], b * 1000, 4)
             x0, x1, y0, y1 = min(x0, x1) / 1000, max(x0, x1) / 1000, min(y0, y1) / 1000, max(y0, y1) / 1000

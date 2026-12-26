@@ -68,6 +68,7 @@ import jarvis_sketchup
 import jarvis_plan
 import jarvis_harmony
 import jarvis_wallpaint
+import jarvis_window
 import subprocess
 import webbrowser
 from pathlib import Path
@@ -76,7 +77,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "21.5"
+APP_VERSION = "21.6"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -803,6 +804,7 @@ class JarvisApp:
         self.house_looks = jarvis_housepic.Looks(DATA_DIR)  # зургаас авсан байшингийн хэв шинж, дугаартай
         self._house_look = None                             # яг одоо зурж буй байшинд хэрэглэх хэв шинж
         self.ideas = jarvis_ideas.Ideas(DATA_DIR)           # зургаас авсан, дугаартай дизайны санаа
+        self._windows_at = 0    # цонхны загвараа сүүлд харуулсан цаг: "3-r tsonhiig songo"
         self._lamps_at = 0      # гэрлийн сангаа сүүлд харуулсан цаг: "3-r gerliig songo"
         self._materials, self._picked, self._shops = [], {}, None      # сайтаас олсон жагсаалт; зурагт орохыг хүлээж буй сонголт (jarvis_catalog)
         self.corrections = jarvis_lang.Corrections(DATA_DIR)  # хэрэглэгчийн заасан хэллэгийн засварууд
@@ -1956,6 +1958,15 @@ class JarvisApp:
                 self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
                 return
             threading.Thread(target=self.idea_command, args=(command, want), daemon=True).start()
+            return
+        # Цонхны загвар, рам: "tsonhnii zagvar haruul", "3-r tsonhiig songo", "zochnii oroonii tsonhiig panoram bolgo", "tsonhnii ramiig har metall bolgo"
+        want = None if self.mode != "chat" or self._is_capability_question(c) or self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + self.RENDER_WORDS + jarvis_dream.WORDS) \
+            else jarvis_window.request(c, lambda ws: self._has(c, ws), time.time() - self._windows_at < 1800)
+        if want:
+            if want["do"] != "show" and self._acad_job:
+                self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.window_command, args=(command, want), daemon=True).start()
             return
         # Гал тогоо, өрөөний өнгө: "nogoon gal togoo bolgo", "untlagiin oroog dulaan ongotoi bolgo", "oor gal togoo sanal bolgo"
         want = None if self.mode != "chat" or self._is_capability_question(c) or self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + jarvis_dream.WORDS) \
@@ -5109,7 +5120,7 @@ class JarvisApp:
                 continue
             if not steel:  # хүсээгүй метал рам, сэндвич ханыг AI дур мэдэн нэмэхээс сэргийлнэ
                 plan["structure"] = "masonry"
-            for k in ("accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade", "tones", "paints", "bare", "decks", "blind"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
+            for k in ("accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade", "tones", "paints", "bare", "decks", "blind", "windows"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
                 if current is not None and current.get(k) is not None:
                     plan[k] = current[k]
             tall = jarvis_plan.door_height(change if current is not None else command)
@@ -5977,7 +5988,7 @@ class JarvisApp:
         """Хоёр план зурагт ижил гарах эсэх (AI хүсэлтийг ойлгоогүй буцаавал "засварлалаа" гэж хэлэхгүйн тулд)."""
         def key(p):
             p = jarvis_plan.repair(jarvis_plan.normalize(p))[0]
-            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade", "tones", "paints", "bare", "decks", "blind")},
+            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade", "tones", "paints", "bare", "decks", "blind", "windows")},
                                [[sorted(json.dumps(x, sort_keys=True, ensure_ascii=False) for x in lv[k]) for k in ("rooms", "openings")]
                                 for lv in p["levels"]], [lv.get("passes") for lv in p["levels"]]], sort_keys=True, ensure_ascii=False)
         try:
@@ -6007,6 +6018,8 @@ class JarvisApp:
                 c, jarvis_facade.WORDS + jarvis_facade.ROLE_WORDS[0][1]) else {}
             match = {"mongolian": "mongolian", "modern_classic": "classic", "soft_loft": "brick"}.get(plan.get("style"), jarvis_facade.DEFAULT)
             plan["facade"] = jarvis_facade.clean(dict({"style": match}, **named))
+            if "windows" not in plan:                            # цонх нь гадна талынхаа хэв маягт таарна
+                plan["windows"] = jarvis_window.auto(plan)
         if plan.get("purpose") == "office" or jarvis_cafe.is_food(plan) or req or self._has(c, jarvis_elev.WORDS) or jarvis_house.is_full(plan, command):
             jarvis_finish.defaults(plan, jarvis_arch.style_of(plan, command), req)      # айлд: "зөвхөн план" гээгүй бол
         want = jarvis_lamps.named(c, lambda ws: self._has(c, ws)) if plan.get("light") else None      # "ротан гэрэлтэй"
@@ -6380,6 +6393,75 @@ class JarvisApp:
         self._lamps_at = time.time()
         self.reply("Гэрлийн сан:\n" + text + "\nСонгох: \"2-r gerliig bar deer tavi\", \"zochnii uruund tsaasan denluu ulguj ug\". Заалд: \"zamtai gerel tavi\".",
                    raw=True, speak="Гэрлийн сангаа гаргалаа. Дугаараар нь сонгоорой.")
+
+    def window_command(self, command, want):
+        """Цонхны загварыг зурагтай нь харуулах, эсвэл сонгосон загвар, рамыг зурсан зурагт оруулах."""
+        WN = jarvis_window
+        if want["do"] == "show":
+            text = WN.listing((self._last_plan or {}).get("plan"))
+            try:
+                folder = Path.home() / "Pictures" / "JARVIS" / "windows"
+                folder.mkdir(parents=True, exist_ok=True)
+                pic = str(folder / "tsonhnii_zagvar.png")
+                WN.picture(pic)
+                self.last_found = pic
+                os.startfile(pic)
+                text += f"\nЗураг: {pic}"
+            except Exception as e:
+                log(f"window picture: {type(e).__name__}: {e}")
+                text += "\n⚠️ Зургийг нь нээж чадсангүй, жагсаалтаас сонгоорой."
+            self._windows_at = time.time()
+            self.reply("Цонхны загварууд:\n" + text + "\n" + WN.HELP, raw=True, speak="Цонхны загваруудаа гаргалаа. Дугаараар нь сонгоорой.")
+            return False
+        self.last_app = "autocad"
+        found = self._plan_from_open_drawing()
+        if found and (not self._last_plan or os.path.normcase(found["dwg"]) != os.path.normcase(str(self._last_plan.get("dwg")))):
+            self._last_plan = found
+        last = self._last_plan
+        if not last or not last.get("plan"):
+            self.reply("Цонхыг нь солих JARVIS-ийн зураг олдсонгүй, юу ч өөрчлөөгүй. Зурсан DWG-ээ AutoCAD-д нээгээд дахин бичээрэй, эсвэл шинээр \"12x10 baishin zur, har metall ramtai tsonhtoi\" гэж бичээрэй.")
+            return False
+        old = jarvis_plan.normalize(last["plan"])
+        if not any(o["type"] == "window" for lv in old["levels"] for o in lv["openings"]):
+            self.reply("Энэ зурагт цонх алга. Зураг өөрчлөгдөөгүй.")
+            return False
+        plan = jarvis_plan.normalize(WN.apply(old, want))
+        if want["rooms"] and not any(s["kind"] in want["rooms"] for _, _, s in WN.used(plan)):
+            self.reply(f"Энэ зурагт цонхтой {', '.join(WN.ROOMS[r][0] for r in want['rooms'])} алга. Зураг өөрчлөгдөөгүй.")
+            return False
+        if self._same_plan(plan, old):
+            self.reply("Цонх аль хэдийн ийм байна, зураг өөрчлөгдөөгүй.\n" + "\n".join("• " + r for r in WN.report(plan)), raw=True)
+            return False
+        self._acad_job = {"stage": "цонхыг сольж байна", "start": time.time()}
+        self.reply("Цонхыг зурагт сольж байна...")
+        self.ui(lambda: self.set_hud("thinking"))
+        ok, first = False, last.get("command", "")
+        try:
+            self._last_plan = dict(last, plan=plan, time=time.time())
+            edit, told = dict(last, direct=True) if last.get("handles") else None, (command, (), True)
+            if plan.get("purpose") == "office" or jarvis_cafe.is_food(plan):
+                food = jarvis_cafe.is_food(plan)
+                ok = bool(self._acad_pro(plan, (jarvis_cafe.GEN[plan["purpose"]] if food else "оффисын") + " интерьерийн зураг",
+                                         jarvis_cafe.MN[plan["purpose"]] if food else "Оффисын интерьер", interior=True, edit=edit,
+                                         style=jarvis_arch.style_of(plan, first), asked=told, autofix=False))
+            else:
+                ok = bool(self._acad_pro(plan, "план, цонх, фасад", self._home_name(plan), edit=edit, elevations=True, asked=told, autofix=False,
+                                         columns=self._acad_columns(first, plan["storey"] * 1000)))
+            if ok:
+                notes, out = WN.notes(plan), plan.get("purpose", "house") == "house" and not plan.get("blind")
+                self.reply("Цонхыг солилоо. Цонхны төрлийн хуудас, дэлгээс, " + ("гадна тал, " if out else "") + "түүвэр цуг шинэчлэгдсэн.\n" + "\n".join("• " + r for r in WN.report(plan)) +
+                           ("\n⚠️ " + "\n⚠️ ".join(notes) if notes else "") + "\n3D-ээр харах бол \"" + ("gadna talaas " if out else "") + "render hii\".", raw=True, speak="Цонхыг солилоо.")
+        except jarvis_acad.AcadError as e:
+            self.reply(f"Цонхыг сольж чадсангүй: {e}")
+        except Exception as e:
+            log(f"windows: {e!r}")
+            self.reply(f"Цонхыг сольж чадсангүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
+        finally:
+            if not ok:
+                self._last_plan = last
+            self._acad_job = None
+            self.ui(lambda: self.set_hud("idle"))
+        return ok
 
     def acad_finish_edit(self, command, products=None, restyle=None, swap=False, lamps=None, paint=None):
         """"haniig goyo bolgo", "hanand hiimel chuluu oruul", "gereltuulgiig luxury bolgo": сүүлийн зургийн материал, чимэглэл,
@@ -7490,6 +7572,14 @@ class JarvisApp:
             log(f"arch improve: {e}")
         return plan
 
+    def _named_windows(self, command, plan):
+        """Шинэ зургийн хүсэлтэд нэрлэсэн цонхыг планд өгнө."""
+        for want in jarvis_window.named(command, lambda text, ws: self._has(text, ws)):
+            if "windows" not in plan and want["rooms"] and plan.get("purpose", "house") == "house" and not plan.get("blind"):
+                plan = dict(plan, windows=jarvis_window.auto(plan))      # бусад өрөө нь гадна талдаа тохирсон цонхтой
+            plan = jarvis_window.apply(plan, want)
+        return plan
+
     def _plan_loop(self, command, draw_label="🏗 SketchUp-д зурах", render=None, start=None, fix=None, review=True):
         """План гаргаж, хэрэглэгчээр харуулж засуулна. (plan, text, job) эсвэл цуцалбал None.
         start: засах гэж буй бэлэн план. fix: план бүрт хэрэглэгчийн шаардлагыг заавал тусгах функц."""
@@ -7552,6 +7642,9 @@ class JarvisApp:
                 plan = jarvis_plan.add_pass(plan, req)
             elif req:
                 self.reply(f"Арк, задгай холболт хийсэнгүй: {req}.")
+        if start is None:       # "har metall ramtai tsonhtoi": хувилбар бүрт
+            plan = self._named_windows(command, plan)
+            self._plan_variants = [self._named_windows(command, v) for v in self._plan_variants]
         job = datetime.now().strftime("house_%Y%m%d_%H%M%S")
         self._plan_changes = []      # цонхонд бичсэн өөрчлөлтүүд: хянагч эцсийн зургийг эдгээртэй тулгана
         improved = ready
@@ -7675,6 +7768,8 @@ class JarvisApp:
         if not got:
             return
         plan, text, job = got
+        if not start and "windows" not in plan and plan.get("purpose", "house") == "house" and not plan.get("blind"):
+            plan["windows"] = jarvis_window.auto(plan)
         self._remember(command, "Байшингийн план: " + text.splitlines()[0])
         setup = self._sketchup_setup(command)
         if not setup:
@@ -8976,7 +9071,7 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
         assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
-        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2
+        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_window.TYPES and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     HIDDEN = "--hidden" in sys.argv
