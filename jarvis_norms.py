@@ -54,12 +54,35 @@ SOURCES = {   # түлхүүр: (товч нэр, юу хэлдэг, төрөл,
               "https://www.engineeringtoolbox.com/electrical-equipment-power-consumption-d_119.html"),
     "en_light": ("EN 12464-1", "ажлын байр, хурлын өрөө 500 лк, хүлээн авах хэсэг 300 лк", "зөвлөмж",
                  "https://dialux4.support-en.dial.de/support/solutions/articles/9000080374-standard-values-for-office-interiors"),
+    "ibc_shop": ("IBC 2021 (АНУ), 1004.5", "нэг хүнд: худалдааны талбайд 5.6 м², үйлчилгээ, салонд 13.9 м²", "гадаад",
+                 "https://lawfilesext.leg.wa.gov/Law/WAC/WAC%20%2051%20%20TITLE/WAC%20%2051%20-%2054A%20CHAPTER/WAC%20%2051%20-%2054A-1004.htm"),
+    "ada_fit": ("ADA 2010 (АНУ), 222.1, 803", "хувцас солих өрөөний 5%, доод тал нь нэг нь суудалтай, 1525 мм эргэх зайтай", "гадаад",
+                "https://www.corada.com/documents/2010ADAStandards/222"),
+    "ada_sauna": ("ADA 2010 (АНУ), 612", "саунд суудалтай сандал, 1525 мм эргэх зай; хаалга сандлын зай руу нээгдэхгүй", "гадаад",
+                  "https://www.corada.com/documents/2010ADAStandards/612"),
+    "ispsc": ("ISPSC 2024 (АНУ), 5-р бүлэг", "нийтийн спа ванны усны гүн 1219 мм хүртэл; насос зогсоох товч ваннаас 1.5-3 м-т харагдах газар", "гадаад",
+              "https://up.codes/viewer/utah/ispsc-2024/chapter/5/public-spas-and-public-exercise-spas"),
+    "spa_room": ("American Spa", "массажны өрөө 3.05x3.66 м-ээс багагүй, орны хоёр талд ~1.1 м", "зөвлөмж",
+                 "https://www.americanspa.com/business/minimum-treatment-room-dimensions"),
+    "minerva": ("Minerva Beauty", "үсчний сандал хооронд төвөөр 1.37 м, хананаас 0.6 м; угаалгын суудал хооронд 0.81-1.07 м, ард нь 0.6 м", "зөвлөмж",
+                "https://minervabeauty.com/blog/post/three-salon-floor-plans-one-1400-square-foot-space"),
+    "sanpin_salon": ("СанПиН 2.1.2.2631-10 (Орос, хүчингүй), 3.3-3.6", "массаж тусдаа өрөөнд; маникюр, педикюр хамт бол 9 м²-ээс багагүй", "гадаад",
+                     "https://rg.ru/2010/07/16/sanpin-dok.html"),
+    "dial_salon": ("DIAL (EN 12464-1-ийн утга)", "үсчинд 500 лк, гоо засалд 750 лк", "зөвлөмж",
+                   "https://evo.support-en.dial.de/support/solutions/articles/9000080308/thumbs_up"),
+    "lux_shop": ("HSE Blog", "худалдааны талбайд 300 лк, кассын дэргэд 500 лк", "зөвлөмж",
+                 "https://www.hseblog.com/workplace-lighting-standards-lux-levels-for-every-task/"),
 }
 MN_URL = SOURCES["mn_area"][3]
 
 FOOD_ONLY = {"mn_seat", "mn_wc_pub", "ipc_wc", "ibc_table", "ibc_load", "ada_table", "fda", "watts_food"}
 FOOD_SKIP = {"mn_area", "mn_wc", "hse_wc", "hse_vol", "asr", "bco", "watts", "en_light", "mn_corr"}     # зөвхөн оффист
 SEAT_M2 = {"cafe": 1.6, "restaurant": 1.8, "bar": 1.8, "lounge": 1.8}     # mn_seat
+SHOP_COMMON = ("mn_height", "mn_wc_pub", "mn_door", "ibc_exit", "ada", "ada_table", "ada_counter", "snip_drain", "adh_drain", "ibc_shop")
+SHOP_USED = {"boutique": ("ada_fit", "lux_shop"), "petshop": ("lux_shop",), "cosmetics": ("lux_shop",), "salon": ("minerva", "dial_salon"),
+             "beauty": ("sanpin_salon", "dial_salon"), "massage": ("spa_room", "sanpin_salon", "mn_corr"), "spa": ("spa_room", "sanpin_salon", "ada_sauna", "ispsc", "mn_corr")}
+SHOP_ONLY = {k for v in SHOP_USED.values() for k in v} - {"mn_corr"} | {"ibc_shop"}
+SHOP_LUX = {"boutique": 300, "petshop": 300, "cosmetics": 300, "salon": 500, "beauty": 500}      # lux_shop, dial_salon
 DESK_M2 = 6.0            # mn_area
 BCO_M2 = 10.0            # bco, доод хязгаар
 CLEAR_H, CLEAR_H_ZONE1 = 3.0, 2.7
@@ -173,7 +196,10 @@ def office_checks(plan, m):
 
 
 def _used(food):
-    return [v for k, v in SOURCES.items() if k not in (FOOD_SKIP if food else FOOD_ONLY)]
+    """food: True (кофе шоп, ресторан), False (оффис) эсвэл дэлгүүр, салон, спагийн төрөл (jarvis_shop.MN)."""
+    if food in SHOP_USED:
+        return [v for k, v in SOURCES.items() if k in SHOP_COMMON + SHOP_USED[food]]
+    return [v for k, v in SOURCES.items() if k not in (FOOD_SKIP if food else FOOD_ONLY) and k not in SHOP_ONLY]
 
 
 def rows(food=False):
@@ -241,6 +267,74 @@ def food_checks(plan, m):
                        for x in (r["x"], r["x"] + r["w"]) for y in (r["y"], r["y"] + r["d"]))
             add("pass" if dist <= 25 else "warn", "Хамгийн хол цэгээс гарц хүртэл ≤ 25 м", f"~{dist:.0f} м (тэгш өнцгөөр)", "mn_door")
     return out
+
+
+def shop_checks(plan, m, retail):
+    """Дэлгүүр, салон, массаж, спа. m: jarvis_shop._metrics. [(status, нэр, тайлбар)], эх сурвалжтай."""
+    out = []
+
+    def add(st, name, detail, *src):
+        out.append((st, name, detail + (" [" + "; ".join(tag(s) for s in src) + "]" if src else "")))
+    kind = plan["purpose"]
+    load = max(1, math.ceil(m["gross"] / (5.6 if retail else 13.9)))
+    people = max(load, 2 * m["seats"] + 1)
+    add("pass" if m["desk"] >= 1300 else "fail", "Үйлчилгээний тавцан, намхан хэсэгтэй (≥ 915 мм урт)",
+        f"{m['desk'] / 1000:.1f} м урт, үүнээс 920 мм нь h=860" if m["desk"] else "багтсангүй", "ada_counter")
+    if kind == "boutique":
+        add("pass" if m["fit_a"] else ("warn" if m["fit"] else "fail"), "Хувцас өмсөж үзэх өрөө, нэг нь тэргэнцэртэй хүнд",
+            f"нийт {m['fit']}, хүртээмжтэй {m['fit_a']}" + ("" if m["fit_a"] else ": 2.15x1.65 м-ийнх багтсангүй"), "ada_fit")
+    if kind == "salon":
+        need = math.ceil(m["stations"] / 4)
+        add("pass", "Үсчний сандал хоорондын зай ≥ 1.37 м", "төвөөс төв хүртэл 1.40 м", "minerva")
+        add("pass" if m["washes"] >= max(1, need) else ("warn" if m["washes"] else "fail"), "Толгой угаах суудал, ард нь 0.6 м зайтай",
+            f"{m['washes']} суудал, хооронд 0.90 м", "minerva")
+    if kind == "beauty":
+        add("pass" if m["area"] >= 9 else "warn", "Маникюр, педикюрийн өрөө ≥ 9 м²", f"заал {m['open_area']:.0f} м²", "sanpin_salon")
+    if kind in ("salon", "beauty"):
+        add("pass" if m["sinks"] and "steril" in m["keys"] else "warn", "Багаж ариутгах тусдаа угаалтуур, ариутгагч", f"угаалтуур {m['sinks']}, ариутгагч {m['keys'].count('steril')}", "sanpin_salon")
+    if m["treat"]:
+        a, b = min(m["treat"])
+        ok = a >= 3040 and min(q[1] for q in m["treat"]) >= 3650
+        if kind in ("massage", "spa"):
+            add("pass" if ok else ("warn" if a >= 2600 else "fail"), "Массажны өрөө ≥ 3.05x3.66 м (цэвэр)", f"хамгийн бага нь {a / 1000:.2f}x{b / 1000:.2f} м", "spa_room", "sanpin_salon")
+        add("pass" if m["bedside"] >= 1100 else ("warn" if m["bedside"] >= 750 else "fail"), "Орны хоёр талд ажиллах зай ~1.1 м", f"{m['bedside'] / 1000:.2f} м", "spa_room")
+    if kind == "spa":
+        add("pass" if m["sauna"] and all(t and b for t, b in m["sauna"]) else "warn", "Саун: суудал, 1525 мм эргэх зай",
+            "багтана" if m["sauna"] and all(t for t, _ in m["sauna"]) else ("эргэх зай багтахгүй: өрөөг томруулах" if m["sauna"] else "саун алга"), "ada_sauna")
+        if "jacuzzi" in m["keys"]:
+            add("warn", "Жакузи: усны гүн ≤ 1219 мм, насос зогсоох товч 1.5-3 м-т", "загвар сонгохдоо, цахилгааны зурагт тусгана", "ispsc")
+    if kind in ("massage", "spa"):
+        add("pass" if "showercab" in m["keys"] else "warn", "Шүршүүр", f"{m['keys'].count('showercab')} ширхэг")
+    clear = plan["storey"] - 0.3
+    add("pass" if clear >= CLEAR_H - 0.01 else "warn", f"Таазны цэвэр өндөр ≥ {CLEAR_H:g} м", f"{clear:.2f} м", "mn_height")
+    small = people <= 20
+    add("pass" if m["toilets"] and m["basins"] and (small or m["wcs"] >= 2) else ("warn" if m["toilets"] else "fail"), "Ариун цэвэр",
+        f"~{people} хүнд {m['wcs']} өрөө, {m['toilets']} суултуур, {m['basins']} угаалтуур" + ("" if small or m["wcs"] >= 2 else "; 10-аас олон зочинтой бол эр, эм тусдаа"), "mn_wc_pub")
+    add("pass" if m["turn"] else "warn", "Тэргэнцэртэй хүнд хүрэлцэх ариун цэвэр (эргэх тойрог 1525 мм)", "багтана" if m["turn"] else "багтахгүй: өрөөг томруулах", "ada")
+    add("pass" if m["vest"] else "warn", "Гол оролтод тамбур (хүйтэн улирал)", "шилэн тамбур зурсан" if m["vest"] else "дотор нь багтаагүй: агаарын хөшиг эсвэл гадна тамбур хэрэгтэй")
+    W, D = plan["w"], plan["d"]
+    ex = _exit_points(plan)
+    if len(plan["levels"]) == 1:
+        if load > 49:
+            far = max((math.dist(p[0], q[0]) for p in ex for q in ex), default=0)
+            add("fail" if len(ex) < 2 else ("pass" if far >= math.hypot(W, D) / 2 else "warn"), "Хоёр гарц, хоорондоо зайтай (49-өөс олон хүн)",
+                f"~{load} хүн, {len(ex)} гарц" + (f", зай {far:.1f} м" if len(ex) > 1 else ""), "ibc_exit", "ibc_shop")
+        else:
+            add("pass" if ex else "fail", "Гарц", f"~{load} хүн, {len(ex)} гарц", "ibc_exit", "ibc_shop")
+        wide, need = max((w for _, w in ex), default=0), 0.9 if load <= 25 else 1.2
+        add("pass" if wide >= need else "fail", f"Гол гарцын өргөн ≥ {need:g} м", f"{wide:g} м", "mn_door")
+        if ex:
+            dist = max(min(abs(x - p[0]) + abs(y - p[1]) for p, _ in ex) for r in plan["levels"][0]["rooms"]
+                       for x in (r["x"], r["x"] + r["w"]) for y in (r["y"], r["y"] + r["d"]))
+            add("pass" if dist <= 25 else "warn", "Хамгийн хол цэгээс гарц хүртэл ≤ 25 м", f"~{dist:.0f} м (тэгш өнцгөөр)", "mn_door")
+    return out
+
+
+def lux_of(plan, zone):
+    """Энэ төрлийн үндсэн заалын гэрэлтүүлэг, лк; бусад өрөөнд None."""
+    if zone == "treat" and plan.get("purpose") == "beauty":
+        return 500
+    return SHOP_LUX.get(plan.get("purpose")) if zone == "dining" else None
 
 
 def sources_text(food=False):

@@ -10,7 +10,7 @@ plan["lamps"] = {байр: төрөл}: байр нь PLACES, төрөл нь LA
 import math
 
 PLACES = {   # байр: (нэр, доод ирмэгийн өндөр, товчилсон тайлбар)
-    "table": ("хоолны ширээ", 1550, "ширээнээс 800"), "bar": ("барын тавцан", 1900, "тавцангаас 800"),
+    "table": ("ширээ", 1550, "ширээнээс 800"), "bar": ("барын тавцан", 1900, "тавцангаас 800"),
     "reception": ("хүлээн авах тавцан", 1900, "тавцангаас 800"), "meeting": ("хурлын ширээ", 1650, "ширээнээс 900"),
     "living": ("зочны өрөө", 2150, "шалнаас ≥ 2130"), "bedroom": ("унтлагын өрөө", 2150, "шалнаас ≥ 2130"), "island": ("гал тогооны арал", 1700, "аралаас 800"),
 }
@@ -119,7 +119,11 @@ STYLE = {
     "mid_century": dict(table="globe", bar="globe", reception="sputnik", meeting="disc", living="sputnik", bedroom="drum"),
     "tech_gaming": dict(table="tube", bar="tube", reception="tube", meeting="ring", living="ring", bedroom="ring"),
 }
-TRACK = ("soft_loft", "tech_gaming", "neo_bar")      # заалын ерөнхий гэрэл нь замтай чиглүүлэгч
+STYLE.update(beige_boutique=dict(table="tube", bar="tube", reception="tube", meeting="disc", living="ring", bedroom="drum"),
+             olive_salon=dict(table="globe", bar="globe", reception="ring", meeting="disc", living="ring", bedroom="drum"),
+             blush_beauty=dict(table="globe", bar="globe", reception="ring", meeting="disc", living="ring", bedroom="drum"),
+             clay_spa=dict(table="rattan", bar="rattan", reception="rattan", meeting="disc", living="rattan", bedroom="rattan"))
+TRACK = ("soft_loft", "tech_gaming", "neo_bar", "beige_boutique")      # заалын ерөнхий гэрэл нь замтай чиглүүлэгч
 
 
 def clean(value):

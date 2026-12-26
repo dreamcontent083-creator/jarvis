@@ -79,9 +79,11 @@ POOL = {    # хэв маягт зохих загварууд
     "tech_gaming": ("hex", "concrete", "geo", "layers", "wave"), "mid_century": ("chevron", "geo", "float", "blocks", "band", "niche", "curve"),
     "green_office": ("mossline", "float", "blocks", "fluted", "curve"), "earthy_cafe": ("brick", "arch", "mossline", "wave", "chevron", "curve"),
     "speakeasy": ("book", "geo", "chevron", "boiserie", "brick", "marble_slat"), "neo_bar": ("concrete", "hex", "wave", "geo", "book", "layers"), "velvet_lounge": ("halo", "wave", "book", "geo", "fluted", "arch"),
+    "beige_boutique": ("fluted", "niche", "layers", "wave", "arch", "float"), "olive_salon": ("fluted", "wave", "arch", "curve", "channel"), "blush_beauty": ("arch", "channel", "curve", "wave", "fluted"),
+    "clay_spa": ("arch", "wave", "halo", "layers", "fluted", "mossline"),
 }
-ORDER = {"bedroom": 0, "living": 2, "reception": 0, "manager": 3, "meeting": 1, "dining": 0, "game": 1, "open": 2}
-LIMIT = {"bedroom": 9, "living": 2, "reception": 1, "manager": 2, "meeting": 3, "dining": 2, "game": 2, "open": 1}      # давхарт хэдэн өрөөнд
+ORDER = {"bedroom": 0, "living": 2, "reception": 0, "manager": 3, "meeting": 1, "dining": 0, "game": 1, "open": 2, "treat": 1, "relax": 2}
+LIMIT = {"bedroom": 9, "living": 2, "reception": 1, "manager": 2, "meeting": 3, "dining": 2, "game": 2, "open": 1, "treat": 3, "relax": 1}      # давхарт хэдэн өрөөнд
 ANCHOR = {"_bed": BED, "_tv": TV, "_screen": TV, "_front_desk": ANY, "_boss_set": ANY, "_backbar": BAR}
 BARS = ("brick", "fluted", "chevron", "blocks", "geo", "concrete", "wave", "alkhan")        # барын тавиурын ард: нимгэн, өөрийн тавиур, далд LED-гүй нь
 
@@ -159,6 +161,7 @@ def options(plan, c, zone="", no=()):
 
 def targets(plan, walls, ceil, done=()):
     """Загвар тавих ханууд: өрөө бүрээс нэг, [(дэлгээс, байрлал)]. Унтлагын өрөөнд орны толгой талын, зочны өрөөнд ТВ-ийн хана."""
+    import jarvis_plan
     out = []
     for li in sorted({t["level"] for t in walls}):
         left = dict(LIMIT)
@@ -176,7 +179,7 @@ def targets(plan, walls, ceil, done=()):
                     rooms[t["idx"]] = (key, t, c)
                 else:
                     more.append((key, t, c))
-            two = [v for v in more if v[0][2] > 2400] if z == "dining" and plan.get("purpose") in ("bar", "lounge", "cafe", "restaurant") else []      # том заалд хоёр хана
+            two = [v for v in more if v[0][2] > 2400] if z == "dining" and plan.get("purpose") in ("bar", "lounge", "cafe", "restaurant", *jarvis_plan.SHOPS) else []      # том заалд хоёр хана
             for _, t, c in sorted(rooms.values(), key=lambda v: (-v[0][0], -v[0][2])) + sorted(two, key=lambda v: -v[0][2]):
                 if left[z]:
                     left[z] -= 1

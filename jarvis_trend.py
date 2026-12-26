@@ -84,6 +84,7 @@ TRAD_WORDS = ["уламжлал", "ulamjlal", "ulamjilal", "traditional", "tradi
 IDEA_WORDS = ["санаа", "sanaa", "idea"]
 DESIGN = ["загвар", "zagvar", "дизайн", "dizain", "design", "интерьер", "interier", "interior", "план", "plan", "өрөө", "uruu", "oroo", "байшин",
           "baishin", "оффис", "офис", "ofis", "offis", "offic", "ofic", "кофе", "kofe", "coffee", "кафе", "kafe", "cafe", "ресторан", "restoran", "restaurant",
+          "бутик", "butik", "салон", "salon", "үсчин", "uschin", "массаж", "massaj", "спа!", "spa!",
           "архитектур", "arhitektur", "architect", "гал тогоо", "gal togoo", "унтлаг", "untlag", "хана", "hana", "тавилга", "tavilga", "орон сууц", "oron suuts"]
 LIVE_WORDS = ["интернэт", "internet", "хай!", "hai!", "хайгаад", "haigaad", "хайж", "haij", "шинэ", "shine", "хамгийн сүүлийн", "hamgiin suuliin", "одоо", "odoo", "google"]
 WALLS = ["дэлгээс", "дэлгэс", "delgees", "delges", "dlgees"]
@@ -138,6 +139,9 @@ def topic(c, has):
 
 
 QUERY = [   # монгол үг -> англи хайлтын үг
+    (["хувцасны дэлгүүр", "huvtsasnii delguur", "бутик", "butik", "boutique"], "clothing boutique"), (["амьтны дэлгүүр", "amitnii delguur"], "pet shop"),
+    (["гоо сайхны дэлгүүр", "goo saihnii delguur", "косметик", "kosmetik"], "cosmetics store"), (["үсчин", "uschin", "үсчний", "uschnii"], "hair salon"),
+    (["гоо сайхан", "goo saihan", "гоо сайхны", "goo saihnii"], "beauty salon"), (["массаж", "massaj", "masaj"], "massage room"), (["спа!", "spa!"], "spa"),
     (["кофе", "kofe", "coffee", "кафе", "kafe", "cafe"], "coffee shop"), (["ресторан", "restoran", "restaurant"], "restaurant"),
     (["оффис", "офис", "ofis", "offis", "offic", "ofic"], "office"), (["гал тогоо", "gal togoo", "kitchen"], "kitchen"), (["унтлаг", "untlag", "bedroom"], "bedroom"),
     (["угаалга", "ugaalg", "ариун цэвр", "bathroom"], "bathroom"), (["зочны", "zochn", "living"], "living room"), (["хүүхд", "huuhd"], "kids room"),

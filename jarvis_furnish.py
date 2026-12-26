@@ -12,8 +12,8 @@ TRIES = 6                                    # нэг төрлөөс нээж ү
 
 
 def drawn(plan):
-    """Тавилгын жагсаалттай зураг мөн эсэх (оффис, кофе шоп, ресторан)."""
-    return plan.get("purpose") == "office" or JI.JC.is_food(plan)
+    """Тавилгын жагсаалттай зураг мөн эсэх (оффис, кафе, бар, дэлгүүр, салон, спа)."""
+    return plan.get("purpose") == "office" or bool(JI.venue(plan))
 
 
 def resolve(kind, plan):

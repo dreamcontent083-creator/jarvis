@@ -1059,6 +1059,8 @@ def capacity_text(plan):
 # ---------- Ханын дэлгээс ----------
 def elev_item(D, name, a, b, face, w, ceil):
     """jarvis_elev._item-ийн нэмэлт: энэ модулийн тавилга, төхөөрөмж. Зурсан бол True."""
+    if jarvis_shop.elev_item(D, name, a, b, face, w, ceil):
+        return True
     key = name.strip("_")
     L = b - a
     pl = lambda *r, layer=F: D.pl(layer, [(r[0], r[1]), (r[2], r[1]), (r[2], r[3]), (r[0], r[3])])
@@ -1144,7 +1146,7 @@ def devices(walls, order):
             key = n.strip("_")
             if not face or key not in EQUIP or not EQUIP[key][5] or key == "hood":
                 continue
-            z = 500 if key in UNDER else (2100 if "_" + key in TALL else 1150)
+            z = jarvis_shop.SOCKET_Z[key] if key in jarvis_shop.SOCKET_Z else 500 if key in UNDER else (2100 if "_" + key in TALL else 1150)
             u = (a + b) / 2
             while any(abs(u - v) < 160 and zz == z for v, zz in seen):
                 u += 170
@@ -1484,3 +1486,6 @@ def detail_sheets(floors, x0):
     y = PR._table(D, x + 14 * sc, (vh - 122) * sc, "Материал, холбоос (санал)", [("№", 10), ("Нэр", 128)], MATERIALS)
     D.text(TX, "Үйлдвэрлэхийн өмнө бүх хэмжээг газар дээр нь хэмжиж, үйлдвэрлэгчийн ажлын зургаар батална.", (x + 14 * sc, y - D.h(6)), 2.0, "l")
     return out
+
+
+import jarvis_shop  # noqa: E402,F401  дэлгүүр, салон, спагийн тоног төхөөрөмжийг EQUIP, FIXTURES-д нэмнэ
