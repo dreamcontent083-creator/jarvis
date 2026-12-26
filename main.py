@@ -69,6 +69,7 @@ import jarvis_sketchup
 import jarvis_plan
 import jarvis_harmony
 import jarvis_wallpaint
+import jarvis_kitchen3d
 import jarvis_window
 import subprocess
 import webbrowser
@@ -78,7 +79,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "21.7"
+APP_VERSION = "21.9"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -269,6 +270,8 @@ ASSISTANT_PROMPT = (
     "HOUSE FROM A PICTURE: the user opens a house picture (facade, floor plans) on Pinterest and says 'pinterest deerh zurag shig baishin zur': JARVIS reads its character once, shows what it "
     "understood and designs a new house in that spirit in AutoCAD; 'iim hev mayagtai 15x10 baishin zur' reuses it for any size, 'ene hev mayagiig minii pland oruul' puts it into the drawn plan "
     "without moving rooms, 'baishingiin zagvaruudaa haruul' lists the saved ones. "
+    "KITCHEN DRAWING: 'gal togoonii hemjeest 3d zurag zur' makes a dimensioned 3D drawing (PDF) of the kitchen in the drawn plan with every cabinet's size; "
+    "'delgees 4 gal togoog hemjeest 3d zur' picks the wall by its elevation number. "
     "Everything in this list is a real ability of this program: never say JARVIS cannot do it; when a request looks like one of them, even "
     "misspelled, tell the user the exact command to type. "
     "If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
@@ -802,6 +805,7 @@ class JarvisApp:
         self.skills = jarvis_skills.SkillManager(DATA_DIR)  # сурсан чадварууд (data/skills)
         self._models_found = None                           # 3D сангаас сүүлд хайсан жагсаалт (төрөл, мөрүүд)
         self.my_styles = jarvis_styles.Mine(DATA_DIR)       # хэрэглэгчийн зургаас сурсан хэв маяг
+        self.style_turn, self._auto_style = jarvis_styles.Rotation(DATA_DIR), None      # айлын шинэ зураг бүрд өөр хэв маяг
         self.house_looks = jarvis_housepic.Looks(DATA_DIR)  # зургаас авсан байшингийн хэв шинж, дугаартай
         self._house_look = None                             # яг одоо зурж буй байшинд хэрэглэх хэв шинж
         self.ideas = jarvis_ideas.Ideas(DATA_DIR)           # зургаас авсан, дугаартай дизайны санаа
@@ -1954,6 +1958,15 @@ class JarvisApp:
                 return
             threading.Thread(target=self.look_command, args=(command, want), daemon=True).start()
             return
+        # Гал тогооны хэмжээст 3D зураг: "ХӨ-1а гийн гал тогоог хэмжээст 3d зураг зур", "delgees 4 hemjeest 3d zur"
+        want = jarvis_kitchen3d.request(c, lambda ws: self._has(c, ws)) if self.mode == "chat" and not self._is_capability_question(c) \
+            and not self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS) else None
+        if want:
+            if want["cad"] and self._acad_job:
+                self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.kitchen_drawing, args=(command, want), daemon=True).start()
+            return
         # Дизайны санаа: "pinterest har", "huulsan zurgaas sanaa av", "5-r gal togoog hii", "gal togoonii sanaa hai"
         want = jarvis_ideas.request(c, lambda ws: self._has(c, ws)) if self.mode == "chat" and not self._is_capability_question(c) else None
         if want:
@@ -2087,7 +2100,7 @@ class JarvisApp:
             if job:
                 self.reply(f"Өмнөх засвар дуусаагүй байна ({job['stage']}). Дуусмагц дахин бичээрэй.")
                 return
-            threading.Thread(target=self.acad_finish_edit, args=(command, None, jarvis_arch.learned(c, (self._last_plan or {}).get("plan")) or jarvis_trend.named_style(c)), daemon=True).start()
+            threading.Thread(target=self.acad_finish_edit, args=(command, None, jarvis_arch.learned(c, (self._last_plan or {}).get("plan")) or jarvis_trend.named_style(c) or "other"), daemon=True).start()
             return
         if idea in ("pinterest", "ideas", "live"):
             threading.Thread(target=self.trend_ideas, args=(c, idea), daemon=True).start()
@@ -4247,6 +4260,54 @@ class JarvisApp:
             self._rendering = False
         return True
 
+    def kitchen_drawing(self, command, want):
+        """Зурсан планы гал тогоог хэмжээст 3D зураг (PDF, PNG) болгоно; "autocad" гэвэл AutoCAD-д ч шинэ зургаар гаргана."""
+        K = jarvis_kitchen3d
+        try:
+            last = self._render_plan()
+            if not last:
+                self.reply("Гал тогоог нь зурах план алга. Эхлээд план зуруулаарай, жишээ нь \"3 oroo condo zur\" эсвэл \"autocad deer 12x10 baishin zur\".")
+                return
+            plan = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]))[0]
+            kitchens = K.find(plan) if plan.get("purpose", "house") in jarvis_harmony.HOME else []
+            if not kitchens:
+                self.reply("Энэ планд айлын гал тогооны тавилга алга, тиймээс хэмжээст 3D зураг гаргаж чадсангүй.")
+                return
+            chosen, notes = K.pick(kitchens, want)
+            if not chosen:
+                self.reply(" ".join(notes))
+                return
+            self.reply("Гал тогооны хэмжээст 3D зургийг гаргаж байна...", speak="")
+            plan["tones"] = jarvis_harmony.Store(DATA_DIR).get(plan) or plan.get("tones") or {}
+            res = K.build(plan, chosen)
+            out_dir = Path.home() / "Pictures" / "JARVIS" / "gal_togoo" / f"{datetime.now():%Y%m%d_%H%M%S}"
+            files, pdf = K.save(res, K.colors(plan, jarvis_arch.style_of(plan, last.get("command") or "")), out_dir)
+        except Exception as e:
+            log(f"kitchen drawing: {e!r}")
+            self.reply(f"Гал тогооны зураг гаргаж чадсангүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
+            return
+        self.last_found = pdf
+        try:
+            os.startfile(pdf)
+        except Exception as e:
+            log(f"open kitchen: {e}")
+        bad = [c for c in res["checks"] if c[0] != "pass"]
+        self.reply("\n".join(notes + ["Гал тогооны хэмжээст 3D зураг бэлэн: " + res["describe"] + "."] + ["• " + K.summary(k) for k in chosen] +
+                             (["Шалгалт:\n" + jarvis_acadpro.checks_text(bad)] if bad else []) + [f"{pdf}"] +
+                             ([] if want["cad"] else ["AutoCAD-д авах бол \"autocad deer gal togoonii hemjeest 3d zurag zur\" гэж бичээрэй."])),
+                   speak="Гал тогооны хэмжээст 3D зураг бэлэн боллоо.")
+        if want["cad"]:
+            self._acad_job = {"stage": "гал тогооны зургийг AutoCAD-д зурж байна", "start": time.time()}
+            keep, self._last_plan = self._last_plan, None          # тусдаа зураг: байшингийн үндсэн зургийн холбоос хэвээр үлдэнэ
+            try:
+                self._acad_run(res, "гал тогооны хэмжээст 3D зураг")
+            except Exception as e:
+                log(f"kitchen autocad: {e!r}")
+                self.reply(f"AutoCAD-д зурж чадсангүй: {e}. PDF, PNG нь дээрх хавтсанд бэлэн байгаа.")
+            finally:
+                self._last_plan, self._acad_job = keep, None
+                self.ui(lambda: self.set_hud("idle"))
+
     def tone_command(self, command, want):
         """Гал тогоо, өрөөний өнгийн сонголтыг сүүлийн зурагт холбож хадгална, зохиосон хослолоо хэлнэ. "render" гэж цуг хэлбэл рендерлэнэ."""
         try:
@@ -4390,7 +4451,7 @@ class JarvisApp:
         try:
             lib = self._library()
             sc["models"] = lib.prepare(jarvis_models.slots_for(sc), sc["style"], lambda n: self.reply(
-                f"Нээлттэй 3D сангаас {n} загвар татаж байна. Компьютер дээр тань хадгалагдах тул дараагийн удаа татахгүй."))
+                f"Нээлттэй 3D сангаас {n} загвар татаж байна. Компьютер дээр тань хадгалагдах тул дараагийн удаа татахгүй."), sc.get("furn") or 0)
             text = lib.credits(sc["models"])
             if text.strip():
                 (out_dir / "3d_zagvar_eh_survalj.txt").write_text(text, encoding="utf-8")
@@ -5132,7 +5193,7 @@ class JarvisApp:
                 continue
             if not steel:  # хүсээгүй метал рам, сэндвич ханыг AI дур мэдэн нэмэхээс сэргийлнэ
                 plan["structure"] = "masonry"
-            for k in ("accent", "decor", "light", "deskled", "lamps", "ceilings", "products", "style", "door_h", "facade", "tones", "paints", "bare", "decks", "blind", "windows"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
+            for k in ("accent", "decor", "light", "deskled", "lamps", "ceilings", "products", "style", "furn", "door_h", "facade", "tones", "paints", "bare", "decks", "blind", "windows"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
                 if current is not None and current.get(k) is not None:
                     plan[k] = current[k]
             tall = jarvis_plan.door_height(change if current is not None else command)
@@ -5883,7 +5944,7 @@ class JarvisApp:
             return jarvis_acadpro.preview(jarvis_acadpro.build(plan, columns=cols), path, px=3)
         label = "📐 Нээлттэй зураг дээр засах" if edit else "📐 AutoCAD-д зурах"
         got = self._plan_loop(command, draw_label=label, render=render, start=start, review=not direct,
-                              fix=lambda p: self._office_finish(command, self._force_structure(command, p) or p))
+                              fix=lambda p: self._office_finish(command, self._force_structure(command, p) or p, new=start is None))
         if not got:
             return
         plan, text, job = got
@@ -6000,7 +6061,7 @@ class JarvisApp:
         """Хоёр план зурагт ижил гарах эсэх (AI хүсэлтийг ойлгоогүй буцаавал "засварлалаа" гэж хэлэхгүйн тулд)."""
         def key(p):
             p = jarvis_plan.repair(jarvis_plan.normalize(p))[0]
-            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "ceilings", "products", "style", "door_h", "facade", "tones", "paints", "bare", "decks", "blind", "windows")},
+            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "ceilings", "products", "style", "furn", "door_h", "facade", "tones", "paints", "bare", "decks", "blind", "windows")},
                                [[sorted(json.dumps(x, sort_keys=True, ensure_ascii=False) for x in lv[k]) for k in ("rooms", "openings")]
                                 for lv in p["levels"]], [lv.get("passes") for lv in p["levels"]]], sort_keys=True, ensure_ascii=False)
         try:
@@ -6013,18 +6074,32 @@ class JarvisApp:
         """Ханын өнгөлгөө, чимэглэл, гэрэлтүүлгийн хүсэлт бол задалсан нь, үгүй бол None."""
         return jarvis_finish.parse(c, lambda ws: self._has(c, ws))
 
-    def _office_finish(self, command, plan):
+    def _new_style(self, command, plan, new=True):
+        """Шинэ зургийн хэв маяг: нэрлэсэн, эсвэл зургаас сурсан нь. Үгүй бол айлд өмнөхөөсөө өөр хэв маяг, тавилга; бусад төрөлд өөрийн үндсэн өнгө аяс.
+        new=False: аль хэдийн зурсан план. Хэв маяг нь бичигдээгүй хуучин зураг байсан хэвээрээ үлдэнэ."""
+        if "style" in plan or "accent" in plan:
+            return
+        key, named = jarvis_arch.style_of(plan, command), jarvis_trend.named_style(command) is not None
+        if not named:
+            key = self.my_styles.default(plan) or key
+        if new and plan.get("purpose", "house") in ("house", "apartment"):
+            if not self._auto_style:                 # нэг хүсэлтийн бүх хувилбар нэг хэв маяг, нэг иж бүрдэл тавилгатай
+                if not named and key in jarvis_styles.HOME_POOL:
+                    key = self.style_turn.next(plan)
+                    self.reply(f"Хэв маяг нэрлээгүй тул {jarvis_arch.STYLES[key][0]} маягийг сонголоо. Өөрийг хүсвэл нэрийг нь хэлэх, эсвэл зурсны дараа "
+                               "\"hev mayagiig oor bolgo\" гэж бичээрэй.", speak="", raw=True)
+                self._auto_style = (key, self.style_turn.add(key))
+            key, plan["furn"] = self._auto_style
+        plan["style"] = key
+
+    def _office_finish(self, command, plan, new=True):
         """Шинэ интерьерийн зурагт ханын материал, чимэглэл, гэрэлтүүлгийг өгнө: нэрлэсэн бол тэр нь, үгүй бол хэв маягаар нь."""
         c = re.sub(r"\d+\s*[*xх]\s*\d+", " ", command.lower())
         picked = [r for r in map(self.ideas.get, jarvis_ideas.named(command.lower())) if r]
         if picked and "accent" not in plan:                      # "12x10 baishin zur, 5-r gal togootoi"
             jarvis_ideas.apply(plan, picked, whole=len(picked) == 1 and picked[0]["room"] not in jarvis_ideas.TONED)
         req = self._finish_request(c)
-        if "style" not in plan and "accent" not in plan:         # шинэ зураг: хэв маягийг тогтооно
-            key = jarvis_arch.style_of(plan, command)
-            if jarvis_trend.named_style(command) is None:
-                key = self.my_styles.default(plan) or key
-            plan["style"] = key
+        self._new_style(command, plan, new)
         if "facade" not in plan and plan.get("purpose", "house") == "house":       # гадна тал: нэрлэсэн өнгө, материал, эсвэл дотор хэв маягт нь тохируулна
             named = {k: v for k, v in jarvis_facade.parse(c, self._has).items() if k != "shape"} if self._has(
                 c, jarvis_facade.WORDS + jarvis_facade.ROLE_WORDS[0][1]) else {}
@@ -6526,6 +6601,13 @@ class JarvisApp:
         if not last or not last.get("plan"):
             self.reply("Өөрчлөх JARVIS-ийн зураг олдсонгүй, юу ч өөрчлөөгүй. JARVIS-ийн зурсан DWG-ээ AutoCAD-д нээгээд дахин бичээрэй.")
             return False
+        if restyle == "other":                              # "hev mayagiig oor bolgo"
+            now = jarvis_arch.style_of(last["plan"], last.get("command", ""))
+            if last["plan"].get("purpose", "house") in jarvis_finish.HOME:
+                restyle = self.style_turn.next(last["plan"], avoid=now)
+            else:
+                fit = jarvis_styles.LIBRARY[jarvis_styles.OF.get(last["plan"].get("purpose"), "office")][1]
+                restyle = (fit * 2)[fit.index(now) + 1] if now in fit else fit[0]
         F = jarvis_finish
         none = {"add": [], "remove": [], "auto": False, "decor": None, "light": None, "deskled": None}
         req = none if products or lamps or paint or ceiling else self._finish_request(command.lower())
@@ -6539,7 +6621,7 @@ class JarvisApp:
         old = F.apply(last["plan"], none)
         plan = F.apply(old, req, style)
         if restyle:
-            plan["style"] = restyle
+            plan["style"], plan["furn"] = restyle, self.style_turn.add(restyle)
             plan["lamps"] = jarvis_lamps.choose(restyle)
             plan["ceilings"] = {"v": random.randrange(1000), "rooms": {}}
             plan.pop("products", None)
@@ -7660,6 +7742,7 @@ class JarvisApp:
             self.reply(f"Эхлээд {'оффисын' if office else jarvis_cafe.GEN[food] if food else 'байрны' if condo else 'байшингийн'} планыг гаргаж байна...")
         self.ui(lambda: self.set_hud("thinking"))
         plan = start
+        self._auto_style = None
         ready = False
         if plan is None and office:
             plan = self._office_start(command, has_ai)
@@ -7722,6 +7805,8 @@ class JarvisApp:
         while True:
             if fix:
                 plan = fix(plan) or plan
+            if start is None:                 # SketchUp, DREAM Studio: дараа нь рендерлэхэд ч энэ хэв маягаар
+                self._new_style(command, plan)
             if start is None and has_ai and not improved:  # архитекторын үнэлгээгээр нэг удаа өөрөө сайжруулна
                 improved = True
                 plan = self._arch_improve(command, plan)
@@ -9139,7 +9224,7 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
         assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
-        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_window.TYPES
+        assert JarvisApp and SkillAPI and jarvis_files and jarvis_skills and jarvis_cafe.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_window.TYPES and jarvis_kitchen3d.request("gal togoo 3d", lambda ws: "3d" in ws or "gal togoo" in ws)
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     HIDDEN = "--hidden" in sys.argv

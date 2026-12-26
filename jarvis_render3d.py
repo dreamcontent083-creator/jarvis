@@ -248,7 +248,7 @@ def scene(plan, li=0, style="scandinavian", evening=False):
     fix, strips = _lamps(plan, design, food, B)
     fin = JI.FINISH.get(style, JI.FINISH["scandinavian"])
     sc = LT.SCENES[LT.EVENING if evening else 1]
-    out = {"kind": "jarvis_interior", "style": style, "palette": PALETTE.get(style, PALETTE["scandinavian"]), "finish": list(fin),
+    out = {"kind": "jarvis_interior", "style": style, "furn": plan.get("furn") or 0, "palette": PALETTE.get(style, PALETTE["scandinavian"]), "finish": list(fin),
            "boards": {}, "mood": dict(MOOD.get(plan.get("purpose"), MOOD[None])),
            "evening": bool(evening), "ceil": m(ceil), "hang": m(LT.hang_z(plan)), "h": m(H), "size": [plan["w"], plan["d"]], "purpose": "restaurant" if plan.get("purpose") in ("bar", "lounge") else plan.get("purpose"),
            "level": li, "groups": dict(zip(LT.GROUPS, sc[1:])), "rooms": [], "items": [], "things": []}
@@ -441,7 +441,7 @@ def _pick(sc, kinds, everything):
     """Рендерлэх өрөөнүүд, чухлаас нь. Нэрлэсэн өрөө олдохгүй бол хоосон."""
     rooms = [r for r in sc["rooms"] if r["zone"] != "stairs"]
     if kinds:
-        pick = [r for r in rooms if r["zone"] in kinds or r["kind"] in kinds]
+        pick = [r for r in rooms if r["zone"] in kinds or r["kind"] in kinds or "living" in kinds and "зочн" in r["name"].lower()]      # "Зочны өрөө, гал тогоо" нэг өрөө
         if any(r.get("kit") for r in pick):              # "gal togoo": айлд тавцантай өрөө, хоолны өрөө биш
             pick = [r for r in pick if r.get("kit") or r["kind"] != "kitchen" or "dining" in kinds]
     elif everything:
