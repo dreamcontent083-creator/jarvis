@@ -16,7 +16,6 @@ import jarvis_window as WN
 
 F, FT, DM, TX = "I-FURN", "A-WALL-INT", "A-ANNO-DIMS", "A-ANNO-TEXT"
 BASE_D, WALL_D, HOOD_D, KICK, TOP = 600, 350, 460, 70, 20        # доод, дээд шүүгээ, сорогчны гүн; цоколийн ухаалт; тавцангийн зузаан
-ISLAND_D = 900                                                  # арлын тавцангийн гүн (jarvis_house._island)
 NEAR = 150                                                      # хөргөгч үүнээс ойр бол нэг эгнээ
 AZ, TILT = math.radians(32), math.radians(24)
 
@@ -53,7 +52,7 @@ def request(c, has):
 
 
 def find(plan):
-    """Планы гал тогоо бүр: {'n', 'room', 'side', 'tag', 'level', 'wall', 'a', 'b', 'D', 'fridge': (a, b, D, суулгасан)|None, 'island': (L, D)|None}."""
+    """Планы гал тогоо бүр: {'n', 'room', 'side', 'tag', 'level', 'wall', 'a', 'b', 'D', 'fridge': (a, b, D, суулгасан)|None, 'island': (L, D, ханын u, хананаас, сандалтай)|None}."""
     out, floors, ceil = [], H._floors(plan), EL.ceiling_z(plan)
     for t in EL.collect(plan, LT.furniture_fn(plan)):
         w = t["wall"]
@@ -70,9 +69,17 @@ def find(plan):
             f = (f[1], f[2], deep.get("_fridge", 700), not lit)
         isle = next((i for i in inside if i[0] == "_island"), None)
         out.append({"n": t["n"], "room": t["room"], "side": t["side"], "tag": t["tag"], "level": t["level"], "wall": w, "a": q[1], "b": q[2],
-                    "D": deep.get("_kitchen", BASE_D), "fridge": f, "ceil": ceil, "island": (isle[2], ISLAND_D) if isle else None,
-                    "apart": f is None and any(i[0] == "_fridge" for i in inside)})
+                    "D": deep.get("_kitchen", BASE_D), "fridge": f, "ceil": ceil, "island": isle and _isle(rect, t["side"], isle),
+                    "round": ((plan.get("tones") or {}).get("kitchen") or {}).get("island") != "square", "apart": f is None and any(i[0] == "_fridge" for i in inside)})
     return out
+
+
+def _isle(rect, side, it):
+    """Арал ханын координатад: (урт, тавцангийн гүн, u эхлэл, хананаас ойрын ирмэг, сандалтай эсэх)."""
+    _, (x0, y0, x1, y1), L, D = it
+    u, v = {"back": (x0 - rect[0], rect[3] - y1), "front": (rect[2] - x1, y0 - rect[1]), "left": (y0 - rect[1], x0 - rect[0]), "right": (rect[3] - y1, rect[2] - x1)}[side]
+    top = KT.island_top(D)
+    return L, top, u, v, D > top
 
 
 def pick(kitchens, want):
@@ -192,7 +199,7 @@ def _window(k, a, b, put):
 
 
 def island(k):
-    L, D = k["island"]
+    L, D = k["island"][:2]
     n = max(1, round(L / 600))
     lines = [[(L * i / n, 600, 100), (L * i / n, 600, KT.BASE_H - TOP)] for i in range(1, n)]
     return {"boxes": [(0, L, 40, 600 - KICK, 0, 100, "kick"), (0, L, 0, 600, 100, KT.BASE_H - TOP, "front"), (0, L, 0, D, KT.BASE_H - TOP, KT.BASE_H, "top")],
@@ -545,7 +552,21 @@ def _top(D, k, M, y):
     _chain(D, [y - left, y], lo, lo - h(8), True)
     if right != left:
         _chain(D, [y - right, y], hi, hi + h(8), True)
-    _title(D, "Дээрээс (тасархай: дээд шүүгээ)", lo, y + h(4))
+    if k["island"]:
+        L, top, u, v, seats = k["island"]
+        r = min(300, top / 2)
+        D.pl(F, [(cx + r * math.cos(math.radians(a + 15 * i)), cy + r * math.sin(math.radians(a + 15 * i)))
+                 for cx, cy, a in ((u + L - r, y - v - r, 0), (u + r, y - v - r, 90), (u + r, y - v - top + r, 180), (u + L - r, y - v - top + r, 270)) for i in range(7)]
+             if k["round"] else EL._rc(u, y - v - top, u + L, y - v))
+        _dash(D, (u, y - v - 600), (u + L, y - v - 600))
+        n = max(2, int(L // 600))
+        for i in range(n if seats else 0):
+            D.circle(F, (u + L * (i + 0.5) / n, y - v - 1080), 180)
+        far = y - v - (1260 if seats else top)
+        _chain(D, [u, u + L], far, far - h(8))
+        side, out = (max(hi, u + L), 1) if right == d else (min(lo, u), -1)                       # хөргөгчгүй талын гинжийн үргэлжлэл
+        _chain(D, [y - d, y - v, y - v - top], side, side + out * h(8), True)
+    _title(D, "Дээрээс (тасархай: дээд шүүгээ" + (", арлын доод шүүгээ)" if k["island"] else ")"), lo, y + h(4))
 
 
 # ---------- Хуудас ----------
@@ -705,5 +726,5 @@ def summary(k):
     low = sum(u["box"][4] < 1000 and u["kind"] in ("sink", "oven", "drawers", "door") for u in M["units"])
     parts = [f"нийт урт {hi - lo:.0f} мм", f"өндөр {M['top']:.0f} мм", f"доод {low}, дээд {n('up_')}, өндөр {n('tall_') + n('fridge_in')} шүүгээ"]
     if k["island"]:
-        parts.append(f"арал {k['island'][0]:.0f}x{k['island'][1]}")
+        parts.append(f"арал {k['island'][0]:.0f}x{k['island'][1]:.0f}" + (", барын сандалтай" if k["island"][4] else ""))
     return f"Дэлгээс {k['n']:02d} ({k['room']}, {EL.SIDE_MN[k['side']]} хана): " + ", ".join(parts) + "."

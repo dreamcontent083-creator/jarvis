@@ -79,7 +79,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "21.9"
+APP_VERSION = "22.2"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -1983,6 +1983,15 @@ class JarvisApp:
                 self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
                 return
             threading.Thread(target=self.window_command, args=(command, want), daemon=True).start()
+            return
+        # Гал тогооны арал: "gal togoond aral nem", "araliig has"
+        want = None if self.mode != "chat" or self._is_capability_question(c) or self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + jarvis_dream.WORDS) \
+            else jarvis_house.island_request(c, lambda ws: self._has(c, ws))
+        if want is not None and (self._last_plan or jarvis_system.is_running("acad")):
+            if self._acad_job:
+                self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.acad_island, args=(command, want), daemon=True).start()
             return
         # Гал тогоо, өрөөний өнгө: "nogoon gal togoo bolgo", "untlagiin oroog dulaan ongotoi bolgo", "oor gal togoo sanal bolgo"
         want = None if self.mode != "chat" or self._is_capability_question(c) or self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + jarvis_dream.WORDS) \
@@ -5193,7 +5202,7 @@ class JarvisApp:
                 continue
             if not steel:  # хүсээгүй метал рам, сэндвич ханыг AI дур мэдэн нэмэхээс сэргийлнэ
                 plan["structure"] = "masonry"
-            for k in ("accent", "decor", "light", "deskled", "lamps", "ceilings", "products", "style", "furn", "door_h", "facade", "tones", "paints", "bare", "decks", "blind", "windows"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
+            for k in ("accent", "decor", "light", "deskled", "lamps", "ceilings", "products", "style", "furn", "door_h", "facade", "tones", "paints", "bare", "decks", "blind", "windows", "isle"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
                 if current is not None and current.get(k) is not None:
                     plan[k] = current[k]
             tall = jarvis_plan.door_height(change if current is not None else command)
@@ -6061,7 +6070,7 @@ class JarvisApp:
         """Хоёр план зурагт ижил гарах эсэх (AI хүсэлтийг ойлгоогүй буцаавал "засварлалаа" гэж хэлэхгүйн тулд)."""
         def key(p):
             p = jarvis_plan.repair(jarvis_plan.normalize(p))[0]
-            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "ceilings", "products", "style", "furn", "door_h", "facade", "tones", "paints", "bare", "decks", "blind", "windows")},
+            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "ceilings", "products", "style", "furn", "door_h", "facade", "tones", "paints", "bare", "decks", "blind", "windows", "isle")},
                                [[sorted(json.dumps(x, sort_keys=True, ensure_ascii=False) for x in lv[k]) for k in ("rooms", "openings")]
                                 for lv in p["levels"]], [lv.get("passes") for lv in p["levels"]]], sort_keys=True, ensure_ascii=False)
         try:
@@ -6100,6 +6109,8 @@ class JarvisApp:
             jarvis_ideas.apply(plan, picked, whole=len(picked) == 1 and picked[0]["room"] not in jarvis_ideas.TONED)
         req = self._finish_request(c)
         self._new_style(command, plan, new)
+        if new and plan.get("purpose", "house") in jarvis_harmony.HOME:              # том гал тогооны голд арал: "aralgui" гэвэл үгүй
+            plan["isle"] = not self._has(c, jarvis_house.NO_ISLE)
         if "facade" not in plan and plan.get("purpose", "house") == "house":       # гадна тал: нэрлэсэн өнгө, материал, эсвэл дотор хэв маягт нь тохируулна
             named = {k: v for k, v in jarvis_facade.parse(c, self._has).items() if k != "shape"} if self._has(
                 c, jarvis_facade.WORDS + jarvis_facade.ROLE_WORDS[0][1]) else {}
@@ -6581,6 +6592,54 @@ class JarvisApp:
         except Exception as e:
             log(f"windows: {e!r}")
             self.reply(f"Цонхыг сольж чадсангүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
+        finally:
+            if not ok:
+                self._last_plan = last
+            self._acad_job = None
+            self.ui(lambda: self.set_hud("idle"))
+        return ok
+
+    def acad_island(self, command, on):
+        """Нээлттэй айлын зургийн гал тогоонд арал нэмнэ эсвэл хасна; план, гэрэл, түүвэр цуг шинэчлэгдэнэ."""
+        self.last_app = "autocad"
+        found = self._plan_from_open_drawing()
+        if found and (not self._last_plan or os.path.normcase(found["dwg"]) != os.path.normcase(str(self._last_plan.get("dwg")))):
+            self._last_plan = found
+        last = self._last_plan
+        if not last or not last.get("plan"):
+            self.reply("Өөрчлөх JARVIS-ийн зураг олдсонгүй, юу ч өөрчлөөгүй. JARVIS-ийн зурсан DWG-ээ AutoCAD-д нээгээд дахин бичээрэй.")
+            return False
+        old = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]))[0]
+        if old.get("purpose", "house") not in jarvis_harmony.HOME:
+            self.reply("Гал тогооны арлыг айлын зурагт тавьдаг. Зураг өөрчлөгдөөгүй.")
+            return False
+        plan = dict(old, isle=on)
+        count = lambda p: sum(i[0] == "_island" for B in jarvis_house._floors(p) for i in B.items)
+        before, after = count(old), count(plan)
+        if on and not after:
+            self.reply("Энэ гал тогоонд арал багтахгүй байна, зураг өөрчлөгдөөгүй. Ойролцоогоор 14 м²-аас том, 3.2 м-ээс өргөн байж, хоолны ширээнд ч зай үлдэх хэрэгтэй. "
+                       "Гал тогоогоо томруулах эсвэл зочны өрөөтэй нь нийлүүлээд дахин бичээрэй.")
+            return False
+        if on and before >= after or not on and not before:
+            self.reply("Гал тогоонд арал аль хэдийн байна, зураг өөрчлөгдөөгүй." if on else "Энэ зурагт арал алга, зураг өөрчлөгдөөгүй.")
+            return False
+        self._acad_job = {"stage": "гал тогооны арлыг зурж байна", "start": time.time()}
+        self.reply("Гал тогоонд арал нэмж байна..." if on else "Гал тогооны арлыг хасаж байна...")
+        self.ui(lambda: self.set_hud("thinking"))
+        ok = False
+        try:
+            self._last_plan = dict(last, plan=plan, time=time.time())
+            edit = dict(last, direct=True) if last.get("handles") else None
+            ok = bool(self._acad_pro(plan, "план, гал тогоо", self._home_name(plan), edit=edit, elevations=True, asked=(command, (), True), autofix=False,
+                                     columns=self._acad_columns(last.get("command", ""), plan["storey"] * 1000)))
+            if ok:
+                self.reply("Гал тогооны голд арал нэмлээ. План, гэрэл, тавилгын түүвэр цуг шинэчлэгдсэн. Хасах бол \"araliig has\"." if on else
+                           "Гал тогооны арлыг хаслаа. План, гэрэл, тавилгын түүвэр цуг шинэчлэгдсэн.")
+        except jarvis_acad.AcadError as e:
+            self.reply(f"Арлыг зурж чадсангүй: {e}")
+        except Exception as e:
+            log(f"island: {e!r}")
+            self.reply(f"Арлыг зурж чадсангүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
         finally:
             if not ok:
                 self._last_plan = last
