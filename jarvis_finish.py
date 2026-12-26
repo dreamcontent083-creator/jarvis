@@ -409,7 +409,8 @@ def hang(plan, walls, ceil):
     """Чимэглэлийн байрлал: t["art"] = [(код, u0, z0, u1, z1)]. Чулуу, рейк зэрэг өөрөө чимэг болсон хананд өлгөхгүй."""
     if not (plan.get("decor") or plan.get("light")):
         return
-    rooms = {}
+    import jarvis_sconce as SC
+    rooms, lit, own_type = {}, [], SC.clean(plan.get("sconces")) is not None
     for t in walls:
         t["art"] = []
         if not t["wet"] and not t["wall"]["glass"] and t.get("mat") in (None, "plaster") and \
@@ -436,20 +437,28 @@ def hang(plan, walls, ceil):
                     break
                 if done:
                     break
-        if plan.get("light") and z in ("dining", "living", "bedroom"):      # ханын бра хосоор: зураг, орны хоёр талд, эсвэл сул хананд
+        if plan.get("light") and z in (SC.ZONES if own_type else ("dining", "living", "bedroom")):      # ханын бра хосоор: зураг, орны хоёр талд, эсвэл сул хананд
             for _, size, t, a, b, base, mid in free:
                 own = [q for q in t["art"] if q[1] >= a and q[3] <= b]
                 if t["art"] and not own:
                     continue
                 if own:
                     us = (own[0][1] - 300, own[0][3] + 300)
+                elif own_type and z == "dining" and plan.get("purpose") not in HOME and size >= 4800:      # заалын урт хананд эгнээгээр
+                    n = min(6, int(size // 2200))
+                    us = tuple(a + size * (k + 0.5) / n for k in range(n))
                 elif size >= 1800:
                     us = (a + size * 0.25, a + size * 0.75)
                 else:
                     continue
-                if us[0] >= a + 80 and us[1] <= b - 80 and base < 1500:
+                if us[0] >= a + 80 and us[-1] <= b - 80 and base < 1500:
                     t["art"] += [("ХБ", u - 50, 1600, u + 50, 1850) for u in us]
+                    lit.append((t, base))
                     break
+    for (t, low), key in zip(lit, SC.choose(plan, [t["zone"] for t, _ in lit])):      # төрлийг нь хэв маяг, өрөөгөөр (jarvis_sconce)
+        if key:
+            v, z0 = SC.TYPES[key], SC.base(key, ceil, low)
+            t["art"] = [(SC.CODE[key], (a + b - v["w"]) / 2, z0, (a + b + v["w"]) / 2, z0 + v["h"]) if code == SC.OLD else (code, a, c, b, d) for code, a, c, b, d in t["art"]]
 
 
 def art_rows(walls, parts=False):
@@ -488,6 +497,10 @@ def draw_art(S, art):
                 S.line(D, (c - 60, m + 40), (c + 80, m + 180))
         elif code == "ХБ":
             rc(a, z0, b, z1, "I-LITE-ACNT")
+        elif code.startswith("ХБ-"):
+            import jarvis_sconce as SC
+            SC.draw(S, "I-LITE-ACNT", SC.KEY[code], c, z0)
+            S.text("A-ANNO-TEXT", code, (c, z0 - S.B.h(1.7)), 1.8)
         elif code == "НХ-1":
             rc(a, z0, b, z1)
             for i in range(9):

@@ -1123,6 +1123,8 @@ def art(room, w):
                 u, z, r = rnd.uniform(a + 0.05, b - 0.05), rnd.uniform(z0 + 0.05, z1 - 0.05), rnd.uniform(0.03, 0.062)
                 turned("moss", [(r, 0.0), (r * 0.94, r * 0.35), (r * 0.66, r * 0.7), (r * 0.25, r * 0.88), (0.002, r * 0.92)], (0, 0),
                        lambda p, q, h, u=u, z=z: T(u + p, 0.028 + h, z + q), 9, rnd.uniform(0.6, 1.5), False)
+        elif code in (S.get("sconce_types") or {}):        # ханын гэрлийн сангийн төрөл
+            library_sconce(T, S["sconce_types"][code], c, z0)
         elif code == "ХБ":
             box(dark, a, 0.01, z0, b, 0.09, z1, T, 0.004)
             for z in (z0 - 0.001, z1 - 0.001):
@@ -1219,6 +1221,37 @@ def library_lamps(room):
             lamp("POINT", (x, y, z + h), W, k, shadow_soft_size=min(0.12, v["d"] * 0.3))
 
 
+def library_sconce(T, v, c, z0):
+    """Ханын гэрлийн төрөл (jarvis_sconce.scene): c нь хананы дагуух төв, z0 доод ирмэг."""
+    from mathutils import Vector
+    g = S["groups"]["Г4"] / 100.0
+    glow, k, W = max(0.05, g), v["k"], v["lm"] * g * LM
+    KELVIN.setdefault(2200, (1.0, 0.58, 0.28))
+    mats = dict(LAMP_MATS, metal=metal(), glow=f"glow:{k}-{11 * glow:.2f}", bulb=f"glow:{k}-{16 * glow:.2f}", **{n: f"shell:{col}_{k}_{e * glow:.2f}" for n, (col, e) in SHELLS.items()})
+    at = lambda u, w, h: T(c + u, max(w, 0.002), z0 + h)      # хананд орсон тал нь хананы гадаргууд хавтгайрна
+    for p in v["parts"]:
+        if p[0] == "box":
+            u0, v0, h0, u1, v1, h1 = p[1]
+            box(mats[p[2]], u0, max(v0, 0.002), h0, u1, v1, h1, at, 0.002 if p[2] in ("metal", "brass") else 0.0)
+        elif p[0] == "rod":
+            tube(mats[p[4]], at(*p[1]), at(*p[2]), p[3], 14)
+        elif p[0] == "disc":                              # тэнхлэг нь ханаас өрөө рүү
+            (u, h), prof = p[1], [(max(r, 0.0005), w) for r, w in p[2]]
+            turned(mats[p[3]], prof, (0, 0), lambda a, b, w, u=u, h=h: at(u + a, w, h + b), 56, cap=p[4])
+        else:
+            turned(mats[p[3]], [(max(r, 0.0005), h) for r, h in p[2]], p[1], at, 40, cap=p[4])
+    if W <= 0.01:
+        return
+    o = Vector(T(0, 0, 0))
+    for q in v["lights"]:
+        if q[0] == "spot":
+            _, pos, way, ang, share = q
+            aim = tuple(Vector(T(way[0], way[1], way[2])) - o)
+            lamp("SPOT", at(*pos), W * 10 * share, k, aim=aim, spot_size=math.radians(ang), spot_blend=0.8, shadow_soft_size=0.03)
+        else:
+            lamp("POINT", at(*q[1]), W * q[2], k, shadow_soft_size=0.03)
+
+
 def track(room):
     """Замтай чиглүүлэгч: мөр бүрийн дээгүүр зам, толгойнууд доош."""
     ceil, g, white = S["ceil"], S["groups"]["Г1"] / 100.0, LAMP_MATS["dark"]
@@ -1308,7 +1341,7 @@ def lights(room):
             if W > 0.01:
                 lamp("SPOT", (x, y, h + 0.03), W * 6, t, spot_size=math.radians(125), spot_blend=0.6, shadow_soft_size=0.04)
                 lamp("POINT", (x, y, h - 0.03), W * 0.12, t, shadow_soft_size=0.05)
-        elif code == "ХБ" and W > 0.01:
+        elif code == "ХБ" and W > 0.01 and not S.get("sconce_types"):
             nx, ny = N[side]
             for zz, up in ((1.58, -1), (1.87, 1)):
                 lamp("SPOT", (x + nx * 0.0, y + ny * 0.0, zz), W * 5, t, aim=(nx * 0.12, ny * 0.12, up), spot_size=math.radians(95), spot_blend=0.8, shadow_soft_size=0.03)

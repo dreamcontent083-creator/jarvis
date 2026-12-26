@@ -48,10 +48,12 @@ POOL = {    # хэв маягт зохих загварууд
     "mid_century": ("slats", "tray", "lines", "ring", "slot"), "green_office": ("slats", "lines", "island", "soft"), "earthy_cafe": ("slats", "soft", "ring", "slot"),
     "speakeasy": ("coffer", "tray", "slats", "track"), "neo_bar": ("frame", "track", "lines", "island"), "velvet_lounge": ("ring", "tray", "soft", "coffer"),
 }
-ORDER = {"living": 0, "bedroom": 1, "dining": 0, "meeting": 1, "reception": 3, "manager": 2, "corridor": 0, "game": 2}      # сангийн хэд дэхээс эхлэх: зэргэлдээ өрөөнүүд өөр
+ORDER = {"living": 0, "bedroom": 1, "dining": 0, "meeting": 1, "reception": 3, "manager": 2, "corridor": 0, "game": 2, "open": 1}      # сангийн хэд дэхээс эхлэх: зэргэлдээ өрөөнүүд өөр
 NARROW = ("corridor",)           # коридорт зөвхөн эдгээр:
 NARROW_OK = ("lines", "slats", "slot")
 WITH_RAIL = ("slot", "slats")    # заалын гадна замтай чиглүүлэгчтэй (jarvis_lamps.RAIL) зохих нь
+RAFT_GAP = 700                   # хөвөгч хавтангуудын хоорондох завсар
+OPEN_OK = ("lines", "slats", "frame", "island")      # оффисын нээлттэй ажлын талбайд: гэрэл нь том талбайд жигд хүрдэг
 WALLED = ("slot", "island")      # ханын ирмэгээр нээлттэй: таазанд тулсан шүүгээтэй хананд болохгүй
 
 
@@ -64,13 +66,16 @@ def clean(value):
     except (TypeError, ValueError):
         v = 0
     rooms = value.get("rooms") if isinstance(value.get("rooms"), dict) else {}
-    return {"v": v, "rooms": {k: t for k, t in rooms.items() if (k == "*" or k in ORDER) and t in TYPES}}
+    out = {"v": v, "rooms": {k: t for k, t in rooms.items() if (k == "*" or k in ORDER) and t in TYPES}}
+    if value.get("open"):                                  # нээлттэй ажлын талбай ч загвартай; үгүй бол 600x600 хавтантай (v21.7 хүртэлх зураг)
+        out["open"] = True
+    return out
 
 
 def fits(key, zone, w, d):
     lo, hi = sorted((w, d))
     a, b = TYPES[key]["min"]
-    return lo >= a and hi >= b and (zone not in NARROW or key in NARROW_OK)
+    return lo >= a and hi >= b and (zone not in NARROW or key in NARROW_OK) and (zone != "open" or key in OPEN_OK)
 
 
 def options(plan, zone, w, d, rail=False, tall=False):
@@ -162,7 +167,7 @@ def _spread(a, b, n, avoid=()):
     return [v + best for v in base]
 
 
-def shape(key, rect, walled=(), slot=150, spot=0, spots=(), pend=(), lumens=0.0, line_lm=1100, v=0):
+def shape(key, rect, walled=(), slot=150, spot=0, spots=(), pend=(), lumens=0.0, line_lm=1100, v=0, split=False):
     """Нэг өрөөний тааз. walled: ханыг шүргэх гэрлийн ховилтой талууд; spot: онцлох чиглүүлэгчийн ханаас хамгийн их зай, spots: [(тал, x, y)]; pend: унжсан гэрлийн төвүүд;
     lumens: ерөнхий гэрлээс авах урсгал; line_lm: LED профайлын лм/м. Буцаах dict:
     inner: ховилыг хассан тааз; loops: түвшин өөрчлөгдөх битүү шугамууд; back: LED-ийн хөндийн ар ирмэг; up: "in" бол дотор нь, "out" бол гадна нь өндөр;
@@ -194,7 +199,15 @@ def shape(key, rect, walled=(), slot=150, spot=0, spots=(), pend=(), lumens=0.0,
     elif key == "island":
         c = _inset((400, 500)[v % 2], gaps, lo)
         k = (x0 + c, y0 + c, x1 - c, y1 - c)
-        out.update(loops=[_loop(k)], back=[_loop(_grow(k, -BACK))], up="out", cove=_segments(_loop(_grow(k, -LED))))
+        rafts = [k]
+        if split and v // 2 % 2 and max(w, d) >= 6500 and lo >= 3500:           # том өрөөнд хэд хэдэн хөвөгч хавтан, завсар нь өндөр
+            n, o = max(2, round(max(w, d) / 4000)), 0 if along else 1
+            step = (k[o + 2] - k[o] + RAFT_GAP) / n
+            hits = [p[1 + o] for p in spots]
+            ends = [min((k[o] + step * i - RAFT_GAP / 2 + t for t in range(-300, 301, 50)), key=lambda e: (sum(abs(abs(p - e) - RAFT_GAP / 2) < CLEAR for p in hits), abs(e - (k[o] + step * i - RAFT_GAP / 2)))) for i in range(1, n)]
+            cuts = [k[o]] + [s for e in ends for s in (e - RAFT_GAP / 2, e + RAFT_GAP / 2)] + [k[o + 2]]
+            rafts = [(a, k[1], b, k[3]) if along else (k[0], a, k[2], b) for a, b in zip(cuts[::2], cuts[1::2])]
+        out.update(loops=[_loop(r) for r in rafts], back=[_loop(_grow(r, -BACK)) for r in rafts], up="out", cove=[s for r in rafts for s in _segments(_loop(_grow(r, -LED)))])
     elif key == "coffer":
         edge, half = 200, 90
         nx, ny = (max(2, round((s - 2 * edge) / 1500)) for s in (w, d))
@@ -315,6 +328,9 @@ def cut(c, along=None):
     Шугаман гэрэл, рейкний хөндлөн огтолно."""
     x0, y0, x1, y1 = c["rect"]
     lines = c["glow"] or c["rails"] or c["slats"]
+    rafts = c["key"] == "island" and len(c["loops"]) > 1
+    if rafts:                                              # хавтангууд, завсрыг нь хөндлөн
+        along = abs(c["loops"][0][0][0] - c["loops"][1][0][0]) > 1
     if along is None:
         if c["key"] in ("lines", "slats") or c["key"] == "track" and len(c["rails"]) == 2:
             s = lines[0]
@@ -324,7 +340,7 @@ def cut(c, along=None):
     o, ax = (0, 1) if along else (1, 0)                    # o: огтлолын дагуух тэнхлэг
     base, L = c["rect"][o], c["rect"][o + 2] - c["rect"][o]
     at = (c["rect"][ax] + c["rect"][ax + 2]) / 2
-    if c["key"] == "coffer":
+    if c["key"] == "coffer" or rafts:
         q = min(c["loops"], key=lambda p: abs(sum(t[ax] for t in p) / len(p) - at))
         at = sum(t[ax] for t in q) / len(q)
     high = sorted((a - base, b - base) for q in c["loops"] for a, b in _cross(q, ax, at + 0.5))
@@ -332,7 +348,7 @@ def cut(c, along=None):
     if c["cove"]:
         led = [v for a, b in high for v in ((a - LED, b + LED) if c["up"] == "in" else (a + LED, b - LED))]
     if c["up"] == "out" and high:
-        high = [(0, high[0][0]), (high[-1][1], L)]
+        high = [(a, b) for a, b in zip([0] + [h[1] for h in high], [h[0] for h in high] + [L])]
     pierce = lambda rows: sorted({round(r[o] - base, 1) for r in rows if abs(r[o] - r[o + 2]) < 1 and min(r[ax], r[ax + 2]) <= at <= max(r[ax], r[ax + 2])})
     return {"L": L, "x": along, "high": high, "led": led, "glow": pierce(c["glow"]), "rails": pierce(c["rails"]),
             "slats": sorted((r[o] - base, r[o + 2] - base) for r in c["slats"]), "wood": (c["wood"][o] - base, c["wood"][o + 2] - base) if c["wood"] else None}
@@ -397,7 +413,8 @@ OTHER = ["өөр", "uur", "oor!", "өөрөөр", "ondoo", "өөрчил", "uurc
 ALL = ["бүх", "buh", "bugd"]
 ROOMS = {"living": ["зочны", "zochnii", "zochny"], "bedroom": ["унтлаг", "untlag", "хүүхд", "huuhd"], "dining": ["заал", "zaal"], "meeting": ["хурл", "hurl", "hural"],
          "reception": ["хүлээн авах", "huleen avah", "ресепшн", "resepshn"], "manager": ["захирл", "zahirl", "ажлын өрөө", "ajliin uruu", "ajliin oroo"],
-         "corridor": ["коридор", "koridor", "хонгил", "hongil"], "game": ["тоглоом", "togloom"]}
+         "corridor": ["коридор", "koridor", "хонгил", "hongil"], "game": ["тоглоом", "togloom"],
+         "open": ["ажлын талбай", "ajliin talbai", "ajlyn talbai", "нээлттэй", "neelttei", "open space", "ажлын заал", "ajliin zaal"]}
 
 
 def request(c, has, shown=0):
@@ -448,6 +465,7 @@ def named(c, has):
 def assign(plan, want, rooms):
     """Хүсэлтийг тусгасан (шинэ сонголт, тайлбар). rooms: jarvis_light.design-ийн таазны загвартай өрөөнүүд. Болохгүй бол (None, шалтгаан)."""
     old = clean(plan.get("ceilings")) or {"v": 0, "rooms": {}}
+    keep = {"open": True} if old.get("open") else {}
     there = [r for r in rooms if r.get("ctype") and (not want["rooms"] or "*" in want["rooms"] or r["czone"] in want["rooms"])]
     if not there:
         return None, "Энэ зурагт гипсэн таазтай тийм өрөө алга."
@@ -460,17 +478,17 @@ def assign(plan, want, rooms):
         zones = {r["czone"] for r in ok}
         if not want["rooms"]:                              # өрөө нэрлээгүй: хувилбарыг нь харуулсан гол өрөө (main)
             zones = {want["main"]} if want.get("main") in zones else {max(ok, key=lambda r: r["area"])["czone"]}
-        return {"v": old["v"], "rooms": {**{k: t for k, t in old["rooms"].items() if k not in zones}, **{z: key for z in zones}}}, ""
+        return {**keep, "v": old["v"], "rooms": {**{k: t for k, t in old["rooms"].items() if k not in zones}, **{z: key for z in zones}}}, ""
     zones = {r["czone"] for r in there} if want["rooms"] and "*" not in want["rooms"] else None
     if zones is None:
-        return {"v": old["v"] + 1, "rooms": {}}, ""
+        return {**keep, "v": old["v"] + 1, "rooms": {}}, ""
     new = dict(old["rooms"])
     for z in zones:                                        # зөвхөн энэ өрөөнийх дараагийн загварт шилжинэ
         r = max((r for r in there if r["czone"] == z), key=lambda r: r["area"])
         keys = options(plan, z, r["rect"][2] - r["rect"][0], r["rect"][3] - r["rect"][1], tall=r["tall"])
         now = r["ctype"]
         new[z] = keys[(keys.index(now) + 1) % len(keys)] if now in keys else keys[0]
-    return {"v": old["v"], "rooms": new}, ""
+    return {**keep, "v": old["v"], "rooms": new}, ""
 
 
 def listing(now=()):
