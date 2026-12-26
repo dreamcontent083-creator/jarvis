@@ -785,7 +785,7 @@ def _furn_rows(plan, floors):
     for k, c in n.items():
         r = have[k]
         src.append((f"{CT.CODE[k]}: {CT.label(k, r, 43)}"[:48], (CT.money(r).replace("₮", " төг") if r["price"] else "")[:20], c))
-        src.append((f"{CT._host(r['url'])}, {r['date']}", "захиалагчийн үнэ" if r["own"] else "", ""))
+        src.append((f"{CT._site(r['url'])}, {r['date']}", "захиалагчийн үнэ" if r["own"] else "", ""))
     return rows, src
 
 

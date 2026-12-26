@@ -79,7 +79,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "22.4"
+APP_VERSION = "22.5"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -1933,6 +1933,11 @@ class JarvisApp:
         # Горимоос гарах: "gar", "autocad aas gar" (програмыг хаахгүй, JARVIS-ийг хаахгүй)
         if self.EXIT_MODE_RE.match(c):
             self.exit_mode()
+            return
+        # Facebook, Instagram дэлгүүрийн зар оруулах: бичвэрт нь "үнэ", "цонх" гэх мэт үг байдаг тул бусад тушаалаас өмнө
+        want = None if self.mode != "chat" or self._is_capability_question(c) else jarvis_catalog.social_request(c, lambda ws: self._has(c, ws))
+        if want:
+            threading.Thread(target=self.goods_command, args=(command, want), daemon=True).start()
             return
         # Нэг ханын өнгө: "delgees 10 ongiig soli". Зөвхөн тэр хана, түүнтэй холбоотой хуудас өөрчлөгдөнө
         want = jarvis_elev.paint_request(c, lambda ws: self._has(c, ws)) if self.mode == "chat" and not self._is_capability_question(c) else None
@@ -6375,6 +6380,65 @@ class JarvisApp:
         finally:
             self.ui(lambda: self.set_hud("idle"))
 
+    def goods_command(self, command, want):
+        """Facebook дэлгүүрийн барааг хэрэглэгчийн бичсэн, хуулсан зараас жагсаалтад нэмэх."""
+        CT, shops = jarvis_catalog, self._catalog()
+        try:
+            pages = [r for r in shops.links() if CT.is_social(r["site"])]
+            url = want["url"] or next((r["url"] for r in pages if r["site"].split("/")[-1] in command.lower()), pages[0]["url"] if len(pages) == 1 else None)
+            if not url:
+                self.reply("Аль хуудасных вэ? Хаягтай нь бичээрэй: \"https://facebook.com/miniibaishin baraa nem: Egger H1180 хавтан 165,000₮\".")
+                return
+            text = CT.goods_text(command, url)
+            if not text:
+                if want["url"]:
+                    self.reply(shops.add(url), raw=True)
+                self.ui(self.suppliers_dialog)
+                self.reply("Дэлгүүрээ сонгоод \"Бараа нэмэх\" дарж, зарынх нь бичвэрийг буулгаарай.")
+                return
+            self.reply(shops.add_goods(url, text), speak="Дэлгүүрийн барааг шалгалаа.", raw=True)
+        except CT.CatalogError as e:
+            self.reply(str(e), raw=True)
+        except Exception as e:
+            log(f"goods: {type(e).__name__}: {e}")
+            self.reply(f"Бараа нэмж чадсангүй: {type(e).__name__}: {e}")
+
+    def goods_dialog(self, parent, shop, done):
+        """Нэг Facebook дэлгүүрийн зарын бичвэрийг буулгаж бараа нэмэх. done(мэдээ): жагсаалтыг шинэчилнэ."""
+        CT = jarvis_catalog
+        win = tk.Toplevel(parent)
+        win.title("Бараа нэмэх: " + shop["site"])
+        win.configure(bg="#0b2030")
+        win.geometry("620x420")
+        tk.Label(win, text="Зарын бичвэрийг Facebook-ээс хуулаад энд буулгана (Ctrl+V), эсвэл өөрөө бичнэ. Нэг мөрөнд нэг бараа, үнэтэй нь.\n"
+                           "Жишээ: Egger H1180 хавтан 2800x2070x18 мм, 165,000₮", fg="#c6e8f3", bg="#0b2030", justify="left", wraplength=580).pack(anchor="w", padx=16, pady=(14, 6))
+        box = tk.Text(win, bg="#0d2638", fg="#e4f6fc", insertbackground="white", relief="flat", font=("Segoe UI", 10), height=12)
+        box.pack(fill="both", expand=True, padx=16)
+        row = tk.Frame(win, bg="#0b2030")
+        row.pack(fill="x", padx=16, pady=10)
+        auto = "Өөрөө таних"
+        kinds = {auto: None, **{CT.KIND_MN[k]: k for k in CT.CODE}}
+        var = tk.StringVar(value=auto)
+        tk.Label(row, text="Төрөл:", fg="#c6e8f3", bg="#0b2030").pack(side="left")
+        ttk.Combobox(row, textvariable=var, values=list(kinds), state="readonly", width=24).pack(side="left", padx=8)
+        info = tk.StringVar()
+
+        def save():
+            text = box.get("1.0", "end").strip()
+            if not text:
+                info.set("Эхлээд бичвэрээ буулгаарай.")
+                return
+            try:
+                msg = self._catalog().add_goods(shop["url"], text, kinds.get(var.get()))
+            except (CT.CatalogError, OSError) as e:
+                info.set(str(e))
+                return
+            win.destroy()
+            done(msg)
+        ttk.Button(row, text="Хадгалах", command=save).pack(side="right")
+        tk.Label(win, textvariable=info, fg="#ffb37a", bg="#0b2030", wraplength=580, justify="left").pack(anchor="w", padx=16, pady=(0, 10))
+        box.focus_set()
+
     def suppliers_dialog(self):
         """🏬 Материалын дэлгүүрүүд: холбоос нэмэх, шалгах, хасах. data/suppliers.json-д хадгална."""
         shops = self._catalog()
@@ -6398,9 +6462,13 @@ class JarvisApp:
             if not top.winfo_exists():
                 return
             box.delete(0, "end")
-            sites[:] = shops.links()
-            for r in sites:
+            sites.clear()
+            for r in shops.links():
+                sites.append(r)
                 box.insert("end", r["url"] + (f"   ({r['note']})" if r["note"] else ""))
+                for g in shops.goods(r["site"]) if jarvis_catalog.is_social(r["site"]) else ():
+                    sites.append(dict(r, good=g["url"], name=g["name"]))
+                    box.insert("end", f"        • {jarvis_catalog.KIND_MN[g['kind']]}: {g['name']}, {jarvis_catalog.money(g)} ({g['date']})")
 
         def add(_=None):
             url = var.get().strip()
@@ -6419,12 +6487,25 @@ class JarvisApp:
 
         def remove():
             if box.curselection():
-                site = sites[box.curselection()[0]]["site"]
-                shops.remove(site)
-                info.set(f"{site}-ийг хаслаа.")
+                r = sites[box.curselection()[0]]
+                if r.get("good"):
+                    shops.remove_goods(r["good"])
+                else:
+                    shops.remove(r["site"])
+                info.set(f"{r.get('name') or r['site']}-ийг хаслаа.")
                 fill()
+
+        def goods():
+            pick = [sites[i] for i in box.curselection()]
+            pages = [r for r in sites if jarvis_catalog.is_social(r["site"]) and not r.get("good")]
+            shop = next((r for r in pick if jarvis_catalog.is_social(r["site"])), pages[0] if len(pages) == 1 and not pick else None)
+            if not shop:
+                info.set("Жагсаалтаас Facebook эсвэл Instagram дэлгүүрээ сонгоорой. Бусад сайтын барааг JARVIS өөрөө уншина.")
+                return
+            self.goods_dialog(top, shop, lambda msg: (info.set(msg), fill()) if top.winfo_exists() else None)
         entry.bind("<Return>", add)
         ttk.Button(row, text="Нэмэх", command=add).pack(side="left", padx=(8, 0))
+        ttk.Button(row, text="Бараа нэмэх", command=goods).pack(side="left", padx=(8, 0))
         ttk.Button(row, text="Сонгосныг хасах", command=remove).pack(side="left", padx=(8, 0))
         tk.Label(top, textvariable=info, fg="#9ab7c5", bg="#0b2030", wraplength=720, justify="left").pack(anchor="w", padx=16, pady=(0, 12))
         fill()
