@@ -21,6 +21,7 @@ import jarvis_house
 import jarvis_interior as JI
 import jarvis_light as LT
 import jarvis_ceiling as CL
+import jarvis_walls as WD
 import jarvis_lamps as LP
 import jarvis_mep as MEP
 import jarvis_plan
@@ -95,6 +96,9 @@ def wishes(command, has, changes=(), edit=False):
         tone = CL.request(c, lambda ws: has(c, ws)) or CL.named(c, lambda ws: has(c, ws))
         if tone and tone.get("key"):
             out["ceiling"] = tone["key"]
+        art = WD.request(c, lambda ws: has(c, ws)) or WD.named(c, lambda ws: has(c, ws))
+        if art and art.get("key"):
+            out["wall"] = art["key"]
         req = FN.parse(re.sub(r"\d+\s*[*xх×]\s*\d+", " ", c), lambda ws: has(c, ws))
         if not req:
             return
@@ -197,6 +201,9 @@ def asked_rows(plan, res, want):
         if want.get(k):
             n = sum(1 for sh in res["sheets"] for o in sh.get("ops", ()) if o[1] in layers)
             add(n > 0, name, "зурагдсан" if n else "зурагт ороогүй")
+    if want.get("wall"):                       # нэрлэсэн ханын загвар дэлгээсэнд
+        n = [t["n"] for t in EL.collect(plan, LT.furniture_fn(plan)) if t.get("mat") == want["wall"]]
+        add(bool(n), f"Хүссэн хана: {WD.TYPES[want['wall']]['name']}", f"{WD.CODE[want['wall']]}: дэлгээс " + ", ".join(f"{i:02d}" for i in n[:4]) if n else "зурагт ороогүй: энэ загварт багтах хана алга")
     if want.get("ceiling") and plan.get("light"):      # нэрлэсэн таазны загвар таазны хуудсанд тэмдгээрээ
         code = CL.CODE[want["ceiling"]]
         n = sum(1 for sh in res["sheets"] if "тааз" in sh["name"].lower() and "хувилбар" not in sh["name"] and "зангилаа" not in sh["name"] for t in _texts(sh) if t == code)

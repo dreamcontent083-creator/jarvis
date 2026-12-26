@@ -21,6 +21,7 @@ import jarvis_light as LT
 import jarvis_mep as MEP
 import jarvis_norms as NM
 import jarvis_plan
+import jarvis_walls as WD
 
 LAYERS = {
     "I-FURN": (8, 18, "Continuous", "Оффисын тавилга"),
@@ -515,7 +516,8 @@ def _floor(B, P, rects, door_zones):
         if t["level"] != lv or not t.get("mat"):
             continue
         rect, lay = rects[t["idx"]][0], FN.MATS[t["mat"]]["layer"]
-        for a, b in jarvis_plan._subtract(0, t["wall"]["L"], [(p, e) for _, p, e in t["wall"]["open"]]):
+        d = t["wall"].get("design")
+        for a, b in WD.spans(d) if d else jarvis_plan._subtract(0, t["wall"]["L"], [(p, e) for _, p, e in t["wall"]["open"]]):
             (ax, ay), (bx, by) = EL.world(rect, t["side"], a, 0), EL.world(rect, t["side"], b, q)
             B.pl(lay, _rect(min(ax, bx), min(ay, by), max(ax, bx), max(ay, by)), hatch=(lay, "SOLID", 1))
         if t["mat"] == "plaster":        # өрөөний хэд хэдэн хананд: тэмдгийг нэг удаа
@@ -526,7 +528,7 @@ def _floor(B, P, rects, door_zones):
         off = q + B.h(1) + (h if t["side"] in ("back", "front") else w)
         best = None
         for k, more in [(k, e) for e in (0, 5) for k in (0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9)]:    # бичиг, хаалгатай давхцахгүй цэг
-            p = EL.world(rect, t["side"], t["wall"]["L"] * k, off + B.h(more))
+            p = EL.world(rect, t["side"], d["x0"] + (d["x1"] - d["x0"]) * k if d else t["wall"]["L"] * k, off + B.h(more))
             box = (p[0] - w, p[1] - h, p[0] + w, p[1] + h)
             n = 3 * sum(PR._overlap(box, z) for z in B.boxes) + sum(PR._overlap(box, z) for z in B.doorz) + \
                 (box[0] < rect[0] or box[1] < rect[1] or box[2] > rect[2] or box[3] > rect[3])

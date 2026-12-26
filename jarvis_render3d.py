@@ -305,6 +305,11 @@ def scene(plan, li=0, style="scandinavian", evening=False):
                 eq = JC.EQUIP.get(name[1:])
                 out["items"].append({"name": name[1:], "box": [m(v) for v in box], "L": m(L), "D": m(D), "side": _side(B, rect, name, box, L),
                                      "room": idx, "z": [m(eq[4]), m(eq[3])] if eq else None})
+        for t in walls:                               # дэлгэц ханын загварын гадаргуу дээр сууна
+            if t["idx"] == idx and t["wall"].get("design"):
+                for it in out["items"]:
+                    if it["room"] == idx and it["side"] == t["side"] and it["name"] in ("tv", "screen"):
+                        it["back"] = m(t["wall"]["design"]["back"])
     n = {"chair": 2, "stool": 2}                     # эхний хэдэн утга нь мм координат
     out["things"] = [[t[0]] + [m(v) for v in t[1:1 + n.get(t[0], 4)]] + list(t[1 + n.get(t[0], 4):]) for t in B.things]
     _kits(plan, out, walls)
@@ -383,12 +388,17 @@ def cameras(sc, room, n=1):
     if room.get("bar"):                              # барны ард, тэр шугамаас цааш биш, зочны талаас харна
         bar, bs = room["bar"], room["bar_side"]
         behind = lambda p: {"left": p[0] < bar[2] + 0.5, "right": p[0] > bar[0] - 0.5, "back": p[1] > bar[1] - 0.5, "front": p[1] < bar[3] + 0.5}[bs]
-    goals = []                                       # (x, y, жин)
+    goals, faced = [], []                            # (x, y, жин), загвартай ханын (x, y, жин, тал)
     for w in room["walls"]:
         base = {None: 1.0, "plaster": 1.2}.get(w["mat"], 6.0)
         k = max(2, int(w["L"] / 0.8))
         for i in range(k):
-            goals.append((*_on(room, w["side"], w["L"] * (i + 0.5) / k), base * w["L"] / k))
+            u = w["L"] * (i + 0.5) / k
+            if w.get("design"):                      # загвартай хана: хажуугаас нь биш, нүүрнээс нь харна
+                if w["design"]["x0"] < u < w["design"]["x1"]:
+                    faced.append((*_on(room, w["side"], u), 14.0 * w["L"] / k, w["side"]))
+                continue
+            goals.append((*_on(room, w["side"], u), base * w["L"] / k))
         goals += [(*_on(room, w["side"], (a[1] + a[3]) / 2), 2.5) for a in w["art"]]
         goals += [(*_on(room, w["side"], (h[0] + h[2]) / 2), 1.0) for h in w["win"] + [q for q in w["holes"] if q[1] > 0 and q[2] - q[0] > 0.25]]
     goals += [((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, 0.5) for b in boxes]
@@ -409,6 +419,11 @@ def cameras(sc, room, n=1):
                 continue
             seen = [(math.atan2(gy - p[1], gx - p[0]), math.dist(p, (gx, gy)), w) for gx, gy, w in goals
                     if not _hit(p, (gx + (p[0] - gx) * 0.03, gy + (p[1] - gy) * 0.03), block)]
+            for gx, gy, w, side in faced:
+                if not _hit(p, (gx + (p[0] - gx) * 0.03, gy + (p[1] - gy) * 0.03), block):
+                    d = math.dist(p, (gx, gy))
+                    turn = (abs(p[1] - gy) if side in ("back", "front") else abs(p[0] - gx)) / max(d, 0.01)
+                    seen.append((math.atan2(gy - p[1], gx - p[0]), d, w * min(1.0, 1.5 * turn) ** 2))
             for k in range(24):
                 yaw = math.pi * 2 * k / 24
                 s = 0.0

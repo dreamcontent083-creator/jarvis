@@ -858,7 +858,11 @@ def finish(room, w):
             for u0, z0, u1, z1 in minus((max(a, 0) + gap / 2, p + gap / 2, min(b, L) - gap / 2, q - gap / 2), holes):
                 box(material, u0, base, z0, u1, base + d, z1, T, bevel, k, along)
     m = w["mat"]
-    if w["wet"]:
+    if w.get("design"):                                   # ханын загвар (jarvis_walls.shape): дэлгээстэй ижил хэсгүүд
+        kind, c = w.get("paint") or P["wall"]
+        flat({"plaster": "plaster", "brick": "brick", "panel": "wood"}.get(kind, "paint") + ":" + c, 0, top)
+        wall_design(w["design"], T, w)
+    elif w["wet"]:
         flat("tile:" + "ECEAE4", 0, 2.1, 0.008)
         flat("paint:" + (w.get("paint") or ["", "F1EEE8"])[1], 2.1, top)
     elif m == "plaster":
@@ -922,12 +926,113 @@ def finish(room, w):
         for a, p, b, q in minus((0, 0, L, 0.08), holes):
             box("paint:F2F0EB" if P["ceil"] > "80" else "paint:" + P["ceil"], a, 0, 0, b, 0.016, 0.08, T, 0.003)
     for u, z, kind in w["dev"]:
-        d = 0.032 if on_splash(room, T(u, 0, z)) else 0.028 if m in ("bamboo", "wood", "stone", "marble", "panel") else 0.05 if m in ("artstone", "slat") else e + 0.008
+        d = design_depth(w["design"], u, z) + 0.008 if w.get("design") else 0.032 if on_splash(room, T(u, 0, z)) else 0.028 if m in ("bamboo", "wood", "stone", "marble", "panel") else 0.05 if m in ("artstone", "slat") else e + 0.008
         box("plastic:F3F2EE", u - 0.042, 0.0, z - 0.042, u + 0.042, d, z + 0.042, T, 0.004)
         if kind == "socket":
             cyl("plastic:C9C7C1", (0, 0), 0.019, 0, 0.001, lambda a, b, zz, u=u, z=z, d=d: T(u + a, d + zz, z + b), 20)
         else:
             box("plastic:FAF9F6", u - 0.030, d, z - 0.032, u + 0.030, d + 0.004, z + 0.032, T, 0.002)
+
+
+def wall_mat(name):
+    """Загварын материал (jarvis_walls) → рендерийн материал, өрөөний өнгөөр."""
+    if name in ("wood", "wood2", "bronze", "fabric", "leather", "metal", "plaster"):
+        return {"wood": "wood:" + P["wood"], "wood2": "wood:" + tone_of(P["wood"], 0.5), "bronze": "metal:8A6A50", "fabric": "fabric:" + P["fabric"],
+                "leather": "leather:" + P["seat"], "metal": "metal:" + P["metal"], "plaster": "plaster:" + P["plaster"]}[name]
+    if name == "tint":                                    # jarvis_walls.tint_of
+        a, b = P["fabric"], P["plaster"]
+        return "paint:" + "".join(f"{round((int(a[i:i + 2], 16) + int(b[i:i + 2], 16)) / 2):02X}" for i in (0, 2, 4))
+    return {"marble": "slab:ECE8E0_8F877B", "stone": "stone:9A8F80", "black": "powder:1C1B1A", "moss": "moss", "brick": "brick:A9674B", "concrete": "cement:9C9A95",
+            "paper": f"shell:FFF0D8_2700_{1.6 * max(0.15, S['groups']['Г2'] / 100.0):.2f}"}[name]
+
+
+def design_depth(d, u, z):
+    """Загварын гадаргуу (u, z) цэг дээр ханаас хэдэн м гарсан."""
+    out = 0.004
+    for s in d["parts"]:
+        r = s["r"] if s["k"] != "poly" else (min(p[0] for p in s["p"]), min(p[1] for p in s["p"]), max(p[0] for p in s["p"]), max(p[1] for p in s["p"]))
+        if r[0] <= u <= r[2] and r[1] <= z <= r[3] and s["b"] + s["d"] < 0.1:
+            out = max(out, s["b"] + s["d"])
+    return out
+
+
+def wall_design(d, T, w):
+    """Ханын загварын хэсгүүд ба далд LED."""
+    for s in d["parts"]:
+        m, b, e, var = wall_mat(s["m"]), s["b"], s["b"] + s["d"], 1.0 + rnd.uniform(-1, 1) * abs(s.get("var") or 0.0) * 0.5
+        if s["k"] == "poly":
+            p, c, sn = s["p"], math.cos(math.radians(s["turn"])), math.sin(math.radians(s["turn"]))
+            o = rnd.random() * 7 if s["m"] in ("wood", "wood2") else 0.0
+            uv = [(u * c + z * sn + o, -u * sn + z * c + o) for u, z in p]
+            poly(m, [T(u, e, z) for u, z in p], uv, var)
+            for (a, q), (g, h) in zip(p, p[1:] + p[:1]):
+                n = math.hypot(g - a, h - q)
+                if n > 0.0005:
+                    poly(m, [T(a, b, q), T(g, b, h), T(g, e, h), T(a, e, q)], [(0, 0), (n, 0), (n, e - b), (0, e - b)], var * 0.95)
+        elif s["k"] == "relief":
+            relief(m, T, s)
+        else:
+            u0, z0, u1, z1 = s["r"]
+            if s.get("flip") is not None:                  # толин хээ: эвхэгдсэн хавтангийн судал тусгалаараа
+                box(m, u0, b, z0, u1, e - 0.0006, z1, T, 0.0, var, s["along"])
+                k = [(u1 - u if s["flip"] else u - u0, z) for u, z in ((u0, z0), (u1, z0), (u1, z1), (u0, z1))]
+                poly(m, [T(u0, e, z0), T(u1, e, z0), T(u1, e, z1), T(u0, e, z1)], k, var)
+            elif s["soft"]:
+                pad(m, T, u0, z0, u1, z1, b, e, var)
+            elif s["m"] in ("brick", "plaster", "tint") and s["b"] == 0:
+                poly(m, [T(u0, e, z0), T(u1, e, z0), T(u1, e, z1), T(u0, e, z1)], [(u0, z0), (u1, z0), (u1, z1), (u0, z1)])
+                for (a, q), (g, h) in (((u0, z0), (u1, z0)), ((u1, z0), (u1, z1)), ((u1, z1), (u0, z1)), ((u0, z1), (u0, z0))):
+                    poly(m, [T(a, 0, q), T(g, 0, h), T(g, e, h), T(a, e, q)], [(a, q), (g, h), (g + e, h + e), (a + e, q + e)])
+            else:
+                box(m, u0, b, z0, u1, e, z1, T, s["bev"], var, s["along"])
+    g = S["groups"]["Г2"] / 100.0
+    for (u0, z0, u1, z1), (du, dz), v in d["leds"]:
+        L = math.hypot(u1 - u0, z1 - z0)
+        r = 0.004
+        a, q = (u0, z0), (u1, z1)
+        tube(f"glow:2700-{9 * max(0.05, g):.2f}", T(a[0], v, a[1]), T(q[0], v, q[1]), r, 6)
+        if g > 0.01:                                       # хана руу налуу, загвараас гадагш туссан туяа
+            from mathutils import Matrix, Vector
+            c = Vector(T((u0 + u1) / 2, v, (z0 + z1) / 2))
+            to = Vector(T((u0 + u1) / 2 + du, v - 0.35, (z0 + z1) / 2 + dz)) - c
+            x = (Vector(T(u1, v, z1)) - Vector(T(u0, v, z0))).normalized()
+            z = -to.normalized()
+            y = z.cross(x).normalized()
+            o = lamp("AREA", tuple(c), 600 * L * g * LM, 2700, shape="RECTANGLE", size=L, size_y=0.012)
+            o.matrix_world = Matrix.Translation(c) @ Matrix((x, y, z)).transposed().to_4x4()
+            o.visible_glossy = False
+
+
+def pad(m, T, u0, z0, u1, z1, b, e, var):
+    """Дүүргэлттэй зөөлөн хавтан: ирмэг рүүгээ бөөрөнхийлсөн товгор."""
+    w, h, n = u1 - u0, z1 - z0, 14
+    edge = min(0.05, w * 0.35, h * 0.35)
+    f = lambda t: math.sqrt(max(0.0, 1 - (1 - min(1.0, t / edge)) ** 2))
+    at = lambda t, s: s * (0.5 - 0.5 * math.cos(math.pi * t))      # ирмэг рүүгээ нягт
+
+    def p(a, c):
+        u, z = at(a, w), at(c, h)
+        k = f(min(u, w - u)) * f(min(z, h - z))
+        return T(u0 + u, b + 0.004 + (e - b - 0.004) * (k * 0.86 + 0.14 * k * math.sin(math.pi * a) * math.sin(math.pi * c)), z0 + z)
+    sheet(m, p, n, n if h < 1.0 else 24, w, h, var)
+
+
+def relief(m, T, s):
+    """Товгор гадаргуу: гофр, долгион, хөвдөн."""
+    u0, z0, u1, z1 = s["r"]
+    d, step, W, H = s["d"], s["step"], u1 - u0, z1 - z0
+    if s["kind"] == "flute":
+        n = max(1, round(W / step))
+        f = lambda u, z: 0.004 + d * abs(math.sin(math.pi * u * n / W)) ** 0.75
+        nu, nv = n * 10, 2
+    elif s["kind"] == "wave":
+        sway = lambda z: 0.07 * math.sin(z / 0.26) + 0.035 * math.sin(z / 0.11 + 1)      # jarvis_walls._sway
+        f = lambda u, z: 0.004 + d * (0.5 + 0.5 * math.sin(2 * math.pi * (u + u0 - sway(z + z0)) / step))
+        nu, nv = max(8, int(W / 0.02)), max(8, int(H / 0.03))
+    else:
+        f = lambda u, z: d * (0.55 + 0.45 * math.sin(u * 95 + 3 * math.sin(z * 41)) * math.sin(z * 83 + 2 * math.sin(u * 57))) * min(1.0, min(u, W - u) / 0.012)
+        nu, nv = max(8, int(W / 0.01)), int(H / 0.012)
+    sheet(m, lambda a, b: T(u0 + W * a, f(W * a, H * b), z0 + H * b), nu, nv, W, H)
 
 
 def on_splash(room, p):
@@ -2162,6 +2267,7 @@ def front_bar(it, room):
 def item(it, room):
     k, b, L, D = it["name"], it["box"], it["L"], it["D"]
     T = frame(it["side"], b)
+    V = lambda u, v, z: T(u, v + it.get("back", 0.0), z)      # дэлгэц: ханын загварын гадаргуу дээр
     m, w = metal(), wood()
     if k == "frontbar":
         return front_bar(it, room)
@@ -2237,8 +2343,8 @@ def item(it, room):
         path("steel", [(d1 - 0.12, D, 0.85), (d1 - 0.12, D + 0.05, 0.85), (d1 - 0.12, D + 0.05, 1.35), (d1 - 0.12, D, 1.35)], 0.011, T)
     elif k == "screen":
         h = L * 0.57 / 2
-        box("plastic:101012", 0, 0.03, 1.4 - h, L, 0.075, 1.4 + h, T, 0.004)
-        screen(T, L / 2, 0.0762, 1.4, L - 0.024, 2 * h - 0.024, 1, "menu" if S["purpose"] in ("cafe", "restaurant") else "chart")
+        box("plastic:101012", 0, 0.03, 1.4 - h, L, 0.075, 1.4 + h, V, 0.004)
+        screen(V, L / 2, 0.0762, 1.4, L - 0.024, 2 * h - 0.024, 1, "menu" if S["purpose"] in ("cafe", "restaurant") else "chart")
     elif k == "front_desk":
         lo = L - 0.92 if L >= 1.6 else L
         n = max(1, round(lo / 0.5))
@@ -2336,8 +2442,8 @@ def item(it, room):
                 path(m, [(u, v, 0.38), (u, v, 0)], 0.012, T)
     elif k == "tv":
         cabinet(T, 0, L, 0, D, 0.08, 0.45, max(2, round(L / 0.6)), w, False)
-        box("plastic:101012", L * 0.15, 0.02, 0.8, L * 0.85, 0.06, 1.5, T, 0.004)
-        screen(T, L / 2, 0.0612, 1.15, L * 0.7 - 0.02, 0.68, 1, "design")
+        box("plastic:101012", L * 0.15, 0.02, 0.8, L * 0.85, 0.06, 1.5, V, 0.004)
+        screen(V, L / 2, 0.0612, 1.15, L * 0.7 - 0.02, 0.68, 1, "design")
     elif k == "round_table":
         c = L / 2
         cyl(w, (c, c), 0.4, 0.72, 0.75, T, 64)

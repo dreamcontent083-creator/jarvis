@@ -14,11 +14,11 @@ BASE = 80                        # плинтусын өндөр: загвар �
 WIDE = 4800                      # үүнээс урт хананд орны, ТВ-ийн голоос хоёр тийш
 SCREEN = (780, 1520)             # ТВ-ийн дэлгэцийн өндөр: ард нь тэгш гадаргуу хэрэгтэй
 LAYER = "I-WALL-DSGN"
-BED, TV, ANY = "bed", "tv", "any"
+BED, TV, ANY, BAR = "bed", "tv", "any", "bar"
 
 TYPES = {   # түлхүүр: нэр, материал, газар, хамгийн бага өргөн, гэрэл (led: өөрийн далд гэрэлтэй, graze: таазнаас шүргэх, spot: чиглүүлэгч), материалын бүлэг, таних үгс
     "channel": {"name": "Босоо зөөлөн хавтан, гуулин ирмэг", "info": "даавуун босоо хавтан h=1500, дээр нь металл зураас, дээш туссан LED", "at": (BED,), "min": 1800, "light": "led", "has": ("felt", "led"),
-                "words": ["босоо зөөлөн", "bosoo zuulun", "channel", "даавуун хавтан", "daavuun havtan"]},
+                "words": ["босоо зөөлөн", "bosoo zuulun", "channel", "даавуун хавтан", "daavuun havtan", "зөөлөн хавтан", "zuulun havtan", "zoolon havtan"]},
     "quilt": {"name": "Зөөлөн дөрвөлжин хавтан, модон хашлага", "info": "арьсан зөөлөн хавтан 450x450, хоёр талд нь модон хавтан, металл зураас", "at": (BED,), "min": 2400, "light": "spot", "has": ("leather", "wood"),
               "words": ["дөрвөлжин зөөлөн", "durvuljin zuulun", "арьсан хавтан", "arisan havtan", "quilt"]},
     "arch": {"name": "Нуман хэлбэр, ар талын гэрэлтэй", "info": "нуман гипсэн хавтан, өнгөт шавардлага, тойрсон далд LED", "at": (BED, TV, ANY), "min": 2200, "light": "led", "has": ("led",),
@@ -82,7 +82,8 @@ POOL = {    # хэв маягт зохих загварууд
 }
 ORDER = {"bedroom": 0, "living": 2, "reception": 0, "manager": 3, "meeting": 1, "dining": 0, "game": 1, "open": 2}
 LIMIT = {"bedroom": 9, "living": 2, "reception": 1, "manager": 2, "meeting": 3, "dining": 2, "game": 2, "open": 1}      # давхарт хэдэн өрөөнд
-ANCHOR = {"_bed": BED, "_tv": TV, "_screen": TV, "_front_desk": ANY, "_boss_set": ANY, "_backbar": None}
+ANCHOR = {"_bed": BED, "_tv": TV, "_screen": TV, "_front_desk": ANY, "_boss_set": ANY, "_backbar": BAR}
+BARS = ("brick", "fluted", "chevron", "blocks", "geo", "concrete", "wave", "alkhan")        # барын тавиурын ард: нимгэн, өөрийн тавиур, далд LED-гүй нь
 
 
 def clean(value):
@@ -108,13 +109,12 @@ def place(t, ceil):
     import jarvis_elev as EL
     import jarvis_plan
     w = t["wall"]
-    if t["wet"] or w["glass"] or ceil < 2250:
+    if t["wet"] and zone_of(t) == t["zone"] or w["glass"] or ceil < 2250:
         return None
     hit = next(((n, a, b) for n, a, b, face in w["items"] if n in ANCHOR and (face or n in ("_screen", "_front_desk", "_boss_set"))), None)
-    if hit and ANCHOR[hit[0]] is None:                    # барын ар тавиур өөрөө ханыг эзэлнэ
-        return None
-    busy = [(a - 40, b + 40) for _, a, b in w["open"]] + [(a, b) for n, a, b, _ in w["items"] if n in EL.TALL or n in ("_counter", "_kitchen", "_fridge")]
+    busy = [(a - 40, b + 40) for _, a, b in w["open"]] + [(a, b) for n, a, b, _ in w["items"] if n in EL.TALL or n in ("_counter", "_kitchen", "_fridge", "_vestibule")]
     free = [(a, b) for a, b in jarvis_plan._subtract(0, w["L"], busy) if b - a > 1200]
+    every = free
     if hit:
         mid = (hit[1] + hit[2]) / 2
         free = [(a, b) for a, b in free if a <= mid <= b]
@@ -128,12 +128,26 @@ def place(t, ceil):
     if b - a > WIDE + 700:                                # урт хана: голоос хоёр тийш
         c = min(max((p + q) / 2, a + WIDE / 2), b - WIDE / 2)
         a, b = c - WIDE / 2, c + WIDE / 2
-    return {"x0": a, "x1": b, "z1": ceil, "p": p, "q": q, "at": ANCHOR[hit[0]] if hit else ANY}
+    c = {"x0": a, "x1": b, "z1": ceil, "p": p, "q": q, "at": ANCHOR[hit[0]] if hit else ANY}
+    if c["at"] == BAR:                                    # хаалгаар хуваагдсан ар тавиур: хоёр хэсэгт нь ижил загвар
+        rest = [(max(e, s - 60), min(f, g + 60)) for n, s, g, _ in w["items"] if n == "_backbar" for e, f in every if e <= (s + g) / 2 <= f and not e <= (a + b) / 2 <= f]
+        c["more"] = [(e, f) for e, f in rest if f - e > 600]
+    return c
+
+
+def zone_of(t):
+    """Загварын бүс: зочны өрөөтэй нийлсэн гал тогооны ТВ-ийн хана нь зочны өрөөнийх (плита наахгүй)."""
+    import jarvis_plan
+    if t["zone"] == "kitchen" and "зочн" in jarvis_plan._f(t["room"]) and any(n == "_tv" and face for n, _, _, face in t["wall"]["items"]):
+        return "living"
+    return t["zone"]
 
 
 def fits(key, c):
     v = TYPES[key]
     side = max(c["p"] - c["x0"], c["x1"] - c["q"])
+    if c["at"] == BAR:
+        return key in BARS and c["x1"] - c["x0"] >= min(v["min"], 1800)
     return c["at"] in v["at"] and c["x1"] - c["x0"] >= v["min"] and not (key == "niche" and side < 420)
 
 
@@ -149,17 +163,21 @@ def targets(plan, walls, ceil, done=()):
     for li in sorted({t["level"] for t in walls}):
         left = dict(LIMIT)
         for z in ORDER:
-            rooms = {}
+            rooms, more = {}, []
             for t in walls:
-                if t["level"] != li or t["zone"] != z or t.get("mat") or (li, t["idx"]) in done:
+                if t["level"] != li or zone_of(t) != z or t.get("mat") or (li, t["idx"]) in done:
                     continue
                 c = place(t, ceil)
                 if not c or z in ("bedroom", "living") and c["at"] == ANY and any(n in ("_bed", "_tv") for q in walls if (q["level"], q["idx"]) == (li, t["idx"]) for n, *_ in q["wall"]["items"]):
                     continue
                 key = (c["at"] != ANY or any(n in ("_front_desk", "_boss_set") for n, *_ in t["wall"]["items"]), not any(o[0] == "window" for o in t["wall"]["open"]), c["x1"] - c["x0"])
                 if t["idx"] not in rooms or key > rooms[t["idx"]][0]:
+                    more += [rooms[t["idx"]]] if t["idx"] in rooms else []
                     rooms[t["idx"]] = (key, t, c)
-            for _, t, c in sorted(rooms.values(), key=lambda v: (-v[0][0], -v[0][2])):
+                else:
+                    more.append((key, t, c))
+            two = [v for v in more if v[0][2] > 2400] if z == "dining" and plan.get("purpose") in ("bar", "lounge", "cafe", "restaurant") else []      # том заалд хоёр хана
+            for _, t, c in sorted(rooms.values(), key=lambda v: (-v[0][0], -v[0][2])) + sorted(two, key=lambda v: -v[0][2]):
                 if left[z]:
                     left[z] -= 1
                     out.append((t, c))
@@ -174,7 +192,7 @@ def choose(plan, walls, ceil, done=()):
     out, used, nth = [], set(), {}
     pool = POOL.get(plan.get("style"), POOL["scandinavian"])
     for t, c in targets(plan, walls, ceil, done):
-        z = t["zone"]
+        z = zone_of(t)
         want = own["rooms"].get(z) or own["rooms"].get("*")
         if want == "none":
             continue
@@ -190,7 +208,7 @@ def choose(plan, walls, ceil, done=()):
             key = next((k for k in turn if k not in used), turn[0])
         nth[z] = nth.get(z, 0) + 1
         used.add(key)
-        t["mat"], t["tag"] = key, CODE[key]
+        t["mat"], t["tag"], t["wet"] = key, CODE[key], False
         t["wall"]["design"] = shape(key, c, own["v"])
         out.append(t)
     return out
@@ -286,6 +304,20 @@ def _mix(i, j, v=0):
 
 
 def shape(key, c, v=0):
+    """Загварын хэлбэр. Хаалгаар хуваагдсан хананд (c["more"]) хэсэг бүр өөрийн хэлбэртэй, нийлээд нэг загвар."""
+    d = _shape(key, c, v)
+    for a, b in c.get("more", ()):
+        e = _shape(key, dict(c, x0=a, x1=b, p=a, q=b), v)
+        d = dict(d, parts=d["parts"] + e["parts"], leds=d["leds"] + e["leds"], spans=spans(d) + [(a, b)], x0=min(d["x0"], a), x1=max(d["x1"], b), back=max(d["back"], e["back"]))
+    return d
+
+
+def spans(d):
+    """Загварын эзэлсэн хэсгүүд ханын дагуу: [(эхлэл, төгсгөл)]."""
+    return list(d.get("spans") or [(d["x0"], d["x1"])])
+
+
+def _shape(key, c, v=0):
     """Нэг загвар: {'key','x0','x1','z1','parts','leds','light'}."""
     M = _Make(c)
     x0, x1, z0, z1, p, q = c["x0"], c["x1"], BASE, c["z1"], c["p"], c["q"]
@@ -545,7 +577,7 @@ def shape(key, c, v=0):
             k += 1
     elif key == "brick":
         M.box("brick", x0, z0, x1, z1, 18, bev=0)
-        if not tv:
+        if not tv and c["at"] != BAR:
             zz = 1750 if z1 > 2400 else 1650
             a, b = max(x0, mid - 900), min(x1, mid + 900)
             M.box("black", a, zz, b, zz + 12, 170, 18, "u", 1)
@@ -616,7 +648,7 @@ def _over(s, r):
 # ---------- Хэмжээ ----------
 def area(d):
     """Загварын эзэлсэн талбай, мм² (плинтусаас тааз хүртэл)."""
-    return (d["x1"] - d["x0"]) * (d["z1"] - BASE)
+    return sum(b - a for a, b in spans(d)) * (d["z1"] - BASE)
 
 
 def led_m(d):
@@ -938,14 +970,14 @@ def picture(path, keys=None, at=None, style=None, cols=4):
 
 # ---------- Хүсэлт ----------
 WALL = ["хана", "ханы", "ханад", "hana", "hani", "стен", "sten", "wall"]
-BEHIND = {BED: ["орны ар", "ornii ar", "орны толгой", "ornii tolgoi", "толгойн хана", "tolgoin hana"], TV: ["tv", "тв", "телевиз", "televiz", "зурагт!", "zuragt!", "зурагтын", "zuragtiin", "зурагтны", "zuragtnii"]}
+BEHIND = {BED: ["орны ар", "ornii ar", "орны ард", "ornii ard", "ornii ariin", "орны арын", "орны толгой", "ornii tolgoi", "толгойн хана", "tolgoin hana"], TV: ["tv", "тв", "телевиз", "televiz", "зурагт!", "zuragt!", "зурагтын", "zuragtiin", "зурагтны", "zuragtnii"]}
 SHOW = ["хувилбар", "huvilbar", "загвар", "zagvar", "сан!", "san!", "сангаа", "sangaa", "төрөл", "turul", "torol", "жагсаалт", "jagsaalt", "сонголт", "songolt", "ямар", "yamar", "дизайн", "dizain", "design", "заслын", "zasliin", "zaslyn", "zaslin"]
 SEE = ["харуул", "haruul", "үз", "uzuul", "uzii", "uzi", "гарга", "garga", "жагсаа", "jagsaa", "байна", "baina", "bn!"]
 SET = ["болго", "bolgo", "соль", "soli", "сонго", "songo", "тавь", "tavi", "оруул", "oruul", "хий", "hii", "нэм", "nem", "авъя", "avya", "авья", "зур", "zur"]
 NEXT = ["өөр", "uur", "oor!", "өөрөөр", "ondoo", "өөрчил", "uurchil", "oorchil", "дараагийн", "daraagiin"]
 DROP = ["хас", "has!", "hasaj", "hasah", "hasaad", "устга", "ustga", "арилга", "arilga", "болиул", "boliul"]
 COLOR = ["будаг", "budag", "будг", "budg", "өнгө!", "ongo!", "ungu!", "өнгийг", "ungiig", "ongiig", "өнгөтэй", "ongotoi", "ungutei"]
-ROOMS = {"living": ["зочны", "zochnii", "zochny"], "bedroom": ["унтлаг", "untlag", "хүүхд", "huuhd"], "dining": ["заал", "zaal"], "meeting": ["хурл", "hurl", "hural"],
+ROOMS = {"living": ["зочны", "zochnii", "zochny"], "bedroom": ["унтлаг", "untlag", "хүүхд", "huuhd"], "dining": ["заал", "zaal", "барын", "bariin", "лаунж", "launj", "lounge", "кафе", "kafe", "cafe"], "meeting": ["хурл", "hurl", "hural"],
          "reception": ["хүлээн авах", "huleen avah", "ресепш", "resepsh"], "manager": ["захирл", "zahirl", "ажлын өрөө", "ajliin uruu", "ajliin oroo"], "game": ["тоглоом", "togloom"]}
 
 
@@ -961,7 +993,7 @@ def request(c, has, shown=()):
     at = next((k for k, ws in BEHIND.items() if has(ws)), None)
     m = re.search(r"\b(\d{1,2})\s*-?\s*(?:р|r|ыг|ийг|iig|yg|дугаар|dugaar)\b(?!\s*(?:давхар|давхр|davhar|davhr|өрөө|uruu|oroo))", c)
     short = bool(shown) and len(c.split()) <= 4 and m and has(["сонго", "songo", "авъя", "avya", "авья", "тавь", "tavi"])
-    if not has(WALL) and not short and not (at and has(SHOW + ["засал", "zasal"])):
+    if not has(WALL) and not short and not (at and (has(SHOW + ["засал", "zasal"]) or named_type(c, has) and has(SET))):
         return None
     if has(COLOR) and not has(["загвар", "zagvar", "хоёр өнг", "hoyor ong", "hoyor ung"]) or has(["гадна", "gadna", "фасад", "fasad"]):       # будгийн өнгө нь jarvis_wallpaint-ийнх
         return None
@@ -1004,18 +1036,18 @@ def assign(plan, want, walls, ceil):
     old = clean(plan.get("wallart")) or {"v": 0, "rooms": {}}
     new = dict(old, rooms=dict(old["rooms"]))
     bare = [dict(t, mat=None) for t in walls]
-    there = [(t, c) for t, c in targets(plan, bare, ceil) if not want["rooms"] or "*" in want["rooms"] or t["zone"] in want["rooms"]]
+    there = [(t, c) for t, c in targets(plan, bare, ceil) if not want["rooms"] or "*" in want["rooms"] or zone_of(t) in want["rooms"]]
     if not there:
         return None, "Энэ зурагт загвар тавих тохиромжтой хана (хаалга, цонх, өндөр шүүгээгүй хэсэг нь 1.5 м-ээс урт) олдсонгүй."
     if want["do"] == "drop":
-        for z in {t["zone"] for t, _ in there}:
+        for z in {zone_of(t) for t, _ in there}:
             new["rooms"][z] = "none"
         return new, ""
     if want["do"] == "next":
-        now = {t["zone"]: t["mat"] for t in walls if t.get("mat") in TYPES}
+        now = {zone_of(t): t["mat"] for t in walls if t.get("mat") in TYPES}
         if want["rooms"] and "*" not in want["rooms"]:
             for z in want["rooms"]:
-                c = next((c for t, c in there if t["zone"] == z), None)
+                c = next((c for t, c in there if zone_of(t) == z), None)
                 keys = options(plan, c, z, old.get("no", ())) if c else []
                 pool = [k for k in keys if k in POOL.get(plan.get("style"), POOL["scandinavian"])] or keys
                 if pool:
@@ -1031,7 +1063,7 @@ def assign(plan, want, walls, ceil):
             {(BED,): "зөвхөн орны ар талын хананд зориулсан", (TV,): "зөвхөн ТВ-ийн хананд зориулсан, хажуудаа 420 мм зай хэрэгтэй"}.get(v["at"], "энэ өрөөнд тохирохгүй")
         good = ", ".join(f"{list(TYPES).index(k) + 1}. {TYPES[k]['name']}" for k in options(plan, c)[:4])
         return None, f"\"{v['name']}\" загвар {why}." + (f" Энд тохирох нь: {good}." if good else "")
-    zones = {t["zone"] for t, _ in ok}
+    zones = {zone_of(t) for t, _ in ok}
     if not want["rooms"]:                                  # өрөө нэрлээгүй: загварын үндсэн газар
         first = {BED: ("bedroom",), TV: ("living", "meeting")}.get(TYPES[key]["at"][0], ("living", "reception", "dining"))
         zones = {next((z for z in (*first, *ORDER) if z in zones), None)}

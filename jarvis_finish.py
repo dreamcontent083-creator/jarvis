@@ -38,7 +38,7 @@ LAYERS = {
     "I-WALL-PANL": (30, 13, "Continuous", "Ханын тавилгын хавтан"),
     "I-DECO": (14, 25, "Continuous", "Ханын зураг, толь, чимэглэл"),
 }
-MATS.update({k: {"code": WD.CODE[k], "layer": WD.LAYER, "short": v["name"][0].lower() + v["name"][1:], "name": f"{v['name']}: {v['info']}"} for k, v in WD.TYPES.items()})      # ханын загварууд
+MATS.update({k: {"code": WD.CODE[k], "layer": WD.LAYER, "short": v["name"][0].lower() + v["name"][1:], "name": v["name"]} for k, v in WD.TYPES.items()})      # ханын загварууд
 LAYERS[WD.LAYER] = (30, 13, "Continuous", "Ханын загвар: зөөлөн хавтан, нуман, гэрэлт г.м.")
 CODES = {m["code"]: k for k, m in MATS.items()}
 SKIRT = 80
