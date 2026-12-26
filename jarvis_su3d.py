@@ -6,10 +6,11 @@
 import re
 
 import jarvis_facade as F
+import jarvis_window as WN
 
 BASE = F.BASE / 1000
 CLAD = {"accent": 0.03, "trim": 0.045, "glass": 0.05}        # ханын гадаргуугаас гарах зузаан
-VAR = {"wall": "f_wall", "accent": "f_accent", "plinth": "f_plinth", "roof": "f_roof", "frame": "f_frame", "door": "f_door", "trim": "f_trim", "glass": "f_glass"}
+VAR = {"wall": "f_wall", "accent": "f_accent", "plinth": "f_plinth", "roof": "f_roof", "frame": "f_frame", "door": "f_door", "trim": "f_trim", "glass": "f_glass", "rim": "f_rim"}
 
 
 def _q(s):
@@ -50,11 +51,14 @@ def _box(plan, side, a, b, z0, z1, v0, v1, role, name=None, into="ents"):
 
 
 def _ops(plan, side):
-    """Нүхнүүд планы дагуух координатаар, метрээр: [(төрөл, давхар, a, b, z0, z1)]. Террас, тагтны хаалга "deck"."""
+    """Нүхнүүд планы дагуух координатаар, метрээр: [(төрөл, давхар, a, b, z0, z1, цонхны загвар)]. Террас, тагтны хаалга "deck"."""
     L, out = F._len(plan, side), []
     for o in F.openings(plan, side):
         a, b = (L - o["u1"], L - o["u0"]) if F._flip(side) else (o["u0"], o["u1"])
-        out.append(("deck" if o["deck"] else o["type"], o["li"], a / 1000, b / 1000, BASE + o["z0"] / 1000, BASE + o["z1"] / 1000))
+        win = o["win"]
+        if win and F._flip(side):
+            win = dict(win, geom=WN.mirror(win["geom"], b - a))
+        out.append(("deck" if o["deck"] else o["type"], o["li"], a / 1000, b / 1000, BASE + o["z0"] / 1000, BASE + o["z1"] / 1000, win))
     return out
 
 
@@ -64,12 +68,16 @@ def walls(plan, li, side):
     z0, z1 = BASE + li * sh, BASE + (li + 1) * sh
     a0, a1 = (0.0, W) if side in ("front", "back") else (t, D - t)      # булан давхцахгүй
     doors, holes = [], []
-    for kind, k, a, b, p, q in _ops(plan, side):
+    for kind, k, a, b, p, q, win in _ops(plan, side):
+        if k == li and win and win["geom"]["ring"]:       # нуман орой
+            holes.append([(a + u / 1000, p + v / 1000) for u, v in win["geom"]["line"]])
+            continue
         a, b = max(a, a0 + 0.02), min(b, a1 - 0.02)
         if k == li and b - a > 0.1:
-            (doors if p < z0 + 0.02 else holes).append((a, b, p, min(q, z1 - 0.05)))
+            q = min(q, z1 - 0.05)
+            doors.append((a, b, q)) if p < z0 + 0.02 else holes.append([(a, p), (b, p), (b, q), (a, q)])
     line = [(a0, z0)]
-    for a, b, _, q in sorted(doors):        # шалнаас эхэлсэн нүхийг контурт нь оруулна
+    for a, b, q in sorted(doors):        # шалнаас эхэлсэн нүхийг контурт нь оруулна
         line += [(a, z0), (a, q), (b, q), (b, z0)]
     line += [(a1, z0), (a1, z1), (a0, z1)]
     flat = side in ("front", "back")
@@ -77,17 +85,41 @@ def walls(plan, li, side):
     pt = lambda u, z: f"[{u:.3f}, {at:.3f}, {z:.3f}]" if flat else f"[{at:.3f}, {u:.3f}, {z:.3f}]"
     into = {"front": "0, 1", "back": "0, -1", "left": "1, 0", "right": "-1, 0"}[side]
     poly = lambda pts: "[" + ", ".join(pt(*p) for p in pts) + "]"
-    cut = ", ".join(poly([(a, p), (b, p), (b, q), (a, q)]) for a, b, p, q in holes)
+    cut = ", ".join(poly(h) for h in holes)
     return f"JarvisSU.sheet(e, {poly(line)}, [{cut}], {into}, {t}, f_wall)"
+
+
+def _window(plan, side, a, z0, s):
+    """Загвар сонгосон цонх: рам, хуваалт, нуман хүрээ, шил. Рамын материал нэртэй тул V-Ray, Enscape-д нэг дор солигдоно."""
+    name = f"JARVIS Цонхны рам - {WN.rim_name(s)}" + (" (Metal)" if s["mat"] in ("steel", "alu") else "")
+    out = [f"f_rim = model.materials[{_q(name)}] || JarvisSU.mat(model, {_q(name)}, {[int(s['hex'][k:k + 2], 16) for k in (0, 2, 4)]})"]
+    m = lambda v: v / 1000
+    for u0, v0, u1, v1 in s["geom"]["bars"]:
+        d = 0.015 if min(u1 - u0, v1 - v0) < s["frame"] - 1 else 0.0      # хуваалт хүрээнээсээ бага зэрэг шигтгээтэй
+        out += _box(plan, side, a + m(u0), a + m(u1), z0 + m(v0), z0 + m(v1), -0.15 + d, -0.07 - d, "rim", into="g")
+    flat = side in ("front", "back")
+    at = lambda v: {"front": -v, "back": plan["d"] + v, "left": -v, "right": plan["w"] + v}[side]
+    into = {"front": "0, 1", "back": "0, -1", "left": "1, 0", "right": "-1, 0"}[side]
+    poly = lambda pts, v: "[" + ", ".join(f"[{a + m(u):.3f}, {at(v):.3f}, {z0 + m(z):.3f}]" if flat else f"[{at(v):.3f}, {a + m(u):.3f}, {z0 + m(z):.3f}]" for u, z in pts) + "]"
+    if s["geom"]["ring"]:
+        arc = [q[0] for q in s["geom"]["ring"]] + [s["geom"]["ring"][-1][1]] + [s["geom"]["ring"][-1][2]] + [q[3] for q in reversed(s["geom"]["ring"])]
+        out.append(f"JarvisSU.sheet(g, {poly(arc, -0.07)}, [], {into}, 0.08, f_rim)")
+    if s["geom"]["case"]:                       # ханын хүрээлэл: контур, дотор нь цонхны хэлбэртэй нүх
+        out.append(f"JarvisSU.sheet(g, {poly(WN.contour(s['geom']), 0.05)}, [{poly(s['geom']['line'], 0.05)}], {into}, 0.06, f_rim)")
+    out.append(f"JarvisSU.sheet(g, {poly(s['geom']['glass'], -0.105)}, [], {into}, 0.01, f_glass)")
+    return out
 
 
 def openings(plan):
     """Хүрээ, хөндлөвч, шил, хаалга: ханын нүхэнд 8 см шигтгэсэн."""
     out = []
     for side in F.ORDER:
-        for kind, li, a, b, z0, z1 in _ops(plan, side):
+        for kind, li, a, b, z0, z1, win in _ops(plan, side):
             name = {"window": "Цонх", "door": "Гадна хаалга", "garage": "Гаражийн хаалга", "deck": "Шилэн хаалга"}[kind] + f", {li + 1}-р давхар"
             out.append(f"g = ents.add_group\ng.name = {_q(name)}\ng = g.entities")
+            if win:
+                out += _window(plan, side, a, z0, win)
+                continue
             box = lambda *q: out.extend(_box(plan, side, *q, into="g"))
             f = 0.06
             for q in ((a, a + f, z0, z1), (b - f, b, z0, z1), (a + f, b - f, z1 - f, z1)) + (((a + f, b - f, z0, z0 + f),) if kind in ("window", "deck") else ()):
@@ -130,7 +162,8 @@ def cladding(plan):
     wood, out = mats["accent"].startswith("wood"), []
     data = F.scene3d(plan)["zones"]
     for side in F.ORDER:
-        holes = [(a, b, p, q) for _, _, a, b, p, q in _ops(plan, side)]
+        holes = [h for _, _, a, b, p, q, win in _ops(plan, side) for h in (
+            [(a + u / 1000, a + v / 1000, p, p + t / 1000) for u, v, t in win["geom"]["cuts"]] if win else [(a, b, p, q)])]
         zs = [(role, a, b, BASE + p, BASE + q) for s, role, a, p, b, q in data if s == side]
         panes = [z[1:] for z in zs if z[0] == "glass"]
         for role, a, b, p, q in zs:

@@ -10,6 +10,7 @@ import re
 from datetime import date
 
 import jarvis_acadpro as PR
+import jarvis_window as WN
 import jarvis_arch as AR
 import jarvis_cafe as JC
 import jarvis_detail as DT
@@ -675,7 +676,7 @@ def _extra_sheets(res, plan, project, author):
     def panels(w, d, kind):
         nx, ny = _panels(w, d, NM.LUX.get(kind, 200))
         return nx * ny
-    for make in (lambda x: LT.sheets(plan, x), lambda x: JC.equipment_sheets(floors, x) if JC.is_food(plan) else [], lambda x: MEP.water_sheets(plan, floors, x), lambda x: (JC.detail_sheets if JC.is_food(plan) else DT.sheets)(floors, x), lambda x: MEP.power_sheets(plan, floors, panels, x)):
+    for make in (lambda x: WN.sheets(plan, x), lambda x: LT.sheets(plan, x), lambda x: JC.equipment_sheets(floors, x) if JC.is_food(plan) else [], lambda x: MEP.water_sheets(plan, floors, x), lambda x: (JC.detail_sheets if JC.is_food(plan) else DT.sheets)(floors, x), lambda x: MEP.power_sheets(plan, floors, panels, x)):
         for title, D, center, sc in make(EL.right_edge(res) + 15000):
             scale = "-" if title.startswith("Чадлын") else f"1:{sc}"
             info = {"project": project, "sheet_title": title, "scale": scale, "sheet": "1/1", "date": date.today().strftime("%Y.%m.%d"), "author": author}
@@ -856,15 +857,15 @@ def _front_sheets(res, plan, fin, floors, project, author):
         rows.append(("", "Чулууны жин ~50-75 кг/м²: гипсэн хаалтын бэхэлгээг инженер шалгана", ""))
     rows += [("", n[:76], cost[:16]) for n, cost in CT.notes(plan)]          # сонгосон барааны эх сурвалж, огноо
     counts = {}
-    for lv in plan["levels"]:
+    for li, lv in enumerate(plan["levels"]):
         _, gaps = jarvis_plan.interior_walls(lv, plan["w"], plan["d"])
-        for key in [(o["type"], int(round(o["width"] * 1000))) for o in lv["openings"]] + \
+        for key in [PR.type_key(plan, li, o) for o in lv["openings"]] + \
                 [("door", int(round((g[3] - g[2]) * 1000))) for g in gaps]:
             counts[key] = counts.get(key, 0) + 1
     fit = min(7, 188 / (len(rows) + min(10, sum(k in counts for k in res["types"])) + 2))      # будгийн өнгө олон бол хоёр хүснэгтийг шахаж багтаана
     y = PR._table(B, x2 + 500, top, "Өнгөлгөөний материал", [("Тэмдэг", 16), ("Материал", 124), ("Хэмжээ", 26)], rows, row_mm=fit)
-    rows = [(t, PR.OPENING_MN[k[0]] + f" {k[1]}x{PR.opening_h(plan, k)} мм", str(counts[k]))
-            for k, t in sorted(res["types"].items(), key=lambda kv: kv[1]) if k in counts]
+    rows = [(t, PR.OPENING_MN[k[0]] + f" {k[1]}x{PR.opening_h(plan, k)} мм" + (f", {WN.TYPES[k[4]]['name'].lower()}, {WN.COLOR_MN[k[6]]} {WN.MATS[k[5]][0]}" if len(k) > 2 else ""), str(counts[k]))
+            for k, t in sorted(res["types"].items(), key=lambda kv: (kv[1].split("-")[0], int(kv[1].split("-")[-1]))) if k in counts]
     PR._table(B, x2 + 500, y - B.h(12), "Цонх, хаалганы түүвэр", [("Тэмдэг", 16), ("Нэр, хэмжээ", 124), ("Тоо", 26)], rows[:10], row_mm=fit)
     frows, src = _furn_rows(plan, floors)
     items = frows + FN.art_rows(EL.collect(plan, furn))
