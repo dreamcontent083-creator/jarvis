@@ -12,6 +12,7 @@ import jarvis_elev as EL
 import jarvis_house as H
 import jarvis_kitchen as KT
 import jarvis_light as LT
+import jarvis_window as WN
 
 F, FT, DM, TX = "I-FURN", "A-WALL-INT", "A-ANNO-DIMS", "A-ANNO-TEXT"
 BASE_D, WALL_D, HOOD_D, KICK, TOP = 600, 350, 460, 70, 20        # доод, дээд шүүгээ, сорогчны гүн; цоколийн ухаалт; тавцангийн зузаан
@@ -174,10 +175,20 @@ def model(k):
         lo, hi = min(lo, a), max(hi, b)
     for t, a, b in k["wall"]["open"]:                            # цонх: ханан дээрх хүрээ
         if t == "window" and a < hi and b > lo:
-            z1 = min(EL.SILL + PR.WIN_H, k["ceil"])
-            rc(a, EL.SILL, b, z1, 0)
-            rc(a + 60, EL.SILL + 60, b - 60, z1 - 60, 0)
+            _window(k, a, b, lambda pts: lines.append([(u, 0, z) for u, z in [*pts, pts[0]]]))
     return {"boxes": boxes, "lines": lines, "units": units, "top": top, "span": (lo, hi)}
+
+
+def _window(k, a, b, put):
+    """Цонхыг ханын дэлгээстэй ижил хэлбэрээр put([(u, z), ...])-ээр зурж, (тавцан, дээд ирмэг)-ийг буцаана."""
+    s = k["wall"]["win"].get((a, b))
+    if s:
+        WN.draw(put, None, s["geom"], a, s["sill"])
+        return s["sill"], s["top"]
+    top = min(EL.SILL + PR.WIN_H, k["ceil"] - 50)
+    put(EL._rc(a, EL.SILL, b, top))
+    put(EL._rc(a + 60, EL.SILL + 60, b - 60, top - 60))
+    return EL.SILL, top
 
 
 def island(k):
@@ -448,7 +459,7 @@ def _front(D, k, M):
         EL._item(D, "_fridge", k["fridge"][0], k["fridge"][1], True, w, k["ceil"])
     for t, a, b in w["open"]:
         if t == "window" and a < hi and b > lo:
-            D.pl("A-GLAZ", EL._rc(a, EL.SILL, b, min(EL.SILL + PR.WIN_H, k["ceil"])))
+            _window(k, a, b, lambda pts: D.pl("A-GLAZ", pts))
     D.line(FT, (lo - h(4), 0), (hi + h(4), 0))
     D.line(FT, (lo - h(4), k["ceil"]), (hi + h(4), k["ceil"]))
     cuts = lambda bs: [x for b in bs for x in b[:2]]
@@ -486,8 +497,9 @@ def _section(D, k, M, x):
             _dash(D, (x - HOOD_D, KT.WALL_Z), (x - HOOD_D, KT.HOOD_Z))
             _dash(D, (x - HOOD_D, KT.HOOD_Z), (x - WALL_D, KT.HOOD_Z))
     zs = [KT.WALL_Z, KT.WALL_TOP, M["top"]] if ups else []
-    if any(t == "window" and a < sx < b for t, a, b in k["wall"]["open"]):      # угаалтуур цонхны өмнө
-        zs = [EL.SILL, min(EL.SILL + PR.WIN_H, k["ceil"]), k["ceil"]]
+    glazed = next(((a, b) for t, a, b in k["wall"]["open"] if t == "window" and a < sx < b), None)
+    if glazed:                                                              # угаалтуур цонхны өмнө
+        zs = [*_window(k, *glazed, lambda pts: None), k["ceil"]]
         D.pl("A-GLAZ", EL._rc(x, zs[0], x + 60, zs[1]))
     _chain(D, [x - d, x], 0, -h(8))
     _chain(D, [0, 100, BH] + zs, x, x + h(10), True)
