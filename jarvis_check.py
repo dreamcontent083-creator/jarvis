@@ -387,7 +387,7 @@ def facts(plan, res):
         rows.append(f"- {res['seats']} seats/workstations drawn")
     for i, lv in enumerate(plan["levels"]):
         rows.append(f"- floor {i + 1} rooms: " + ", ".join(f"{r['name']} {r['w']:g}x{r['d']:g}" for r in lv["rooms"]))
-    if plan.get("accent"):
+    if plan.get("accent") or plan.get("wallart"):
         mats = sorted({FN.MATS[t["mat"]]["short"] for t in EL.collect(plan, LT.furniture_fn(plan)) if t.get("mat") in FN.MATS})
         rows.append("- feature wall materials drawn: " + (", ".join(mats) or "none"))
     for k, name in (("decor", "wall art and decor"), ("light", "layered accent lighting")):

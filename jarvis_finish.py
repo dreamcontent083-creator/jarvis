@@ -7,6 +7,8 @@ plan["decor"], plan["light"], plan["deskled"] = True/False. Аль хана, х�
 """
 import re
 
+import jarvis_walls as WD
+
 MATS = {
     "wood": {"code": "ХӨ-4", "layer": "I-WALL-WOOD", "short": "модон хавтан",
              "name": "Модон хавтан, босоо ховилтой, галд тэсвэржүүлсэн"},
@@ -36,11 +38,13 @@ LAYERS = {
     "I-WALL-PANL": (30, 13, "Continuous", "Ханын тавилгын хавтан"),
     "I-DECO": (14, 25, "Continuous", "Ханын зураг, толь, чимэглэл"),
 }
+MATS.update({k: {"code": WD.CODE[k], "layer": WD.LAYER, "short": v["name"][0].lower() + v["name"][1:], "name": f"{v['name']}: {v['info']}"} for k, v in WD.TYPES.items()})      # ханын загварууд
+LAYERS[WD.LAYER] = (30, 13, "Continuous", "Ханын загвар: зөөлөн хавтан, нуман, гэрэлт г.м.")
 CODES = {m["code"]: k for k, m in MATS.items()}
 SKIRT = 80
 GROOVE, PANEL = 100, 600            # модон хавтан: ховил, хавтангийн өргөн
 STONE_W, STONE_H = 1200, 600
-RELIEF = ("artstone", "slat")       # товгор гадаргуу: ханын дэргэдээс шүргэсэн гэрэл сүүдрийг тодруулна (jarvis_light)
+RELIEF = ("artstone", "slat", *(k for k, v in WD.TYPES.items() if v["light"] == "graze"))       # товгор гадаргуу: ханын дэргэдээс шүргэсэн гэрэл сүүдрийг тодруулна (jarvis_light)
 
 # Хэв маяг бүрийн өөрөө сонгох материал. Модон суурьтайг гарах зам (коридор, хүлээн авах)-д өөрөө тавихгүй.
 AUTO = {
@@ -146,7 +150,7 @@ def clean(value):
     out = []
     for v in value if isinstance(value, (list, tuple)) else []:
         m, _, r = str(v).partition(":")
-        if m in MATS and (not r or r in ROOMS) and v not in out:
+        if m in MATS and m not in WD.TYPES and (not r or r in ROOMS) and v not in out:
             out.append(str(v))
     return out
 
@@ -162,10 +166,18 @@ def apply(plan, req, style="scandinavian"):
     new = dict(plan)
     acc = merge(plan.get("accent"), req)
     if req["auto"]:
+        import random
+        new["wallart"] = {"v": random.randrange(1000), "rooms": {}}              # "haniig goyo bolgo": ханын загварууд ч шинэчлэгдэнэ
         auto = AUTO.get(style, AUTO["scandinavian"])
         acc = clean(auto + acc if req.get("lux") else acc + auto)
     if acc or plan.get("accent") is not None:
         new["accent"] = acc
+    if WD.clean(new.get("wallart")) and (req["add"] or req["remove"]):         # нэрлэсэн нь түрүүлж хана сонгоно; хасуулсан материалтай загвар гарахгүй
+        art = WD.clean(new["wallart"])
+        named, gone = [v.split(":")[0] for v in req["add"]], list(req["remove"])
+        art["first"] = [m for m in dict.fromkeys(named + art.get("first", [])) if m not in gone]
+        art["no"] = [m for m in dict.fromkeys(art.get("no", []) + gone) if m not in named]
+        new["wallart"] = WD.clean(art)
     for k in ("decor", "light"):
         if req[k] is not None:
             new[k] = req[k]
@@ -247,7 +259,8 @@ def choose(plan, walls):
     bare = set(plan.get("bare") or ())      # хэрэглэгч шавардлагын оронд будаг хүссэн хана
     for t in walls:
         t["zone"] = zone(plan, t["kind"], t["room"])
-    if not want:
+    own = WD.clean(plan.get("wallart"))
+    if not want and not own:
         return []
     picked = []
 
@@ -290,6 +303,16 @@ def choose(plan, walls):
             else:
                 pick(m, of(r), 99, named=True)
         plain = [v for v in want if ":" not in v]
+        first = [m for m in plain if own and m in own.get("first", ()) and m != "plaster"]
+        for m in first:                                   # хэрэглэгч нэрлэсэн материал загвараас түрүүнд хана сонгоно
+            if m in STONES:
+                next((1 for k in STONE_ROOMS if pick(m, of(k), 1)), 0)
+            else:
+                next((1 for k in [k for k, _ in PANEL_ROOMS[m]] + ["other"] if pick(m, of(k), 1)), 0)
+        if own:
+            import jarvis_elev
+            picked += WD.choose(plan, lv, jarvis_elev.ceiling_z(plan), {(li, t["idx"]) for t in picked if t["level"] == li})
+        plain = [m for m in plain if m not in first]
         for m in [m for m in plain if m != "plaster"]:            # жагсаалтын дараалал = давуу эрх
             if m in STONES:                               # чулуу: хамгийн түрүүнд харагдах нэг хана
                 next((1 for k in STONE_ROOMS if pick(m, of(k), 1)), 0)
@@ -319,6 +342,9 @@ def report(picked, ceil, quantities, side_mn):
     out, rest = [], {}
     for t in picked:
         m2 = quantities(t["wall"], t["wet"], ceil, t["mat"]).get(t["tag"], 0)
+        if t["mat"] in WD.TYPES:
+            out.append("• " + WD.report([t])[0])
+            continue
         if t["mat"] == "plaster":
             rest[t["room"]] = rest.get(t["room"], 0) + m2
         else:
@@ -426,14 +452,17 @@ def hang(plan, walls, ceil):
                     break
 
 
-def art_rows(walls):
-    """Түүвэрт: [(нэр, хэмжээ, тоо)]."""
-    n = {}
+def art_rows(walls, parts=False):
+    """Түүвэрт: [(нэр, хэмжээ, тоо)]. parts: ханын загварын материалыг задалж нэмнэ."""
+    n, made = {}, []
     for t in walls:
         for code, *_ in t.get("art", []):
             if code in DECO:
                 n[code] = n.get(code, 0) + 1
-    return [(f"{code} {DECO[code][0]}", DECO[code][1], n[code]) for code in DECO if code in n]
+    for t in walls if parts else ():
+        if t.get("mat") in WD.TYPES:
+            made += [(f"{t['tag']} {name}, дэлгээс {t['n']:02d}", unit, f"{q:g}") for name, q, unit in WD.bill(t["wall"]["design"])]
+    return [(f"{code} {DECO[code][0]}", DECO[code][1], n[code]) for code in DECO if code in n] + made
 
 
 def art_report(walls):
@@ -499,7 +528,7 @@ def _cut(line_a, line_b, fixed, boxes, vertical):
     return [(a, b) for a, b in jarvis_plan._subtract(line_a, line_b, busy) if b - a > 1]
 
 
-def pattern(S, mat, L, ceil, boxes, sc, dims=None):
+def pattern(S, mat, L, ceil, boxes, sc, dims=None, design=None):
     """Дэлгээс дээр хавтангийн бодит заадлыг зурна. boxes: хаалга, цонх, тавилга, бичгийн эзлэх хэсэг."""
     lay = MATS[mat]["layer"]
 
@@ -520,6 +549,8 @@ def pattern(S, mat, L, ceil, boxes, sc, dims=None):
             if len(run) > 1:
                 S.pl(lay, run, False)
             run = []
+    if design:
+        return WD.draw(S, design, boxes, sc)
     rnd = lambda i, j: ((i * 73 + j * 151 + i * j * 37) % 97) / 97       # тогтмол "санамсаргүй": дахин зурахад ижил
     if mat == "wood":
         step = GROOVE if sc <= 50 else PANEL              # жижиг масштабт зөвхөн хавтангийн заадас
