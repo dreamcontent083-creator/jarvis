@@ -721,7 +721,7 @@ def _legend(D, x, y, finish, plan, shown, ceil):
     tv = any(n == "_screen" for t in shown for n, *_ in t["wall"]["items"])
     for i, s in enumerate((f"○ залгуур h={SOCKET_Z} (тавцан {COUNTER_Z}" + (f", дэлгэц {SCREEN_Z})" if tv else f", ор {BED_Z})" if any(z == BED_Z for t in shown for _, z, _ in t["dev"]) else ")"), f"□ унтраалга h={SWITCH_Z}",
                            "А дээд, Б баруун, В доод, Г зүүн хана", "Хэмжээ цэвэр, хаягдал ороогүй.", "Бүх хэмжээг газар дээр нь",
-                           "хэмжиж баталгаажуулна.") + (("ЗР, ТЛ, НХ, ХЦ: чимэглэлийн тэмдэг.",) if any(t.get("art") for t in shown) else ())):
+                           "хэмжиж баталгаажуулна.") + (("ЗР, ТЛ, НХ, ХЦ: чимэглэлийн тэмдэг" + (", ХБ: ханын гэрэл." if any(a[0].startswith("ХБ-") for t in shown for a in t.get("art") or ()) else "."),) if any(t.get("art") for t in shown) else ())):
         D.text(T_, s, (nx, y - D.h(2 + 4.6 * i)), 2.0, "l")
     return b
 

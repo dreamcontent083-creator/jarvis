@@ -14,6 +14,7 @@ import jarvis_acadpro as PR
 import jarvis_ceiling as CL
 import jarvis_finish as FN
 import jarvis_lamps as LP
+import jarvis_sconce as SC
 import jarvis_norms as NM
 
 LIT, ACC, COVE, LINE, SLATS = "I-LITE", "I-LITE-ACNT", "I-LITE-COVE", "I-LITE-LINE", "I-CLNG-SLAT"
@@ -41,6 +42,7 @@ FIX = {   # код: (нэр, Вт, лм, бүлэг); ХГ, ТГ нь метрэ
     "ХБ": ("Ханын бра, дээш доош, 2700K", 8, 500, "Г4"),
 }
 FIX.update(LP.fixtures())           # гэрлийн сангийн төрлүүд: УГ-1 ...
+FIX.update(SC.fixtures())           # ханын гэрлийн төрлүүд: ХБ-1 ...
 LINEAR = ("ШГ", "ШЛ", "ХГ", "ТГ", LP.SHELF)
 GROUPS = {"Г1": "ерөнхий", "Г2": "далд", "Г3": "онцлох", "Г4": "чимэглэл"}
 SCENES = [   # нэр: Г1, Г2, Г3, Г4 (%)
@@ -67,6 +69,8 @@ def lux_target(zone):
 
 def panel_room(plan, zone):
     """600x600 хавтантай тааз үлдэх өрөө (ажлын талбай, гал тогоо, агуулах). Айлд хэрэглэхгүй."""
+    if zone == "open" and (plan.get("ceilings") or {}).get("open"):      # ажлын талбай ч загвартай таазтай (v22.3)
+        return False
     return plan.get("purpose") not in FN.HOME and zone in ("open", "kitchen", "storage", "other")
 
 
@@ -99,7 +103,7 @@ def on_wall(plan, t, ceil):
                 n = max(1, int(round((b - a) / 1100)))
                 out += [("ОГ", a + (b - a) * (k + 0.5) / n, a + (b - a) * (k + 0.5) / n, AIM_Z) for k in range(n)]
     for code, a, z0, b, z1 in t.get("art", []):
-        if code == "ХБ" or code == "ХЦ-1":
+        if code.startswith("ХБ") or code == "ХЦ-1":
             continue
         n = 3 if code == "ЗР-3" else 1
         out += [("ОГ", a + (b - a) * (k + 0.5) / n, a + (b - a) * (k + 0.5) / n, z1) for k in range(n)]
@@ -357,7 +361,7 @@ def _ceiling(plan, key, rect, area, rest, code, fix, strips, pend, lines, rail):
     off = {"back": lambda x, y: y1 - y, "front": lambda x, y: y - y0, "left": lambda x, y: x - x0, "right": lambda x, y: x1 - x}
     lumens = rest * area / UTIL["Г1"]
     c = CL.shape(key, rect, {s[1] for s in strips if s[0] == "ТГ"}, SLOT, max((off[s](x, y) for s, x, y in spots), default=0), spots,
-                 [q[1:] for q in pend] + [((q[0] + q[2]) / 2, (q[1] + q[3]) / 2) for q in lines], 0 if rail else lumens, FIX["ШЛ"][2], CL.clean(plan["ceilings"])["v"] // 7)
+                 [q[1:] for q in pend] + [((q[0] + q[2]) / 2, (q[1] + q[3]) / 2) for q in lines], 0 if rail else lumens, FIX["ШЛ"][2], CL.clean(plan["ceilings"])["v"] // 7, bool(plan["ceilings"].get("open")))
     if rail:                                                 # рейкний доогуур замтай чиглүүлэгч: профайлын оронд
         c = CL.shape(key, rect, {s[1] for s in strips if s[0] == "ТГ"}, SLOT, max((off[s](x, y) for s, x, y in spots), default=0), spots, (), 0, 1e9, 0)
         gone = c["glow"]
@@ -404,20 +408,21 @@ def _ceiling(plan, key, rect, area, rest, code, fix, strips, pend, lines, rail):
         fix = fix + [(big, *p, None) for p in got]
         keep += [(p, 700) for p in got]
     if left > FIX[code][2] * 0.35 and key != "coffer":       # дутуу хэсгийг тороор
-        box = c["loops"][0] if key == "island" else None
-        a = (box[0][0], box[0][1], box[2][0], box[2][1]) if box else (x0, y0, x1, y1)
-        w, d = a[2] - a[0], a[3] - a[1]
-        n = math.ceil(left / FIX[code][2] - 0.05)
-        nx = max(1, round(math.sqrt(n * w / d)))
-        ny = math.ceil(n / nx)
-        for i in range(nx):
-            for j in range(ny):
-                p = (a[0] + w * (i + 0.5) / nx, a[1] + d * (j + 0.5) / ny)
-                if not ok(p):
-                    p = min(((p[0] + u, p[1] + v) for u in range(-900, 901, 100) for v in range(-900, 901, 100) if ok((p[0] + u, p[1] + v))), key=lambda q: math.dist(p, q), default=None)
-                if p:
-                    fix = fix + [(code, *p, None)]
-                    keep.append((p, 500))
+        areas = [(q[0][0], q[0][1], q[2][0], q[2][1]) for q in c["loops"]] if key == "island" else [(x0, y0, x1, y1)]
+        for a in areas:                                      # хөвөгч хавтан бүрд тэгш хуваана
+            w, d = a[2] - a[0], a[3] - a[1]
+            n = math.ceil(left / len(areas) / FIX[code][2] - 0.05)
+            nx = max(1, round(math.sqrt(n * w / d)))
+            ny = math.ceil(n / nx)
+            good = lambda p, a=a: ok(p) and (len(areas) == 1 or a[0] < p[0] < a[2] and a[1] < p[1] < a[3])
+            for i in range(nx):
+                for j in range(ny):
+                    p = (a[0] + w * (i + 0.5) / nx, a[1] + d * (j + 0.5) / ny)
+                    if not good(p):
+                        p = min(((p[0] + u, p[1] + v) for u in range(-900, 901, 100) for v in range(-900, 901, 100) if good((p[0] + u, p[1] + v))), key=lambda q: math.dist(p, q), default=None)
+                    if p:
+                        fix = fix + [(code, *p, None)]
+                        keep.append((p, 500))
     return c, fix, more
 
 
@@ -448,7 +453,7 @@ def design(plan):
                         strips.append(("ТГ", t["side"], *EL.world(rect, t["side"], a, GRAZE), *EL.world(rect, t["side"], b, GRAZE)))
                     else:
                         fix.append(("ОГ", *EL.world(rect, t["side"], a, spot_off(ceil, depth)), t["side"]))
-                fix += [("ХБ", *EL.world(rect, t["side"], (a[1] + a[3]) / 2, 60), t["side"]) for a in t.get("art", []) if a[0] == "ХБ"]
+                fix += [(a[0], *EL.world(rect, t["side"], (a[1] + a[3]) / 2, 60), t["side"]) for a in t.get("art", []) if a[0].startswith("ХБ")]
             lines = desk_lines(plan, B, rect)
             strips += [("ШГ", None, *q) for q in lines]
             lit = sum(math.dist(q[:2], q[2:]) for q in lines) / 1000 * FIX["ШГ"][2] * UTIL["Г1"] / max(area, 1)      # унжсан шугамын өгөх лк
@@ -461,7 +466,7 @@ def design(plan):
                 lux = lux_target(zone)
                 code = "ЦГ-2" if lux >= 300 else "ЦГ-1"
                 rail = zone in ("dining", "game") and LP.clean(plan.get("lamps")).get("general") == "track"
-                key = CL.pick(plan, czone, sum(q["czone"] == czone for q in out), x1 - x0, y1 - y0, rail, tall) if czone in COVE_ROOMS else None
+                key = CL.pick(plan, czone, sum(q["czone"] == czone for q in out), x1 - x0, y1 - y0, rail, tall) if czone in COVE_ROOMS or zone == "open" and plan.get("purpose") == "office" else None
                 rail = rail and key in (None, *CL.WITH_RAIL)
                 code = LP.RAIL if rail else code
                 keep = [(q[1:], max(450, LP.LAMPS[LP.KEY[q[0]]]["d"] / 2 + 150 if q[0] in LP.KEY else 0)) for q in pend] + [(f[1:3], 350) for f in fix]       # давхцуулахгүй зай
@@ -666,6 +671,7 @@ def ceiling_rows(plan, rooms):
     if not used:
         return [("ГТ", "Гипсэн тааз, хана дагуу 150 мм далд ховил")]
     return [(CL.CODE[k], CL.TYPES[k]["name"] + (f", +{CL.RISE} мм" if k in ("tray", "soft", "ring", "island", "coffer") else "")) for k in CL.TYPES if k in used] + \
+        ([("", "Ажлын талбай: дуу шингээх нүхтэй гипс, үзлэгийн нүхтэй")] if any(r.get("ctype") and r["zone"] == "open" for r in rooms) else []) + \
         ([("ГТ", "Тэгш гипсэн тааз")] if any(not r.get("ctype") and gypsum(plan, r["zone"]) for r in rooms) else [])
 
 
@@ -823,7 +829,7 @@ def variants(plan, room, n=6):
     keys = [room["ctype"]] + [k for k in CL.options(plan, room["czone"], x1 - x0, y1 - y0, tall=room["tall"]) if k != room["ctype"]]
     old, out = CL.clean(plan["ceilings"]), []
     for k in keys[:n]:
-        alt = dict(plan, ceilings={"v": old["v"], "rooms": {**old["rooms"], room["czone"]: k}})
+        alt = dict(plan, ceilings={**old, "rooms": {**old["rooms"], room["czone"]: k}})
         got = next(r for r in design(alt) if (r["level"], r["idx"]) == (room["level"], room["idx"]))
         if got["ctype"] == k:
             out.append((k, got))
@@ -866,7 +872,7 @@ def _variants(plan, x0, W, H, room, ceil):
             D.line("A-WALL-INT", P(u, ceil + 300), P(u, ceil - 420))
         n = counts([r])
         watt = sum(FIX[c][1] * n[c] for c in n)
-        parts = ", ".join(f"{c} {n[c]:g}" + (" м" if c in LINEAR else "") for c in n if c not in ("ОГ", "ХБ", "ТГ") and c not in LP.KEY)
+        parts = ", ".join(f"{c} {n[c]:g}" + (" м" if c in LINEAR else "") for c in n if c not in ("ОГ", "ХБ", "ТГ") and c not in LP.KEY and c not in SC.KEY)
         y = z - 420 - D.h(5)
         D.text("A-ANNO-TEXT", parts, (cx, y), 2.2)
         D.text("A-ANNO-TEXT", f"~{r['lux']['Г1'] + r['lux']['Г4']:.0f} лк (зорилт {r['target']}), бүх гэрэл {watt:.0f} Вт", (cx, y - D.h(4.5)), 2.2)
@@ -963,6 +969,68 @@ def lamp_report(plan):
     import jarvis_elev as EL
     ceil = EL.ceiling_z(plan)
     return [f"{LP.PLACES[p][0]}: {LP.LAMPS[k]['name']} Ø{LP.LAMPS[k]['d']}, доод ирмэг шалнаас {z:.0f} мм, {n} ш" for p, k, z, n in kinds_used(plan, design(plan), ceil)]
+
+
+def sconce_rooms(plan):
+    """Ханын гэрэлтэй өрөөнүүд: [(дугаар, нэр, бүс, төрөл эсвэл None, доод ирмэг, тоо)]."""
+    import jarvis_elev as EL
+    num = {(r["level"], r["idx"]): r for r in design(dict(plan, light=True))}
+    out = []
+    for t in EL.collect(dict(plan, light=True), furniture_fn(plan)):
+        own = [a for a in t.get("art", []) if a[0].startswith("ХБ")]
+        if own:
+            r = num[(t["level"], t["idx"])]
+            out.append((r["num"], r["name"], t["zone"], SC.KEY.get(own[0][0]), own[0][2], len(own)))
+    return out
+
+
+def sconce_report(plan):
+    return [f"{num} {name}: {SC.TYPES[key]['name'] if key else 'дээш доош хайрцаг'}, {n} ш, доод ирмэг шалнаас {z:.0f} мм" for num, name, _, key, z, n in sconce_rooms(plan)]
+
+
+def _wall_types(D, x0, W, H, rooms, pool):
+    """1:10: ханын гэрэл бүр урдаасаа, хажуугаасаа, хэмжээтэй; аль өрөөнд хэдэн ширхэг, ямар өндөрт. Доор нь энэ хэв маягт зохих өөр төрлүүд (pool)."""
+    T, used = "A-ANNO-TEXT", {}
+    for num, name, _, key, z, n in rooms:
+        used.setdefault(key, []).append((num, name, z, n))
+    cols, zones = 4, {z for _, _, z, *_ in rooms}
+    for key in pool:
+        if len(used) < 6 and key not in used and any(SC.fits(key, z) for z in zones):
+            used[key] = []
+    cw = W / cols
+    cells = [k for k in used if used[k]]
+    free = [k for k in used if not used[k]]
+    at = dict(zip(cells, range(8)))
+    at.update(zip(free, range(4 if len(cells) <= 4 else len(cells), 8)))          # доод эгнээний баруун хагаст зургийн нэрийн хүснэгт
+    at = {k: i for k, i in at.items() if i < 6}
+    at.update(zip([k for k in free if k not in at][:max(0, 4 - len(cells))], range(len(cells), 4)))
+    S = __import__("jarvis_elev")._Sub
+    for key, i in at.items():
+        v, where = SC.TYPES[key], used[key]
+        x, mid = x0 + cw * (i % cols), H - D.h(40 if i < cols else 144)
+        c, base, wall = x + cw * 0.3, mid - v["h"] / 2, x + cw * 0.62
+        SC.draw(S(D, c, base), ACC, key, 0, 0)
+        SC.draw(S(D, wall, base), ACC, key, 0, 0, side=True)
+        D.pl("A-WALL-EXT", [(wall - 60, base - 90), (wall, base - 90), (wall, base + v["h"] + 90), (wall - 60, base + v["h"] + 90)], hatch=("A-WALL-HATCH", "ANSI31", 0.45 * D.sc))
+        D.dim((c - v["w"] / 2, base), (c + v["w"] / 2, base), (c, base - D.h(7)), (c, base - D.h(4.7)) if v["w"] >= 90 else (c + D.h(9), base - D.h(7)))
+        D.dim((c - v["w"] / 2, base), (c - v["w"] / 2, base + v["h"]), (c - v["w"] / 2 - D.h(6), mid))
+        D.dim((wall, base), (wall + v["d"], base), (wall + v["d"] / 2, base - D.h(7)), (wall + v["d"] / 2, base - D.h(4.7)) if v["d"] >= 90 else (wall + v["d"] + D.h(5), base - D.h(7)))
+        y, per = mid - v["h"] / 2 - D.h(17), max(16, int(cw / D.sc / 1.8))
+        lines = [""]
+        for w in f"{SC.CODE[key]} {v['name']}".split():
+            if len(lines[-1]) + len(w) + 1 > per:
+                lines.append("")
+            lines[-1] = (lines[-1] + " " + w).strip()
+        lines += [f"{v['watt']} Вт, {v['lm']} лм, {v['k']}K"]
+        per = int(per * 1.1)
+        if not where:
+            lines += ["Өөр хувилбар:", f"{list(SC.TYPES).index(key) + 1}-r haniin gerliig songo"]
+        for num, name, z, n in where[:4]:
+            lines += [f"{num} {name}"[:per], f"{n} ш, шалнаас {z:.0f} мм"]
+        for k, s in enumerate(lines + (["..."] if len(where) > 4 else [])):
+            D.text(T, s, (x + D.h(6), y - D.h(4.6 * k)), 2.5 if k == 0 else 2.2, "l")
+    D.text("A-ANNO-TABL", SC.SOURCES, (x0 + D.h(6), D.h(3)), 2.0, "l")
+    D.text("A-ANNO-TABL", 'Солих: JARVIS-т "haniin gerliin zagvar haruul", "haniin gerliig oor bolgo" гэж бичнэ. Зүүн талд урдаас, баруун талд хажуугаас нь.', (x0 + D.h(6), D.h(7.5)), 2.0, "l")
 
 
 def _types(D, x0, W, H, kinds, ceil):
@@ -1066,6 +1134,12 @@ def sheets(plan, x0):
         D = PR.Builder(sc)
         out.append(("Гэрлийн төрөл, өлгөх өндөр", D, (x0 + vw * sc / 2, vh * sc / 2), sc))
         _types(D, x0, vw * sc, vh * sc, kinds, ceil)
+    walls = sconce_rooms(plan)
+    if walls and plan.get("sconces"):
+        x0 += vw * sc + 5000
+        D = PR.Builder(10)
+        out.append(("Ханын гэрлийн төрөл", D, (x0 + vw * 5, vh * 5), 10))
+        _wall_types(D, x0, vw * 10, vh * 10, walls, SC.POOL.get(plan.get("style"), SC.POOL["scandinavian"]))
     return out
 
 

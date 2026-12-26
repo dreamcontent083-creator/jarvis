@@ -16,6 +16,7 @@ import jarvis_harmony as HM
 import jarvis_interior as JI
 import jarvis_kitchen as KT
 import jarvis_lamps as LP
+import jarvis_sconce as SC
 import jarvis_ceiling as CL
 import jarvis_light as LT
 import jarvis_plan
@@ -254,6 +255,7 @@ def scene(plan, li=0, style="scandinavian", evening=False):
     out["palette"], out["boards"] = shop(plan, out["palette"])
     out.update(_structure(plan, li, H))
     by = {r["idx"]: r for r in design}
+    out["sconce_types"] = SC.scene({f[1] for f in fix if f[1] in SC.KEY})
     out["lamp_types"] = LP.scene({LP.KEY[f[1]] for f in fix if f[1] in LP.KEY})
 
     def hung(idx, code, x, y):
@@ -269,7 +271,7 @@ def scene(plan, li=0, style="scandinavian", evening=False):
         grid = LT.panel_room(plan, zone) if plan.get("light") else (plan.get("purpose") in PR.PUBLIC and kind not in ("wc", "server", "dining"))
         room = {"idx": idx, "num": num, "name": r["name"], "kind": kind, "zone": "stairs" if stairs else zone, "area": round(area, 1),
                 "rect": [m(v) for v in rect], "wet": wet, "grid": bool(grid), "walls": [],
-                "fix": [[{LP.RAIL: "ЦГ-1"}.get(c, "УГ" if c in LP.KEY else c), m(x), m(y), s] for i, c, x, y, s in fix if i == idx],
+                "fix": [[{LP.RAIL: "ЦГ-1"}.get(c, "УГ" if c in LP.KEY else SC.OLD if c in SC.KEY else c), m(x), m(y), s] for i, c, x, y, s in fix if i == idx],
                 "lamps": [[LP.KEY[c], m(x), m(y), m(hung(idx, c, x, y))] for i, c, x, y, s in fix if i == idx and c in LP.KEY],
                 "track": [[m(x), m(y)] for i, c, x, y, s in fix if i == idx and c == LP.RAIL],
                 "strips": [[c, s] + [m(v) for v in q] for i, c, s, *q in strips if i == idx]}
