@@ -9,6 +9,7 @@ from datetime import date
 import jarvis_acadpro as PR
 import jarvis_catalog as CT
 import jarvis_finish as FN
+import jarvis_walls as WD
 import jarvis_kitchen as KT
 import jarvis_light as LT
 import jarvis_plan
@@ -519,7 +520,7 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
         solid += LT.draw_hung(S, hung, ceil)
     if mat:
         solid += [(u - 70, z - 70, u + 70, z + 70) for u, z, _ in dev] + [(h(0.7), ceil - h(4.4), h(2.3 + 1.5 * len(tag)), ceil - h(0.8))]
-        FN.pattern(S, mat, L, ceil, solid, D.sc, dims)
+        FN.pattern(S, mat, L, ceil, solid, D.sc, dims, w.get("design"))
     S.text(T_, tag, (h(1.5), ceil - h(2.6)), 2.0, "l")
     S.text(T_, title[0], (0, ceil + h(7.5)), 3.0, "l")
     S.text(T_, title[1], (0, ceil + h(3)), 2.2, "l")
@@ -563,7 +564,10 @@ def quantities(w, wet, ceil, mat=None, paint="ХӨ-1"):
         out["ХӨ-1"] = (L - glass) * ceil - holes(0, ceil) + in_glass * door_h
         out["ПЛ-1"] = sum(b - a for a, b in jarvis_plan._subtract(0, w["L"], doors + [(a, b) for t, a, b in w["open"] if t == "pass"] + [q for q, s in w["win"].items() if s["sill"] < 100] + list(w["glass"]))) * 1000
     if mat and "ХӨ-1" in out:      # онцлох хана: будгийн оронд хавтан
-        out[FN.MATS[mat]["code"]] = out.pop("ХӨ-1")
+        whole, part = out.pop("ХӨ-1"), WD.area(w["design"]) if w.get("design") else None
+        out[FN.MATS[mat]["code"]] = whole if part is None else min(whole, part)
+        if part is not None and whole - part > 1000:              # загварын гадна үлдсэн хэсэг будагтай
+            out[paint] = whole - part
     elif paint != "ХӨ-1" and "ХӨ-1" in out:                       # өөр өнгийн будагтай өрөө (jarvis_wallpaint)
         out[paint] = out.pop("ХӨ-1")
     return {k: v / 1e6 for k, v in out.items() if v > 1000}

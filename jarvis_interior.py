@@ -21,6 +21,7 @@ import jarvis_light as LT
 import jarvis_mep as MEP
 import jarvis_norms as NM
 import jarvis_plan
+import jarvis_walls as WD
 
 LAYERS = {
     "I-FURN": (8, 18, "Continuous", "Оффисын тавилга"),
@@ -506,7 +507,7 @@ def _floor(B, P, rects, door_zones):
                 B.pl("I-FLOR-PATT", _rect(*q), hatch=pat)
             continue
         B.pl("I-FLOR-PATT", _rect(x0, y0, x1, y1), hatch=pat)
-    if not B.plan.get("accent"):
+    if not (B.plan.get("accent") or B.plan.get("wallart")):
         return
     lv = next(i for i, v in enumerate(B.plan["levels"]) if v is B.plan_lv)
     q = max(60, B.h(1.0))
@@ -515,7 +516,8 @@ def _floor(B, P, rects, door_zones):
         if t["level"] != lv or not t.get("mat"):
             continue
         rect, lay = rects[t["idx"]][0], FN.MATS[t["mat"]]["layer"]
-        for a, b in jarvis_plan._subtract(0, t["wall"]["L"], [(p, e) for _, p, e in t["wall"]["open"]]):
+        d = t["wall"].get("design")
+        for a, b in WD.spans(d) if d else jarvis_plan._subtract(0, t["wall"]["L"], [(p, e) for _, p, e in t["wall"]["open"]]):
             (ax, ay), (bx, by) = EL.world(rect, t["side"], a, 0), EL.world(rect, t["side"], b, q)
             B.pl(lay, _rect(min(ax, bx), min(ay, by), max(ax, bx), max(ay, by)), hatch=(lay, "SOLID", 1))
         if t["mat"] == "plaster":        # өрөөний хэд хэдэн хананд: тэмдгийг нэг удаа
@@ -526,7 +528,7 @@ def _floor(B, P, rects, door_zones):
         off = q + B.h(1) + (h if t["side"] in ("back", "front") else w)
         best = None
         for k, more in [(k, e) for e in (0, 5) for k in (0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9)]:    # бичиг, хаалгатай давхцахгүй цэг
-            p = EL.world(rect, t["side"], t["wall"]["L"] * k, off + B.h(more))
+            p = EL.world(rect, t["side"], d["x0"] + (d["x1"] - d["x0"]) * k if d else t["wall"]["L"] * k, off + B.h(more))
             box = (p[0] - w, p[1] - h, p[0] + w, p[1] + h)
             n = 3 * sum(PR._overlap(box, z) for z in B.boxes) + sum(PR._overlap(box, z) for z in B.doorz) + \
                 (box[0] < rect[0] or box[1] < rect[1] or box[2] > rect[2] or box[3] > rect[3])
@@ -626,7 +628,7 @@ def build_office(plan, project="Оффисын интерьер", style=None, au
         sheets_out, model, all_floors, ok, ox = [], [], [], True, 0.0
         for li in range(len(plan["levels"])):
             for key, title, ffn, ov in SHEETS:
-                if key == "floor" and plan.get("accent"):
+                if key == "floor" and (plan.get("accent") or plan.get("wallart")):
                     title = "Шал, ханын өнгөлгөө"
                 if food and key == "ceiling":
                     ffn = JC.ceiling_marks
@@ -838,7 +840,7 @@ def _front_sheets(res, plan, fin, floors, project, author):
     # 2: түүвэр
     B = sheet("Материал, тавилгын түүвэр", x2)
     total = EL.wall_totals(plan, furn)
-    names = EL.finish_names(fin[2], [t for t in EL.collect(plan, furn) if t.get("mat")] if plan.get("accent") else (), plan)
+    names = EL.finish_names(fin[2], [t for t in EL.collect(plan, furn) if t.get("mat")] if plan.get("accent") or plan.get("wallart") else (), plan)
     floor1 = CT.labels(plan).get("Ш-1", fin[0])
     dry = sum(a for lv in floors for rect, r, _, a in lv[0].room_rects if _kind(r["name"]) not in ("wc", "kitchen"))
     wet = sum(a for lv in floors for rect, r, _, a in lv[0].room_rects if _kind(r["name"]) in ("wc", "kitchen"))
@@ -868,7 +870,7 @@ def _front_sheets(res, plan, fin, floors, project, author):
             for k, t in sorted(res["types"].items(), key=lambda kv: (kv[1].split("-")[0], int(kv[1].split("-")[-1]))) if k in counts]
     PR._table(B, x2 + 500, y - B.h(12), "Цонх, хаалганы түүвэр", [("Тэмдэг", 16), ("Нэр, хэмжээ", 124), ("Тоо", 26)], rows[:10], row_mm=fit)
     frows, src = _furn_rows(plan, floors)
-    items = frows + FN.art_rows(EL.collect(plan, furn))
+    items = frows + FN.art_rows(EL.collect(plan, furn), True)
     cap = (42 if home else 28) - len(src)                # айлд мөр олон: хүснэгтийг шахаж багтаана
     if len(items) > cap:
         items = items[:cap - 1] + [(f"өөр {len(items) - cap + 1} нэр төрөл: тавилгын хуудсуудад", "", "")]
@@ -992,7 +994,7 @@ def _legend(B, key, rooms, fin, plan):
     elif key == "floor":
         real = CT.labels(plan)
         rows = [("Ш-1", real.get("Ш-1", fin[0])[:60] + " (налуу штрих)"), ("Ш-2", fin[1][:60] + " (тор штрих)")]
-        used = {t["mat"] for t in EL.collect(plan, LT.furniture_fn(plan)) if t.get("mat")} if plan.get("accent") else ()
+        used = {t["mat"] for t in EL.collect(plan, LT.furniture_fn(plan)) if t.get("mat")} if plan.get("accent") or plan.get("wallart") else ()
         rows += [(m["code"], real.get(m["code"], m["name"])) for k, m in FN.MATS.items() if k in used]
         PR._table(B, tx, ty, "Шал, онцлох ханын өнгөлгөө" if used else "Шалны өнгөлгөө", [("Тэмдэг", 16), ("Материал", 104)], rows,
                   row_mm=7 if tx > bb[2] or len(rows) < 4 else 4.7)      # зургийн доор олон мөр: масштабыг жижигрүүлэхгүй

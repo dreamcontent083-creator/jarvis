@@ -13,6 +13,7 @@ import math
 import jarvis_acadpro as PR
 import jarvis_ceiling as CL
 import jarvis_finish as FN
+import jarvis_walls as WD
 import jarvis_kitchen as KT
 import jarvis_lamps as LP
 import jarvis_norms as NM
@@ -37,12 +38,13 @@ FIX = {   # код: (нэр, Вт, лм, бүлэг); ХГ, ТГ нь метрэ
     "СЗ": ("Соронзон замын чиглүүлэгч 36°, 3000K, CRI 90+", 12, 1000, "Г1"),
     "ХГ": ("Далд LED тууз, 2700K, метр", 6, 600, "Г2"),
     "ОГ": ("Чиглүүлэгч 24°, 3000K, CRI 90+", 10, 900, "Г3"),
+    "ХЛ": ("Ханын загварын далд LED, 2700K, метр", 6, 600, "Г2"),
     "ТГ": ("Хана шүргэх шугаман LED, 3000K, метр", 10, 900, "Г3"),
     "УГ": ("Унжсан гэрэл, 2700K", 15, 1200, "Г4"),
     "ХБ": ("Ханын бра, дээш доош, 2700K", 8, 500, "Г4"),
 }
 FIX.update(LP.fixtures())           # гэрлийн сангийн төрлүүд: УГ-1 ...
-LINEAR = ("ШГ", "ШЛ", "ХГ", "ТГ", LP.SHELF)
+LINEAR = ("ШГ", "ШЛ", "ХГ", "ХЛ", "ТГ", LP.SHELF)
 GROUPS = {"Г1": "ерөнхий", "Г2": "далд", "Г3": "онцлох", "Г4": "чимэглэл"}
 SCENES = [   # нэр: Г1, Г2, Г3, Г4 (%)
     ("Ажил, цэвэрлэгээ", 100, 50, 0, 100), ("Өдөр, зочин угтах", 80, 80, 100, 100), ("Танилцуулга, кино", 10, 30, 0, 0),
@@ -82,7 +84,7 @@ def spot_off(ceil, depth):
 
 
 def _wash(plan, t):
-    return bool(plan.get("light")) and t.get("mat") not in (None, "plaster") and t["mat"] not in FN.RELIEF
+    return bool(plan.get("light")) and t.get("mat") not in (None, "plaster") and t["mat"] not in FN.RELIEF and WD.TYPES.get(t["mat"], {}).get("light") != "led"      # өөрийн далд гэрэлтэй загварт чиглүүлэгч хэрэггүй
 
 
 def on_wall(plan, t, ceil):
@@ -504,8 +506,10 @@ def design(plan):
                 g[FIX[code][3]] += FIX[code][2]
             for code, _, *q in strips:
                 g[FIX[code][3]] += FIX[code][2] * math.dist(q[:2], q[2:]) / 1000
+            wled = sum(WD.led_m(t["wall"].get("design")) for t in ts)      # ханын загварын далд LED: дэлгээс дээр зурагддаг, таазны планд биш
+            g["Г2"] += FIX["ХЛ"][2] * wled
             out.append({"level": li, "idx": idx, "rect": rect, "zone": zone, "num": num, "name": r["name"], "area": area, "fix": fix,
-                        "bar": tuple(B.bar["box"]) if zone == "dining" and getattr(B, "bar", None) else None, "island": _island_row(B, rect, 0)[0], "strips": strips, "ceil": shape, "ctype": key, "czone": czone, "tall": tall, "target": lux_target(zone), "lux": {k: v * UTIL[k] / max(area, 1) for k, v in g.items()}})
+                        "bar": tuple(B.bar["box"]) if zone == "dining" and getattr(B, "bar", None) else None, "island": _island_row(B, rect, 0)[0], "strips": strips, "ceil": shape, "ctype": key, "czone": czone, "tall": tall, "wled": wled, "target": lux_target(zone), "lux": {k: v * UTIL[k] / max(area, 1) for k, v in g.items()}})
     return out
 
 
@@ -517,6 +521,8 @@ def counts(rooms):
             n[code] = n.get(code, 0) + 1
         for code, _, *q in r["strips"]:
             n[code] = n.get(code, 0) + math.dist(q[:2], q[2:]) / 1000
+        if r.get("wled"):
+            n["ХЛ"] = n.get("ХЛ", 0) + r["wled"]
     return {k: (round(n[k], 1) if k in LINEAR else n[k]) for k in FIX if k in n}
 
 
