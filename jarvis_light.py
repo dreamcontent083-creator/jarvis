@@ -13,6 +13,7 @@ import math
 import jarvis_acadpro as PR
 import jarvis_ceiling as CL
 import jarvis_finish as FN
+import jarvis_kitchen as KT
 import jarvis_lamps as LP
 import jarvis_norms as NM
 
@@ -285,19 +286,20 @@ def _bar_row(plan, B, rect, d):
 
 
 def _island_row(B, rect, d):
-    """Гал тогооны арлын тавцан дээрх эгнээ. Арлын хүрээнд сандлын зай багтсан тул тавцан нь гал тогооны талд 900 гүн."""
+    """Гал тогооны арлын тавцан дээрх эгнээ. Арлын хүрээнд сандлын зай багтсан бол тавцан нь гал тогооны талдаа."""
     for name, b, L, D in B.items:
         c = ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
         if name != "_island" or not (rect[0] <= c[0] <= rect[2] and rect[1] <= c[1] <= rect[3]):
             continue
         near = min((((q[0] + q[2]) / 2, (q[1] + q[3]) / 2) for n, q, *_ in B.items if n == "_kitchen"), key=lambda p: math.dist(p, c), default=c)
-        off, n = (D - 900) / 2, max(1, min(3, int(L // max(700, d + 400))))
+        half = KT.island_top(D) / 2
+        off, n = D / 2 - half, max(1, min(3, int(L // max(700, d + 400))))
         if abs(b[2] - b[0] - L) < 2:
             y = c[1] + (off if near[1] > c[1] else -off)
-            box, row = (b[0], y - 450, b[2], y + 450), [(b[0] + L * (k + 0.5) / n, y) for k in range(n)]
+            box, row = (b[0], y - half, b[2], y + half), [(b[0] + L * (k + 0.5) / n, y) for k in range(n)]
         else:
             x = c[0] + (off if near[0] > c[0] else -off)
-            box, row = (x - 450, b[1], x + 450, b[3]), [(x, b[1] + L * (k + 0.5) / n) for k in range(n)]
+            box, row = (x - half, b[1], x + half, b[3]), [(x, b[1] + L * (k + 0.5) / n) for k in range(n)]
         return box, row
     return None, []
 

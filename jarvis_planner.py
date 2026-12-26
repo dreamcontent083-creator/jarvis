@@ -476,7 +476,7 @@ def _search(programs, W, D, s, c, full, garage=None, fixed=None, keep=6):
 
 
 def _plan(W, D, levels, storey, roof):
-    return dict(w=W, d=D, floors=len(levels), storey=storey, wall=T, roof=roof, purpose="house", structure="masonry", occupants=0, notes=[], luxury=False, levels=levels)
+    return dict(w=W, d=D, floors=len(levels), storey=storey, wall=T, roof=roof, purpose="house", structure="masonry", occupants=0, notes=[], luxury=False, isle=True, levels=levels)
 
 
 def _programs(floors, beds, office, garage, small=0):
