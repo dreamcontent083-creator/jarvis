@@ -151,6 +151,9 @@ def normalize(plan):
     if isinstance(plan.get("lamps"), dict):     # гэрлийн сангаас сонгосон төрлүүд (jarvis_lamps)
         import jarvis_lamps
         p["lamps"] = jarvis_lamps.clean(plan["lamps"])
+    if isinstance(plan.get("ceilings"), dict):  # өрөөнүүдийн таазны загвар (jarvis_ceiling)
+        import jarvis_ceiling
+        p["ceilings"] = jarvis_ceiling.clean(plan["ceilings"])
     if isinstance(plan.get("products"), dict):  # хэрэглэгчийн сонгосон бодит бараа (jarvis_catalog)
         import jarvis_catalog
         if jarvis_catalog.clean(plan["products"]):
