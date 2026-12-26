@@ -50,6 +50,9 @@ LIBRARY["lounge"] = ([("Гэрийн зочны өрөө шиг буйданта
                       ("Муруй хэлбэр, дуу шингээх гадаргуу, өдрийн цагаар өөрчлөгддөг гэрэл", "krion")], ["velvet_lounge", "organic_modern", "luxury_modern"])
 # Хэв маяг нэрлээгүй ШИНЭ зурагт төрөл бүрийн өөрийн үндсэн өнгө аяс
 BY_TYPE = {"house": "scandinavian", "apartment": "scandinavian", "office": "green_office", "bar": "speakeasy", "lounge": "velvet_lounge", "cafe": "earthy_cafe", "restaurant": "trend_2026"}
+# Айлын ШИНЭ зурагт хэв маяг нэрлээгүй бол эндээс ээлжилнэ. Бараан, задгай таазтай (лофт, тех) болон ардын уламжлалт маягийг зөвхөн нэрлэхэд авна
+HOME_POOL = ["japandi", "mid_century", "warm_minimal", "organic_modern", "scandinavian", "trend_2026", "modern_classic", "luxury_modern"]
+BIG_ONLY = {"modern_classic": 70, "luxury_modern": 90}       # молдинг, гантиг, бараан хавтан жижиг айлд бүдүүн харагдана: хамгийн бага талбай, м²
 # Төрлийн мэдрэмж (рендерт): key = ерөнхий гэрэл, fill = сүүдрийн гэрэл (0-1), kelvin = гэрлийн өнгө, window = цонхны цаана, props = ширээ, тавиур дээрх амьд зүйлс
 MOOD = {
     "house": {"feel": "дулаан, гэрэлтэй, амьдардаг", "key": 1.0, "fill": 0.7, "contrast": 0.35, "kelvin": 3000, "window": "day", "plants": 2, "props": ["books", "throw", "vase", "bowl"]},
@@ -385,6 +388,36 @@ class Mine:
         """Хэв маяг нэрлээгүй ШИНЭ зурагт: сурсан хэв маяг, хангалттай зураг үзээгүй бол төрлийн үндсэн өнгө аяс."""
         k = OF.get(plan.get("purpose", "house"))
         return "my_" + k if k in self.styles and self.styles[k].get("count", 0) >= MIN_AUTO else BY_TYPE.get(plan.get("purpose", "house"))
+
+
+class Rotation:
+    """Хэв маяг нэрлээгүй шинэ айлын зураг бүрд өөр хэв маяг: сүүлд хэрэглэснийг давтахгүй. data/style_history.json-д зөвхөн хэв маягийн нэрс."""
+
+    def __init__(self, data_dir):
+        self.path = Path(data_dir) / "style_history.json"
+
+    def _read(self):
+        try:
+            return [k for k in json.loads(self.path.read_text(encoding="utf-8")) if isinstance(k, str)]
+        except (OSError, ValueError, TypeError):
+            return []
+
+    def next(self, plan, avoid=None):
+        """Хэв маягийн түлхүүр: талбайд нь тохирохоос хамгийн удаан хэрэглээгүй нь. Анхны удаад дарааллаар нь. avoid: одоогийнх нь."""
+        area = plan["w"] * plan["d"] * len(plan.get("levels") or [1])
+        used = self._read()
+        last = {k: i for i, k in enumerate(used)}
+        pool = [k for k in HOME_POOL if area >= BIG_ONLY.get(k, 0) and k != avoid]
+        return min(pool, key=lambda k: last.get(k, -1))
+
+    def add(self, key):
+        """Хэрэглэснийг тэмдэглэнэ. Буцаах: энэ хэв маягийг өмнө хэдэн удаа хэрэглэсэн (тавилгын иж бүрдлийн дугаар)."""
+        used = self._read()
+        try:
+            self.path.write_text(json.dumps((used + [key])[-200:]), encoding="utf-8")
+        except OSError:
+            pass
+        return used.count(key)
 
 
 # ---------- Танилцуулгын план ----------

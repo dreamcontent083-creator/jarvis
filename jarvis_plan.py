@@ -127,6 +127,8 @@ def normalize(plan):
         p["accent"] = [str(a)[:30] for a in plan["accent"]][:20]
     if plan.get("style"):                      # дараа нь сольсон хэв маяг (jarvis_arch.STYLES-ийн түлхүүр)
         p["style"] = str(plan["style"])[:30]
+    if plan.get("furn"):                       # рендерийн тавилгын иж бүрдлийн дугаар (jarvis_models.SETS); хуучин зурагт байхгүй
+        p["furn"] = int(_num(plan["furn"], 0, 0, 999))
     for k in ("decor", "light", "deskled"):               # ханын чимэглэл, давхаргат гэрэлтүүлэг
         if isinstance(plan.get(k), bool):
             p[k] = plan[k]
