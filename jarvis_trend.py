@@ -98,6 +98,16 @@ def named_style(text):
     return key if key != AR.DEFAULT_STYLE or any(jarvis_plan._f(w) in t for w in AR.STYLES[key][1]) else None
 
 
+OTHER = ["өөр!", "oor!", "uur!", "өөрөөр", "ooroor", "uuruur", "өөр өөр", "өөрчил", "oorchil", "uurchil", "соль", "soli"]
+NOT_ROOM = ["фасад", "fasad", "гадна", "gadna", "дээвэр", "deever", "цонх", "tsonh", "conh", "гэрэл", "gerel", "gerl", "гэрл", "тааз", "taaz", "гал тогоо", "gal togoo", "үсэг", "useg", "font", "word", "excel"]
+STYLE_NAME = ["хэв маяг", "hev mayag", "hev mayg", "khev mayag", "стиль", "stil!", "stiliig", "style"]
+
+
+def other_style(c, has):
+    """"hev mayagiig oor bolgo": нэр хэлээгүй, өөр хэв маяг хүссэн."""
+    return has(STYLE_NAME) and has(CHANGE) and has(OTHER) and not has(NOT_ROOM) and not named_style(c)
+
+
 def request(c, has):
     """None | 'pinterest' | 'ideas' | 'live' | 'restyle'. has(үгс): main-ийн _has; c жижиг үсгээр."""
     sized = re.search(r"\d+\s*(?:m|м|metr|метр)?\s*[*xх×]\s*\d+", c)
@@ -106,6 +116,8 @@ def request(c, has):
     if sized or has(MAKE):
         return None                        # шинэ зураг: хэв маягийг detect_style таньж хэрэглэнэ
     if has(CHANGE) and not has(["нэм", "nem"]) and named_style(c) and (has(TREND_WORDS + TRAD_WORDS) or has(["загвар", "zagvar", "хэв маяг", "hev mayag", "стиль", "stil", "style"])):
+        return "restyle"
+    if other_style(c, has):
         return "restyle"
     if has(TREND_WORDS) and has(DESIGN) or has(TRAD_WORDS) and has(DESIGN) and has(IDEA_WORDS + TREND_WORDS + ["ямар", "yamar", "харуул", "haruul"]):
         return "live" if has(LIVE_WORDS) else "ideas"
