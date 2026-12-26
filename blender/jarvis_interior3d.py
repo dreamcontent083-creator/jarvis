@@ -604,6 +604,30 @@ def structure():
         inside = {"front": 1, "left": 1, "back": -1, "right": -1}[w["side"]]
         T = (lambda u, v, z, x0=x0, y0=y0: (x0 + u, y0 + v, z)) if ax else (lambda u, v, z, x0=x0, y0=y0: (x0 + v, y0 + u, z))
         out = 0.10 if inside > 0 else t - 0.17
+        if w.get("look"):                                 # загвар сонгосон цонх (jarvis_window.scene)
+            g = w["look"]
+            rim = ("wood:" if g["wood"] else "plastic:" if g["mat"] == "pvc" else "powder:") + g["hex"]
+            for a, p, b, q in g["bars"]:
+                k = 0.0 if min(b - a, q - p) > 0.055 else 0.012
+                box(rim, a, out + k, z0 + p, b, out + 0.07 - k, z0 + q, T, 0.002, along="z" if q - p > b - a else "u")
+            for q in g["ring"]:
+                for v in (out, out + 0.07):
+                    poly(rim, [T(u, v, z0 + z) for u, z in q], [tuple(p) for p in q])
+                for e, r in ((q[0], q[1]), (q[2], q[3])):
+                    poly(rim, [T(*p) for p in ((e[0], out, z0 + e[1]), (r[0], out, z0 + r[1]), (r[0], out + 0.07, z0 + r[1]), (e[0], out + 0.07, z0 + e[1]))], [(0, 0), (0.05, 0), (0.05, 0.07), (0, 0.07)])
+            v0, v1 = (t - 0.01, t + 0.03) if inside > 0 else (-0.03, 0.01)
+            for m, k0, k1, quads in ((white, 0.0, t, g["fill"]), (rim, v0, v1, g["case"])):        # нуман ирмэг, дотор талын хүрээлэл
+                for q in quads:
+                    for v in (k0, k1):
+                        poly(m, [T(u, v, z0 + z) for u, z in q], [tuple(p) for p in q])
+                    for e, r in zip(q, q[1:] + q[:1]):
+                        poly(m, [T(e[0], k0, z0 + e[1]), T(r[0], k0, z0 + r[1]), T(r[0], k1, z0 + r[1]), T(e[0], k1, z0 + e[1])], [(0, 0), (0.05, 0), (0.05, 0.07), (0, 0.07)])
+            for v in (out + 0.03, out + 0.036):
+                poly("glass", [T(u, v, z0 + z) for u, z in g["glass"]], [tuple(p) for p in g["glass"]])
+            if g["sill"] > 0.1:
+                a, b = (out + 0.07, t + 0.05) if inside > 0 else (-0.05, out)
+                box("plastic:EFEDE8", -0.05, a, z0 - 0.03, L + 0.05, b, z0 + 0.001, T, 0.004)
+            continue
         f, d = 0.06, 0.07
         bars = [(0, f, z0, z1), (L - f, L, z0, z1), (0, L, z0, z0 + f), (0, L, z1 - f, z1)]
         if L > 1.1:
@@ -2472,7 +2496,7 @@ def sun_side():
     for r in S["rooms"]:
         if r["idx"] in ids:
             for w in r["walls"]:
-                k = sum(h[2] - h[0] for h in w["holes"] if h[1] > 0.3)
+                k = sum(h[2] - h[0] for h in w.get("win") or [q for q in w["holes"] if q[1] > 0.3])
                 n[w["side"]] = n.get(w["side"], 0) + k
     side = max(n, key=n.get) if n and max(n.values()) > 0 else "front"
     return {"front": 0.0, "right": math.pi / 2, "back": math.pi, "left": -math.pi / 2}[side] + math.radians(32)
@@ -2771,9 +2795,7 @@ def dress(room):
         if w["wet"]:
             continue
         T = wall_frame(room["rect"], w["side"])
-        for a, z0, b, z1 in w["holes"]:
-            if z0 < 0.3:
-                continue
+        for a, z0, b, z1 in w.get("win") or [q for q in w["holes"] if q[1] >= 0.3]:
             if not house:                                 # оффис: нээлттэй шахуу эвхэгдсэн хөшиг
                 cyl("fabric:E9E6DF", (0, 0), 0.026, a - 0.04, b + 0.04, lambda p, q, h, T=T, z1=z1: T(h, 0.05 + p, z1 + 0.05 + q), 20)
                 z = z1 - (z1 - z0) * 0.24
@@ -2785,7 +2807,7 @@ def dress(room):
             for e0, e1 in ((a - 0.3, a + (b - a) * 0.22), (b - (b - a) * 0.22, b + 0.3)) if not (room.get("kit") and any(i["name"] == "kitchen" and i["room"] == room["idx"] and i["side"] == w["side"] for i in S["items"])) else ():
                 e0, e1 = max(e0, 0.02), min(e1, w["L"] - 0.02)
                 x, y, _ = T((e0 + e1) / 2, 0.1, 0)
-                low = z0 - 0.06 if any(q[0] - 0.05 < x < q[2] + 0.05 and q[1] - 0.05 < y < q[3] + 0.05 for q in taken) else floor_
+                low = max(floor_, z0 - 0.06) if any(q[0] - 0.05 < x < q[2] + 0.05 and q[1] - 0.05 < y < q[3] + 0.05 for q in taken) else floor_
                 n = max(12, int((e1 - e0) / 0.008))
                 pts = [(e0 + (e1 - e0) * i / n, 0.09 + 0.028 * math.sin((e0 + (e1 - e0) * i / n) * 2 * math.pi / 0.105) * (0.8 + 0.2 * math.sin(i * 0.3))) for i in range(n + 1)]
                 for p, q in zip(pts, pts[1:]):

@@ -10,6 +10,7 @@ import re
 from datetime import date
 
 import jarvis_acadpro as PR
+import jarvis_window as WN
 
 BASE = 300.0                 # суурийн өндөр (газраас шал хүртэл)
 SILL, OVER, ROOF_T = 900.0, 500.0, 180.0      # цонхны тавцан, дээврийн цухуйлт, дээврийн зузаан
@@ -29,6 +30,8 @@ LAYERS = {
     "F-OUTL": (7, 50, "Continuous", "Фасад: контур"), "F-GRND": (7, 70, "Continuous", "Фасад: газрын түвшин"),
     "F-IDEN": (7, 25, "Continuous", "Фасад: материалын дугаар"),
 }
+RIMS = ("F-WIN1", "F-WIN2", "F-WIN3", "F-WIN4")      # загвар сонгосон цонхны рамын өнгө бүр
+LAYERS.update({_n: (250, 9, "Continuous", f"Фасад: цонхны рам {_k}") for _k, _n in enumerate(RIMS, 1)})
 ROLES = ("wall", "accent", "plinth", "roof", "frame", "door", "trim")
 ROLE_LAYER = {"wall": "F-WALL", "accent": "F-ACNT", "plinth": "F-PLNT", "roof": "F-ROOF", "frame": "F-FRAM", "door": "F-DOOR",
               "trim": "F-TRIM", "glass": "F-GLAS", "tree": "F-TREE"}
@@ -39,7 +42,7 @@ for _r in ("wall", "accent", "plinth", "roof", "door", "trim", "glass"):      # 
     LAYERS[_n + "-S"] = (LAYERS[_n][0], 9, "Continuous", LAYERS[_n][3] + ", сүүдэр")
 PR.LAYERS.update(LAYERS)
 RANK = {n: i for i, n in enumerate(["F-TREE", "F-WALL", "F-ACNT", "F-TRIM", "F-WALL-S", "F-ACNT-S", "F-TRIM-S", "F-PLNT", "F-PLNT-S", "F-FRAM",
-                                    "F-GLAS", "F-GLAS-S", "F-DOOR", "F-DOOR-S", "F-ROOF", "F-ROOF-S", "F-PATT", "F-OPNG", "F-OUTL", "F-GRND", "F-IDEN"])}
+                                    "F-GLAS", "F-GLAS-S", *RIMS, "F-DOOR", "F-DOOR-S", "F-ROOF", "F-ROOF-S", "F-PATT", "F-OPNG", "F-OUTL", "F-GRND", "F-IDEN"])}
 
 COLORS = {  # нэр: (монгол нэр, өнгө, үгс)
     "white": ("Цагаан", "F1EEE6", ["цагаан", "tsagaan", "cagaan", "white"]),
@@ -153,7 +156,12 @@ def _aci(c):
     return best[1]
 
 
-def _palette(mats):
+def rims(plan):
+    """Загвар сонгосон цонхнуудын рамын өнгө → давхарга."""
+    return {h: RIMS[min(k, len(RIMS) - 1)] for k, h in enumerate(dict.fromkeys(s["hex"] for _, _, s in WN.used(plan)))}
+
+
+def _palette(mats, rim=()):
     """Давхаргын өнгийг сонгосон материалаар тохируулна. {давхарга: (r, g, b)}"""
     out = {ROLE_LAYER[r]: rgb(mats[r]) for r in ROLES}
     out["F-GLAS"], out["F-TREE"] = (150, 178, 196), (188, 203, 178)
@@ -161,6 +169,8 @@ def _palette(mats):
         if n + "-S" in LAYERS:
             out[n + "-S"] = tuple(int(v * 0.68) for v in out[n])
     out["F-PATT"] = (128, 128, 128)
+    for h, n in dict(rim).items():
+        out.setdefault(n, tuple(int(h[k:k + 2], 16) for k in (0, 2, 4)))
     for n, c in out.items():
         PR.LAYERS[n] = (_aci(c),) + LAYERS[n][1:]
         PR._COLORS[n] = c
@@ -214,14 +224,19 @@ def openings(plan, side):
             a, b = o["pos"] * 1000, (o["pos"] + o["width"]) * 1000
             if _flip(side):
                 a, b = L - b, L - a
-            if o["type"] == "window":
+            win = WN.at(plan, li, o)
+            if win:
+                z0, h = z + win["sill"], win["top"] - win["sill"]
+                if _flip(side):
+                    win = dict(win, geom=WN.mirror(win["geom"], b - a))
+            elif o["type"] == "window":
                 z0, h = z + SILL, win_h(plan)
             elif o["type"] == "garage":
                 z0, h = z, float(o.get("height") or GARAGE_H / 1000) * 1000
             else:
                 z0, h = z, float(PR.door_h(plan))
             deck = o["type"] == "door" and any(q["li"] == li and q["side"] == side and q["pos"] <= o["pos"] + o["width"] / 2 <= q["pos"] + q["width"] for q in plan.get("decks") or [])
-            out.append({"type": o["type"], "deck": deck, "li": li, "u0": a, "u1": b, "z0": z0, "z1": z0 + h})
+            out.append({"type": o["type"], "deck": deck, "li": li, "u0": a, "u1": b, "z0": z0, "z1": z0 + h, "win": win})
     return sorted(out, key=lambda o: (o["li"], o["u0"]))
 
 
@@ -376,7 +391,7 @@ def draw_face(B, plan, side, ox, oz, color=False, dims=True, numbers=None, trees
     _, mats, flags = look(plan)
     L, T, g = _len(plan, side), top_z(plan), roof_geo(plan)
     wt = _wall_top(plan, side)
-    ops, zs = openings(plan, side), zones(plan, side)
+    ops, zs, rim = openings(plan, side), zones(plan, side), rims(plan)
     gable = g["kind"] == "gable" and (side in ("front", "back")) != (g["along"] == "x")
 
     def P(u, z):
@@ -430,7 +445,24 @@ def draw_face(B, plan, side, ox, oz, color=False, dims=True, numbers=None, trees
     for o in ops:
         a, b, z0, z1 = o["u0"], o["u1"], o["z0"], o["z1"]
         shut = [_clip((a, z0, b, z1), q) for q in shade]
-        if o["type"] == "window":
+        if o["win"]:
+            shape, f = o["win"]["geom"], o["win"]["frame"]
+            high = max(v for _, v in shape["glass"]) if not shape["ring"] else min(v for q in shape["ring"] for _, v in q)     # нуман хэсэгт сүүдэр унагахгүй
+            fill("glass", [(a + u, z0 + v) for u, v in shape["glass"]])
+            for s in shut + [(a, z0 + high - 120, b, z0 + high)]:
+                s = s and _clip(s, (a + f, z0 + f, b - f, z0 + high))
+                if s:
+                    fill("glass", PR._rect(*s), dark=True)
+            if color:
+                n = rim[o["win"]["hex"]]
+                for q in [PR._rect(*q) for q in shape["bars"]] + shape["ring"] + shape["case"]:
+                    B.pl(n, [P(a + u, z0 + v) for u, v in q], hatch=(n, "SOLID", 1))
+                B.pl("F-OPNG", [P(a + u, z0 + v) for u, v in (WN.contour(shape) if shape["case"] else shape["line"])])
+            else:
+                WN.draw(lambda pts: B.pl("F-OPNG", [P(*p) for p in pts]), None, shape, a, z0)
+            if z0 - o["li"] * plan["storey"] * 1000 > 100:
+                rect("F-OPNG", a - 50, z0 - 40, b + 50, z0)
+        elif o["type"] == "window":
             fill("frame", PR._rect(a, z0, b, z1))
             n, f = _sashes(b - a), 60.0
             w = (b - a - f) / n
@@ -593,7 +625,7 @@ def _marks(B, plan, side, flat, ops, canopy, shapes, gable, numbers, P):
         put("roof", (m[0] - B.h(5), m[1] + B.h(6)), m)
     else:
         put("roof", (L * 0.5 if plan["roof"] == "gable" else sum(p[0] for p in big) / len(big), min(p[1] for p in big) + (max(p[1] for p in big) - min(p[1] for p in big)) * 0.4))
-    w = next((o for o in ops if o["type"] == "window"), None)
+    w = next((o for o in ops if o["type"] == "window" and (not o["win"] or o["win"]["hex"] == "%02X%02X%02X" % tuple(rgb(look(plan)[1]["frame"])))), None)     # өөр өнгийн рамыг цонхны хуудаст бичнэ
     c = w and spot((0, 0, L, _wall_top(plan, side)), [z for rr, z in flat if rr != "wall"] + [(0, 0, L, w["z0"] - B.h(6)), (0, w["z1"] + B.h(3), L, 1e6)], ((w["u0"] + w["u1"]) / 2, (w["z0"] + w["z1"]) / 2))
     if c:
         put("frame", c, (w["u0"] + 30 if c[0] < w["u0"] else w["u1"] - 30, min(max(c[1], w["z0"] + 100), w["z1"] - 100)))
@@ -726,7 +758,10 @@ def _dims(B, plan, side, ops, P):
     # Өндрийн хэмжээс зүүн талд, түвшний тэмдэг баруун талд
     T, wt = top_z(plan), _wall_top(plan, side)
     zs = {-BASE, 0.0, T} | {li * plan["storey"] * 1000 for li in range(len(plan["levels"]))}
-    zs |= {v for o in ops if o["type"] == "window" for v in (o["z0"], o["z1"])}
+    zs |= {v for o in ops if o["type"] == "window" and not o["win"] for v in (o["z0"], o["z1"])}
+    for v in (v for o in ops if o["win"] for v in (o["z0"], o["z1"])):        # бичвэр багтахгүй ойрхон түвшнийг алгасна, цонхны хуудаст бий
+        if all(abs(v - q) >= 500 for q in zs):
+            zs.add(v)
     x = -_reach(plan, side, True) - B.h(1)
     _chain(B, zs, False, x, x - B.h(5), P)
     _chain(B, {-BASE, 0.0, wt, g["top"]}, False, x, x - B.h(12), P)
@@ -1023,7 +1058,7 @@ def checks(plan):
 def append(res, plan, project="", author="JARVIS"):
     """Иж бүрдэлд фасад, дээврийн хуудсуудыг нэмнэ."""
     import jarvis_elev as EL
-    res["rgb"] = dict(res.get("rgb") or {}, **_palette(look(plan)[1]))
+    res["rgb"] = dict(res.get("rgb") or {}, **_palette(look(plan)[1], rims(plan)))
     made = sheets(plan, EL.right_edge(res) + 15000)
     bad, ops = [], []
     for title, B, sc in made:
@@ -1132,6 +1167,7 @@ def scene3d(plan):
             if q:
                 a, b = (L - q[2], L - q[0]) if _flip(side) else (q[0], q[2])
                 out["zones"].append([side, role] + [round(v / 1000, 3) for v in (a, q[1], b, q[3])])
+    out["looks"] = [[li, k, WN.scene(s)] for li, lv in enumerate(plan["levels"]) for k, o in enumerate(lv["openings"]) for s in [WN.at(plan, li, o)] if s]
     return out
 
 

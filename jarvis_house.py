@@ -18,6 +18,7 @@ import jarvis_kitchen as KT
 import jarvis_light as LT
 import jarvis_mep as MEP
 import jarvis_plan
+import jarvis_window as WN
 
 FULL = ("house", "apartment")          # тусад нь хэлээгүй ч бүрэн иж бүрдэл гардаг төрөл (ажилчдын байр: дэлгээс хүссэн үед)
 PLAN_ONLY = ["зөвхөн план", "зөвхөн зохион байгуулалт", "план л ", "zuvhun plan", "zovhon plan", "zowhon plan", "zuwhun plan", "plan l ", "only plan"]
@@ -723,7 +724,7 @@ def append(res, plan, sc, project, author="JARVIS"):
             bb = PR._bbox(B.ops)
             made.append((name, B, ((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2), s))
             x = max(bb[2], (bb[0] + bb[2]) / 2 + (PR.VIEW[2] - PR.VIEW[0]) / 2 * s) + 15000
-    for make in (lambda q: LT.sheets(plan, q), lambda q: MEP.water_sheets(plan, floors, q), lambda q: MEP.power_sheets(plan, floors, None, q)):
+    for make in (lambda q: WN.sheets(plan, q), lambda q: LT.sheets(plan, q), lambda q: MEP.water_sheets(plan, floors, q), lambda q: MEP.power_sheets(plan, floors, None, q)):
         got = make(x)
         made += got
         if got:

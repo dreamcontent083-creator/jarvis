@@ -12,6 +12,7 @@ from pathlib import Path
 
 import jarvis_facade as F
 import jarvis_plan as P
+import jarvis_window as WN
 
 ROOMS = {   # AI-ийн төрөл: (монгол нэр, планы өрөөг таних үгс)
     "living": ("зочны өрөө", ("зочны өрөө",)), "dining": ("хоолны өрөө", ("хоолны",)), "kitchen": ("гал тогоо", ("гал тогоо",)), "hall": ("үүдний танхим", ("үүдний",)),
@@ -28,6 +29,7 @@ FEATURES = {  # түлхүүр: (нэр, таних үг)
     "terrace": ("хучлагатай террас", r"террас|ter+as"),
     "balcony": ("шилэн хашлагатай тагт", r"тагт|tagt|балкон|balkon"),
 }
+WINDOWS = {"standard": "standard", "floor_to_ceiling": "panorama", "grid": "grid", "arched": "arch", "tall_narrow": "fins", "ribbon": "ribbon", "large_single": "big"}     # зурган дээрх цонх → jarvis_window
 MAX = 100
 
 # ---------- Зургаас таних ----------
@@ -38,7 +40,8 @@ PROMPT = (
     'The picture may show a house facade, floor plans, or both. It can be a screenshot of a web page: describe only the largest house picture and ignore everything else. Return one JSON object: '
     '{{"house": true|false, "facade_seen": true|false, "plans_seen": true|false, "floors": 1-3, "roof": "flat|gable|hip", "overhang": true|false (flat roof slab clearly projecting past the walls), '
     '"wood_strip": true|false (tall vertical accent cladding panel on the front), "tall_glazing": true|false (two-storey glass over the entrance), "wall": "MATERIAL", "accent": "MATERIAL", "roof_mat": "MATERIAL", '
-    '"door": "MATERIAL", "frame": "MATERIAL", "plinth": "MATERIAL", "garage_cars": 0-3, "garage_share": garage width / house width or null, "aspect": house width along the front / depth or null, '
+    '"door": "MATERIAL", "frame": "MATERIAL", "plinth": "MATERIAL", "windows": the most common window design of the main rooms, one of "standard|floor_to_ceiling|grid|arched|tall_narrow|ribbon|large_single" or null, '
+    '"window_frame": "steel|alu|pvc|wood" or null, "garage_cars": 0-3, "garage_share": garage width / house width or null, "aspect": house width along the front / depth or null, '
     '"open_plan": true|false (living, dining and kitchen joined without walls), "master_bath": true|false (a bathroom entered only from the largest bedroom), "terrace": true|false (ground-floor terrace), '
     '"balcony": true|false, "plans": [ground floor first: [{{"kind": "' + "|".join(ROOMS) + '|other", "x": 0-1, "y": 0-1}}, ...], ...]}}. '
     'MATERIAL is kind:colour, one of {mats}; use null when the part is not visible. In "plans" give one entry per room; x, y = centre of the room inside that floor\'s outline: x from left to right, '
@@ -80,6 +83,12 @@ def parse(text):
                         and not (k == "glazed" and floors < 2)]
         look["facade"] = F.clean(fac)
         look["facade"] = look["facade"] and dict(look["facade"], style="modern" if look["roof"] == "flat" else F.DEFAULT)
+        if WINDOWS.get(str(d.get("windows"))):
+            key, mat = WINDOWS[d["windows"]], d.get("window_frame") if d.get("window_frame") in WN.MATS else None
+            look["win"] = {"type": key, "mat": mat or WN.TYPES[key]["mat"]}
+            color = look["facade"].get("frame", "").partition(":")[2]
+            if color in (WN.WOOD_RGB if look["win"]["mat"] == "wood" else WN.RGB):
+                look["win"]["color"] = color
     share, aspect = _share(d.get("garage_share"), 0.15, 0.7), _share(d.get("aspect"), 0.4, 3.0)
     if share and aspect and cars:       # машины гаражийн ердийн өргөнөөр баримжаалсан хэмжээ: таамаг
         w = {1: 3.6, 2: 6.0}[cars] / share
@@ -111,6 +120,8 @@ def describe(look):
         bits = [f"{roof} дээвэр"] if roof else []
         bits += [f"{F.ROLE_MN[r].lower()} {F.mat_name(fac[r]).lower()}" for r in ("wall", "accent", "door") if r in fac]
         out.append("Гадна тал: " + ", ".join(bits + [F.EXTRAS[k] for k in fac.get("extra") or []]))
+    if look.get("win"):
+        out.append("Цонх: " + WN.TYPES[look["win"]["type"]]["name"].lower())
     if look.get("size"):
         out.append("Зураг дээрх хэмжээ ойролцоогоор {:g}x{:g} м (гаражийн өргөнөөр баримжаалсан таамаг)".format(*look["size"]))
     return out
@@ -499,5 +510,8 @@ def apply(plan, look, named=None):
         (got if ok else left).append(FEATURES[k][0])
     if look["cars"] and "гараж" not in names:
         left.append(f"{look['cars']} машины гараж")
+    if look.get("win") and not p.get("windows"):
+        p["windows"] = {"all": look["win"]}
+        got.append("цонхны хэлбэр (" + WN.TYPES[look["win"]["type"]]["name"].lower() + ")")
     p = P.normalize(p)
     return F.glaze(p), got, left

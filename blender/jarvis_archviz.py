@@ -172,6 +172,11 @@ def holes_of(plan, side):
     for i, lv in enumerate(plan["levels"]):
         for o in lv["openings"]:
             if o["side"] == side:
+                g = o.get("look")
+                if g:
+                    z = i * plan["storey"] + g["sill"]
+                    out += [(o["pos"] + a, o["pos"] + b, z, z + h) for a, b, h in g["cuts"]]
+                    continue
                 z = i * plan["storey"] + (SILL if o["type"] == "window" else 0.0)
                 h = WIN_H if o["type"] == "window" else o.get("height") or 2.2 if o["type"] == "garage" else plan.get("door_h") or DOOR_H
                 out.append((o["pos"], o["pos"] + o["width"], z, z + h))
@@ -186,6 +191,8 @@ def cladding(plan, M, ext):
         if role == "accent" and ext["mats"][role]["tex"] == "batten":
             n = max(1, round((b - a) / 0.145))
             cols = [(a + (b - a) * k / n + 0.006, a + (b - a) * (k + 1) / n - 0.006) for k in range(n)]
+            thin = sorted({v for h in holes if h[1] - h[0] < 0.25 for v in h[:2]})      # нуман цонхны зүсмэлээр банзыг тайрна
+            cols = [c for p, q in cols for v in [[p] + [x for x in thin if p + 0.001 < x < q - 0.001] + [q]] for c in zip(v, v[1:])]
         else:
             xs = sorted({a, b} | {min(max(v, a), b) for h in holes for v in h[:2]})
             cols = list(zip(xs, xs[1:]))
@@ -205,6 +212,13 @@ def seam(p, q, material, r=0.018, up=0.05):
     dx, dy = (r, 0) if along_x else (0, r)
     v = [(c[0] + s * dx, c[1] + s * dy, c[2] + z) for c in (p, q) for s, z in ((-1, 0), (1, 0), (1, up), (-1, up))]
     mesh("Нугалаас", v, [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], material)
+
+
+def rims(g):
+    """Цонхны рамын материал: металл, хуванцар эсвэл мод."""
+    name = "Цонхны рам " + g["hex"] + g["mat"]
+    c = [(int(g["hex"][k:k + 2], 16) / 255) ** 2.2 for k in (0, 2, 4)]
+    return bpy.data.materials.get(name) or mat(name, c, 0.55 if g["wood"] else 0.35 if g["mat"] == "pvc" else 0.42, 0.0 if g["wood"] or g["mat"] == "pvc" else 0.35)
 
 
 def wall_with_openings(name, side, w, d, t, z, h, openings, M, door_h=DOOR_H):
@@ -250,6 +264,25 @@ def wall_with_openings(name, side, w, d, t, z, h, openings, M, door_h=DOOR_H):
             for k in range(rows):        # секц хаалга
                 piece(a, b, z + gh * k / rows, gh / rows - 0.012, M["door"], depth=0.05, inset=t * 0.4)
             piece(a, b, z, gh, M["frame"], depth=0.03, inset=t * 0.4 + 0.05)
+        elif o.get("look"):            # загвар сонгосон цонх: рам, хуваалт, нуман орой (jarvis_window.scene)
+            g = o["look"]
+            bot, rim, u0, on = z + g["sill"], rims(g), o["pos"], lambda u, v, k, side=side: {
+                "front": (u, k, v), "back": (u, d - k, v), "left": (k, u, v), "right": (w - k, u, v)}[side]
+            piece(a, b, z, g["sill"], M["wall"])
+            for p, q, hh in g["cuts"]:
+                piece(u0 + p, u0 + q, bot + hh, z + h - bot - hh, M["wall"])
+            for p, y, q, v in g["bars"]:
+                k = 0.0 if min(q - p, v - y) > 0.055 else 0.012
+                piece(u0 + p, u0 + q, bot + y, v - y, rim, depth=0.07 - 2 * k, inset=t * 0.5 - 0.035 + k)
+            for quads, k0, k1, m in ((g["ring"], t * 0.5 - 0.035, t * 0.5 + 0.035, rim), (g["case"], -0.075, 0.01, rim), (g["fill"], 0.0, t, M["wall"])):
+                for q in quads:
+                    mesh(name, [on(u0 + u, bot + v, k) for k in (k0, k1) for u, v in q],
+                         [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], m)
+            n = len(g["glass"])
+            mesh(name, [on(u0 + u, bot + v, t * 0.5 + k) for k in (-0.006, 0.006) for u, v in g["glass"]],
+                 [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))] + [(k, n + k, n + (k + 1) % n, (k + 1) % n) for k in range(n)], M["glass"])
+            if g["sill"] > 0.1:
+                piece(a - 0.04, b + 0.04, bot - 0.04, 0.04, M["sill"], depth=t + 0.09, inset=-0.09)
         else:
             bot, top = z + SILL, z + SILL + WIN_H
             piece(a, b, z, SILL, M["wall"])
@@ -621,6 +654,8 @@ def build(plan, preset="day", view="corner"):
     if ext:
         global SILL, WIN_H
         SILL, WIN_H = ext["win"]
+        for li, k, look in ext.get("looks") or []:
+            plan["levels"][li]["openings"][k]["look"] = look
     M = materials(P, ext)
     building(plan, M, P)
     landscape(plan, M, P, view=view)

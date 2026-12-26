@@ -17,6 +17,7 @@ import re
 from datetime import date
 
 import jarvis_plan
+import jarvis_window as WN
 import jarvis_struct as ST
 
 EXT_WALL = 380.0   # гадна тоосгон хана
@@ -53,7 +54,9 @@ def garage_h(plan):
 
 
 def opening_h(plan, key):
-    """key: (төрөл, өргөн мм) → өндөр, мм."""
+    """key: (төрөл, өргөн мм) эсвэл type_key → өндөр, мм."""
+    if len(key) > 2:
+        return key[2]
     return WIN_H if key[0] == "window" else garage_h(plan) if key[0] == "garage" else door_h(plan)
 
 
@@ -425,21 +428,30 @@ def _stair_run(B, rect, storey):
 
 
 # ---------- Төрлүүд (хаалга, цонх) ----------
+def type_key(plan, li, o):
+    """Нэг нүхний төрөл: (төрөл, өргөн), загвар сонгосон цонхонд (…, өндөр, тавцан, хэлбэр, рам) нэмэгдэнэ."""
+    s, w = WN.at(plan, li, o), int(round(o["width"] * 1000))
+    return ("window", w, int(round(s["top"] - s["sill"])), int(s["sill"]), s["key"], s["mat"], s["color"]) if s else (o["type"], w)
+
+
 def opening_types(plan):
     """Бүх давхрын цонх, хаалгыг өргөнөөр нь бүлэглэж тэмдэг өгнө: {('window', 1500): 'Ц-1', ...}"""
     wins, doors, gates = set(), set(), set()
-    for lv in plan["levels"]:
+    for li, lv in enumerate(plan["levels"]):
         for o in lv["openings"]:
             if o["type"] == "garage":
                 gates.add(int(round(o["width"] * 1000)))
                 continue
-            (wins if o["type"] == "window" else doors).add(int(round(o["width"] * 1000)))
+            if o["type"] == "window":
+                wins.add(type_key(plan, li, o))
+            else:
+                doors.add(int(round(o["width"] * 1000)))
         _, gaps = jarvis_plan.interior_walls(lv, plan["w"], plan["d"])
         for g in gaps:
             doors.add(int(round((g[3] - g[2]) * 1000)))
     types = {}
     for k, w in enumerate(sorted(wins, reverse=True)):
-        types[("window", w)] = f"Ц-{k + 1}"
+        types[w] = f"Ц-{k + 1}"
     for k, w in enumerate(sorted(doors, reverse=True)):
         types[("door", w)] = f"Д-{k + 1}"
     for k, w in enumerate(sorted(gates, reverse=True)):
@@ -540,7 +552,7 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
             open_pts[side] += [a, b]
             p0, p1 = (sx + dx * a, sy + dy * a), (sx + dx * b, sy + dy * b)
             mid = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
-            tag = types.get((o["type"], int(round(o["width"] * 1000))), "")
+            tag = types.get(type_key(plan, li, o), "")
             if o["type"] == "window":
                 for k in (0.0, 0.42, 0.58, 1.0):
                     B.line("A-GLAZ", P(p0[0] + nx * T * k, p0[1] + ny * T * k), P(p1[0] + nx * T * k, p1[1] + ny * T * k))
@@ -772,13 +784,13 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
                 [(n, nm, f"{a:.1f}") for n, nm, a in rooms] + [("", "Нийт", f"{sum(a for _, _, a in rooms):.1f}")])
     counts = {}
     for o in lv["openings"]:
-        key = (o["type"], int(round(o["width"] * 1000)))
+        key = type_key(plan, li, o)
         counts[key] = counts.get(key, 0) + 1
     for g in gaps:
         key = ("door", int(round((g[3] - g[2]) * 1000)))
         counts[key] = counts.get(key, 0) + 1
     rows = []
-    for key, tag in sorted(types.items(), key=lambda kv: kv[1]):
+    for key, tag in sorted(types.items(), key=lambda kv: (kv[1].split("-")[0], int(kv[1].split("-")[-1]))):
         if key in counts:
             hgt = opening_h(plan, key)
             rows.append((tag, OPENING_MN[key[0]], f"{key[1]}x{hgt}", str(counts[key])))
