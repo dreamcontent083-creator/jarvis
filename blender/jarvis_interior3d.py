@@ -15,6 +15,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jarvis_models3d as M                                 # noqa: E402
+import jarvis_soft as F                                     # noqa: E402
 
 LM = 0.01                       # 1 люменд ногдох ватт (сценийн нэгж); тодыг камер бүрт автоматаар тааруулна
 SLOT = 0.15                     # далд гэрлийн ховил (jarvis_light.SLOT)
@@ -289,14 +290,15 @@ def make(name):
         return N.out((0.56, 0.57, 0.58), N.ramp(a, (0.3, 0.24), (0.7, 0.4)), 1.0)
     if kind == "powder":                                  # нунтаг будаг
         return N.out(c, 0.48, 0.1)
-    if kind == "fabric":
+    if kind in ("fabric", "linen", "velvet", "boucle"):
+        return cloth(N, kind, c)
+    if kind == "leather":                                 # арьс: нарийн хагарал, элэгдсэн, гялалзсан хэсэг
         uv = N.uv()
-        a = N.noise(uv, 900, 2)
-        b = N.noise(uv, 30, 4)
-        return N.out(N.mix(shade(c, 0.8), shade(c, 1.12), N.mix(a, b, 0.5)), 0.93, 0, a, 0.0012, 0.15)
-    if kind == "leather":
-        a = N.noise(N.uv(), 180, 4)
-        return N.out(c, 0.46, 0, a, 0.0006)
+        v = N.n("TexVoronoi", feature="DISTANCE_TO_EDGE", Scale=330.0)
+        N.l(N.mix(uv, N.n("TexNoise", Scale=60.0).outputs["Color"], 0.02), v.inputs["Vector"])
+        cell, big, mid = N.ramp(v.outputs["Distance"], (0.0, 0.0), (0.12, 1.0)), N.noise(uv, 5, 5, 0.8), N.noise(uv, 24, 5)
+        col = N.mix(N.mix(shade(c, 0.78), shade(c, 1.16), N.ramp(big, (0.3, 0.0), (0.7, 1.0))), cell, 0.12, "MULTIPLY")
+        return N.out(N.var(col), N.ramp(mid, (0.3, 0.36), (0.7, 0.52)), 0, N.mix(cell, mid, 0.55), 0.0007)
     if kind == "plastic":
         return N.out(c, 0.42)
     if kind == "ceramic":
@@ -367,6 +369,45 @@ def make(name):
     return N.out(c, 0.5)
 
 
+def cloth(N, kind, c):
+    """Даавуу: нэхээс, утасны өнгөний зөрүү, бүдүүн нарийн утас, ирмэгийн зөөлөн гялбаа. linen: орны даавуу, velvet: хилэн, boucle: унгарилсан."""
+    uv, b = N.uv(), N.b.inputs
+    sheen, rough = {"fabric": (0.25, 0.5), "linen": (0.12, 0.4), "velvet": (1.0, 0.3), "boucle": (0.35, 0.6)}[kind]
+    if "Sheen Weight" in b:
+        b["Sheen Weight"].default_value, b["Sheen Roughness"].default_value = sheen, rough
+        if "Sheen Tint" in b:
+            b["Sheen Tint"].default_value = (*(min(1.0, v * 1.6 + 0.12) for v in c), 1)
+    big = N.ramp(N.noise(uv, 3.2, 4, 0.6), (0.3, 0.0), (0.7, 1.0))
+    if kind == "velvet":                                  # үсний хэвтээ чиглэлээс хамаарсан бараан, цайвар толбо
+        lw = N.n("LayerWeight", Blend=0.35)
+        col = N.mix(N.mix(shade(c, 0.7), shade(c, 1.05), big), shade(c, 1.7), N.mix((0.0, 0.0, 0.0), lw.outputs["Facing"], 0.55))
+        return N.out(N.var(col), 0.62, 0, N.noise(uv, 9, 5, 0.8), 0.0035, 0.25)
+    if kind == "boucle":
+        v = N.n("TexVoronoi", feature="SMOOTH_F1", Scale=135.0)
+        N.l(N.mix(uv, N.n("TexNoise", Scale=40.0).outputs["Color"], 0.03), v.inputs["Vector"])
+        loop = N.ramp(v.outputs["Distance"], (0.05, 1.0), (0.75, 0.0))
+        col = N.mix(shade(c, 0.6), shade(c, 1.12), loop)
+        return N.out(N.var(N.mix(col, N.mix((0.86, 0.86, 0.86), (1.0, 1.0, 1.0), big), 1.0, "MULTIPLY")), 0.95, 0, loop, 0.0045, 0.1)
+    yarn = 165.0 if kind == "fabric" else 330.0            # 1.9 мм, 1 мм утас
+    wx, wy = (N.n("TexWave", Scale=yarn, Distortion=0.6, Detail=1.0, bands_direction=d) for d in "XY")
+    ck = N.n("TexChecker", Scale=yarn * 6.37)
+    slub = []
+    for sx, sy in ((30, 520), (520, 30)):                 # утас дагуух өнгө, бүдүүний зөрүү
+        slub.append(N.noise(N.uv(sx, sy), 1.0, 3))
+    for q in (wx, wy, ck):
+        N.l(uv, q.inputs["Vector"])
+    fac = ck.outputs["Fac"]
+    weave, tone = N.mix(wx.outputs["Fac"], wy.outputs["Fac"], fac), N.mix(slub[0], slub[1], fac)
+    if kind == "linen":
+        fold = N.mix(N.noise(uv, 6, 5, 1.4), N.noise(uv, 19, 4, 0.8), 0.3)       # угаасан даавууны зөөлөн үрчлээ
+        col = N.mix(shade(c, 0.93), shade(c, 1.03), N.ramp(tone, (0.35, 0.0), (0.65, 1.0)))
+        return N.out(N.var(col), 0.88, 0, N.mix(fold, weave, 0.012), 0.02, 0.15)
+    col = N.mix(shade(c, 0.76), shade(c, 1.2), N.ramp(tone, (0.3, 0.0), (0.7, 1.0)))
+    col = N.mix(col, N.mix((0.72, 0.72, 0.72), (1.0, 1.0, 1.0), weave), 1.0, "MULTIPLY")
+    col = N.mix(col, N.mix((0.9, 0.9, 0.9), (1.04, 1.04, 1.04), big), 1.0, "MULTIPLY")
+    return N.out(N.var(col), 0.92, 0, N.mix(weave, tone, 0.4), 0.0011, 0.15)
+
+
 def section(t):
     """Дэлгээс дээр зүсэгдсэн хайрцгийн дотор тал хар биш, цайвар саарал зүсэлт болж харагдана ("var"-ийн alpha=1 нь хайрцаг)."""
     n, l = t.nodes, t.links
@@ -393,6 +434,7 @@ def mat(name):
 
 # ---------------------------------------------------------------- геометр
 rnd = random.Random(7)
+F.use(lambda *a: _bin(*a), rnd)
 ID = lambda u, v, z: (u, v, z)
 
 
@@ -499,7 +541,9 @@ def flush():
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         bm.to_mesh(me)
         bm.free()
-        if smooth:
+        if smooth == 2:                                   # зөөлөн даавуу: бүх ирмэг гөлгөр
+            me.shade_smooth()
+        elif smooth:
             me.shade_auto_smooth(angle=math.radians(40)) if hasattr(me, "shade_auto_smooth") else me.shade_smooth()
         me.materials.append(mat(material))
         ob = bpy.data.objects.new(material, me)
@@ -1341,19 +1385,32 @@ def tone_of(c, k):
     return "".join(f"{max(0, min(255, round(int(c[i:i + 2], 16) * k))):02X}" for i in (0, 2, 4))
 
 
+PLUSH = {"velvet": ("luxury_modern", "modern_classic", "velvet_lounge", "speakeasy"), "boucle": ("organic_modern", "warm_minimal", "trend_2026")}
+
+
+def uph(c):
+    """Зөөлөн тавилгын бүрээс, хэв маягаар: хилэн, унгарилсан даавуу эсвэл энгийн нэхмэл."""
+    st = S.get("style")
+    return next((k for k, v in PLUSH.items() if st in v), "fabric") + ":" + c
+
+
 def office_chair(T, slot="chair"):
     if seat(slot, T):
         return
-    f, m = "fabric:" + P["seat"], metal()
+    f, m = "fabric:" + P["seat"], metal()                  # ажлын сандал: үргэлж нэхмэл даавуу
     for k in range(5):
         a = 2 * math.pi * k / 5 + 0.3
         path(m, [(0, 0, 0.09), (0.26 * math.cos(a), 0.26 * math.sin(a), 0.065)], 0.016, T)
         cyl("plastic:1A1A1C", (0.26 * math.cos(a), 0.26 * math.sin(a)), 0.026, 0.0, 0.052, T, 14)
     cyl(m, (0, 0), 0.026, 0.08, 0.42, T, 16)
-    box(f, -0.23, -0.235, 0.43, 0.24, 0.235, 0.505, T, 0.03)
-    tilt = lambda u, v, z: T(u - (z - 0.55) * 0.14, v, z)
-    box(f, -0.265, -0.215, 0.57, -0.215, 0.215, 1.0, tilt, 0.022)
-    path(m, [(-0.1, 0, 0.42), (-0.27, 0, 0.45), (-0.285, 0, 0.75)], 0.017, T)
+    dish = lambda u, v, z: T(u, v, z + 0.35 * v * v - 0.25 * max(0.0, u - 0.12) ** 2)
+    F.pad("plastic:1E1E20", -0.21, -0.215, 0.415, 0.21, 0.215, 0.44, dish, 0.008, 0.0, 0.0)
+    F.pad(f, -0.24, -0.245, 0.435, 0.25, 0.245, 0.505, dish, 0.032, 0.01, welt=("z1",))
+    tilt = lambda u, v, z: T(u - (z - 0.55) * 0.14 + 0.9 * v * v - 0.05 * math.sin((z - 0.57) * 6.0), v, z)      # биед таарсан муруй
+    F.pad("plastic:1E1E20", -0.283, -0.2, 0.6, -0.262, 0.2, 0.98, tilt, 0.006, 0.0, 0.0)      # түшлэгтэйгээ хамт муруйна
+    F.pad(f, -0.27, -0.22, 0.57, -0.215, 0.22, 1.01, tilt, 0.026, 0.008, welt=("u1",))
+    path(m, [(-0.1, 0, 0.42), (-0.33, 0, 0.45), (-0.375, 0, 0.78)], 0.017, T)
+    box("plastic:1E1E20", -0.375, -0.05, 0.7, -0.345, 0.05, 0.8, T, 0.006)
     for s in (-1, 1):
         path(m, [(-0.02, s * 0.24, 0.45), (-0.02, s * 0.28, 0.52), (-0.02, s * 0.28, 0.67)], 0.011, T)
         box("plastic:1E1E20", -0.13, s * 0.28 - 0.035, 0.67, 0.12, s * 0.28 + 0.035, 0.695, T, 0.01)
@@ -1363,22 +1420,24 @@ def side_chair(T):
     """Модон хөлтэй зөөлөн сандал (кофе шоп, хооллох)."""
     if seat("side", T):
         return
-    w, f = wood(), "fabric:" + P["fabric"]
+    w, f = wood(), uph(P["fabric"])
     for u in (-0.18, 0.18):
         for v in (-0.18, 0.18):
             path(w, [(u, v, 0.43), (u * 1.13, v * 1.13, 0.0)], 0.0145, T)
     box(w, -0.205, -0.205, 0.415, 0.205, 0.205, 0.435, T, 0.006)
-    box(f, -0.21, -0.215, 0.435, 0.215, 0.215, 0.485, T, 0.02)
+    F.pad(f, -0.215, -0.22, 0.435, 0.22, 0.22, 0.485, T, 0.022, 0.014, welt=("z1",))
     for v in (-0.185, 0.185):
         path(w, [(-0.19, v, 0.42), (-0.235, v, 0.80)], 0.0135, T)
-    box(f, -0.25, -0.215, 0.62, -0.215, 0.215, 0.82, T, 0.016)
+    F.pad(f, -0.262, -0.225, 0.6, -0.215, 0.225, 0.84, lambda u, v, z: T(u + 0.9 * v * v - (z - 0.6) * 0.12, v, z), 0.022, 0.006, welt=("u1",))
 
 
 def stool(x, y):
     T = lambda u, v, z: (x + u, y + v, z)
     if M.put("stool", T, (0, 0, 0), (1, 0), fit=(None, None, 0.755), grow=True):
         return
-    cyl("fabric:" + P["fabric"], (0, 0), 0.175, 0.70, 0.755, T, 40)
+    f = uph(P["fabric"])
+    turned(f, [(0.168, 0.70), (0.18, 0.712), (0.182, 0.728), (0.176, 0.742), (0.15, 0.754), (0.09, 0.762), (0.002, 0.764)], (0, 0), T, 48)
+    F.cord(f, [T(0.18 * math.cos(6.2832 * i / 48), 0.18 * math.sin(6.2832 * i / 48), 0.738) for i in range(48)], 0.003)
     cyl(wood(), (0, 0), 0.17, 0.68, 0.70, T, 40)
     for k in range(4):
         a = math.pi / 4 + math.pi / 2 * k
@@ -1648,6 +1707,15 @@ def soft(material, T, c, size, turn=0.0, lean=0.0, sq=0.45):
 
 def cushion(T, u, v, z, s, c, turn=0.0):
     """Буйдангийн жийргэвч, түшлэг налсан."""
+    if F.ready():
+        name, q, a = rnd.choice(("cush0", "cush1")), s / 0.46, 0.3
+        ca, sa, ct, st = math.cos(a), math.sin(a), math.cos(turn * 0.5), math.sin(turn * 0.5)
+
+        def at(x, y, h):
+            y, h = y * ca - h * sa, h * ca + y * sa
+            return u + x * ct - y * st, v + 0.1 + x * st + y * ct, z + 0.02 + h
+        F.goods(name, T, ("velvet:" if rnd.random() < 0.3 else "fabric:") + c, (q, q, q), at, 0.003, flip=rnd.random() < 0.5)
+        return
     soft("fabric:" + c, T, (u, v, z + s / 2), (s, 0.15, s), turn, 0.28)
 
 
@@ -1944,7 +2012,7 @@ def prism(material, pts, z0, z1, T=ID, caps=True, only=None):
 
 def bar_chair(T, c, v, line):
     """Барын сандал: дугуй суудал, цувсан зөөлөн түшлэг (-v рүү харна), металл багана, суурь."""
-    f = "fabric:" + P["linen"]
+    f = uph(P["linen"])
     turned(line, [(0.2, 0.0), (0.2, 0.012), (0.17, 0.022), (0.03, 0.032), (0.022, 0.06), (0.022, 0.56), (0.05, 0.58)], (c, v), T, 48)
     ring = [(c + 0.15 * math.cos(2 * math.pi * i / 28), v + 0.15 * math.sin(2 * math.pi * i / 28), 0.24) for i in range(29)]
     path(line, ring, 0.008, T)
@@ -1957,8 +2025,8 @@ def bar_chair(T, c, v, line):
         turned(f, [(0.012, 0.6), (0.0275, 0.62), (0.029, 0.66 + h / 2), (0.0275, 0.655 + h), (0.016, 0.67 + h), (0.002, 0.675 + h)], (x, y), T, 18)
 
 
-def island(T, L, kit):
-    """Арал: чулуун бүрээстэй дугуй үзүүр, гал тогооны талдаа шүүгээ, сандлын талдаа гэрэлтэй судалт хавтан, доогуураа металл хүрээ, далд гэрэл."""
+def island(T, L, kit, D=1.3):
+    """Арал (D: хүрээний гүн, 1.3 бол барын сандалтай, 0.8 бол сандалгүй): чулуун бүрээстэй дугуй үзүүр, гал тогооны талдаа шүүгээ, сандлын талдаа гэрэлтэй судалт хавтан, доогуураа металл хүрээ, далд гэрэл."""
     if not kit:
         kit = {"skin": "matt", "front": P["wood"], "top": ("ECE7DD", "B79B72"), "metal": P["metal"], "wood": P["wood"], "kelvin": 3000}
     m, line = f"{kit['skin']}:{kit['front']}", "metal:" + kit["metal"] if kit["metal"] > "3" else "powder:" + kit["metal"]
@@ -1988,8 +2056,8 @@ def island(T, L, kit):
     for i in range(ribs):
         turned(m, [(0.0205, 0.13), (0.0205, 0.838)], (e + (L - 2 * e) * (i + 0.5) / ribs, 0.598), T, 16, cap=False)
     led(T, e, L - e, 0.655, 0.838, 3.2, k, 9.0)
-    prism(stone, outline(0, 0, L, 0.9, r * 1.12), 0.84, 0.9, T)
-    n = max(2, int(L / 0.6))
+    prism(stone, outline(0, 0, L, min(D, 0.9), r * 1.12), 0.84, 0.9, T)
+    n = max(2, int(L / 0.6)) if D > 0.91 else 0
     for i in range(n):
         bar_chair(T, L * (i + 0.5) / n, 1.08, line)
     if S.get("dress"):
@@ -2014,12 +2082,26 @@ def bed(T, L, D, room):
     w, f = wood(), "fabric:" + P["fabric"]
     linen, acc = P.get("linen", "EDEAE3"), P.get("accent", P["seat"])
     box(w, 0, 0.09, 0.08, L, D, 0.28, T, 0.012, along="v")
+    f = uph(P["fabric"])
     n = max(4, round(L / 0.16))                           # босоо зүймэл түшлэг
-    box(f, 0, 0, 0.08, L, 0.05, 1.08, T, 0.01)
+    F.pad(f, 0, 0, 0.08, L, 0.05, 1.08, T, 0.012, 0.0)
     for i in range(n):
         a, b = L * i / n, L * (i + 1) / n
-        box(f, a + 0.002, 0.02, 0.2, b - 0.002, 0.1, 1.09, T, 0.03, rnd.uniform(0.97, 1.03))
-    box("fabric:F4F1EA", 0.02, 0.1, 0.28, L - 0.02, D - 0.02, 0.5, T, 0.05)
+        F.pad(f, a + 0.0005, 0.02, 0.2, b - 0.0005, 0.088, 1.09, T, 0.03, 0.013, var=rnd.uniform(0.98, 1.02))
+    F.pad("linen:F4F1EA", 0.015, 0.1, 0.28, L - 0.015, D - 0.015, 0.5, T, 0.05, 0.006, 0.003, welt=("z1", "z0"))
+    if F.ready():                                         # физикээр бодсон дэр, хөнжил, бүтээлэг: матрасны хэмжээнд сунгана
+        big = L > 1.2
+        name, k = "bed2" if big else "bed1", (L / (1.6 if big else 0.9), D / 2.0, 1)
+        flip = rnd.random() < 0.5
+        at = (lambda u, v, z: (u + L, v, z)) if flip else None
+        put = lambda part, m, **o: F.goods(f"{name}.{part}", T, m, k, at, flip=flip, **o)
+        for i in range(2 if big else 1):
+            put(f"pillow_a{i}", "linen:F7F4EE", seam=0.0022)
+            put(f"pillow_b{i}", "linen:" + linen, seam=0.0022)
+        put("accent", uph(acc), seam=0.003)
+        put("duvet", "linen:" + linen, second="linen:F7F4EE", seam=0.002)
+        put("throw", "fabric:" + acc)
+        return
 
     def cover(v0, v1, z, over, amp, foot, gap=0.0):
         """Хөнжлийн гадаргуу: гурван талаараа унжина, бага зэрэг үрчлээстэй."""
@@ -2106,23 +2188,42 @@ def shelf(T, L, D):
 
 
 def sofa(T, L, D, seats=2):
-    f = "fabric:" + P["fabric"]
     own = M.parts("sofa")
-    if own and 0.72 < L / M.size(own[0])[0] < 1.35:
+    if own and 0.8 < L / M.size(own[0])[0] < 1.25:        # үүнээс их сунгавал сангийн загвар гажна
         M.put("sofa", T, (L / 2, D / 2, 0), (0, 1), stretch=(L, D, M.size(own[0])[2]))
         return
-    for u in (0.08, L - 0.08):
-        for v in (0.08, D - 0.08):
-            cyl(wood(), (u, v), 0.02, 0, 0.12, T, 14, 0.026)
-    box(f, 0, 0, 0.12, L, D, 0.28, T, 0.02)
-    a = 0.16
+    couch(T, L, D, max(seats, round((L - 0.36) / 0.85)))
+
+
+def couch(T, L, D, seats, h=0.8):
+    """Буйдан, фотель: модон хөл, бүрээстэй их бие, гар, тусдаа суудал, түшлэгийн жийргэвч, оёдлын хөвөө."""
+    f, w = uph(P["fabric"]), wood()
+    a = 0.17 if L > 1.2 else 0.13
+    for u in (0.09, L - 0.09):
+        for v in (0.09, D - 0.09):
+            q = 1 if u < L / 2 else -1
+            tube(w, T(u, v, 0.14), T(u - 0.025 * q, v + (0.025 if v > D / 2 else -0.02), 0.0), 0.017, 14)
+    F.pad(f, 0.01, 0.01, 0.13, L - 0.01, D - 0.02, 0.29, T, 0.02, 0.002)
+    F.pad(f, 0.02, 0.0, 0.14, L - 0.02, 0.17, h - 0.03, lambda u, v, z: T(u, v - 0.05 * max(0.0, z - 0.3) + 0.025, z), 0.045, 0.006, welt=("v0",))
     for u in (0, L - a):
-        box(f, u, 0, 0.2, u + a, D, 0.58, T, 0.04)
-    box(f, a, 0, 0.25, L - a, 0.2, 0.8, T, 0.04)
-    w = (L - 2 * a) / seats
+        F.pad(f, u, 0.0, 0.135, u + a, D, 0.6, T, 0.045, 0.007, 0.002, welt=("v1",))
+    if not F.ready():
+        q = (L - 2 * a) / seats
+        for k in range(seats):
+            F.pad(f, a + q * k + 0.003, 0.17, 0.28, a + q * (k + 1) - 0.003, D + 0.005, 0.44, T, 0.04, 0.015)
+            F.pad(f, a + q * k + 0.006, 0.17, 0.43, a + q * (k + 1) - 0.006, 0.33, h + 0.02, T, 0.05, 0.02)
+        return
+    q = (L - 2 * a) / seats
     for k in range(seats):
-        box(f, a + w * k + 0.004, 0.18, 0.28, a + w * (k + 1) - 0.004, D - 0.005, 0.44, T, 0.04)
-        box(f, a + w * k + 0.01, 0.17, 0.43, a + w * (k + 1) - 0.01, 0.34, 0.79, T, 0.05)
+        c = a + q * (k + 0.5)
+        s = F.size("seat" + str(k % 2))
+        dv = D + 0.01 - 0.15
+        F.goods("seat" + str(k % 2), T, f, ((q + 0.004) / s[0], dv / s[1], 0.175 / s[2]), lambda x, y, z, c=c: (c + x, 0.15 + dv / 2 + y, 0.28 + z), 0.0032, flip=rnd.random() < 0.5)
+        n = "back" + str((k + 1) % 2)
+        s = F.size(n)
+        t, b = 0.2, h + 0.05 - 0.435                      # түшлэгийн жийргэвч: босгож, хойш налуулна
+        ca, sa = math.cos(t), math.sin(t)
+        F.goods(n, T, f, ((q - 0.006) / s[0], b / s[1], 0.165 / s[2]), lambda x, y, z, c=c, b=b: (c + x, 0.25 + z * ca - (y + b / 2) * sa, 0.435 + (y + b / 2) * ca + z * sa), 0.0032, flip=rnd.random() < 0.5)
 
 
 def appliance(it, T, L, D):
@@ -2319,8 +2420,10 @@ def item(it, room):
         box(w, 0, 0.0, 0.33, L, 0.03, 1.12, T, 0.002, along="u")
         for i in range(n):
             a, e = L * i / n + 0.003, L * (i + 1) / n - 0.003
-            box(f, a, 0.10, 0.33, e, D, 0.45, T, 0.03)
-            box(f, a, 0.03, 0.45, e, 0.12, 1.1, T, 0.03)
+            F.pad(f, a, 0.09, 0.33, e, D, 0.45, T, 0.03, 0.016, 0.003, welt=("z1",))
+            ribs = max(2, round((e - a) / 0.14))          # босоо зүймэл түшлэг
+            for r in range(ribs):
+                F.pad(f, a + (e - a) * r / ribs, 0.03, 0.455, a + (e - a) * (r + 1) / ribs, 0.105, 1.1, T, 0.03, 0.014)
     elif k == "highbar":
         box(w, 0, 0, 1.01, L, D, 1.05, T, 0.004, along="u")
         n = max(1, math.ceil(L / 1.5))
@@ -2404,7 +2507,7 @@ def item(it, room):
     elif k in ("counter", "kitchen"):
         kitchen(it, T, L, D, k == "kitchen")
     elif k == "island":
-        island(T, L, room.get("kit"))
+        island(T, L, room.get("kit"), D)
     elif k == "fridge" and it.get("built") and room.get("kit"):
         built_fridge(T, L, D, it["built"], room["kit"])
     elif k == "fridge":
@@ -2527,14 +2630,7 @@ def item(it, room):
         for u in (0, L - 0.03):
             box(w, u, 0, 0, u + 0.03, D, 0.42, T, 0.002, along="z")
     elif k == "armchair":
-        f = "fabric:" + P["fabric"]
-        box(f, 0.02, 0.02, 0.12, L - 0.02, D, 0.42, T, 0.04)
-        box(f, 0, 0, 0.12, L, 0.2, 0.82, T, 0.05)
-        for u in (0, L - 0.16):
-            box(f, u, 0.05, 0.12, u + 0.16, D, 0.6, T, 0.04)
-        for u in (0.06, L - 0.1):
-            for v in (0.06, D - 0.1):
-                box(w, u, v, 0, u + 0.04, v + 0.04, 0.12, T)
+        couch(T, L, D, 1, 0.8)
     elif k == "washer":
         box("plastic:F1F1EF", 0, 0, 0, L, D - 0.02, 0.85, T, 0.01)
         cyl("plastic:2C2E31", (L / 2, 0.42), 0.19, D - 0.02, D, lambda x, y, z: T(x, z, y), 36)

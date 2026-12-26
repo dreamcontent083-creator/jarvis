@@ -2,8 +2,11 @@
 
 Зөвхөн нийтэд нээлттэй хуудас уншина: нэвтрэхгүй, захиалга, хүсэлт илгээхгүй, robots.txt-ийн хориглосон хаягийг нээхгүй,
 хүсэлт хооронд завсарлана. Хайлтын үгийг сайт руу илгээхгүй: каталогийн хуудсыг уншаад энэ компьютер дээр шүүнэ.
+Facebook, Instagram-ийг автоматаар уншихгүй (дүрмээрээ хориглодог, бараа нь нэвтрэлтийн цаана): тэндхийн барааг хэрэглэгч зарын
+бичвэрээр нь өөрөө оруулна (goods), дараа нь бусад дэлгүүрийн бараатай адил хайгдаж, сонгогдоно.
 Хуудасны бичвэр бол зөвхөн өгөгдөл. Олоогүй талбарыг хоосон үлдээнэ, код, үнийг хэзээ ч таамаглахгүй.
 """
+import hashlib
 import html
 import ipaddress
 import json
@@ -45,7 +48,12 @@ DEFAULT_LINKS = [("https://b2b-f.mn/mn", ""), ("https://koreacc.mn/products", ""
                  ("https://www.emontaj.mn/", "цахилгааны бараа: хана, шалны материал алга"), ("https://www.progress.mn/", "Noroo будаг"),
                  ("https://spsamhwa.com/en/color/", "Samhwa-гийн өнгөний код"), ("https://b-material.mn/category/4480", ""), ("https://www.homedeco.mn/mn", ""),
                  ("https://ergotechmongolia.zochil.shop/products", "оффисын ширээ, сандал"), ("https://homemall.mn/t/office", "оффисын тавилга"),
-                 ("https://shinesongolt.mn/products", "буйдан, сандал")]
+                 ("https://shinesongolt.mn/products", "буйдан, сандал"),
+                 ("https://www.facebook.com/miniibaishin/", "Миний Байшин: Европ барилгын материал, LuxHome Mall, утас 8000 6003")]
+SOCIAL = {"facebook.com": "facebook.com", "m.facebook.com": "facebook.com", "web.facebook.com": "facebook.com", "mn-mn.facebook.com": "facebook.com",
+          "fb.com": "facebook.com", "instagram.com": "instagram.com"}
+SOCIAL_NOTE = "автоматаар уншихгүй, зарын бичвэрээр бараа нэмнэ"
+HAND_DAYS = 60              # гараар оруулсан үнийг үүнээс хойш хуучирсанд тооцно
 COLOR_PAGE = "https://spsamhwa.com/en/color/search/"
 IDLE = {"mmmall.mn", "emontaj.mn", "spsamhwa.com"}      # эндээс ханын материал хайхгүй
 KIND_MN = {"paint": "будаг", "board": "хавтан", "tile": "плита", "floor": "шал", "stone": "чулуун хавтан"}
@@ -140,7 +148,24 @@ def link_in(c):
     m = re.search(r"(?<![@\w])(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,})(/[^\s\"')\]]*)?", c)
     if not m or m.group(1).rsplit(".", 1)[1] in FILES:
         return None
-    return re.sub(r"^www\.", "", m.group(1)), "https://" + m.group(1) + (m.group(2) or "/")
+    url = "https://" + m.group(1) + (m.group(2) or "/").rstrip(".,:;")
+    return _site(url), url
+
+
+SOCIAL_WORDS = ["facebook", "fbook!", "fb!", "фэйсбүүк", "фейсбүүк", "фэйсбук", "фейсбук", "instagram", "инстаграм"]
+GOODS = ["бараа", "baraa", "зар!", "zar!", "зарыг", "zariig", "зараас", "zaraas"]
+
+
+def social_request(c, has):
+    """Facebook, Instagram дэлгүүрийн зар оруулах хүсэлт: {'do': 'goods', 'site', 'url'} эсвэл None.
+    "https://facebook.com/miniibaishin baraa nem: Egger H1180 хавтан 2800x2070x18 165,000₮"."""
+    link = link_in(c)
+    link = link if link and is_social(link[0]) else None
+    if not (link or has(SOCIAL_WORDS)) or not has(ADD) or has(FIND):
+        return None
+    if not has(GOODS) and not (link and any(_cost(t)[0] for t in c.splitlines())):
+        return None
+    return {"do": "goods", "site": link[0] if link else None, "url": link[1] if link else None}
 
 
 def request(c, has, listed=0):
@@ -192,6 +217,30 @@ def color_code(text):
 # ---------- Хуудас татах ----------
 def _host(url):
     return re.sub(r"^www\.", "", (urllib.parse.urlsplit(url).hostname or "").lower())
+
+
+def _site(url):
+    """Дэлгүүрийн нэр: ердийн сайтад хост нь, Facebook, Instagram-д хуудас бүр тусдаа дэлгүүр ("facebook.com/miniibaishin")."""
+    host = _host(url)
+    if host not in SOCIAL:
+        return host
+    u = urllib.parse.urlsplit(url)
+    parts = [x for x in u.path.split("/") if x]
+    if len(parts) == 1:
+        parts = [re.sub(r"-[^\W\d]{1,5}$", "", parts[0])]        # "facebook.com/miniibaishin-ees havtan hai": нэрэнд нь зураас байдаггүй
+    if parts and parts[0].lower() == "profile.php":
+        who = re.search(r"(?:^|&)id=(\d+)", u.query)
+        return f"{SOCIAL[host]}/{who.group(1)}" if who else SOCIAL[host]
+    if parts and parts[0].lower() in ("p", "people", "pages", "groups", "pg") and len(parts) > 1:
+        parts = parts[1:]
+        parts = parts[1:] if len(parts) > 1 and parts[1].isdigit() else parts       # /people/Нэр/1000...
+    if not parts or parts[0].lower() in ("share", "watch", "reel", "reels", "photo", "photo.php", "story.php", "permalink.php", "marketplace", "login", "events", "stories", "explore"):
+        return SOCIAL[host]
+    return f"{SOCIAL[host]}/{urllib.parse.unquote(parts[0]).lower()}"
+
+
+def is_social(site):
+    return site.split("/")[0] in SOCIAL
 
 
 def _public(url):
@@ -568,6 +617,128 @@ def parse_product(text):
     return out
 
 
+# ---------- Хэрэглэгчийн хуулсан зарын бичвэр (Facebook, Instagram) ----------
+_NUM = r"\d{1,3}(?:,\d{3})+(?!\d)|\d{1,3}(?:\.\d{3})+(?!\d)|\d{1,3}(?:'\d{3})+(?!\d)|\d{1,3}(?:[ \u00a0]\d{3})+(?![\d.,'])|\d+(?:[.,]\d{1,2})?"
+_MONEY = re.compile(rf"(?i)(?:₮\s*(?P<a>{_NUM})|(?<![\d.,])(?P<b>{_NUM})\s*(?P<m>мянган?|мян|myanga|mynga|сая|saya|[кk](?!\w))?\s*(?P<c>₮|төгрөг\w*|төг\w*|tugrug|tug!?|mnt)?)")
+_RANGE = re.compile(rf"(?:{_NUM})\s*(?:мянга|мян|[кk])?\s*₮?\s*[-–—~]\s*(?:{_NUM})\s*(?:мянга|мян|[кk](?!\w)|₮|төг)", re.I)
+_PER = re.compile(r"(?i)(?:/|нэг\s+)?\s*(?<!\w)(м2|м²|мкв|м\.кв|m2|m²|ш|ширхэг|sh|shirheg)(?!\w)\.?")
+_LABEL = re.compile(r"(?i)(?<!\w)(?:үндсэн\s+|шинэ\s+|хямдарсан\s+|хямдралтай\s+|одоогийн\s+)?(?:үнэ|vne|une|үнийн дүн|price)(?!\w)\s*[:=\-]?")
+_OLD_PRICE = re.compile(r"(?i)хуучин үнэ|өмнөх үнэ|үндсэн үнэ")
+_SKIP = re.compile(r"(?i)^#|https?://|www\.|@\w|утас|утсаар|холбогдо|хаяг\b|хаяг:|байршил|цагийн хуваарь|ажиллах цаг|хүргэлт|see more|like|comment|share|чат\w* бич|messenger|^\W*\d{4}[ -]?\d{4}\W*$")
+
+
+def _hide(t):
+    """Хэмжээ (600x1200), зузаан, жин, эзлэхүүний (18л, 8мм) тоог үсгээр түр орлуулна."""
+    swap = lambda m: m.group(0).translate(_AS_LETTER)
+    return re.sub(r"(?i)\d+(?:[.,]\d+)?\s*(?:мм|см|mm|cm|кг|kg|л|l|м|m)(?![\w²2])", swap, SIZE.sub(swap, t))
+
+
+_AS_LETTER = {ord("0") + i: 0xE000 + i for i in range(10)}
+_AS_DIGIT = {v: k for k, v in _AS_LETTER.items()}
+
+
+def _show(t):
+    return t.translate(_AS_DIGIT)
+
+
+def _hand_dims(t):
+    """Хэмжээ мм-ээр. Зард плитаг "60x120" эсвэл "60x60 см" гэж см-ээр бичдэг."""
+    d, m = _dims(t), SIZE.search(t)
+    if not d or not m or WLT.search(t):
+        return d
+    n = [float(x.replace(",", ".")) for x in re.findall(r"\d+(?:[.,]\d+)?", d)]
+    unit = re.match(r"\s*(см|cm|мм|mm)", t[m.end():], re.I)
+    cm = unit and unit.group(1).lower() in ("см", "cm") or not unit and not re.search(r"(?i)мм|mm", m.group(0)) and max(n[:2]) <= 120
+    return "x".join(f"{x * 10 if cm else x:g}" for x in n) + " мм"
+
+
+def _cost(t):
+    """Мөрийн үнэ: (төгрөг эсвэл None, үнэгүй бичвэр). Үнэ гэж тэмдэглээгүй тоог (хэмжээ, утас, код) үнэ гэж тооцохгүй."""
+    t = _hide(t)                                    # "2800x2070x18 165,000₮": хэмжээний тоо үнэтэй нийлэхгүй
+    if _RANGE.search(t):
+        return None, _show(t)
+    tagged = _LABEL.search(t)
+    for m in _MONEY.finditer(t, tagged.end() if tagged else 0):
+        num, scale = m.group("a") or m.group("b"), (m.group("m") or "").lower()
+        if not (m.group("a") or m.group("c") or scale or tagged):
+            continue
+        if re.fullmatch(r"\d{1,3}(?:[.,' \u00a0]\d{3})+", num):
+            v = int(re.sub(r"\D", "", num))
+        else:
+            v = float(num.replace(",", "."))
+        v = round(v * (1_000_000 if scale.startswith(("са", "sa")) else 1000 if scale else 1))
+        if v < 500:
+            continue
+        rest = t[:m.start()] + " " + t[m.end():]
+        return v, _show(_LABEL.sub(" ", rest))
+    return None, _show(t)
+
+
+def goods_text(command, url):
+    """Чатын тушаалаас хаяг, "facebook", "baraa nem" гэсэн үгсийг хасаж зөвхөн зарын бичвэрийг үлдээнэ."""
+    page = re.escape(_site(url).split("/")[-1])
+    t = re.sub(r"(?i)(?:https?://)?(?:[a-z-]+\.)*(?:facebook|instagram|fb)\.com\S*", " ", command)
+    t = re.sub(rf"(?i)(?<!\w)(?:{page}[\w-]*|facebook[\w-]*|fbook[\w-]*|fb|instagram[\w-]*|фэйсбү?үк[\w-]*|фейсбү?үк[\w-]*|(?:дэлгүүр|delguur|хуудас|huudas)\w*"
+               r"|бараа|барааг|baraa|baraag|зар|зарыг|zar|zariig|нэм|нэмээрэй|нэмээд|нэмнэ|nem|nemeerei|nemeed|nemne)(?!\w)", " ", t)
+    return "\n".join(x for x in (re.sub(r"[ \t]+", " ", y).strip(" :,-") for y in t.splitlines()) if x)
+
+
+def parse_goods(text, kind=None):
+    """Зарын бичвэр → [{'name','group','price','size','unit','code','kind'}]. Мөр бүрийн үнэ нь өмнөх нэрэндээ хамаарна.
+    kind: хэрэглэгчийн сонгосон төрөл, үгүй бол нэрээр нь таньж, танигдаагүй бол None үлдээнэ."""
+    out, head, size, was = [], [], "", False
+
+    def tidy(t):
+        t = re.sub(r"^\s*(?:[^\w(]+|\d{1,2}[.)]\s+)+", "", t)
+        return re.sub(r"\s+", " ", re.sub(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]", " ", t)).strip(" -–—:;,.|/=*•")
+
+    def named(t):
+        return bool(re.search(r"[^\W\d_]{3}", t)) and not _SKIP.search(t)
+
+    def put(name, price, dims, unit):
+        group = next((h for h in head if h != name), "")
+        row = {"name": name[:90].strip(), "group": group[:30], "price": price, "size": dims, "unit": unit, "code": (DECOR.search(name) or [""])[0]}
+        row["kind"] = kind or furn_kind(name) or kind_of(row)
+        if row["kind"] is None:                      # латинаар бичсэн: "havtan", "parket", "budag"
+            low = f"{name} {group}".lower()
+            row["kind"] = next((k for k in KIND_ORDER if k in CODE for w in KIND_WORDS[k]
+                                if re.search(r"(?<!\w)" + re.escape(w.rstrip("!")) + (r"(?!\w)" if w.endswith("!") else ""), low)), None)
+        out.append(row)
+    for line in text.splitlines():
+        if not line.strip() or _SKIP.search(line) and _cost(line)[0] is None:
+            continue
+        price, rest = _cost(line)
+        dims = _hand_dims(rest)
+        per = _PER.search(rest) if price else None
+        unit = ("м²" if per.group(1).lower().startswith(("м", "m")) else "ш") if per else ""
+        if price is None:
+            t = tidy(rest)
+            bare = tidy(re.sub(r"(?i)хэмжээ|зузаан|size", "", WLT.sub("", SIZE.sub("", t))))
+            if dims and not named(bare):                 # зөвхөн хэмжээний мөр
+                if out and not head and not out[-1]["size"]:
+                    out[-1]["size"] = dims
+                else:
+                    size = dims
+            elif named(t) and len(t) <= 160:
+                head = [t] if was else head + [t]
+                size, was = dims or ("" if was else size), False
+            continue
+        if _OLD_PRICE.search(line):
+            continue
+        name = tidy(_PER.sub(" ", rest, count=1) if per else rest)
+        name = name if named(re.sub(r"(?i)хямд\w*|хэмжээ|зузаан|одоо|шинэ|зөвхөн|ердөө|метр|мм", "", name)) else ""
+        if name:
+            put(name, price, dims or size, unit)
+        elif head and not was:
+            put(head[0], price, dims or size, unit)
+        elif out and re.search(r"(?i)хямд|одоо|шинэ|sale", line):
+            out[-1]["price"] = price                     # "Үнэ 90,000₮", дараагийн мөрөнд "Хямдарсан үнэ 70,000₮"
+        size, was = "", True
+    if not out and head:                                 # үнэгүй зар: эхний мөр нь бараа
+        put(next((h for h in head if kind_of({"name": h}) or furn_kind(h)), head[0]), None, size, "")
+    return out
+
+
 # ---------- Каталог, хайлт ----------
 class Catalog:
     """Хадгалсан холбоосууд (suppliers.json) ба сүүлд уншсан каталог (materials.json). Хоёулаа data/ дотор тул шинэчлэлтэд хадгалагдана."""
@@ -595,11 +766,66 @@ class Catalog:
     def links(self):
         """[{'url','site','note'}]: анхны жагсаалт + хэрэглэгчийн нэмсэн, хассаныг нь оруулахгүй."""
         gone = set(self.links_data.get("removed") or [])
-        out = {_host(u): {"url": u, "site": _host(u), "note": n} for u, n in DEFAULT_LINKS if _host(u) not in gone}
+        out = {_site(u): {"url": u, "site": _site(u), "note": n} for u, n in DEFAULT_LINKS if _site(u) not in gone}
         for r in self.links_data.get("links") or []:
             if isinstance(r, dict) and r.get("url") and _public(r["url"]):
-                out[_host(r["url"])] = {"url": r["url"], "site": _host(r["url"]), "note": str(r.get("note") or "")}
+                out[_site(r["url"])] = {"url": r["url"], "site": _site(r["url"]), "note": str(r.get("note") or "")}
+        for site, r in out.items():
+            if is_social(site):
+                n = len(self.goods(site))
+                r["note"] = "; ".join(x for x in (r["note"], f"таны оруулсан {n} бараа" if n else SOCIAL_NOTE) if x)
         return list(out.values())
+
+    # ----- гараар оруулсан бараа (Facebook, Instagram) -----
+    def goods(self, site=None):
+        """Хэрэглэгчийн зарын бичвэрээс оруулсан бараа. Хуучирсан үнэ нь old: өөрөө сонгохгүй, жагсаалтад анхааруулгатай."""
+        out = []
+        for r in self.links_data.get("goods") or []:
+            if not isinstance(r, dict) or not r.get("name") or r.get("kind") not in CODE or (site and r.get("site") != site):
+                continue
+            try:
+                age = (time.time() - time.mktime(time.strptime(str(r.get("date")), "%Y-%m-%d"))) / 86400
+            except (ValueError, OverflowError):
+                age = HAND_DAYS + 1
+            out.append(dict({"brand": "", "group": "", "price": None, "size": "", "unit": "", "code": ""}, **r, hand=True, sold=False, old=age > HAND_DAYS))
+        return out
+
+    def add_goods(self, url, text, kind=None):
+        """Зарын бичвэрийн барааг хадгална. Хэрэглэгчид хэлэх бичвэр: юуг яаж ойлгосноо мөр бүрээр."""
+        url = re.sub(r"^http://", "https://", url if "://" in url else "https://" + url)
+        site = _site(url)
+        if not _public(url) or not is_social(site) or "/" not in site:
+            raise CatalogError("Facebook, Instagram дэлгүүрийн хуудасны хаяг хэрэгтэй (жишээ: https://www.facebook.com/miniibaishin/).")
+        rows = parse_goods(text, kind)
+        good = [r for r in rows if r["kind"] in CODE]
+        bad = [r["name"] for r in rows if r["kind"] not in CODE]
+        if not rows:
+            raise CatalogError("Бичвэрээс бараа танигдсангүй. Нэр, үнийг нь ингэж бичнэ үү: \"Egger H1180 хавтан 2800x2070x18 мм, 165,000₮\".")
+        day, page = time.strftime("%Y-%m-%d"), next((r["url"] for r in self.links() if r["site"] == site), url.split("#")[0])
+        keep = list(self.links_data.get("goods") or [])
+        for r in good:
+            r.update(site=site, date=day, brand=brand_of(f"{r['name']} {r['group']}"),
+                     url=page + "#" + hashlib.md5(f"{r['name'].lower()}|{r['size']}".encode()).hexdigest()[:10])
+            if r["kind"] in FURN:
+                r.update(size=_furn_dims(r["size"], r["name"]), unit="ш")
+            keep = [k for k in keep if k.get("url") != r["url"]] + [r]           # дахин оруулбал үнэ, огноо нь шинэчлэгдэнэ
+        if good:
+            self.links_data = dict(self.links_data, goods=keep)
+            if site not in {r["site"] for r in self.links()}:
+                self._keep(page, "")
+            else:
+                self._write("suppliers.json", self.links_data)
+        out = [f"{site}: {len(good)} бараа нэмлээ."] if good else [f"{site}: бараа нэмсэнгүй."]
+        out += [f"• {KIND_MN[r['kind']]}: {r['name']}" + (f", {r['size']}" if r["size"] else "") + f", {money(r)}" for r in good]
+        if any(r["price"] and not r["unit"] and r["kind"] != "paint" for r in good):
+            out.append("⚠️ Нэгж нь бичигдээгүй үнэ бий. Нийт дүнд оруулахын тулд \"165,000₮/ш\" эсвэл \"45,000₮/м²\" гэж дахин оруулаарай.")
+        if bad:
+            out.append("⚠️ Төрөл нь танигдаагүй тул оруулаагүй: " + "; ".join(bad[:6]) + ". Нэр дээр нь будаг, хавтан, плита, шал гэх мэт төрлийг нь нэмж бичээрэй.")
+        return "\n".join(out)
+
+    def remove_goods(self, url):
+        self.links_data = dict(self.links_data, goods=[r for r in self.links_data.get("goods") or [] if r.get("url") != url])
+        self._write("suppliers.json", self.links_data)
 
     def add(self, url):
         """Холбоос хадгалаад, уншиж болох эсэхийг шууд шалгана. Хэрэглэгчид хэлэх нэг мөр."""
@@ -608,10 +834,15 @@ class Catalog:
         url = re.sub(r"^http://", "https://", url)
         if not _public(url):
             raise CatalogError("Зөв сайтын хаяг биш байна (жишээ: https://b2b-f.mn/mn).")
-        site = _host(url)
+        site = _site(url)
+        if is_social(site):
+            if "/" not in site:
+                raise CatalogError("Энэ нь дэлгүүрийн хуудасны хаяг биш байна. Хуудсыг нь нээгээд хаягийн мөрнөөс нь хуулаарай (жишээ: https://www.facebook.com/miniibaishin/).")
+            self._keep(url, next((n for u, n in DEFAULT_LINKS if _site(u) == site), ""))
+            return f"{site} хадгаллаа. Facebook, Instagram-ийг автоматаар унших боломжгүй: барааны зарынх нь бичвэрийг хуулаад 🏬 цонхны \"Бараа нэмэх\" товчоор оруулаарай."
         self._keep(url, "")                          # эхлээд хадгална: шалгалт удаан байж болно
         if site in IDLE:
-            note = dict((_host(u), n) for u, n in DEFAULT_LINKS)[site]
+            note = dict((_site(u), n) for u, n in DEFAULT_LINKS)[site]
             self._keep(url, note)
             return f"{site} хадгаллаа. {note[0].upper() + note[1:]}."
         rows, errors = [], []
@@ -627,15 +858,16 @@ class Catalog:
         return f"{site} хадгаллаа. " + (note[0].upper() + note[1:] + "." if good else f"⚠️ Гэхдээ одоогоор эндээс материал сонгож чадахгүй: {note}.")
 
     def _keep(self, url, note):
-        site = _host(url)
-        rows = [r for r in self.links_data.get("links") or [] if _host(r.get("url", "")) != site]
-        self.links_data = {"links": rows + [{"url": url, "note": note}], "removed": [h for h in self.links_data.get("removed") or [] if h != site]}
+        site = _site(url)
+        rows = [r for r in self.links_data.get("links") or [] if _site(r.get("url", "")) != site]
+        self.links_data = {**self.links_data, "links": rows + [{"url": url, "note": note}], "removed": [h for h in self.links_data.get("removed") or [] if h != site]}
         self._write("suppliers.json", self.links_data)
 
     def remove(self, site):
         if site not in {r["site"] for r in self.links()}:
             return False
-        self.links_data = {"links": [r for r in self.links_data.get("links") or [] if _host(r.get("url", "")) != site],
+        self.links_data = {**self.links_data, "links": [r for r in self.links_data.get("links") or [] if _site(r.get("url", "")) != site],
+                           "goods": [r for r in self.links_data.get("goods") or [] if r.get("site") != site],
                            "removed": sorted(set(self.links_data.get("removed") or []) | {site})}
         self._write("suppliers.json", self.links_data)
         return True
@@ -707,9 +939,9 @@ class Catalog:
         """Хадгалсан сайтуудыг зэрэг уншина (сайт бүрт нэг урсгал). (мөрүүд, алдаанууд, амжсан сайтууд)"""
         if site:
             url = url or next((r["url"] for r in self.links() if r["site"] == site), f"https://{site}/")
-            todo = {site: self._sources(site, url, None)}
+            todo = {} if is_social(site) else {site: self._sources(site, url, None)}
         else:
-            todo = {r["site"]: self._sources(r["site"], r["url"], None) for r in self.links() if r["site"] not in IDLE}
+            todo = {r["site"]: self._sources(r["site"], r["url"], None) for r in self.links() if r["site"] not in IDLE and not is_social(r["site"])}
         if kinds:
             todo = {h: [(u, k) for u, k in us if k in kinds or k is None] for h, us in todo.items()}
         todo = {h: us for h, us in todo.items() if us}
@@ -735,6 +967,11 @@ class Catalog:
             h = _host(r["url"])
             if h in todo and h not in read and r["url"] not in out:
                 out[r["url"]] = dict(r, old=True, sold=False)
+        mine = self.goods(site) if not site or is_social(site) else []
+        for r in mine:
+            out.setdefault(r["url"], r)
+        if site and is_social(site) and not mine:
+            errors.append(f"{site}-ээс оруулсан бараа алга: зарынх нь бичвэрийг 🏬 цонхны \"Бараа нэмэх\" товчоор оруулна уу")
         return [r for r in out.values() if r["kind"] and (not kinds or r["kind"] in kinds)], sorted(set(errors)), sorted(set(read))
 
     def search(self, req, limit=6, style="scandinavian"):
@@ -927,7 +1164,7 @@ def text(res, req):
         extra = ", ".join(x for x in (r["brand"] if r["brand"].lower() not in r["name"].lower() else "", r.get("group"), r.get("size")) if x)
         name = r["name"] + (f" {r['code']}" if r["kind"] in FURN and r.get("code") else "")
         out.append(f"{i + 1}. {name}" + (f" ({extra})" if extra else "") + f", {money(r)}\n   {r['url'].split('#')[0]}\n   " +
-                   ("ДУУССАН. " if r.get("sold") else "Үйлдвэрээс захиалдаг. " if r.get("order") else "") + ("⚠️ хадгалсан мэдээлэл, " if r["old"] else "Сайтаас уншсан: ") + r["date"] + (f". ⚠️ {r['note']}" if r.get("note") else ""))
+                   ("ДУУССАН. " if r.get("sold") else "Үйлдвэрээс захиалдаг. " if r.get("order") else "") + (("⚠️ хуучирсан байж магадгүй, " if r["old"] else "") + "таны оруулсан: " if r.get("hand") else "⚠️ хадгалсан мэдээлэл, " if r["old"] else "Сайтаас уншсан: ") + r["date"] + (f". ⚠️ {r['note']}" if r.get("note") else ""))
     if res.get("total", 0) > len(res["rows"]):
         out.append(f"Нийт {res['total']} олдсоноос эхнийх нь. Брэнд, өнгө, кодоор нарийсгаж болно.")
     out += [f"⚠️ {e}" for e in res["errors"]]
@@ -983,14 +1220,15 @@ def dims(plan, kind):
 
 def notes(plan, furniture=False):
     """furniture: тавилгын мөрүүд, үгүй бол өнгөлгөөнийх. Түүврийн хүснэгтийн эх сурвалжийн мөрүүд: [(сайт, огноо, барааны код; үнэ)]."""
-    return [(f"{CODE[k]}: {_host(r['url'])}, {r['date']}" + (", үнийг захиалагч өгсөн" if r["own"] else "") + (f", код {r['code']}" if r["code"] else ""), money(r).replace("₮", " төг") if r["price"] else "")
+    return [(f"{CODE[k]}: {_site(r['url'])}, {r['date']}" + (", үнийг захиалагч өгсөн" if r["own"] else "") + (f", код {r['code']}" if r["code"] else ""), money(r).replace("₮", " төг") if r["price"] else "")
             for k, r in clean(plan.get("products")).items() if (k in FURN) == furniture]
 
 
 def report(plan):
-    return [f"• {CODE[k]} {label(k, r, 110)}, {money(r)}{' (таны өгсөн үнэ)' if r['own'] else ''}, {_host(r['url'])} ({r['date']}){'. ⚠️ ' + r['note'] if r['note'] else ''}\n  {r['url'].split('#')[0]}" for k, r in clean(plan.get("products")).items()]
+    return [f"• {CODE[k]} {label(k, r, 110)}, {money(r)}{' (таны өгсөн үнэ)' if r['own'] else ''}, {_site(r['url'])} ({r['date']}){'. ⚠️ ' + r['note'] if r['note'] else ''}\n  {r['url'].split('#')[0]}" for k, r in clean(plan.get("products")).items()]
 
 
 def links_text(links):
     return "Материал хайдаг дэлгүүрүүд:\n" + "\n".join(f"• {r['url']}" + (f" ({r['note']})" if r["note"] else "") for r in links) + \
-        "\nНэмэх: \"https://... sait nem\". Хасах: \"koreacc.mn sait has\". Эсвэл 🏬 товч."
+        "\nНэмэх: \"https://... sait nem\". Хасах: \"koreacc.mn sait has\". Эсвэл 🏬 товч." + \
+        "\nFacebook дэлгүүрийн бараа: \"https://facebook.com/miniibaishin baraa nem: Egger H1180 хавтан 2800x2070x18 165,000₮\"."
