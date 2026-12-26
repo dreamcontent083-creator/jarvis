@@ -749,7 +749,20 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
     tp = P(max(W / 2, B.h(26)), -B.h(52) - deck["front"])      # нарийн барилгад хойд зүгийн тэмдэгтэй давхцуулахгүй
     B.text("A-ANNO-TEXT", f"{name}  М 1:{sc}", tp, 5.0)
     B.line("A-ANNO-TEXT", (tp[0] - B.h(40), tp[1] - B.h(4)), (tp[0] + B.h(40), tp[1] - B.h(4)))
-    _north(B, P(-B.h(30) - deck["left"], -B.h(48) - deck["front"]))
+    if plan.get("blind"):           # олон айлын байр: зүг мэдэгдэхгүй тул сум тавихгүй, битүү ханын цаана юу байгааг бичнэ
+        for side in plan["blind"]:
+            entry = any(o["type"] == "door" and o["side"] == side for o in lv["openings"])
+            if side in ("front", "back"):
+                y = -B.h(4) if side == "front" else D + B.h(4)
+                doors = [(o["pos"] + o["width"] / 2) * 1000 for o in lv["openings"] if o["side"] == side]
+                x = W * (0.25 if doors and doors[0] > W / 2 else 0.75) if doors else W / 2
+                B.text("A-ANNO-TEXT", "Нийтийн коридор" if entry else "Хөрш айл", P(x, y), 2.0)
+            else:
+                x = -B.h(4) if side == "left" else W + B.h(4)
+                for k, t in enumerate(("Орц",) if entry else ("Хөрш", "айл")):
+                    B.text("A-ANNO-TEXT", t, P(x, D * 0.3 - k * B.h(2.6)), 1.8)
+    else:
+        _north(B, P(-B.h(30) - deck["left"], -B.h(48) - deck["front"]))
     if not tables:
         return B, rooms
     # Хүснэгтүүд баруун талд: хэмжээсийн хамгийн гадна эгнээнээс 8 мм зайтай (хуудсанд багтаахын тулд)

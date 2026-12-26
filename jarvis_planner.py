@@ -706,7 +706,7 @@ def cars(text):
 
 STUDY_WORDS = ["ажлын өрөө", "ajliin oroo", "ajliin uruu", "кабинет", "kabinet", "study"]
 # Айлын байшин биш, эсвэл өөр схем шаардах барилга: AI төлөвлөнө
-OTHER_WORDS = ["орон сууц", "oron suuts", "oron suuc", "apartment", "ажилч", "ajilch", "ажилтн", "ajiltn", "кэмп", "kemp", "camp", "дотуур байр", "dotuur bair",
+OTHER_WORDS = ["кондо", "condo", "kondo", "орон сууц", "oron suuts", "oron suuc", "apartment", "ажилч", "ajilch", "ажилтн", "ajiltn", "кэмп", "kemp", "camp", "дотуур байр", "dotuur bair",
                "гейм", "game", "geim", "дэлгүүр", "delguur", "агуулахын байр", "сургууль", "surguuli", "эмнэлэг", "emneleg", "зочид буудал", "zochid buudal", "hotel"]
 # Схемд байхгүй зүйл хэлсэн бол AI нэмж тусгана
 EXTRA_WORDS = ["саун", "saun", "террас", "terras", "тагт", "tagt", "балкон", "balkon", "бассейн", "basein", "зоорь", "zoori", "подвал", "podval",

@@ -229,8 +229,8 @@ def _dining_elsewhere(B):
     return any(it[0] in ("_dining", "_round_table") for it in B.items)
 
 
-def _living(R, area, family=False):
-    """Буйдан ба ТВ нүүр тулж, нэг тэнхлэгт."""
+def _living(R, area, family=False, away=None):
+    """Буйдан ба ТВ нүүр тулж, нэг тэнхлэгт. away: энэ цэгээс (гал тогооны тавцан) хол байхыг илүүд үзнэ."""
     opp = {"back": "front", "front": "back", "left": "right", "right": "left"}
     best = None
     for L in (2600, 2200, 1900):
@@ -244,7 +244,7 @@ def _living(R, area, family=False):
                 tv = _box(R.rect, opp[side], c, tl, 450)
                 if R.ok(tv, tv, False) and not PR._overlap(tv, box):
                     window = any(PR._overlap(tv, w) for w in R.B.winz)
-                    key = (L + tl) / 2000 + R.middle(side, s, box) - 1.5 * window - max(0, depth - 5200) / 1500
+                    key = (L + tl) / 2000 + R.middle(side, s, box) - 1.5 * window - max(0, depth - 5200) / 1500 + (math.dist(JI._center(box), away) / 1000 if away else 0)
                     if best is None or key > best[0]:
                         best = (key, side, box, L, tl, tv)
         if best:
@@ -285,6 +285,8 @@ def _bedroom(R, area, child):
                 if R.ok(q, q, False):
                     R.draw(side, q, _nightstand, 500, 400, 0)
             break
+    else:                           # нарийн өрөө: хөлийн талын зайг 0.4 м болгож ганц хажуугаас нь ордог ор
+        R.wall(PR._bed, [(1400, 2000), (1200, 2000), (900, 2000)], 400)
     R.wall(PR._wardrobe, [(2400, 600), (2000, 600), (1600, 600), (1200, 600), (900, 600)], 700)
     if area > 14:
         R.wall(PR._tv, [(1400, 400), (1200, 400)], 500, R.middle, window=False)
@@ -322,13 +324,32 @@ def _put_island(R, side, box):
             return
 
 
+def _open_living(R, area, studio):
+    """Байрны нэгдсэн зочны өрөө, гал тогоо: тавцан, (студид ор), буйдан ба ТВ түрүүлж, хоолны ширээ, үлдсэн зайд арал."""
+    got = _kitchen(R, area, "гал тогоо", extras=False)
+    kit = JI._center(got[1]) if got else JI._center(R.rect)
+    far = lambda side, s, b: math.dist(JI._center(b), kit) / 1000 + 0.5 * R.corner(side, s, b)      # гал тогооноос хол
+    if studio:
+        for L in (1600, 1400):
+            if R.wall(PR._bed, [(L, 2000)], 500, far):
+                break
+        R.wall(PR._wardrobe, [(1600, 600), (1200, 600), (900, 600)], 600)
+    _living(R, area, family=True, away=kit)
+    c = [(a + b) / 2 for a, b in zip(kit, JI._center(R.rect))]
+    R.free(PR._dining, [(2400, 1900)], c) if area > 20 else None
+    if not any(it[0] == "_dining" and PR._overlap(it[1], R.rect) for it in R.B.items):
+        R.free(JI._round_table, [(1700, 1700), (1500, 1500)], c)
+    if got and area > 26:
+        _put_island(R, *got)
+
+
 def _fits_table(R):
     x0, y0, x1, y1 = R.rect
     return any(R.ok(b, b, False) for L, D in ((2400, 1900), (1900, 2400), (1500, 1500)) for i in range(int((x1 - x0 - L - 200) // 200) + 1)
                for j in range(int((y1 - y0 - D - 200) // 200) + 1) for b in [(x0 + 100 + i * 200, y0 + 100 + j * 200, x0 + 100 + i * 200 + L, y0 + 100 + j * 200 + D)])
 
 
-def _kitchen(R, area, name):
+def _kitchen(R, area, name, extras=True):
     n = PR._fold(name)
     if "тогоо" in n or "кофе" in n or "togoo" in n:
         def hob(side, s, box):
@@ -352,6 +373,8 @@ def _kitchen(R, area, name):
         if got:
             _tall(R, *got)
         R.wall(PR._fridge, [(700, 700), (600, 600)], 700, lambda side, s, b: (bool(got) and side == got[0]) - math.dist(JI._center(b), near) / 1000)
+        if not extras:
+            return got
         if got and area > 14:
             _put_island(R, *got)
     if area > 8.5 or "хоолн" in n:
@@ -389,6 +412,8 @@ def furniture(B, rect, room, door_zones):
     elif has("үүдн", "тамбур", "холл"):
         R.wall(PR._wardrobe, [(1800, 600), (1500, 600), (1200, 600), (900, 600), (900, 450)], 700)
         R.wall(_bench, [(1000, 400), (800, 400), (600, 350)], 600)
+    elif B.plan.get("purpose") == "apartment" and has("гал тогоо") and has("зочн"):
+        _open_living(R, area, not any(jarvis_plan._kind(r["name"]) == "bed" for r in B.plan_lv["rooms"]))
     elif has("гал тогоо", "хоолн", "кофе", "gal togoo"):
         _kitchen(R, area, room["name"])
         if has("зочн"):
@@ -737,6 +762,8 @@ def checks(plan, floors):
             for key, items in NEED:
                 if PR._fold(key) in PR._fold(r["name"]):
                     lack += [f"{num} {r['name']}: {JI.FURN_MN.get(i, i.strip('_')).split(',')[0].lower()}" for i in items if i not in have]
+        if plan.get("purpose") == "apartment" and not any(it[0] == "_bed" for it in B.items):
+            lack.append("ор")
     out = [("warn" if lack else "pass", "Өрөө бүрийн үндсэн тавилга багтсан", ("багтаагүй: " + "; ".join(lack[:4])) if lack else "бүгд байрласан")]
     whole = [(it[0] in ("_dining", "_round_table"), it[0] in ("_bath", "_shower")) for B in floors for it in B.items]
     out.append(("pass" if any(a for a, _ in whole) else "warn", "Хоолны ширээтэй", "тийм" if any(a for a, _ in whole) else
