@@ -208,7 +208,7 @@ def _said(c, has):
     if has(BRA):
         return True
     m = re.search(rf"\b{HANA}\s+((?:\S+\s+){{0,3}}?){LAMP}", c)
-    if not m:
+    if not m or re.search(r"загварыг|zagvar[iy]+g", m.group(1)):      # "haniin zagvariig gerelt tsagirag bolgo" нь ханын загвар (jarvis_walls)
         return False
     known = [w.rstrip("!") for t in TYPES.values() for q in t["words"] for w in q.split()] + ["загвар", "zagvar", "хэлбэр", "helber", "olon", "олон"]
     return all(re.match(r"\d", w) or w in ("r", "р", "dugaar", "дугаар") or any(w.startswith(k) for k in known) for w in m.group(1).split())
@@ -222,7 +222,7 @@ def request(c, has, shown=False):
     """{'do': 'show'|'set'|'next', 'key', 'rooms'}, ханын гэрлийн хүсэлт биш бол None. shown: сангаа саяхан харуулсан (дугаараар сонгоход)."""
     if re.search(r"\d\s*[*xх]\s*\d", c):                   # хэмжээтэй бол шинэ зургийн хүсэлт
         return None
-    short = shown and len(c.split()) <= 3 and re.match(r"\s*\d{1,2}\s*-?\s*[a-zа-яөү]", c) and has(["сонго", "songo", "авъя", "avya", "авья"])
+    short = shown and len(c.split()) <= 3 and re.match(r"\s*\d{1,2}\s*-?\s*[a-zа-яөү]", c) and has(["сонго", "songo", "авъя", "avya", "авья"]) and not has(["хана", "hana"])
     if not short and not _said(c, has):
         return None
     rooms = [z for z, words in ROOMS.items() if has(words)]
@@ -250,6 +250,7 @@ def named(c, has_in):
             if key:
                 got = {"key": key, "rooms": [z for z, ws in ROOMS.items() if h(ws)]}
                 continue
+            part = re.sub(rf"\b{HANA}\s+(?:\S+\s+){{0,3}}?{LAMP}\S*", " ", part)      # төрөлгүй нэрлэсэн ч ханын загвар болж танигдахгүй
         rest.append(part)
     return got, "".join(rest)
 

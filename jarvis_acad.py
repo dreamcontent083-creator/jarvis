@@ -962,9 +962,45 @@ def _find_viewport(doc, w, h):
     return found
 
 
+def _vp_view(app, doc, vp):
+    """Харах цонхны жинхэнэ байдал, цонх руу орохгүйгээр: ((төв x, y), өндөр, төлөв) загварын нэгжээр.
+    DXF 12 (төв), 17 (чиглэсэн цэг), 45 (өндөр), 68 (төлөв: 0 унтраалттай, -1 харагдахгүй байгаа, 1+ зурагдаж байгаа)."""
+    handle = str(get(vp, "Handle"))
+    call(doc, "SetVariable", "USERS5", "")
+    _cmd(app, doc, '(progn (setq jv_e (entget (handent "%s"))) (setvar "USERS5" (strcat (rtos (+ (cadr (assoc 12 jv_e)) (cadr (assoc 17 jv_e))) 2 3) " " '
+                   '(rtos (+ (caddr (assoc 12 jv_e)) (caddr (assoc 17 jv_e))) 2 3) " " (rtos (cdr (assoc 45 jv_e)) 2 3) " " (itoa (cdr (assoc 68 jv_e))))) (setq jv_e nil) (princ))' % handle)
+    x, y, vh, on = (float(v) for v in str(call(doc, "GetVariable", "USERS5")).split())
+    return (x, y), vh, int(on)
+
+
+def _aim_viewport(app, doc, vp, center, sc, h):
+    """Цонхыг идэвхжүүлэхгүйгээр зөвхөн шинж чанараар нь (CustomScale, Target) чиглүүлж, зурагт хадгалагдсан утгаар нь шалгана. (зөв эсэх, баримт)"""
+    put(vp, "CustomScale", 1.0 / sc)
+    put(vp, "Target", _p3((0.0, 0.0)))
+    (x, y), _, _ = _vp_view(app, doc, vp)
+    put(vp, "Target", _p3((center[0] - x, center[1] - y)))
+    put(vp, "CustomScale", 1.0 / sc)
+    try:
+        call(doc, "Regen", 0)
+    except AcadError:
+        pass
+    (x, y), vh, on = _vp_view(app, doc, vp)
+    want = h * sc
+    good = on > 0 and abs(x - center[0]) < want * 0.02 and abs(y - center[1]) < want * 0.02 and abs(vh - want) < want * 0.03
+    return good, f"төв ({x:.0f}, {y:.0f}) / хүссэн ({center[0]:.0f}, {center[1]:.0f}), өндөр {vh:.0f} / {want:.0f}, төлөв {on}"
+
+
 def _frame_viewport(app, doc, vp, center, sc, w, h):
     """Харах цонхыг загварын center цэг дээр 1:sc болгоно. (асуудал эсвэл None, баримт текст).
-    AutoCAD-ийн өөрийн командуудаар (MSPACE, ZOOM W, ZOOM XP, PSPACE) хийж, харах цонх дотор байхад нь уншиж шалгана."""
+    Эхлээд цонхны шинж чанараар (цонх руу орох шаардлагагүй), болохгүй бол AutoCAD-ийн командуудаар (MSPACE, ZOOM W, ZOOM XP, PSPACE),
+    эцэст нь COM-оор. Аль нь ч уншиж шалгасан байж л зөвд тооцогдоно."""
+    try:
+        good, f = _aim_viewport(app, doc, vp, center, sc, h)
+    except (AcadError, ValueError, TypeError) as e:
+        good, f = False, str(e)
+    if good:
+        return None, "шинж чанараар: " + f
+    aimed = "шинж чанараар: " + f
     want_h = h * sc
     lo = (center[0] - w * sc / 2, center[1] - want_h / 2)
     hi = (center[0] + w * sc / 2, center[1] + want_h / 2)
@@ -980,7 +1016,7 @@ def _frame_viewport(app, doc, vp, center, sc, w, h):
                 and abs(vh - want_h) < want_h * 0.03 and abs(scale * sc - 1) < 0.02)
         return good, (f"CVPORT {cv}, төв ({cx:.0f}, {cy:.0f}) / хүссэн ({center[0]:.0f}, {center[1]:.0f}), "
                       f"өндөр {vh:.0f} / {want_h:.0f}, масштаб 1:{(1 / scale) if scale else 0:.0f}")
-    facts = []
+    facts = [aimed]
     good = False
     osmode = None
     try:  # бичсэн координат объект руу "наалдахгүй"
@@ -1003,8 +1039,9 @@ def _frame_viewport(app, doc, vp, center, sc, w, h):
         facts.append("Команд: " + str(e))
     if not good:
         try:  # нөөц: COM
+            call(vp, "Display", True)
+            put(doc, "MSpace", True, quiet=True)        # Autodesk-ийн заавар: цонхыг идэвхжүүлэхээс ӨМНӨ MSpace = True
             put_ref(doc, "ActivePViewport", vp)
-            put(doc, "MSpace", True)
             _zoom_window(app, lo, hi)
             put(vp, "CustomScale", 1.0 / sc)
             good, f = state()
@@ -1206,6 +1243,8 @@ def make_sheets(app, doc, res, out_dir=None, pdf=False, only=None, was=None, bef
                 call(vp, "Display", True)
             put(vp, "Layer", "A-ANNO-VPRT", quiet=True)
             put(vp, "ViewportOn", True, quiet=True)
+            # Хуудас дэлгэцэнд бүтнээрээ харагдаж байх ёстой: дэлгэцийн гаднах харах цонхыг AutoCAD идэвхгүй болгодог
+            _zoom_window(app, (-5, -5), (PR.A3[0] + 5, PR.A3[1] + 5))
             problem, vfacts = _frame_viewport(app, doc, vp, sh["center"], sh["sc"], vx1 - vx0, vy1 - vy0)
             out["facts"].append(f"{name}: {vfacts}")
             if problem and sh.get("ops"):

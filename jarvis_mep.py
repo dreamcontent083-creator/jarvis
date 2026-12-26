@@ -363,7 +363,7 @@ def _draw_group(D, B, R, m, box, sheet_k, no=1, floor=""):
     for layer, p, _ in R["points"]:
         D.circle(layer, m(p), D.h(0.6))
     horiz = fr.side in ("back", "front")
-    boxes = []
+    boxes, marks = [], []
 
     def put(s, spots, h=2.0, layer=TX):
         best = None
@@ -376,6 +376,7 @@ def _draw_group(D, B, R, m, box, sheet_k, no=1, floor=""):
             if not n:
                 break
         boxes.append(best[2])
+        marks.append(best[2])
         D.text(layer, s, best[1], h)
     for f in [f for room in group for f in room[3]]:
         b = f["box"]
@@ -440,6 +441,12 @@ def _draw_group(D, B, R, m, box, sheet_k, no=1, floor=""):
             to = (to[0] + sh, to[1]) if horiz else (to[0], to[1] + sh)
             v += sh
         last = v
+        half = D.h(len(lab) * 2.0 * 0.72 / 2 + 1), D.h(2)
+        hit = lambda q: any(q[0] - half[0] < b[2] and q[0] + half[0] > b[0] and q[1] - half[1] < b[3] and q[1] + half[1] > b[1] for b in marks)
+        for out in (D.h(2 * k) for k in range(9)):         # өрөөний дугаар дээр давхцвал гадагш холдуулна
+            if not hit((t[0] + away[0] * out, t[1] + away[1] * out)):
+                t, to = ((q[0] + away[0] * out, q[1] + away[1] * out) for q in (t, to))
+                break
         D.line(TX, mid, to)
         D.text(TX, lab, t, 2.0)
     for p, sgn in R["clean"]:
@@ -698,7 +705,8 @@ def power_sheets(plan, floors, panels, x0):
             for i, (k, w, q) in enumerate(rows)]
     body += [("", "Суурилуулсан чадал, нийт", "", "", "", f"{total / 1000:.2f}"),
              ("", f"Тооцооны чадал, Кс = {demand:g}", "", "", "", f"{total * demand / 1000:.2f}")]
-    y = PR._table(D, x0 + 400, top, "Тоног төхөөрөмж, чадал", [("№", 10), ("Нэр", 74), ("Өрөө №", 36), ("Тоо", 14), ("Вт", 16), ("Нийт, кВт", 22)], body)
+    y = PR._table(D, x0 + 400, top, "Тоног төхөөрөмж, чадал", [("№", 10), ("Нэр", 74), ("Өрөө №", 36), ("Тоо", 14), ("Вт", 16), ("Нийт, кВт", 22)], body,
+                  row_mm=next((h for h in (7, 6.5, 6, 5.5) if (len(body) + 1) * h <= vh - 16), 5))        # урт жагсаалт хуудаснаас халихгүй
     notes = ["Чадал нь ердийн хэрэгслийн жишиг утга (Virginia Tech Extension, Engineering ToolBox). Гэрлийн болон",
              "серверийн чадал, Кс нь таамаг. Худалдаж авах загварын паспортын чадлаар солино.",
              "Халаалт, агааржуулалт, агаар хөргөгчийн чадал ороогүй.",

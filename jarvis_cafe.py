@@ -126,6 +126,8 @@ for _t in (KITCHEN, BACK_TOP):          # лаунж: барын тоног тө
 # ---------- Барын хэмжээ, мм ----------
 BACK_D, WORK, FRONT_D = 650, 1000, 700
 BAR_D = BACK_D + WORK + FRONT_D          # хананаас зочны тал хүртэл
+ST_PITCH, ST_D = 620, 470                # барын урдах өндөр сандал: хоорондын зай, тавцангаас эзлэх гүн
+SET_L, SET_D = 2700, 1900                # лаунжийн булан: буйдан, намхан ширээ, хоёр талд нь сандал (5 суудал)
 QUEUE = 1200                             # барын өмнө захиалга авах, хүлээх зай
 WC_PASS = 1300                           # барын үзүүр ба гадна хананы хоорондох зочны гарц
 VEST_W, VEST_D = 1900, 1600              # тамбур, шилэн
@@ -344,13 +346,28 @@ def bar(B, rect, room, seats):
     _equip(B, "pos", loc, p0 + 40, at(q + (DT.LOW_W - 400) / 2, 400))
     q += DT.LOW_W + 40
     sw = EQUIP["showcase"][1]
-    if f1 - f0 > DT.LOW_W + sw + 900:
+    if f1 - f0 > DT.LOW_W + sw + 900 and not (kind == "bar" and B.plan.get("barseat")):       # баранд амттаны тавиурын оронд сандал
         _equip(B, "showcase", loc, p0, at(q, sw))
         q += sw + 40
     B.bar = {"box": zone(lo, hi), "L": hi - lo, "side": side, "open_low": open_low, "pickup": at(q, f1 - q) if f1 - q > 0 else None}
+    if B.plan.get("barseat") and f1 - q >= ST_PITCH:
+        _bar_stools(B, loc, *sorted((at(q, 0), f1 if open_low else f0)))
     # бар доторх ажлын зайг тавилгаас чөлөөлнө
     B.keep.append(loc.box(BACK_D, 0 if open_low else lo, BACK_D + WORK, hi if open_low else loc.Q))
     return loc, (lo, hi)
+
+
+def _bar_stools(B, loc, a, b):
+    """Тавцангийн зочны талд [a, b] хэсэгт өндөр сандлууд: кассын өмнө биш, хаалга, тамбурыг хаахгүй."""
+    busy = [loc.inv(z) for z in list(B.doorz) + list(B.keep) + list(B.exits)]
+    n = int((b - a) // ST_PITCH)
+    q0 = (a + b - n * ST_PITCH) / 2
+    spots = []
+    for k in range(n):
+        box = (BAR_D + 10, q0 + ST_PITCH * k, BAR_D + ST_D, q0 + ST_PITCH * (k + 1))
+        if not any(PR._overlap(box, z, 20) for z in busy):
+            spots.append(box)
+    B.bar["stools"] = spots
 
 
 # ---------- Тамбур ----------
@@ -410,7 +427,26 @@ def _table4(B, loc, t, n):
         I._chair(B, loc.pt(p, q), loc.ang(1 if p < p0 else -1, 0))
 
 
-def _rows(B, loc, pmin, stools):
+def _corners(loc, pmin, pmax, qs, avoid, low):
+    """Лаунжийн хана: 3 хүртэл буйдантай булан, үлдсэн зайд 2 суудлын буйдан."""
+    out, p, free = [], pmin, lambda box: not any(PR._overlap(box, z, 20) for z in avoid)
+    while p + 700 <= pmax:
+        a, b = qs(0, SET_D)
+        big = (p, a, p + SET_L, b)
+        a, b = qs(0, 1750)
+        two = (p, a, p + 700, b)
+        if p + SET_L <= pmax and sum(c["t"] == "set" for c in out) < 3 and free(big):
+            out.append({"t": "set", "n": 5, "box": big, "low": low, "pr": -1})
+            p += SET_L + GAP
+        elif free(two):
+            out.append({"t": "banq", "n": 2, "box": two, "low": low, "pr": 0})
+            p += 1010
+        else:
+            p += 50
+    return out
+
+
+def _rows(B, loc, pmin, stools, sets=None):
     """Суудлын бүх боломжит байрлал: [{'t': төрөл, 'n': суудал, 'box': хүрээ (p, q), ...}]."""
     Q, P = loc.Q, loc.P
     out = []
@@ -426,7 +462,7 @@ def _rows(B, loc, pmin, stools):
     low_busy = sum(1 for d in doors if d[1] < 100 and d[3] - d[1] < Q / 2)
     high_busy = sum(1 for d in doors if d[3] > Q - 100 and d[3] - d[1] < Q / 2)
     flip = high_busy > low_busy                 # буйдан: гадна хаалгагүй хананд
-    BD, TD = 1750, 1200                      # буйдангийн, ширээний эгнээний гүн
+    BD, TD = 1750 if sets is None else SET_D, 1200                      # буйдангийн, ширээний эгнээний гүн
     k = max(0, int((Q - BD - TD - AISLE) // (TD + AISLE)))
     free = (Q - BD - TD - k * TD) / (k + 1)
     if free < AISLE:                         # хэт нарийн: зөвхөн буйдан
@@ -434,7 +470,9 @@ def _rows(B, loc, pmin, stools):
     qs = lambda a, b: (a, b) if flip else (Q - b, Q - a)
     n = int((pmax - pmin + GAP) // 1010)
     start = pmin + (pmax - pmin - n * 1010 + GAP) / 2
-    for i in range(n):
+    if sets is not None:
+        out += _corners(loc, pmin, pmax, qs, sets, flip)
+    for i in range(n if sets is None else 0):
         a, b = qs(0, BD)
         out.append({"t": "banq", "n": 2, "box": (start + 1010 * i, a, start + 1010 * i + 700, b), "low": flip, "pr": 0})
     pitch = 750 + 2 * CH + GAP
@@ -450,8 +488,8 @@ def _rows(B, loc, pmin, stools):
     return out
 
 
-def _seating(B, loc, pmin, target, kind):
-    """Суудлыг байрлуулна. Буцаах: суудлын тоо."""
+def _seating(B, loc, pmin, target, kind, loose=False):
+    """Суудлыг байрлуулна. Буцаах: суудлын тоо. loose: тоо хэлээгүй тул лаунжид буйдангийн булан цөөн суудалтай ч болно."""
     import jarvis_interior as I
     avoid = [loc.inv(z) for z in list(B.doorz) + list(B.keep) + list(B.furn)]
     best = None
@@ -459,6 +497,11 @@ def _seating(B, loc, pmin, target, kind):
         c_ = [c for c in _rows(B, loc, pmin, stools) if not any(PR._overlap(c["box"], z, 20) for z in avoid)]
         n = min(target, sum(c["n"] for c in c_))
         if best is None or n > best[0]:
+            best = (n, c_)
+    if kind == "lounge" and B.plan.get("barseat"):
+        c_ = [c for c in _rows(B, loc, pmin, False, avoid) if not any(PR._overlap(c["box"], z, 20) for z in avoid)]
+        n = min(target, sum(c["n"] for c in c_))
+        if any(c["t"] == "set" for c in c_) and n >= best[0] * (0.8 if loose else 1):
             best = (n, c_)
     cand = best[1]
     total = sum(c["n"] for c in cand)
@@ -471,6 +514,10 @@ def _seating(B, loc, pmin, target, kind):
             total -= c["n"]
     for c in sorted(cand, key=lambda c: c["box"][0]):
         while total > target and c["t"] == "four" and c["n"] > 2:
+            c["n"] -= 1
+            total -= 1
+    for c in cand:
+        while total > target and c["t"] == "set" and c["n"] > 3:      # буйдангийн хажуугийн сандлыг хасна
             c["n"] -= 1
             total -= 1
     for c in [c for c in cand if c["t"] == "stool"]:
@@ -502,6 +549,23 @@ def _seating(B, loc, pmin, target, kind):
             I._chair(B, loc.pt((p0 + p1) / 2, (q0 + q1) / 2 + (1 if c["low"] else -1) * (BANQ_CH - 875)), loc.ang(0, -1 if c["low"] else 1))
         _solid(B, loc.box(*c["box"]))
         B.lights.append(loc.pt((p0 + p1) / 2, (tab + ch) / 2))
+    sets = [c for c in cand if c["t"] == "set"]
+    for c in sets:
+        p0, q0, p1, q1 = c["box"]
+        v = lambda d, c=c, q0=q0, q1=q1: q0 + d if c["low"] else q1 - d
+        mid = (p0 + p1) / 2
+        lo_, hi_ = sorted((v(0), v(SET_D)))
+        box = loc.box(mid - 1050, lo_, mid + 1050, hi_)
+        for s in ("sofa", "table"):
+            d0, d1, h = (0, 900, 1050) if s == "sofa" else (1300, SET_D, 600)
+            u0, u1 = sorted((v(d0), v(d1)))
+            B.pl(F, _rc(loc.box(mid - h, u0, mid + h, u1)))
+        B.line(F, loc.pt(mid - 1050, v(220)), loc.pt(mid + 1050, v(220)))
+        B.items.append(("_sofa_set", box, 2100, SET_D))
+        for sg in (-1, 1)[:c["n"] - 3]:
+            I._chair(B, loc.pt(mid + sg * 1080, v(1600)), loc.ang(-sg, 0))
+        _solid(B, loc.box(*c["box"]))
+        B.lights.append(loc.pt(mid, v(1600)))
     runs = []                                 # буйданг тасралтгүй хэсэг болгож нийлүүлнэ
     for c in banq:
         p0, q0, p1, q1 = c["box"]
@@ -535,12 +599,19 @@ def _seating(B, loc, pmin, target, kind):
             B.things.append(("stool",) + tuple(loc.pt(p1 - 620, (c["box"][1] + c["box"][3]) / 2)))
         _solid(B, loc.box(p1 - 850, a, p1, b))
         _sched(B, ("Цонхны өндөр тавцан", f"{b - a:.0f}x400", 1))
+    front = getattr(B, "bar_seats", [])
+    for box in front:                         # барын тавцангийн урд
+        c = loc.pt((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+        B.circle(F, c, 180)
+        B.things.append(("stool",) + tuple(c))
+        _solid(B, loc.box(*box))
     count = lambda t: sum(c["n"] for c in cand if c["t"] == t)
     rows = [("Ширээ, 4 суудлын", "1200x750", len(four)), ("Ширээ, 2 суудлын", "700x700", len(banq)),
-            ("Сандал", "450x450", count("four") + sum(1 for c in banq if c["n"] == 2)), ("Өндөр сандал", "Ø360", count("stool"))]
+            ("Буйдан, намхан ширээтэй", "2100x1900", len(sets)),
+            ("Сандал", "450x450", count("four") + sum(1 for c in banq if c["n"] == 2) + sum(c["n"] - 3 for c in sets)), ("Өндөр сандал", "Ø360", count("stool") + len(front))]
     _sched(B, *[r for r in rows if r[2]])
-    B.tables = {"four": len(four), "banq": len(banq), "stool": len(st)}
-    return total
+    B.tables = {"four": len(four), "banq": len(banq), "stool": len(st) + len(front), "set": len(sets)}
+    return total + len(front)
 
 
 BANQ_CH = 1475        # буйдангийн эсрэг талын сандлын төв хүртэл
@@ -569,10 +640,13 @@ def _hall(B, rect, room):
         loc, span = bar(B, rect, room, seats or 30)
     else:
         loc, span = Loc(rect, "left" if rect[2] - rect[0] >= rect[3] - rect[1] else "front"), None
-    pmin = BAR_D + QUEUE if span else 100
+    front = (B.bar.get("stools") or []) if span else []
+    pmin = BAR_D + (max(QUEUE, ST_D + AISLE) if front else QUEUE) if span else 100
     area = _usable(B, rect)
     top = int(area / NM.SEAT_M2[kind] + 1e-6)
-    got = _seating(B, loc, pmin, min(seats, top) if seats else top, kind)
+    goal = min(seats, top) if seats else top
+    B.bar_seats = front[:goal // 3]                             # гуравны нэгээс ихгүй нь баранд, бусад нь ширээнд
+    got = _seating(B, loc, pmin, goal - len(B.bar_seats), kind, loose=not seats)
     B.seats += got
     B.open_seats += got
     B.open_area += area
@@ -886,6 +960,8 @@ def food_plan(w, d, kind="cafe", seats=0):
         if p is None:
             continue
         p = p if street == "front" else _turn(p)
+        if kind in ("bar", "lounge"):
+            p["barseat"] = True                      # v22.6: барын урд сандал, лаунжийн булан; хуучин зургууд хуучин байрлалаараа
         _, got, Bs = measure(p)
         lack = sum(len(getattr(B, "missing", [])) for B in Bs) + sum(9 for B in Bs if not getattr(B, "bar", None)) + \
             (0 if any("агуулах" in q["name"].lower() for q in p["levels"][0]["rooms"]) else 2)
@@ -895,6 +971,10 @@ def food_plan(w, d, kind="cafe", seats=0):
     if not found:
         return None
     _, _, p = max(found, key=lambda f: f[:2])
+    if p.get("barseat"):                             # жижиг заалд барын сандал ширээ шахаж нийт суудал цөөрвөл тавихгүй
+        plain = {k: v for k, v in p.items() if k != "barseat"}
+        if measure(plain)[1] > measure(p)[1]:
+            p = plain
     if not seats:
         p["occupants"] = 0
     return p
@@ -942,8 +1022,8 @@ def checks(plan, floors):
     """Суудал, талбай, ариун цэвэр, гарц, гал тогоо: зурсан тавилгаар, эх сурвалжтай."""
     m = _metrics(floors)
     want, got = int(plan.get("occupants") or 0), m["seats"]
-    t = {k: sum(getattr(B, "tables", {}).get(k, 0) for B, _ in floors) for k in ("four", "banq", "stool")}
-    detail = f"{got} суудал: 4 суудлын ширээ {t['four']}, буйдантай 2 суудлын {t['banq']}, өндөр сандал {t['stool']}"
+    t = {k: sum(getattr(B, "tables", {}).get(k, 0) for B, _ in floors) for k in ("four", "banq", "stool", "set")}
+    detail = f"{got} суудал: 4 суудлын ширээ {t['four']}, буйдантай 2 суудлын {t['banq']}, өндөр сандал {t['stool']}" + (f", буйдантай булан {t['set']}" if t["set"] else "")
     vip = sum(getattr(B, "vip", 0) for B, _ in floors)
     detail += f", тасалгаанд {vip}" if vip else ""
     out = []

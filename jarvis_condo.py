@@ -310,7 +310,7 @@ def _make(rooms, W, D, view, storey):
     door = _door(hall, W, D, view)
     if not door:
         return None
-    return P.normalize(dict(w=W, d=D, floors=1, storey=storey, wall=PL.T, roof="flat", purpose="apartment", structure="masonry", blind=BLIND[view],
+    return P.normalize(dict(w=W, d=D, floors=1, storey=storey, wall=PL.T, roof="flat", purpose="apartment", structure="masonry", blind=BLIND[view], isle=True,
                             levels=[dict(rooms=[dict(r) for r in rooms], openings=[door] + _windows(rooms, W, D, view))]))
 
 
@@ -475,7 +475,7 @@ def su_furniture(plan, base):
         deep = y1 - y0 if side in ("front", "back") else x1 - x0
         out.append(f"g = ents.add_group\ng.name = {P._rb(JI.FURN_MN.get(name, name.strip('_')))}\nge = g.entities")
         for u0, v0, u1, v1, z0, z1, m in _SHAPE.get(name, [(0, 0, 1, 1, 0, 750, _WOOD)]):
-            a, c, b, d = at(u0, along), at(v0, deep), at(u1, along), at(v1, deep)
+            a, c, b, d = at(u0, along), at(v0, deep), at(u1, along), min(at(v1, deep), deep)
             if b - a < 5 or d - c < 5:
                 continue
             q = {"front": (x0 + a, y0 + c, x0 + b, y0 + d), "back": (x1 - b, y1 - d, x1 - a, y1 - c),
