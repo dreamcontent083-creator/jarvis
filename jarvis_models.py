@@ -105,6 +105,19 @@ LIKE = {"speakeasy": "luxury_modern", "neo_bar": "soft_loft", "velvet_lounge": "
 for _slot, _st, _k in (("sofa", "speakeasy", "B07DBDX446"), ("sofa", "mid_century", "B07P5LN16X"), ("sofa", "earthy_cafe", "B07B4MFJZT"), ("chair", "green_office", "B07MDJYKXR"), ("side", "earthy_cafe", "B07QGWNJFG"),
                        ("side", "velvet_lounge", "B07QFRSG35"), ("chair", "mid_century", "B07QC84LP1"), ("rug", "mid_century", "B07QC8B6R3")):
     PICK[_slot][_st] = ["abo:" + _k]
+# Нэг хэв маягтай хоёр байшин ижил тавилгатай гарахгүй: иж бүрдлүүд (буйдан, сандал, намхан ширээ, хивс) ээлжилнэ. 0-р иж бүрдэл нь PICK.
+SETS = {
+    "scandinavian": [("B07VSV4783", "B07QTD914H", "B01M4OYBOI", "B07B4YQGHN"), ("B07JW75VPK", "B085554J7Q", "B07K7K7GR1", "B075Z9MQRC")],
+    "warm_minimal": [("B07K94M78Y", "B07QJ23JZG", "B07TLDNPXW", "B07B4WH5K3"), ("B07B4L56TX", "B0853KR33B", "B07QC876Z6", "B072C5W36Q")],
+    "japandi": [("B07BWMQQDR", "B075YMXWZM", "B07K7LVGKG", "B0719SX5T7"), ("B07K94M78Y", "B084S12MYC", "B07SG5G5JJ", "B0732L9718")],
+    "organic_modern": [("B07DBF3L36", "B07TYTPQ34", "B075Z8WD59", "B072FRNXQC"), ("B07B4DBBPG", "B07QGWLBBC", "B07B7GQ1J2", "B0725Z9MWX")],
+    "mid_century": [("B082QCQ6Z8", "B07B7B9FH8", "B07GDYVV9M", "B07QD6YNB7"), ("B07QGSZ3CB", "B0853KTR7M", "B07B7DPKRJ", "B07MM5DHQ9")],
+    "modern_classic": [("B07DBB75ZQ", "B07MJJX2KW", "B07DBF3VJY", "B072C5WNZF"), ("B07BW8PWHT", "B075YQXQJR", "B07DBGQ9DT", "B0719STLSH")],
+    "trend_2026": [("B07JW72ZQ8", "B07HSKB7FP", "B07HSMYP14", "B075TZK7X2"), ("B07B4G612M", "B07HSBD6TF", "B07HSG2V2Y", "B071SHHZVC")],
+    "luxury_modern": [("B082VN4F4K", "B07B7B1HCT", "B07DBFQV23", "B07MJL4ZQ9"), ("B075X33T32", "B07HSBRXD4", "B074KLRCPW", "B071SHHZVG")],
+    "soft_loft": [("B071FMT3R7", "B07B7B244W", "B07DBFFFYZ", "B07HSLHG6R"), ("B07QCMB9HN", "B08568W87M", "B07B7NYQLK", "B075ZGBRBH")],
+}
+SET_SLOTS = ("sofa", "side", "table", "rug")
 _lock = threading.Lock()
 
 
@@ -285,12 +298,16 @@ class Library:
         d = self.root / "minii" / slot
         return ["my:" + p.relative_to(self.root / "minii").as_posix() for p in sorted(d.rglob("*")) if p.suffix.lower() in MODELS] if d.is_dir() else []
 
-    def keys(self, slot, style):
-        """Энэ төрөлд тавих загварууд: өөрийн файл, хэрэглэгчийн сонголт, эсвэл хэв маягийнх нь."""
+    def keys(self, slot, style, furn=0):
+        """Энэ төрөлд тавих загварууд: өөрийн файл, хэрэглэгчийн сонголт, эсвэл хэв маягийнх нь. furn: тавилгын иж бүрдлийн дугаар."""
         base = "art" if slot.startswith("art") else slot
         own = self.mine(base) or self.data["pick"].get(base)
         if own:
             return list(own)
+        more = SETS.get(style, []) if slot in SET_SLOTS else []
+        n = furn % (len(more) + 1)
+        if n:
+            return ["abo:" + more[n - 1][SET_SLOTS.index(slot)]]
         t = PICK.get(slot, {})
         return t.get(style) or t.get(LIKE.get(style)) or t.get("*", [])
 
@@ -303,9 +320,9 @@ class Library:
         self.data["pick"] = {}
         self.save()
 
-    def prepare(self, slots, style, progress=None):
+    def prepare(self, slots, style, progress=None, furn=0):
         """Рендерт хэрэгтэй загваруудыг бэлдэнэ: {төрөл: [{'key', 'file'}]}. Татаж чадаагүйг алгасна (тэр зүйл өөрийн загвараар гарна)."""
-        want = {s: self.keys(s, style) for s in slots}
+        want = {s: self.keys(s, style, furn) for s in slots}
         need = list(dict.fromkeys(k for ks in want.values() for k in ks if not self.have(k)))
         if need and progress:
             progress(len(need))

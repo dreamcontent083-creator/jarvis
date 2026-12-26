@@ -120,7 +120,7 @@ def style_text(key):
     return f"{name}: {desc}"
 
 
-STYLE_PROMPT = ("Interior styles JARVIS knows (default Scandinavian unless the user names another): "
+STYLE_PROMPT = ("Interior styles JARVIS knows (use the one the user names; otherwise suggest one that suits the project, not always Scandinavian): "
                 + "; ".join(f"{v[0]} = {v[2]}" for v in STYLES.values()) + ".")
 
 ARCH_PROMPT = (

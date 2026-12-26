@@ -460,7 +460,11 @@ def su_furniture(plan, base):
     import jarvis_house as H
     import jarvis_interior as JI
     B = H._floors(plan)[0]
-    out = [f"fm = {{{', '.join(f'{k!r} => JarvisSU.mat(model, {k!r}, {list(v)})' for k, v in _RGB.items())}, 'glass' => glass}}"]
+    import jarvis_render3d as R3
+    rgb, pal = dict(_RGB), R3.PALETTE.get(plan.get("style"))
+    if pal:                                    # рендертэй ижил мод, даавуу, металл
+        rgb.update({k: tuple(int(pal[c][i:i + 2], 16) for i in (0, 2, 4)) for k, c in ((_SOFT, "fabric"), (_WOOD, "wood"), (_DARK, "metal"))})
+    out = [f"fm = {{{', '.join(f'{k!r} => JarvisSU.mat(model, {k!r}, {list(v)})' for k, v in rgb.items())}, 'glass' => glass}}"]
 
     def at(v, L):
         return v * L if 0 <= v <= 1 else v if v > 0 else L + v
