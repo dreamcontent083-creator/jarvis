@@ -69,7 +69,7 @@ def lux_target(zone):
 
 def panel_room(plan, zone):
     """600x600 хавтантай тааз үлдэх өрөө (ажлын талбай, гал тогоо, агуулах). Айлд хэрэглэхгүй."""
-    if zone == "open" and (plan.get("ceilings") or {}).get("open"):      # ажлын талбай ч загвартай таазтай (v22.3)
+    if zone == "open" and (plan.get("ceilings") or {}).get("open"):      # ажлын талбай ч загвартай таазтай (v23.1)
         return False
     return plan.get("purpose") not in FN.HOME and zone in ("open", "kitchen", "storage", "other")
 

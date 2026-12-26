@@ -335,6 +335,20 @@ def auto(plan, skip=None):
     return {"all": {"type": key, "mat": mat, "color": color}, "rooms": {k: {"type": t} for k, t in rooms.items()}}
 
 
+INDOOR = {   # дотор хэв маяг → PRESETS-ийн багц: гадна талыг нь зурдаггүй оффис, бар, кафе, кондод
+    "scandinavian": "scandinavian", "japandi": "scandinavian", "green_office": "scandinavian", "warm_minimal": "minimal", "trend_2026": "minimal", "japanese": "minimal", "hanok": "minimal",
+    "modern_classic": "classic", "earthy_cafe": "classic", "speakeasy": "classic", "soft_loft": "brick", "neo_bar": "brick", "mongolian": "mongolian"}
+
+
+def indoor(plan):
+    """Дотор хэв маягт тохирсон багц. Бараан интерьерт рам нь хар."""
+    from jarvis_styles import EVENING
+    name = INDOOR.get(plan.get("style"), "modern")
+    _, (key, mat), rooms = next(q for q in PRESETS if q[0] == name)
+    color = "black" if plan.get("style") in EVENING and mat != "wood" else TYPES[key]["color"]
+    return {"all": {"type": key, "mat": mat, "color": color}, "rooms": {k: {"type": t} for k, t in rooms.items()}}
+
+
 def apply(plan, want):
     """Хүссэн загварыг оруулсан шинэ план."""
     import jarvis_facade as F
