@@ -81,7 +81,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "23.1"
+APP_VERSION = "23.3"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -3985,13 +3985,18 @@ class JarvisApp:
             self.reply(data)
             return
         units = [u for u in data.get("units", []) if u.get("faces")]
-        style = jarvis_arch.detect_style(command)
-        mats = jarvis_arch.STYLES[style][3]
-        self.reply(f"Хэв маяг: {jarvis_arch.STYLES[style][0]}" + (" (үндсэн)" if style == jarvis_arch.DEFAULT_STYLE else "")
-                   + ". Өөр хэв маяг хүсвэл нэрийг нь хэлээрэй (Japandi, органик модерн, тансаг модерн, сонгодог, лофт, тех).")
         if not units:
             self.reply("Нээлттэй загварт гадаргуу (face) олдсонгүй. Загвараа нээсэн эсэхээ шалгаарай.")
             return
+        style = jarvis_trend.named_style(command)
+        named = style is not None
+        if not named:                                # бусад зургийн адил: нэрлээгүй бол өмнөхөөсөө өөр хэв маяг
+            size = [float(v or 0) for v in data.get("size_m") or (0, 0)]
+            style = self.style_turn.next({"purpose": "house", "w": size[0], "d": size[1]})
+            self.style_turn.add(style)
+        mats = jarvis_arch.STYLES[style][3]
+        self.reply(f"Хэв маяг: {jarvis_arch.STYLES[style][0]}" + ("." if named else " (нэрлээгүй тул би сонголоо). Өөр хэв маяг хүсвэл нэрийг нь "
+                   "хэлээрэй (Скандинав, Japandi, органик модерн, тансаг модерн, сонгодог, лофт, тех)."))
         mapping = None
         if self._ai_attempts(False) and self.ask_yes_no(
                 "JARVIS - материал", f"\"{data.get('title') or 'Нэргүй'}\" загварын {len(units)} хэсгийн НЭР, талбай, "
@@ -4015,7 +4020,8 @@ class JarvisApp:
             return
         shown = "\n".join(lines[:25]) + (f"\n... бас {len(lines) - 25}" if len(lines) > 25 else "")
         if not self.ask_yes_no("JARVIS - материал", f"Дараах материалыг өгөх үү?\n\n{shown}\n\n"
-                               "Өмнө нь загварын нөөц хуулбарыг хадгална. SketchUp-д Ctrl+Z нэг дарахад бүгд буцна."):
+                               + ("Өмнө нь загварын нөөц хуулбарыг хадгална. " if data.get("path") else
+                                  "Загвараа хараахан хадгалаагүй тул нөөц хуулбар гарахгүй. ") + "SketchUp-д Ctrl+Z нэг дарахад бүгд буцна."):
             self.reply("За, материал өгсөнгүй. Загвар хэвээрээ.")
             return
         try:
@@ -4033,6 +4039,7 @@ class JarvisApp:
             return
         backup = res.get("backup")
         note = (f"Нөөц хуулбар: {backup}" if backup else
+                "Загвараа хадгалаагүй байсан тул нөөц хуулбар гараагүй, Ctrl+S дарж хадгалаарай." if not data.get("path") else
                 "Таны SketchUp хувилбар нөөц хуулбар гаргах боломжгүй тул Ctrl+Z-ээр буцаана уу.")
         self.reply(f"{res.get('changed', 0)} гадаргуу/объектод материал өглөө ({len(items)} төрөл). Ctrl+Z нэг дарвал "
                    f"бүгд буцна. {note}\nШил, металл, ус, зүлэг нь V-Ray, Enscape-д бодит гялбаатай гарна. V-Ray, Enscape-ийн "
@@ -4199,7 +4206,7 @@ class JarvisApp:
             return None
 
     def enscape_render(self, command, quiet_missing=False):
-        """Enscape-ийн "Render Image" товчлуурыг (Shift+F11) дарна. Enscape-ийн товчнууд нэрээрээ танигддаггүй, гадны API байхгүй.
+        """Enscape-ийн "Render Image" товчлуурыг (Shift+F11) дарж, зургийг хадгална. Enscape-ийн товчнууд нэрээрээ танигддаггүй, гадны API байхгүй.
         Цонх нь нээгдээгүй бол SketchUp-ийн цэснээс Start Enscape дарж, загвар ачаалагдахыг хүлээнэ."""
         if not self._enscape_window():
             if quiet_missing:
@@ -4222,14 +4229,77 @@ class JarvisApp:
             else:
                 self.reply("Enscape удаан ачаалж байна. Загвар харагдсаны дараа \"enscape render hii\" гэж дахин хэлээрэй.")
                 return True
-        ok, text = self.screen.do({"action": "key", "keys": ["shift", "f11"], "program": "enscape"})
-        log(f"enscape shift+f11: {ok} {text}")
-        if ok:
-            self.reply("Enscape-д рендерлэх товчлуур (Shift+F11) дарлаа. Хадгалах цонх гарвал нэр өгөөд Save дарна. Цонх гарахгүй бол "
-                       "Enscape-ийн дээд мөрөнд байгаа \"Render Image\" дүрсийг өөрөө дарна уу.")
-        else:
-            self.reply(f"Enscape-д товчлуур дарж чадсангүй: {text} Enscape-ийн дээд мөрөнд байгаа \"Render Image\" дүрсийг өөрөө дарна уу.")
+        self._enscape_shot()
         return True
+
+    def _enscape_shot(self):
+        """Shift+F11 дараад гарч ирсэн хадгалах цонхонд нэр өгч, зураг үнэхээр үүссэнийг шалгаж байж "бэлэн" гэнэ."""
+        by_hand = "Enscape-ийн цонхны дээд мөрөнд байгаа \"Render Image\" дүрсийг өөрөө дарна уу."
+        h = self._enscape_window()
+        if not h:
+            self.reply("Enscape-ийн цонх хаагдсан байна. \"enscape render hii\" гэж дахин хэлээрэй.")
+            return
+        out_dir = Path.home() / "Pictures" / "JARVIS" / "render"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stem, began = f"enscape_{datetime.now():%Y%m%d_%H%M%S}", time.time()
+        try:
+            before = self.screen.call(lambda b: b.save_dialogs(h))
+            dlg = next((d for d, owner in before.items() if owner == h), None)      # өмнөх удаад нээлттэй үлдсэн
+            if not dlg:
+                if not self.screen.call(lambda b: b.activate(h)):
+                    self.reply("Enscape-ийн цонхыг урд гаргаж чадсангүй. " + by_hand)
+                    return
+                self.screen.call(lambda b: b.keys([0x10, 0x7A], hold=0.12))      # Shift+F11
+                for _ in range(20):
+                    time.sleep(0.5)
+                    dlg = next((d for d in self.screen.call(lambda b: b.save_dialogs(h)) if d not in before), None)
+                    if dlg:
+                        break
+            saved = bool(dlg) and self.screen.call(lambda b: b.save_as(dlg, out_dir / f"{stem}.png"))
+        except Exception as e:
+            log(f"enscape shot: {e!r}")
+            self.reply("Enscape-д рендер эхлүүлж чадсангүй. " + by_hand)
+            return
+        log(f"enscape shot: dialog={bool(dlg)} saved={saved}")
+        if dlg and not saved:
+            self.reply("Enscape-ийн хадгалах цонх нээгдлээ. Нэр өгөөд Save дарна уу, би бөглөж чадсангүй.")
+            return
+        if dlg:
+            self.reply("Enscape рендерлэж байна. Дуусмагц зургийг нээнэ.")
+            shot = self._wait_image(lambda: out_dir.glob(stem + "*"), began, 300)
+        else:                                       # автомат нэртэй тохиргоо: Enscape_<огноо>.png гэж шууд хадгална
+            home = Path.home()
+            places = [home / n for n in ("Pictures", "Documents", "Desktop", "Downloads", "Pictures/Enscape", "Documents/Enscape")]
+            shot = self._wait_image(lambda: (p for d in places if d.is_dir() for p in d.glob("Enscape*")), began, 45)
+        if shot:
+            try:
+                os.startfile(str(shot))
+            except Exception:
+                pass
+            self.last_found = str(shot)
+            self.reply(f"Enscape рендер бэлэн: {shot}")
+        elif dlg:
+            self.reply(f"Enscape-ийн зураг {out_dir} хавтсанд гарч ирсэнгүй. Enscape-ийн цонхонд анхааруулга гарсан эсэхийг хараарай, эсвэл "
+                       + by_hand)
+        else:
+            self.reply("Shift+F11 дарсан ч хадгалах цонх гарсангүй, шинэ зураг ч олдсонгүй. Рендер эхлээгүй бололтой. " + by_hand)
+
+    def _wait_image(self, files, since, seconds):
+        """files()-д since-ээс хойш үүсэж, хэмжээ нь өөрчлөгдөхөө больсон зургийг хүлээнэ. Олдохгүй бол None."""
+        end, sizes = time.time() + seconds, {}
+        while time.time() < end and not self._closing:
+            for p in files():
+                try:
+                    st = p.stat()
+                except OSError:
+                    continue
+                if p.suffix.lower() not in (".png", ".jpg", ".jpeg", ".tga", ".exr") or st.st_mtime < since - 2 or not st.st_size:
+                    continue
+                if sizes.get(p) == st.st_size:
+                    return p
+                sizes[p] = st.st_size
+            time.sleep(1.5)
+        return None
 
     RENDER_WORDS = ["рендер", "render", "rendr", "рэндэр"]
     _rendering = False

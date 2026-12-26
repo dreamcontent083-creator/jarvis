@@ -1,10 +1,10 @@
-JARVIS AI - Ultimate Desktop v23.1 (Windows 10/11)
+JARVIS AI - Ultimate Desktop v23.3 (Windows 10/11)
 
 СУУЛГАХ (run_jarvis.bat дутуу сангуудыг өөрөө суулгадаг болсон):
 1. Python 3.9+ (3.11 эсвэл 3.12 хамгийн тохиромжтой) суулгасан байх. install.bat байгаа Python-ийг өөрөө олно.
 2. ZIP файлыг задлана (хуучин хувилбарын хавтсыг устгах эсвэл нэрийг нь өөрчлөх).
 3. install.bat дээр давхар дарна (шинэ сангууд нэмэгдсэн тул заавал дахин ажиллуулна).
-4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v23.1" гэж гарна.
+4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v23.3" гэж гарна.
 5. ⚙ Тохиргоо хэсэгт Gemini түлхүүрээ оруулна (монгол хэлэнд хамгийн сайн, үнэгүй):
    https://aistudio.google.com/apikey → Google бүртгэлээр нэвтрэх → "Create API key" → AIza... түлхүүрийг хуулна.
    NVIDIA түлхүүр (nvapi-...) нөөц болж ажиллана: Gemini хариулахгүй бол NVIDIA руу автоматаар шилжинэ.
@@ -325,10 +325,12 @@ AutoCAD (v17.0, бүтэн AutoCAD 2022+; LT-г гаднаас удирдах б
 - V-RAY, ENSCAPE-ЭЭР РЕНДЕРЛЭХ (v21.2): SketchUp-д загвараа нээгээд харах өнцгөө тохируулна, дараа нь аль программаар хийхээ хэлнэ.
   V-RAY: "vray-eer render hii" (1920, ихдээ 6 минут), "vray-eer hurdan render hii" (ноорог, 1 минут), "vray-eer 4k render hii" (30 минут хүртэл).
   Нар, тэнгэр, гэрэлтүүлэг, газрыг зөвхөн рендерийн үед нэмнэ: загвар, V-Ray-ийн тохиргоог тань өөрчлөхгүй. Зураг Pictures\JARVIS\render-д орно.
-  ENSCAPE: "enscape render hii" - Enscape-ийг өөрөө нээж, загвар ачаалагдмагц Shift+F11 (Render Image) дарна. Хадгалах цонх гарвал Save дарна.
+  ENSCAPE: "enscape render hii" - Enscape-ийг өөрөө нээж, загвар ачаалагдмагц Shift+F11 (Render Image) дарна.
+  Хадгалах цонхонд нэрийг нь өөрөө өгч, зураг Pictures\JARVIS\render-д гарсныг шалгаад нээнэ (v23.3).
   BLENDER: "render hii" урьдын адил. "sketchup-iin modeliig blender-eer render hii" - SketchUp-ийн загварыг Blender-ээр.
   БЭЛЭН МАТЕРИАЛ, ТАВИЛГА: "vray-iin san nee" (Chaos Cosmos), "enscape-iin san nee", "enscape material san nee". Сангаас та өөрөө сонгож тавина,
   JARVIS таны сонгосон материалыг дарж бичихгүй. "sketchup material og" гэхэд өгдөг шил, металл, ус V-Ray, Enscape-д бодит гялбаатай гарна.
+  Хэв маяг нэрлээгүй бол өмнөхөөсөө өөрийг сонгоно. Нэг ч удаа хадгалаагүй загварт нөөц хуулбар гарахгүй тул эхлээд Ctrl+S дараарай (v23.3).
 - ӨНГӨТ 3D РЕНДЕР (v19.9): оффис, кофе шоп, рестораны зураг гарсны дараа "render hii" гэвэл өрөөнүүдийг дотор талаас нь Blender-ээр
   өнгөтөөр рендерлэнэ. Материал, чимэглэл, гэрэл, тавилга нь зурагтай ижил. "hurliin uruug render hii", "buh uruug render hii", "oroin render hii".
   ХАНЫН ДЭЛГЭЭС: "haniin delgees render hii" → өрөө бүрийн 4 ханыг эгц урдаас нь өнгөтөөр, хэмжээ, материалын нэртэй нь нэг зураг дээр.
