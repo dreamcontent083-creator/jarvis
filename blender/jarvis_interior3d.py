@@ -940,10 +940,13 @@ def wall_mat(name):
         return {"wood": "wood:" + P["wood"], "wood2": "wood:" + tone_of(P["wood"], 0.5), "bronze": "metal:8A6A50", "fabric": "fabric:" + P["fabric"],
                 "leather": "leather:" + P["seat"], "metal": "metal:" + P["metal"], "plaster": "plaster:" + P["plaster"]}[name]
     if name == "tint":                                    # jarvis_walls.tint_of
-        a, b = P["fabric"], P["plaster"]
-        return "paint:" + "".join(f"{round((int(a[i:i + 2], 16) + int(b[i:i + 2], 16)) / 2):02X}" for i in (0, 2, 4))
+        kind, w = P["wall"][:2]
+        rgb_ = lambda h: [int(h[i:i + 2], 16) for i in (0, 2, 4)]
+        dark = kind in ("paint", "plaster") and sum(rgb_(w)) < 459
+        a, b, p, q = (P["fabric"], w, 0.2, 0.55) if dark else (P["fabric"], P["plaster"], 0.5, 0.5)
+        return "paint:" + "".join(f"{round(x * p + y * q):02X}" for x, y in zip(rgb_(a), rgb_(b)))
     return {"marble": "slab:ECE8E0_8F877B", "stone": "stone:9A8F80", "black": "powder:1C1B1A", "moss": "moss", "brick": "brick:A9674B", "concrete": "cement:9C9A95",
-            "paper": f"shell:FFF0D8_2700_{1.6 * max(0.15, S['groups']['Г2'] / 100.0):.2f}"}[name]
+            "paper": f"shell:FFF0D8_2700_{4.0 * max(0.15, S['groups']['Г2'] / 100.0):.2f}"}[name]
 
 
 def design_depth(d, u, z):

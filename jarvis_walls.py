@@ -587,12 +587,12 @@ def _shape(key, c, v=0):
         f = lambda t: z0 + H * (0.52 + 0.17 * math.sin(math.pi * (1.35 * t + 0.35 * (v % 3))) - 0.05 * math.cos(5 * t))
         pts = [(x0 + W * k / n, f(k / n)) for k in range(n + 1)]
         for a, b in zip(pts, pts[1:]):
-            M.poly("tint", [(a[0], z0), (b[0], z0), b, a], 3)
+            M.poly("tint", [(a[0], z0), (b[0], z0), b, a], 7)
         r = min(330, W * 0.12)
         side = x0 + W * (0.8 if v % 2 else 0.2)
         cz = min(z1 - r - 160, f((side - x0) / W) + r + 260)
         if cz - r > f((side - x0) / W) + 40:
-            M.poly("metal", _arc(side, cz, r, 0, 360, 48)[:-1], 3)
+            M.poly("metal", _arc(side, cz, r, 0, 360, 48)[:-1], 9)
     elif key == "concrete":
         M.box("black", x0, z0, x1, z1, 5, bev=0)
         for i, (s, t) in enumerate(_cells(z0, z1, 640)):
@@ -805,9 +805,12 @@ def _mul(h, k):
 
 
 def tint_of(pal):
-    """Өнгөт хананы өнгө: даавууны өнгийг ханын цайвар өнгөтэй хольсон."""
-    a, b = pal.get("fabric", "8C7B66"), pal.get("plaster", "D5C5AB")
-    return "".join(f"{round(int(a[i:i + 2], 16) * 0.5 + int(b[i:i + 2], 16) * 0.5):02X}" for i in (0, 2, 4))
+    """Өнгөт хананы өнгө: цайвар өрөөнд даавуу, шавардлагын дундаж; бараан ханатай өрөөнд (бар, лаунж) тэр ханаас гүнзгий өнгө."""
+    kind, wall = pal["wall"][:2]
+    rgb = lambda h: [int(h[i:i + 2], 16) for i in (0, 2, 4)]
+    dark = kind in ("paint", "plaster") and sum(rgb(wall)) < 459
+    a, b, p, q = (pal["fabric"], wall, 0.2, 0.55) if dark else (pal["fabric"], pal["plaster"], 0.5, 0.5)
+    return "".join(f"{round(x * p + y * q):02X}" for x, y in zip(rgb(a), rgb(b)))
 
 
 def color(m, pal, k=1.0):
