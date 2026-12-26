@@ -410,18 +410,20 @@ class Eyes:
                 err = e
         raise err
 
-    def review(self, plan, res, ask=""):
-        """{'total', 'seen': [дугаар], 'found': [...], 'maybe': [...], 'error', 'asks_ok'}. found: томруулж нотолсон алдаа."""
+    def review(self, plan, res, ask="", only=None):
+        """{'total', 'seen': [дугаар], 'found': [...], 'maybe': [...], 'error', 'asks_ok'}. found: томруулж нотолсон алдаа.
+        only: зөвхөн эдгээр хуудсыг (индекс) харна; жижиг засварт бусад нь өөрчлөгдөөгүй."""
         sheets, until = res["sheets"], time.time() + self.budget
-        out = {"total": len(sheets), "seen": [], "found": [], "maybe": [], "error": "", "asks_ok": None}
-        groups = [list(range(i, min(i + BATCH, len(sheets)))) for i in range(0, len(sheets), BATCH)]
+        todo = list(range(len(sheets))) if only is None else sorted(only)
+        out = {"total": len(todo), "sheets": todo, "seen": [], "found": [], "maybe": [], "error": "", "asks_ok": None}
+        groups = [todo[i:i + BATCH] for i in range(0, len(todo), BATCH)]
         claims, done = [], [0]
 
         def look(group):
             prompt = LOOK.format(n=len(group), names="\n".join(f"{i + 1}: {title(sheets[i])}" for i in group))
             data = self._ask(prompt, [sheet_png(res, sheets[i]) for i in group], until)
             done[0] += len(group)
-            self.say(f"хянагч AI хуудсыг харж байна ({done[0]}/{len(sheets)})")
+            self.say(f"хянагч AI хуудсыг харж байна ({done[0]}/{len(todo)})")
             return data
 
         def attempt(fn, *a):
@@ -451,7 +453,7 @@ class Eyes:
         out["maybe"] = [c for c in claims if not c["sure"]]
         sure = [c for c in claims if c["sure"]]
         if ask.strip() and plan is not None and out["seen"]:
-            data, err = attempt(self._asks, plan, res, ask, until)
+            data, err = attempt(self._asks, plan, res, ask, until, only)
             out["asks_ok"] = data is not None
             out["error"] = out["error"] or err
             for a in data or []:
@@ -481,10 +483,12 @@ class Eyes:
             raise ValueError("нотолгоо дутуу")
         return [r is True for r in real]
 
-    def _asks(self, plan, res, ask, until):
+    def _asks(self, plan, res, ask, until, only=None):
         main = [s for s in res["sheets"] if any(k in s["name"] for k in ("Тавилгын байгуулалт", "Шал", "Материал", "план"))][:4] or res["sheets"][:3]
         elev = [s for s in res["sheets"] if s.get("elev")][:1]
         pick = (main + elev)[:4]
+        if only is not None:
+            pick = [res["sheets"][i] for i in sorted(only)][:4]
         prompt = ASKS.format(ask=ask[:1500].replace(">>>", ""), facts=facts(plan, res), names=", ".join(title(s) for s in pick))
         rows = self._ask(prompt, [sheet_png(res, s) for s in pick], until).get("asks")
         if not isinstance(rows, list):
@@ -548,15 +552,17 @@ def plan_diff(old, new):
     return out
 
 
-def run(plan, build, want, ask="", eyes=None, fix=None, say=None, kinds=FIXABLE):
+def run(plan, build, want, ask="", eyes=None, fix=None, say=None, kinds=FIXABLE, only=None):
     """Шалгах → засах → дахин шалгах. build(plan) → res. fix(plan, зааврын жагсаалт) → шинэ план эсвэл None.
     kinds: AI-ийн олсон алдаанаас планаар засах төрлүүд (засвар хийхэд хүсээгүй өрөөнд хүрэхгүйн тулд цөөлнө).
+    only(res) → AI-ийн харах хуудасны индексүүд (None = бүгд).
     {'plan', 'res', 'rows', 'eyes', 'fixed': [өөрчлөлт], 'tried', 'solved': [...]}. Засвар сайжруулаагүй бол эх планаа буцаана."""
     say = say or (lambda s: None)
     say("хянагч код шалгалт хийж байна")
     res = build(plan)
     rows = inspect(plan, res, want)
-    seen = eyes.review(plan, res, ask) if eyes else None
+    pages = only or (lambda r: None)
+    seen = eyes.review(plan, res, ask, pages(res)) if eyes else None
     first, tried, solved = plan, 0, []
     while fix and tried < ROUNDS:
         todo = [r[3] for r in _code_fix(rows)]
@@ -579,7 +585,7 @@ def run(plan, build, want, ask="", eyes=None, fix=None, say=None, kinds=FIXABLE)
         if code1 > code0 or new_res.get("seats", 0) < min(res.get("seats", 0), want.get("people") or res.get("seats", 0)) or \
                 sum(c[0] == "fail" for c in new_res["checks"]) > sum(c[0] == "fail" for c in res["checks"]):
             continue
-        new_seen = eyes.review(new, new_res, ask) if eyes else None
+        new_seen = eyes.review(new, new_res, ask, pages(new_res)) if eyes else None
         whole = not eyes or len(new_seen["seen"]) == new_seen["total"]
         if not (code1 < code0 and (not eyes or not whole or len(new_seen["found"]) <= eye0) or
                 (whole and code1 == code0 and eyes and len(new_seen["found"]) < eye0)):
@@ -603,6 +609,25 @@ OFF_TEXT = {"off": "унтраалттай", "secret": "нууц төсөл гэ
             "declined": "та зөвшөөрөөгүй"}
 
 
+def edit_report(out, checks, before, off, pages):
+    """Жижиг засварын богино дүн (дуугүй), бүтэн тайлангийн хамт. before: өмнөх зургийн анхааруулгууд [[нэр, тайлбар]];
+    шинээр гарсныг л хэлж, өмнөхийг давтахгүй. pages: өөрчлөгдсөн хуудасны тоо."""
+    seen, res = out["eyes"], out["res"]
+    bad = [c for c in checks if c[0] != "pass"]
+    known = {tuple(b) for b in before or ()}
+    new = [c for c in bad if (c[1], c[2]) not in known]
+    lines = [("• ❌ " if s == "fail" else "• ⚠️ ") + f"{n}: {d}" for s, n, d in sorted((c[:3] for c in new), key=lambda c: c[0] != "fail")][:6]
+    lines += ["• ❌ " + _line(c, res) for c in (seen["found"] if seen else [])][:5]
+    head = f"🔎 Код шалгалт хийлээ" + (f", AI өөрчлөгдсөн {pages} хуудаснаас {len(seen['seen'])}-ийг харлаа" if seen else "") + ": "
+    if lines:
+        head += "шинээр гарсан зүйл:"
+    else:
+        head += "шинэ анхааруулга алга" + (f", өмнөх {len(bad)} хэвээр" if bad else "") + "."
+    if out["fixed"]:
+        lines += ["• Планд: " + s for s in out["fixed"][:5]]
+    return "\n".join([head] + lines), report(out, checks, off)[2]
+
+
 def report(out, checks, off="", drawn=True):
     """(богино дүн, дуугаар хэлэх өгүүлбэр, бүтэн тайлан). checks: зурсны дараах бүх код шалгалт; off: AI үзлэг хийгээгүй шалтгаан."""
     res, seen = out["res"], out["eyes"]
@@ -615,10 +640,10 @@ def report(out, checks, off="", drawn=True):
         if n == 0:
             lines.append("⚠️ AI үзлэг бүтсэнгүй, нэг ч хуудас хараагүй. Энэ нь тэнцсэн гэсэн үг биш." + (f" ({seen['error'][:120]})" if seen["error"] else ""))
         elif n < seen["total"]:
-            miss = [f"{i + 1:02d}" for i in range(seen["total"]) if i not in seen["seen"]]
+            miss = [f"{i + 1:02d}" for i in seen["sheets"] if i not in seen["seen"]]
             lines.append(f"⚠️ AI {seen['total']} хуудаснаас {n}-ийг л харсан. Хараагүй: {', '.join(miss[:12])}.")
         else:
-            lines.append(f"AI {n} хуудсыг бүгдийг нь харсан" + (", нотлогдсон алдаа алга." if not seen["found"] else f", {len(seen['found'])} алдаа нотолсон."))
+            lines.append((f"AI {n} хуудсыг бүгдийг нь харсан" if n == len(res["sheets"]) else f"AI зөвхөн өөрчлөгдсөн {n} хуудсыг харсан") + (", нотлогдсон алдаа алга." if not seen["found"] else f", {len(seen['found'])} алдаа нотолсон."))
         if n and seen["asks_ok"] is False:
             lines.append("⚠️ AI таны хүсэлттэй тулгаж чадсангүй.")
     if out["solved"] or out["fixed"]:

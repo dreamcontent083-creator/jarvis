@@ -148,6 +148,12 @@ def normalize(plan):
         import jarvis_catalog
         if jarvis_catalog.clean(plan["products"]):
             p["products"] = jarvis_catalog.clean(plan["products"])
+    if isinstance(plan.get("paints"), dict):   # өрөө бүрийн будгийн өнгө (jarvis_wallpaint)
+        import jarvis_wallpaint
+        if jarvis_wallpaint.clean(plan["paints"]):
+            p["paints"] = jarvis_wallpaint.clean(plan["paints"])
+    if isinstance(plan.get("bare"), list) and plan["bare"]:      # шавардлагын оронд будахаар сонгосон ханууд (jarvis_finish.wall_key)
+        p["bare"] = sorted({str(v)[:120] for v in plan["bare"]})
     levels = list(plan.get("levels") or [])
     out = []
     for i in range(p["floors"]):
@@ -744,6 +750,10 @@ def stage_bodies(plan):
     if plan.get("facade") or plan.get("decks"):      # гадна талыг сонгосон: фасадын зурагтай ижил материал, жинхэнэ нүхтэй хана
         import jarvis_su3d as su
     MATS = globals()["MATS"] + (su.materials(plan) if su else "")
+    import jarvis_wallpaint as WP
+    main = WP.hex_of(WP.main_color(plan))            # дотор хана: зургийн материалын хүснэгттэй ижил будаг
+    if main:
+        MATS = MATS.replace("[245, 240, 230]", str([int(main[i:i + 2], 16) for i in (0, 2, 4)]))
     # 1. Суурь + план шугам + өрөөний нэр
     b = [MATS, f"JarvisSU.box(ents, -0.3, -0.3, 0, {w + 0.6}, {d + 0.6}, {BASE}, {'f_plinth' if su else 'slab'}, 'Суурь')"]
     b.append("pl = ents.add_group\npl.name = 'План (1-р давхар)'\npe = pl.entities")
@@ -786,6 +796,7 @@ def stage_bodies(plan):
                     b.append(f"JarvisSU.box(e, {ga:.3f}, {c - it / 2:.3f}, {z + dh:.3f}, {gb - ga:.3f}, {it}, {sh - 0.2 - dh:.2f}, iwall)")
                 else:
                     b.append(f"JarvisSU.box(e, {c - it / 2:.3f}, {ga:.3f}, {z + dh:.3f}, {it}, {gb - ga:.3f}, {sh - 0.2 - dh:.2f}, iwall)")
+    b += WP.su_paint(plan, BASE)
     stages.append(("Хана", "\n".join(b)))
     # 3. Цонх, хаалга
     b = [MATS] + (su.openings(plan) if su else [])

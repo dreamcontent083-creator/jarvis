@@ -855,16 +855,17 @@ def _front_sheets(res, plan, fin, floors, project, author):
     if any(k in total for k in ("ХӨ-5", "ХӨ-6", "ХӨ-9") if k not in CT.labels(plan)):
         rows.append(("", "Чулууны жин ~50-75 кг/м²: гипсэн хаалтын бэхэлгээг инженер шалгана", ""))
     rows += [("", n[:76], cost[:16]) for n, cost in CT.notes(plan)]          # сонгосон барааны эх сурвалж, огноо
-    y = PR._table(B, x2 + 500, top, "Өнгөлгөөний материал", [("Тэмдэг", 16), ("Материал", 124), ("Хэмжээ", 26)], rows)
     counts = {}
     for lv in plan["levels"]:
         _, gaps = jarvis_plan.interior_walls(lv, plan["w"], plan["d"])
         for key in [(o["type"], int(round(o["width"] * 1000))) for o in lv["openings"]] + \
                 [("door", int(round((g[3] - g[2]) * 1000))) for g in gaps]:
             counts[key] = counts.get(key, 0) + 1
+    fit = min(7, 188 / (len(rows) + min(10, sum(k in counts for k in res["types"])) + 2))      # будгийн өнгө олон бол хоёр хүснэгтийг шахаж багтаана
+    y = PR._table(B, x2 + 500, top, "Өнгөлгөөний материал", [("Тэмдэг", 16), ("Материал", 124), ("Хэмжээ", 26)], rows, row_mm=fit)
     rows = [(t, PR.OPENING_MN[k[0]] + f" {k[1]}x{PR.opening_h(plan, k)} мм", str(counts[k]))
             for k, t in sorted(res["types"].items(), key=lambda kv: kv[1]) if k in counts]
-    PR._table(B, x2 + 500, y - B.h(12), "Цонх, хаалганы түүвэр", [("Тэмдэг", 16), ("Нэр, хэмжээ", 124), ("Тоо", 26)], rows[:10])
+    PR._table(B, x2 + 500, y - B.h(12), "Цонх, хаалганы түүвэр", [("Тэмдэг", 16), ("Нэр, хэмжээ", 124), ("Тоо", 26)], rows[:10], row_mm=fit)
     frows, src = _furn_rows(plan, floors)
     items = frows + FN.art_rows(EL.collect(plan, furn))
     cap = (42 if home else 28) - len(src)                # айлд мөр олон: хүснэгтийг шахаж багтаана

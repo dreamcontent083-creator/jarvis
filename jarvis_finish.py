@@ -233,10 +233,18 @@ def _free(t):
     return sum(b - a for a, b in jarvis_plan._subtract(0, w["L"], busy)) / max(1.0, w["L"])
 
 
+def wall_key(plan, t):
+    """Ханын тогтвортой нэр: "давхар|өрөө|хэд дэх нь|тал". Өрөө нэмж, дугаар шилжсэн ч тэр ханаа заана."""
+    rooms = plan["levels"][t["level"]]["rooms"]
+    name = rooms[t["idx"]]["name"]
+    return f"{t['level']}|{name}|{sum(q['name'] == name for q in rooms[:t['idx']])}|{t['side']}"
+
+
 def choose(plan, walls):
     """Дэлгээсний жагсаалтаас онцлох ханыг сонгож t["mat"], t["tag"]-ийг тавина. Нойтон өрөө, шилэн хаалт, ихэнх нь
     хаалга, цонх, шүүгээгээр халхлагдсан ханыг авахгүй. Гарах зам (коридор, үүд)-д модыг өөрөө сонгохгүй."""
     want = clean(plan.get("accent"))
+    bare = set(plan.get("bare") or ())      # хэрэглэгч шавардлагын оронд будаг хүссэн хана
     for t in walls:
         t["zone"] = zone(plan, t["kind"], t["room"])
     if not want:
@@ -246,7 +254,7 @@ def choose(plan, walls):
     def plaster(group):
         """Шавардлага: өрөөний үлдсэн хуурай хана бүгд (цагаан будгийн оронд)."""
         for t in group:
-            if not (t["wet"] or t["wall"]["glass"] or t.get("mat")):
+            if not (t["wet"] or t["wall"]["glass"] or t.get("mat") or bare and wall_key(plan, t) in bare):
                 t["mat"], t["tag"] = "plaster", MATS["plaster"]["code"]
                 picked.append(t)
 

@@ -41,6 +41,7 @@ import jarvis_trend
 import jarvis_elev
 import jarvis_catalog
 import jarvis_cost
+import jarvis_delta
 import jarvis_furnish
 import jarvis_finish
 import jarvis_facade
@@ -65,6 +66,7 @@ import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
 import jarvis_harmony
+import jarvis_wallpaint
 import subprocess
 import webbrowser
 from pathlib import Path
@@ -73,7 +75,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "21.2"
+APP_VERSION = "21.4"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -1922,6 +1924,14 @@ class JarvisApp:
         if self.EXIT_MODE_RE.match(c):
             self.exit_mode()
             return
+        # Нэг ханын өнгө: "delgees 10 ongiig soli". Зөвхөн тэр хана, түүнтэй холбоотой хуудас өөрчлөгдөнө
+        want = jarvis_elev.paint_request(c, lambda ws: self._has(c, ws)) if self.mode == "chat" and not self._is_capability_question(c) else None
+        if want:
+            if self._acad_job:
+                self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.acad_wall_paint, args=(command, want), daemon=True).start()
+            return
         # Үзүүлсэн байшингийн хэв шинж: "pinterest deerh zurag shig baishin zur", "iim hev mayagtai 15x10 baishin zur", "ene hev mayagiig minii pland oruul"
         want = jarvis_housepic.request(c) if self.mode == "chat" and not self._is_capability_question(c) else None
         if want:
@@ -1999,6 +2009,14 @@ class JarvisApp:
                 self.reply(f"Өмнөх засвар дуусаагүй байна ({job['stage']}). Дуусмагц дахин бичээрэй.")
                 return
             threading.Thread(target=self.lamp_command, args=(command, want), daemon=True).start()
+            return
+        # Ханын будгийн өнгө: "haniin budgiin ongiig oor bolgo", "untlagiin oroonii haniig nogoon bolgo". Зөвхөн айлын зурагт
+        want = None if self.mode != "chat" or self._is_capability_question(c) and not self._has(c, ["ivory soap"]) or self._finish_request(c) else jarvis_wallpaint.request(c, lambda ws: self._has(c, ws))
+        if want and ((self._last_plan or {}).get("plan") or {}).get("purpose", "house") in jarvis_harmony.HOME and (self._last_plan or jarvis_system.is_running("acad")):
+            if job:
+                self.reply(f"Өмнөх засвар дуусаагүй байна ({job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.acad_finish_edit, args=(command,), kwargs={"paint": want}, daemon=True).start()
             return
         # Дэлгүүрийн сайтаас бодит материал хайх, жагсаалтаас сонгох ("b2b-f.mn-ees egger havtan hai", "2-iig songo")
         want = None if self._is_capability_question(c) else jarvis_catalog.request(c, lambda ws: self._has(c, ws), len(self._materials))
@@ -4221,9 +4239,16 @@ class JarvisApp:
             self.reply(f"Өнгийг сольж чадсангүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
             return
         now = self._has(command.lower(), self.RENDER_WORDS)
-        self.reply("Өнгийг ингэж зохиолоо.\n" + "\n".join(dict.fromkeys(lines)) + "\nЭнэ нь 3D рендерт орно, AutoCAD зургийн хана, материалын жагсаалт хэвээр. " +
+        # Зурагт өрөөний будгийн код бичигдсэн бол ханын өнгө зураг, хүснэгт, рендерт нэг байх ёстой: зургаа цуг шинэчилнэ
+        paint = bool(plan.get("paints")) and any(w.get("temp") or w.get("wall") or w.get("v") or w.get("front") for w in want.values())
+        draw = paint and self._last_plan and jarvis_system.is_running("acad")
+        self.reply("Өнгийг ингэж зохиолоо.\n" + "\n".join(dict.fromkeys(lines)) + "\n" +
+                   ("Ханын будгийг нь зурагт цуг тааруулж байна. " if draw else "Ханын будаг зурагт бичсэн өнгөөрөө үлдсэн. Зургаа AutoCAD-д нээгээд \"haniin ongiig oor bolgo\" гэвэл хана нь ч зохицно. " if paint
+                    else "Энэ нь 3D рендерт орно, AutoCAD зургийн хана, материалын жагсаалт хэвээр. ") +
                    ("" if now else "Харах бол \"gal togoo render hii\" эсвэл өрөөнийхөө нэрээр бичээрэй. Таалагдахгүй бол \"oor ongo sanal bolgo\" гэж өрөөтэй нь хэлээрэй."),
                    speak="Өнгийг зохиолоо.")
+        if draw:
+            self.acad_finish_edit(command, paint={"rooms": list(want), "color": "", "code": "", "temp": None})
         if now:
             self.arch_render(command)
 
@@ -5072,7 +5097,7 @@ class JarvisApp:
                 continue
             if not steel:  # хүсээгүй метал рам, сэндвич ханыг AI дур мэдэн нэмэхээс сэргийлнэ
                 plan["structure"] = "masonry"
-            for k in ("accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade", "tones", "decks"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
+            for k in ("accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade", "tones", "paints", "bare", "decks"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
                 if current is not None and current.get(k) is not None:
                     plan[k] = current[k]
             tall = jarvis_plan.door_height(change if current is not None else command)
@@ -5150,7 +5175,7 @@ class JarvisApp:
             elif has(jarvis_elev.WORDS) and not re.search(r"\d+\s*[*xх]\s*\d+", c) and (
                     self._last_plan or self._plan_from_open_drawing()
                     or not (has(jarvis_acad.HOUSE_WORDS + jarvis_interior.OFFICE_WORDS) or jarvis_cafe.detect(c))):
-                self._acad_elevations()
+                self._acad_elevations(command)
             elif has(self.PLAN_EDIT_WORDS) and has(self.PLAN_THING_WORDS) and not re.search(r"\d+\s*[*xх]\s*\d+", c) and (
                     self._last_plan or self._plan_from_open_drawing()):
                 self.acad_plan_edit(command)
@@ -5207,7 +5232,88 @@ class JarvisApp:
             return
         self._checked_run(None, lambda p: res, "К-1 баганын зураг", None, (command, (), False), False)
 
-    def _acad_elevations(self):
+    def acad_wall_paint(self, command, want):
+        """"delgees 10 ongiig soli": нэрлэсэн дугаартай ханын будгийн өнгийг л солино. Ойлгосон, хийсэн, хийгээгүйгээ тодорхой хэлнэ."""
+        self.last_app = "autocad"
+        found = self._plan_from_open_drawing()
+        if found and (not self._last_plan or os.path.normcase(found["dwg"]) != os.path.normcase(str(self._last_plan.get("dwg")))):
+            self._last_plan = found
+        last = self._last_plan
+        if not last or not last.get("plan"):
+            self.reply("Өнгийг нь солих JARVIS-ийн зураг олдсонгүй, юу ч өөрчлөөгүй. JARVIS-ийн зурсан DWG-ээ AutoCAD-д нээгээд дахин бичээрэй.")
+            return False
+        self._acad_job = {"stage": "ханын өнгийг сольж байна", "start": time.time()}
+        self.ui(lambda: self.set_hud("thinking"))
+        ok = False
+        try:
+            plan = json.loads(json.dumps(last["plan"]))
+            style, shops, F, WP = jarvis_arch.style_of(plan, last.get("command", "")), self._catalog(), jarvis_finish, jarvis_wallpaint
+            if not (plan.get("products") or {}).get("paint"):
+                got, errors = shops.auto(["paint"], style)
+                if not got:
+                    self.reply("Будгийн бараа, өнгөний код олдсонгүй" + (f" ({errors[0]})" if errors else "") + ". Зураг өөрчлөгдөөгүй.")
+                    return False
+                self._use_products(plan, got, auto=True)
+            code = want["code"]
+            goal = next((jarvis_catalog.PAINT_GOAL[k] for k in want["colors"] if k in jarvis_catalog.PAINT_GOAL), None)
+            if goal and not code:               # нэрлэсэн өнгөний хананд тохирох зөөлөн, жинхэнэ код
+                L, C, h = jarvis_harmony.lch(goal[1:])
+                code = WP.near(max(L, 0.83), min(C, 0.045), h)
+            walls = {t["n"]: t for t in self._plan_walls(plan)}
+            done, left = [], []
+            for n in want["walls"]:
+                t = walls.get(n)
+                where = f"Дэлгээс {n:02d}" + (f" ({t['room']}, {jarvis_elev.SIDE_MN[t['side']]} хана)" if t else "")
+                if not t:
+                    left.append(f"{where}: ийм дугаар алга, энэ зурагт 01-{len(walls):02d} байна")
+                    continue
+                if t["wall"]["glass"] and sum(b - a for a, b in t["wall"]["glass"]) > 0.9 * t["wall"]["L"]:
+                    left.append(f"{where}: бүхэлдээ шил тул будахгүй")
+                    continue
+                if t.get("mat") and t["mat"] != "plaster":
+                    left.append(f"{where}: будаг биш, {F.MATS[t['mat']]['short']} наасан хана. Өөрөөр болгох бол \"{F.MATS[t['mat']]['short']}г хас\" "
+                                "эсвэл \"өөр хавтан санал болго\" гэж бичээрэй")
+                    continue
+                if t.get("mat"):            # чимэглэлийн шавардлагын оронд өнгийн будаг
+                    plan["bare"] = sorted({*(plan.get("bare") or ()), F.wall_key(plan, t)})
+                got = WP.repaint(plan, t["level"], t["idx"], t["side"], style, code or None)
+                if not got:
+                    left.append(f"{where}: {code} кодыг Samhwa-гийн өнгөнөөс олсонгүй")
+                    continue
+                done.append(f"{where}: {got[1]}" + (", чимэглэлийн шавардлагын оронд" if t.get("mat") else "") + (", плитаны дээд хэсэг" if t["wet"] else ""))
+            if not done:
+                self.reply("Зураг өөрчлөгдөөгүй.\n" + "\n".join("• " + x for x in left), raw=True)
+                return False
+            self._last_plan = dict(last, plan=plan, time=time.time())
+            ok = bool(self._acad_redraw(plan, last, command))
+            if ok:
+                self.reply("Өнгийг солилоо:\n" + "\n".join("• " + x for x in done) + ("\nСолиогүй:\n" + "\n".join("• " + x for x in left) if left else "") +
+                           "\nӨөр өнгө бол \"" + f"delgees {want['walls'][0]} saaral bolgo" + "\" гэж бичээрэй.", speak="Ханын өнгийг солилоо.", raw=True)
+        except jarvis_acad.AcadError as e:
+            self.reply(f"Ханын өнгийг сольж чадсангүй: {e}")
+        except Exception as e:
+            log(f"acad_wall_paint: {type(e).__name__}: {e}")
+            self.reply(f"Ханын өнгийг сольж чадсангүй: {type(e).__name__}: {e}")
+        finally:
+            if not ok:
+                self._last_plan = last
+            self._acad_job = None
+            self.ui(lambda: self.set_hud("idle"))
+        return ok
+
+    def _acad_redraw(self, plan, last, command):
+        """Зурсан иж бүрдлийг шинэ планаар шинэчилнэ: зөвхөн өөрчлөгдсөн хуудас солигдоно."""
+        edit, first = dict(last, direct=True) if last.get("handles") else None, last.get("command", "")
+        told = (command, (), True)
+        if plan.get("purpose", "house") in jarvis_finish.HOME:
+            return self._acad_pro(plan, "план, ханын дэлгээс", self._home_name(plan), edit=edit, elevations=True, asked=told, autofix=False,
+                                  columns=self._acad_columns(first, plan["storey"] * 1000))
+        food = jarvis_cafe.is_food(plan)
+        return self._acad_pro(plan, (jarvis_cafe.GEN[plan["purpose"]] if food else "оффисын") + " интерьерийн зураг",
+                              jarvis_cafe.MN[plan["purpose"]] if food else "Оффисын интерьер", interior=True, edit=edit,
+                              style=jarvis_arch.style_of(plan, first), asked=told, autofix=False)
+
+    def _acad_elevations(self, command=""):
         """"haniin delgees garga": сүүлд зурсан (эсвэл нээлттэй JARVIS-ийн) планд өрөө бүрийн ханын дэлгээсийг нэмж,
         иж бүрдлийг шинэ зурагт гаргана. Нээлттэй зурагт хүрэхгүй."""
         if not self._last_plan or not self._last_plan.get("plan"):
@@ -5216,6 +5322,14 @@ class JarvisApp:
                 self.reply("Дэлгээс гаргах план олдсонгүй. Эхлээд \"autocad deer 22x8 office interior zur, 15 ajiltan\" гэх мэтээр план зуруулаарай.")
                 return
             self._last_plan = found
+        have = [n for n in self._last_plan.get("layouts") or [] if "Дэлгээс" in n]
+        if have and not self._has(command.lower(), ["дахин", "dahin", "шинээр", "shineer", "шинэ зураг", "shine zurag"]):
+            if self._has(command.lower(), jarvis_elev.MAKE):
+                self.reply("Ханын дэлгээс энэ зурагт аль хэдийн байна: " + ", ".join(have) + ". Шинэ зурагт бүтнээр нь гаргах бол \"delgeesiig shineer garga\" гэж бичээрэй.")
+            else:
+                self.reply("Дэлгээсийг яаж өөрчлөхийг ойлгосонгүй, тиймээс зургийг дахин зурсангүй. Жишээ: \"delgees 10 ongiig soli\", "
+                           "\"delgees 10 nogoon bolgo\", \"hurliin oroonii hanand chuluu oruul\".")
+            return
         plan, command = self._last_plan["plan"], self._last_plan.get("command", "")
         plan = jarvis_finish.defaults(dict(plan), jarvis_arch.style_of(plan, command))     # материал, чимэглэл, гэрэлтүүлэг сонгоогүй бол өөрөө
         self._last_plan = {"plan": plan, "command": command, "time": time.time()}
@@ -5228,7 +5342,7 @@ class JarvisApp:
             self._acad_pro(plan, f"{jarvis_cafe.GEN[plan['purpose']]} интерьерийн зураг, ханын дэлгээс", name, interior=True,
                            style=jarvis_arch.style_of(plan, command))
         else:
-            self._acad_pro(plan, "план, ханын дэлгээс", "Ханын дэлгээс", elevations=True)
+            self._acad_pro(plan, "план, ханын дэлгээс", self._home_name(plan), elevations=True)
 
     def _acad_pro(self, plan, what, project, columns=None, edit=None, interior=False, style=None, elevations=False, asked=None,
                   autofix=True):
@@ -5246,8 +5360,19 @@ class JarvisApp:
 
     def _checked_run(self, plan, build, what, edit, asked, autofix):
         """Хянагчаар шалгуулж (шаардлагатай бол засуулж) байж AutoCAD-д зурна, дараа нь богино дүн хэлнэ."""
+        state, only = (edit or {}).get("state"), None
+        if state and plan is not None:              # зурагт байгаатай нь тулгаад, зөвхөн өөрчлөгдсөн хуудсыг шалгаж, солино
+            first, make = build(plan), build
+            if jarvis_delta.usable(state, first):
+                redo, renum, gone = jarvis_delta.changed(state, first)
+                if not (redo or renum or gone):
+                    self.reply("Энэ өөрчлөлтөөр зургийн аль ч хуудас өөрчлөгдөхгүй тул зурагт хүрсэнгүй.")
+                    return False
+                build = lambda p: first if p is plan else make(p)
+                only = lambda r: jarvis_delta.changed(state, r)[0] if jarvis_delta.usable(state, r) else range(len(r["sheets"]))
+                self.reply(f"{len(first['sheets'])} хуудаснаас {len(redo)} нь өөрчлөгдөнө, зөвхөн тэднийг шинэчилж байна...", speak="")
         try:
-            out, off = self._check_drawing(plan, build, asked, autofix)
+            out, off = self._check_drawing(plan, build, asked, autofix, only)
         except Exception as e:          # хянагч эвдэрсэн ч зураг зурагдана, харин "шалгасан" гэж хэлэхгүй
             log(f"checker: {type(e).__name__}: {e}")
             self.reply(f"⚠️ Хянагч ажиллаж чадсангүй ({type(e).__name__}). Зургийг хянагчгүйгээр зурж байна.")
@@ -5256,10 +5381,10 @@ class JarvisApp:
         res["checks"] = list(res["checks"]) + [r[:3] for r in out["rows"]]
         if out["plan"] is not plan and self._last_plan is not None:
             self._last_plan["plan"] = out["plan"]
-        self._acad_dxf = None
+        self._acad_dxf = self._acad_part = None
         done = self._acad_run(res, what, edit=edit)
         if done or self._acad_dxf:
-            self._check_report(out, res["checks"], off, self._last_plan.get("out_dir") if done and self._last_plan else self._acad_dxf, done)
+            self._check_report(out, res["checks"], off, self._last_plan.get("out_dir") if done and self._last_plan else self._acad_dxf, done, self._acad_part)
         return done
 
     # ---------- Хянагч (jarvis_check) ----------
@@ -5308,14 +5433,15 @@ class JarvisApp:
             self._acad_job["stage"] = text
         self.ui(lambda: self.status_label.config(text="● " + text[:60], fg="#b48cff"))
 
-    def _check_drawing(self, plan, build, asked, autofix=True):
+    def _check_drawing(self, plan, build, asked, autofix=True, only=None):
         """Хуудсуудыг зурахаас өмнө шалгаж, шаардлагатай бол планыг ихдээ 2 удаа засна. (jarvis_check.run-ийн дүн, AI хийгээгүй шалтгаан)."""
         command, changes, is_edit = asked
         first = (self._last_plan or {}).get("command", "") if plan is not None else ""
         want = jarvis_check.wishes(command, self._has, changes, is_edit)
         ask = "\n".join([command, *changes])
         eyes, off = self._check_eyes(first + " " + ask)
-        self.reply("🔎 Хянагч хуудсуудыг шалгаж байна" + (", AI нүдээр харахад 1-4 минут болно..." if eyes else "..."), speak="")
+        if only is None:
+            self.reply("🔎 Хянагч хуудсуудыг шалгаж байна" + (", AI нүдээр харахад 1-4 минут болно..." if eyes else "..."), speak="")
 
         def fix(p, todo):
             text = ("An independent checker found these problems in the finished drawing. Fix ONLY these by changing the plan as little as "
@@ -5332,10 +5458,14 @@ class JarvisApp:
         can = autofix and off != "secret" and bool(self._ai_attempts(False))
         self.ui(lambda: self.set_hud("thinking"))
         return jarvis_check.run(plan, build, want, ask, eyes, fix if can else None, self._check_stage,
-                                kinds=("missing",) if is_edit else jarvis_check.FIXABLE), off
+                                kinds=("missing",) if is_edit else jarvis_check.FIXABLE, only=only), off
 
-    def _check_report(self, out, checks, off, folder, drawn=True):
-        text, speak, full = jarvis_check.report(out, checks, off, drawn)
+    def _check_report(self, out, checks, off, folder, drawn=True, part=None):
+        if part:
+            text, full = jarvis_check.edit_report(out, checks, part["bad"], off, part["pages"])
+            speak = ""
+        else:
+            text, speak, full = jarvis_check.report(out, checks, off, drawn)
         if folder:
             try:
                 path = Path(folder) / "hyanagch.txt"
@@ -5416,7 +5546,10 @@ class JarvisApp:
         """Зураад үр дүнг хэлнэ. AutoCAD-ийн зураг үнэхээр өөрчлөгдсөн бол True."""
         out_dir = Path(edit["out_dir"]) if edit and edit.get("out_dir") else self._acad_out_dir()
         checks = self._acad_checks(res)
-        self.reply("AutoCAD-д холбогдож байна...")
+        part = None                 # хэсэгчилсэн засвар: {"redo", "renum", "state"}
+        self._acad_part = None
+        if not (edit and edit.get("state")):
+            self.reply("AutoCAD-д холбогдож байна...")
         self.ui(lambda: self.set_hud("thinking"))
         try:
             app, _ = jarvis_acad.connect()
@@ -5430,16 +5563,27 @@ class JarvisApp:
                 edit = None
                 out_dir = self._acad_out_dir()
                 doc = jarvis_acad.new_document(app)
+            elif jarvis_delta.usable(edit.get("state"), res):
+                part = self._acad_part_of(doc, edit["state"], res)
             else:
                 jarvis_acad.remove_layouts(doc, edit.get("layouts", []))
-            n = jarvis_acad.draw(doc, res["model"], layers=jarvis_acadpro.LAYERS, track=True,
-                                 replace=edit["handles"] if edit else ())
+            split = jarvis_delta.splittable(res)
+            todo = [res["sheets"][i] for i in part["redo"]] if part else res["sheets"]
+            model = [o for sh in todo for o in sh["ops"]] if part else res["model"]
+            groups = [jarvis_delta.title(sh) for sh in todo for _ in sh["ops"]] if split else None
+            first_dim = next((o for o in model if o[0] == "dim"), None)
+            dimsc = part["state"]["dimsc"] if part else float(first_dim[5]) if first_dim and len(first_dim) > 5 else jarvis_acad.DIM_SCALE
+            n = jarvis_acad.draw(doc, model, layers=jarvis_acadpro.LAYERS, track=True, groups=groups, dimsc=dimsc if part else None,
+                                 replace=part["erase"] if part else edit["handles"] if edit else (), zoom=not part)
             if res.get("rgb"):
                 jarvis_acad.true_colors(doc, res["rgb"])
+            made = dict(jarvis_acad.MADE)
             handles = list(jarvis_acad.CREATED)
+            if part:
+                handles += [h for t, o in part["state"]["sheets"].items() if t in part["kept"] for h in o["model"]]
             replaced = jarvis_acad.REPLACED[0]
             issues = list(jarvis_acad.ISSUES)
-            planned = len(res["model"])
+            planned = len(model)
             info = None
             if self._last_plan is not None:  # зургийн дотор хадгална: дараа нээсэн ч JARVIS танина
                 info = {"plan": self._last_plan["plan"], "command": self._last_plan["command"], "handles": handles,
@@ -5452,16 +5596,25 @@ class JarvisApp:
             if edit:
                 self.reply("Нээлттэй зураг дээрх засвар дуусаагүй. Хагас зурагдсан бол Ctrl+Z нэг дарж буцаана уу.")
             return False
-        if not n:
+        if not n and model:
             self.reply(("AutoCAD шинэ зургийг зурсангүй. Өмнөх хуудсууд устсан байж магадгүй тул зургаа хадгалахгүй хаагаад дахин "
                         "нээгээрэй." + (f" Нөөц: {edit['backup']}." if edit.get("backup") else "") if edit else
                         "AutoCAD нэг ч объект зурсангүй.") + (f" Эхний алдаа: {issues[0][:200]}" if issues else ""))
             return False
         if self._acad_job:
             self._acad_job["stage"] = "хуудас, штампыг шинэчилж байна"
-        self.reply(f"Загвар зурагдлаа ({n} объект). A3 хуудас, штамп бэлдэж байна...")
+        if not part:
+            self.reply(f"Загвар зурагдлаа ({n} объект). A3 хуудас, штамп бэлдэж байна...")
+        state = None
+
+        def note(out):              # DWG хадгалахын өмнө: хуудас бүрийн объектыг зурагт нь тэмдэглэнэ, дараагийн засвар үүгээр хийгдэнэ
+            nonlocal state
+            state = self._acad_state(res, part, made, out, dimsc) if split else None
+            if info and state:
+                jarvis_acad.save_plan_info(doc, dict(info, state=state, bad=self._acad_bad(res)))
         try:
-            sheets = jarvis_acad.make_sheets(app, doc, res, out_dir, pdf=False)  # PDF зөвхөн "pdf garga" гэхэд
+            sheets = jarvis_acad.make_sheets(app, doc, res, out_dir, pdf=False, before_save=note,        # PDF зөвхөн "pdf garga" гэхэд
+                                             **({"only": set(part["redo"]), "was": part["was"]} if part else {}))
         except jarvis_acad.AcadError as e:
             sheets = {"layouts": [], "pdf": [], "dwg": None, "errors": [str(e)], "facts": [],
                       "missing": [jarvis_acad.layout_name(sh["name"]) for sh in res["sheets"]]}
@@ -5469,10 +5622,10 @@ class JarvisApp:
         if edit:
             edit["confirmed"] = True  # "Нээлттэй зураг дээр засах" товчийг дарсан
         if self._last_plan is not None:
-            self._last_plan.update({"dwg": sheets.get("dwg"), "out_dir": str(out_dir), "handles": handles,
-                                    "layouts": list(sheets.get("layouts", []))})
+            self._last_plan.update({"dwg": sheets.get("dwg"), "out_dir": str(out_dir), "handles": handles, "state": state,
+                                    "bad": self._acad_bad(res), "layouts": list(sheets.get("layouts", []))})
             if info and sheets.get("dwg"):
-                jarvis_acad.save_plan_info(None, dict(info, layouts=self._last_plan["layouts"]), sheets["dwg"])
+                jarvis_acad.save_plan_info(None, dict(info, layouts=self._last_plan["layouts"], state=state, bad=self._last_plan["bad"]), sheets["dwg"])
             try:                                   # JARVIS дахин асаж, зураг хаалттай байсан ч "render hii" энэ планыг олно
                 self.SAVED_PLAN.write_text(json.dumps({k: self._last_plan.get(k) for k in ("plan", "command")}, ensure_ascii=False), encoding="utf-8")
             except (OSError, TypeError, ValueError) as e:
@@ -5491,6 +5644,11 @@ class JarvisApp:
             res["checks"].append(("fail" if thin else "pass", "Хуудас бүр хүрээ, штамп, зурагтай", "дутуу: " + ", ".join(thin[:4]) if thin
                                   else f"{len(sheets['layouts'])} хуудас"))
         checks = self._acad_checks(res)
+        if part:
+            self._acad_part = {"pages": len(part["redo"]), "bad": edit.get("bad") or []}
+            for f in sheets.get("facts", []):
+                log(f"sheet: {f}")
+            return self._acad_part_reply(res, part, sheets, issues, missing, thin, n, planned)
         if edit:
             lines = [f"Нээлттэй зураг дээрээ засварлалаа: JARVIS-ийн өмнөх {replaced} объектыг сольж, {n} объект зурлаа; "
                      + ("хуудсуудыг шинэчиллээ." if not missing else f"{total} хуудаснаас {total - len(missing)} нь шинэчлэгдлээ.")
@@ -5527,6 +5685,76 @@ class JarvisApp:
                 os.startfile(str(out_dir))
             except Exception:
                 pass
+        return True
+
+    @staticmethod
+    def _acad_bad(res):
+        """Энэ зургийн анхааруулгууд: дараагийн засвар зөвхөн шинээр гарсныг нь хэлнэ."""
+        return [[c[1], c[2]] for c in res["checks"] if c[0] != "pass"]
+
+    @staticmethod
+    def _acad_part_of(doc, state, res):
+        """Нээлттэй зурагт юуг солих вэ. Гараар устгасан, Ctrl+Z-ээр буцаасан хуудсыг ч дахин зурна."""
+        D = jarvis_delta
+        D.place(state, res)
+        redo, renum, gone = D.changed(state, res)
+        tabs, old = set(jarvis_acad.layout_names(doc)), state["sheets"]
+        for i, sh in enumerate(res["sheets"]):
+            o = old.get(D.title(sh))
+            if i not in redo and not (jarvis_acad.layout_name(o["name"]) in tabs and jarvis_acad.alive(doc, o["model"])):
+                redo.append(i)
+        redo.sort()
+        moved = []
+        for i in renum:
+            sh = res["sheets"][i]
+            o = old[D.title(sh)]
+            if i not in redo:
+                if jarvis_acad.rename_sheet(doc, o["name"], sh["name"], D.number(sh), o["paper"]):
+                    moved.append(i)
+                else:
+                    redo.append(i)
+        redo.sort()
+        titles = [D.title(res["sheets"][i]) for i in redo]
+        out = [old[t] for t in titles + gone if t in old]
+        if gone:
+            jarvis_acad.remove_layouts(doc, [jarvis_acad.layout_name(old[t]["name"]) for t in gone])
+        return {"redo": redo, "renum": moved, "gone": gone, "state": state, "kept": {D.title(s) for s in res["sheets"]} - set(titles),
+                "erase": [h for o in out for h in o["model"] + o["old"]],
+                "was": {i: (old[t]["name"], old[t]["paper"]) for i, t in zip(redo, titles) if t in old}}
+
+    @staticmethod
+    def _acad_state(res, part, made, out, dimsc):
+        """Зурагдсаны дараах тэмдэглэл. Дутуу зурагдсан хуудсыг дараагийн засвар дахин зурна (хээ нь хоосон)."""
+        D, sheets, old = jarvis_delta, {}, part["state"]["sheets"] if part else {}
+        for sh in res["sheets"]:
+            t, name = D.title(sh), jarvis_acad.layout_name(sh["name"])
+            if part and t in part["kept"]:
+                sheets[t] = dict(old[t], name=sh["name"], num=D.number(sh))
+                continue
+            sheets[t] = D.entry(sh, made.get(t, []), out["handles"].get(name, []), old[t]["model"] if t in old else (), res.get("rgb"))
+            if name in out.get("missing", []) + out.get("thin", []) or len(made.get(t, [])) < len(sh["ops"]):
+                sheets[t]["sig"] = ""
+        return {"dimsc": dimsc, "sheets": sheets}
+
+    def _acad_part_reply(self, res, part, sheets, issues, missing, thin, n, planned):
+        names = [jarvis_acad.layout_name(res["sheets"][i]["name"]) for i in part["redo"]]
+        done = [x for x in names if x not in missing]
+        rest = len(res["sheets"]) - len(names)
+        lines = [f"Нээлттэй зураг дээрээ {len(done)} хуудас шинэчиллээ: {', '.join(done)}." if done else "Нээлттэй зургаа шинэчиллээ.",
+                 f"Бусад {rest} хуудсыг дахин зураагүй" + (f" ({len(part['renum'])} хуудасны зөвхөн дугаар нь шилжсэн)." if part["renum"] else ".")]
+        if part["gone"]:
+            lines.append("Хэрэггүй болсон хуудсыг хассан: " + ", ".join(part["gone"]) + ".")
+        if missing:
+            lines.append(f"⚠️ {len(missing)} хуудас үүссэнгүй: " + ", ".join(missing))
+        if thin:
+            lines.append("⚠️ Дутуу зурагдсан хуудас: " + ", ".join(thin[:4]))
+        if n < planned:
+            lines.append(f"⚠️ {planned} объектоос {n} нь зурагдлаа." + (f" Эхний алдаа: {issues[0][:200]}" if issues else ""))
+        lines += ["⚠️ " + e for e in sheets["errors"][:6]]
+        lines.append(f"DWG: {sheets['dwg']}" if sheets["dwg"] else "⚠️ DWG хадгалагдсангүй, AutoCAD дээрээ хадгална уу.")
+        self._acad_last_status = lines[0]
+        self.reply("\n".join(lines), speak=f"{len(done)} хуудсыг шинэчиллээ.")
+        self._remember("autocad", lines[0])
         return True
 
     def _acad_dxf_fallback(self, res, out_dir, what, error, checks):
@@ -5588,6 +5816,14 @@ class JarvisApp:
         self._acad_pro(plan, f"{w:g}x{d:g} м өрөөний план", f"Өрөө {w:g}x{d:g} м", columns=cols, asked=(command, (), False), autofix=False)
 
     @staticmethod
+    def _home_name(plan):
+        """Штампын төслийн нэр. Засвар бүр ижил нэр бичнэ: нэр зөрвөл бүх хуудас өөрчлөгдсөнд тооцогдоно."""
+        if plan.get("purpose") == "dormitory":
+            return "Ажилчдын байр" + (f", {plan['occupants']} хүн" if plan.get("occupants") else "")
+        floors = len(plan["levels"])
+        return f"{floors} давхар орон сууцны байшин" if floors > 1 else "Орон сууцны байшин"
+
+    @staticmethod
     def _not_office(command):
         """"office bish, 2 davhar house" → "2 davhar house": үгүйсгэсэн "оффис" үгийг хасна."""
         return re.sub(r"(?i)\w*(?:off?ic|off?is|оффис|офис)\w*\s+(?:биш|bish|biw|bsh)\w*[,.]?\s*", "", command).strip() or command
@@ -5615,7 +5851,7 @@ class JarvisApp:
         asked = (change, (), True) if change else (command, tuple(self._plan_changes), False)
         self._remember(command, ("Оффисын план: " if plan.get("purpose") == "office" else
                                  jarvis_cafe.MN.get(plan.get("purpose"), "Байшингийн план") + ": ") + text.splitlines()[0])
-        keep = {k: v for k, v in (self._last_plan or {}).items() if k in ("dwg", "out_dir", "handles", "layouts")} if edit else {}
+        keep = {k: v for k, v in (self._last_plan or {}).items() if k in ("dwg", "out_dir", "handles", "layouts", "state", "bad")} if edit else {}
         self._last_plan = dict(keep, plan=plan, command=command, time=time.time())
         floors = len(plan["levels"])
         if cols and "height" in cols["example"]:
@@ -5639,11 +5875,11 @@ class JarvisApp:
             self.reply("Засвар шууд бичээрэй (жишээ: \"гал тогоог томруул\"). PDF хэрэгтэй бол \"pdf garga\".", speak="")
             return done
         if plan.get("purpose") == "dormitory":
-            project = "Ажилчдын байр" + (f", {plan['occupants']} хүн" if plan.get("occupants") else "")
+            project = self._home_name(plan)
         elif plan.get("purpose") == "office":
             project = "Оффисын барилга"
         else:
-            project = f"{floors} давхар орон сууцны байшин" if floors > 1 else "Орон сууцны байшин"
+            project = self._home_name(plan)
         full = jarvis_house.is_full(plan, command)       # айлын байшин: дэлгээс, тавилга, ус, цахилгаантай бүрэн иж бүрдэл
         elev = self._has(command.lower(), jarvis_elev.WORDS) or any(plan.get(k) for k in ("accent", "decor", "light"))
         done = self._acad_pro(plan, "байшингийн бүрэн иж бүрдэл" if full else "байшингийн план", project, columns=cols, edit=edit,
@@ -5725,7 +5961,7 @@ class JarvisApp:
         """Хоёр план зурагт ижил гарах эсэх (AI хүсэлтийг ойлгоогүй буцаавал "засварлалаа" гэж хэлэхгүйн тулд)."""
         def key(p):
             p = jarvis_plan.repair(jarvis_plan.normalize(p))[0]
-            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade", "tones", "decks")},
+            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "lamps", "products", "style", "door_h", "facade", "tones", "paints", "bare", "decks")},
                                [[sorted(json.dumps(x, sort_keys=True, ensure_ascii=False) for x in lv[k]) for k in ("rooms", "openings")]
                                 for lv in p["levels"]], [lv.get("passes") for lv in p["levels"]]], sort_keys=True, ensure_ascii=False)
         try:
@@ -5776,6 +6012,8 @@ class JarvisApp:
     def _use_products(plan, got, auto=False):
         """Сонгосон барааг планд өгнө. Хавтан: нэг хана (ХӨ-11), чулуу: ХӨ-5. Хэрэглэгч будаг нэрлэсэн бол чимэглэлийн
         шавардлагын оронд хуурай ханыг бүгдийг нь будна. auto: JARVIS өөрөө сонгосон, эхний материалын дараа жагсаана."""
+        if "paint" in got and not auto and got["paint"].get("color") != jarvis_wallpaint.main_color(plan):       # өнгөө нэрлэсэн: бүх хана тэр өнгөөр
+            plan["paints"] = {"v": 0, "rooms": {}}
         plan["products"] = {**(plan.get("products") or {}), **got}
         acc = list(plan.get("accent") or [])
         if "board" in got and not any(v.split(":")[0] == "panel" for v in acc):
@@ -5798,12 +6036,14 @@ class JarvisApp:
         kinds = ([] if named else ["board", "stone"]) + ["paint"] + (["floor"] if plan.get("purpose") == "office" or jarvis_house.is_full(plan) else [])
         kinds = [k for k in kinds if k not in (plan.get("products") or {}) and not (k == "stone" and "marble" in (plan.get("accent") or []))]
         if not kinds:
+            self._auto_paint(plan, style)
             return
         self.reply("Дэлгүүрүүдийн сайтаас материал сонгож байна (эхний удаад 1-2 минут)...", speak="")
         try:
             got, errors = self._catalog().auto(kinds, style)
             self._use_products(plan, got, auto=True)
             self._fit_products(plan)
+            self._auto_paint(plan, style)
             more = self._auto_furniture(plan)
             errors = list(dict.fromkeys(errors + more))
             for e in errors:
@@ -5813,6 +6053,13 @@ class JarvisApp:
         except Exception as e:
             log(f"auto products: {type(e).__name__}: {e}")
             self.reply(f"⚠️ Сайтаас материал сонгож чадсангүй ({type(e).__name__}). Ерөнхий нэрээр зурна.", speak="")
+
+    def _auto_paint(self, plan, style):
+        """Ханын будгийн өнгө: байшин, өрөө бүрд өөр, тавилгатайгаа зохицсон (jarvis_wallpaint). Өмнө сонгосон бол хэвээр."""
+        if plan.get("paints") or not (plan.get("products") or {}).get("paint") or "spsamhwa.com" not in {r["site"] for r in self._catalog().links()}:
+            return
+        plan["tones"] = jarvis_harmony.Store(DATA_DIR).get(plan)
+        jarvis_wallpaint.choose(plan, style)
 
     def _auto_furniture(self, plan):
         """Буйдан, сандал, ширээнд дэлгүүрийн бараа: хэмжээ нь зурсан байрандаа багтахыг шалгасан. Алдааны жагсаалт."""
@@ -5841,6 +6088,9 @@ class JarvisApp:
     def _tell_products(self, done, plan):
         """Зурагдсаны дараа: ямар бараа, хаанаас сонгосон, хэрхэн солих."""
         rows = jarvis_catalog.report(plan) if done else []
+        shades = jarvis_wallpaint.text(plan) if rows else []
+        if shades:
+            rows += ["Ханын өнгө:"] + ["• " + t for t in shades] + ["Өөр болгох: \"haniin budgiin ongiig oor bolgo\", \"untlagiin oroonii haniig nogoon bolgo\"."]
         if rows:
             self.reply("Материалыг дэлгүүрүүдийн сайтаас сонголоо:\n" + "\n".join(rows) + "\n" + self.SWAP_HINT, speak="Материалыг сонголоо.", raw=True)
             self._tell_cost(plan)
@@ -5949,7 +6199,8 @@ class JarvisApp:
                     return
                 row, err = shops.detail(self._materials[want["n"] - 1])
                 if row["kind"] == "paint":
-                    row["color"] = shops.color(style, code=want["color"])[0] if row["brand"] == "Samhwa" or want["color"] else ""
+                    keep = "" if want["color"] or not found else jarvis_wallpaint.main_color(found["plan"])       # өнгөө хэлээгүй бол зургийн өнгө хэвээр
+                    row["color"] = keep or (shops.color(style, code=want["color"])[0] if row["brand"] == "Samhwa" or want["color"] else "")
                 if row["kind"] in CT.FURN and found:
                     why = jarvis_furnish.fits(found["plan"], row["kind"], row) if jarvis_furnish.drawn(found["plan"]) else "байшингийн зурагт тавилгын жагсаалт хараахан гардаггүй"
                     if why:
@@ -6066,6 +6317,9 @@ class JarvisApp:
         rows = jarvis_catalog.report(plan)
         if rows:
             out.append("Сонгосон бараа:\n" + "\n".join(rows))
+        shades = jarvis_wallpaint.text(plan)
+        if shades:
+            out.append("Ханын өнгө:\n" + "\n".join("• " + t for t in shades))
         rows = jarvis_finish.art_report(walls)
         if rows:
             out.append("Ханын чимэглэл:\n" + "\n".join(rows))
@@ -6111,7 +6365,7 @@ class JarvisApp:
         self.reply("Гэрлийн сан:\n" + text + "\nСонгох: \"2-r gerliig bar deer tavi\", \"zochnii uruund tsaasan denluu ulguj ug\". Заалд: \"zamtai gerel tavi\".",
                    raw=True, speak="Гэрлийн сангаа гаргалаа. Дугаараар нь сонгоорой.")
 
-    def acad_finish_edit(self, command, products=None, restyle=None, swap=False, lamps=None):
+    def acad_finish_edit(self, command, products=None, restyle=None, swap=False, lamps=None, paint=None):
         """"haniig goyo bolgo", "hanand hiimel chuluu oruul", "gereltuulgiig luxury bolgo": сүүлийн зургийн материал, чимэглэл,
         гэрэлтүүлгийг өөрчилж бүх холбогдох хуудсыг цуг шинэчилнэ. "Зурлаа" гэж зөвхөн AutoCAD-д зурагдсаны дараа хэлнэ.
         products: сонгосон бодит бараа {төрөл: ...}, эсвэл хасах төрлийн нэр ("all" = бүгд). swap: байгаа барааг нь л орлуулна.
@@ -6126,7 +6380,7 @@ class JarvisApp:
             return False
         F = jarvis_finish
         none = {"add": [], "remove": [], "auto": False, "decor": None, "light": None, "deskled": None}
-        req = none if products or lamps else self._finish_request(command.lower())
+        req = none if products or lamps or paint else self._finish_request(command.lower())
         if restyle:
             req = dict(none, remove=list(F.MATS), auto=True, decor=True, light=True)
         c = command.lower()
@@ -6140,6 +6394,8 @@ class JarvisApp:
             plan["style"] = restyle
             plan["lamps"] = jarvis_lamps.choose(restyle)
             plan.pop("products", None)
+            plan.pop("paints", None)
+            plan.pop("bare", None)
         if lamps:
             base = dict(plan.get("lamps") or {}) if plan.get("light") else jarvis_lamps.choose(style)
             got, hung, why = jarvis_lamps.assign(base, lamps, jarvis_light.lamp_places(plan), jarvis_cafe.is_food(plan))
@@ -6147,6 +6403,22 @@ class JarvisApp:
                 self.reply(why + " Зураг өөрчлөгдөөгүй.", raw=True)
                 return False
             plan["lamps"], plan["light"] = got, True
+        painted = []
+        if paint and plan.get("purpose") not in F.HOME:
+            self.reply("Өрөө бүрийн будгийн өнгийг айлын зурагт зохиодог. Энэ зурагт бол \"budgiin ongiig saaral bolgo\" эсвэл кодоор нь (\"s 1005-g\") бичээрэй. Зураг өөрчлөгдөөгүй.")
+            return False
+        if paint:                                           # ханын будгийн өнгө (jarvis_wallpaint.request)
+            if not (plan.get("products") or {}).get("paint"):
+                got, errors = self._catalog().auto(["paint"], style)
+                self._use_products(plan, got, auto=True)
+            if not (plan.get("products") or {}).get("paint"):
+                self.reply("Дэлгүүрүүдээс будаг олдсонгүй. Зураг өөрчлөгдөөгүй." + (f" ({'; '.join(errors[:2])})" if errors else ""))
+                return False
+            plan["tones"] = jarvis_harmony.Store(DATA_DIR).get(plan)
+            painted = jarvis_wallpaint.apply(plan, paint, style)
+            if not painted:
+                self.reply("Энэ зурагт тийм өрөө, эсвэл өрөөний хананд тохирох Samhwa-гийн цайвар өнгөнүүдийн дунд тийм код алга. Зураг өөрчлөгдөөгүй.")
+                return False
         if isinstance(products, dict):
             self._use_products(plan, products, auto=swap)
         elif products:
@@ -6162,7 +6434,7 @@ class JarvisApp:
         picked = [t for t in walls if t.get("mat")]
         home = plan.get("purpose") in F.HOME
         shown = not home or any("Дэлгээс" in n for n in last.get("layouts") or [])
-        same = shown and all((old.get(k) or None) == (plan.get(k) or None) for k in ("accent", "decor", "light", "deskled", "lamps", "products", "style"))
+        same = shown and all((old.get(k) or None) == (plan.get(k) or None) for k in ("accent", "decor", "light", "deskled", "lamps", "products", "style", "paints"))
         if same:
             text = "\n".join("• " + r for r in jarvis_light.lamp_report(plan)) if lamps else self._finish_text(plan, walls)
             self.reply("Зураг өөрчлөгдөөгүй: " + ("аль хэдийн ийм байна.\n" + text if text else "хасах зүйл энэ зурагт алга."), raw=True)
@@ -6177,7 +6449,7 @@ class JarvisApp:
                        "Зураг өөрчлөгдөөгүй. Өрөөг нь нэрлэж болно, эсвэл өмнөх материалыг эхлээд хасуулаарай.")
             return False
         self._acad_job = {"stage": "ханын өнгөлгөө, гэрэлтүүлгийг зурж байна", "start": time.time()}
-        self.reply("Гэрлийг зурагт оруулж байна..." if lamps else "Ханын материал, чимэглэл, гэрэлтүүлгийг зурагт оруулж байна...")
+        self.reply("Гэрлийг зурагт оруулж байна..." if lamps else "Ханын өнгийг зурагт сольж байна..." if paint else "Ханын материал, чимэглэл, гэрэлтүүлгийг зурагт оруулж байна...")
         self.ui(lambda: self.set_hud("thinking"))
         ok = False
         try:
@@ -6185,7 +6457,7 @@ class JarvisApp:
             edit = dict(last, direct=True) if last.get("handles") else None
             told = (command, (), True)
             if home:
-                ok = bool(self._acad_pro(plan, "план, ханын дэлгээс, гэрэлтүүлэг", "Орон сууцны байшин", edit=edit, elevations=True, asked=told, autofix=False,
+                ok = bool(self._acad_pro(plan, "план, ханын дэлгээс, гэрэлтүүлэг", self._home_name(plan), edit=edit, elevations=True, asked=told, autofix=False,
                                          columns=self._acad_columns(first, plan["storey"] * 1000)))
             else:
                 food = jarvis_cafe.is_food(plan)
@@ -6195,6 +6467,11 @@ class JarvisApp:
                                          asked=told, autofix=False))
             if ok:
                 text = "Барааг зургийн бүх холбогдох хуудсанд шинэчиллээ." if swap else self._finish_text(plan, walls) or "Онцлох материал, чимэглэлийг хасаж, ханыг будгаар нь буцаалаа."
+                if painted:
+                    if paint["temp"]:
+                        jarvis_harmony.Store(DATA_DIR).put(plan, plan["tones"])
+                    text = "Ханын будгийг сольж, дэлгээс, материалын хүснэгт, тооцоог цуг шинэчиллээ.\n" + "\n".join(
+                        "• " + t for t in jarvis_wallpaint.text(plan) or [f"ХӨ-1 {jarvis_wallpaint.main_color(plan)}: бүх хана"]) + "\nӨнгө бүр Samhwa-гийн жинхэнэ код. Дэлгэц дээр бага зэрэг өөр харагддаг тул авахын өмнө өнгөний дээжээр нь үзээрэй."
                 if lamps:
                     rows = jarvis_light.lamp_report(plan)
                     text = "Гэрлийг солилоо. Тааз, дэлгээс, гэрлийн жагсаалт, чадлын тооцоо цуг шинэчлэгдсэн." + ("\nУнжсан гэрэл:\n" + "\n".join("• " + r for r in rows) if rows else "")
@@ -6202,14 +6479,14 @@ class JarvisApp:
                         text += "\n⚠️ Тааз нам тул унждаг гэрлийн оронд таазанд наадгийг тавилаа (хүн дайрахгүй байх ёстой)."
                 if restyle:
                     text = f"Хэв маяг: {jarvis_arch.STYLES[restyle][0]}. Өрөөний байрлал хэвээр, материал, чимэглэл, гэрэл солигдлоо.\n" + text
-                if picked and not swap and not lamps:
+                if picked and not swap and not lamps and not paint:
                     text += ("\nХасуулах бол \"хулсан хавтанг хас\" гэх мэт, өөр өрөөнд бол нэрлээрэй (\"хурлын өрөөний хананд гантиг оруул\"). "
                              "Мод, хулсыг гарах зам (коридор, хүлээн авах)-д өөрөө тавиагүй: тэндхийн өнгөлгөөг галын инженер зөвшөөрөх ёстой.")
-                if plan.get("products") and not lamps:
+                if plan.get("products") and not lamps and not paint:
                     text += "\n" + self.SWAP_HINT
                     if "board" in plan["products"]:
                         text += " Тавилгын хавтанг хананд өнгөлгөө болгоход галын ангиллыг нь худалдагчаас асууж, инженерээр зөвшөөрүүлнэ."
-                if plan.get("light") and not swap:
+                if plan.get("light") and not swap and not paint:
                     text += "\nГэрлийн тоо, лк нь урьдчилсан, инженер тооцоолж батална."
                 if lost:
                     text += "\n⚠️ Тохирох сул хана үлдээгүй тул зурагт ороогүй: " + ", ".join(lost) + "."
@@ -6859,8 +7136,7 @@ class JarvisApp:
         ok = False
         try:
             self._last_plan = dict(last, plan=plan, time=time.time())
-            n = len(plan["levels"])
-            ok = bool(self._acad_pro(plan, "байшингийн иж бүрдэл, фасад", f"{n} давхар орон сууцны байшин" if n > 1 else "Орон сууцны байшин",
+            ok = bool(self._acad_pro(plan, "байшингийн иж бүрдэл, фасад", self._home_name(plan),
                                      edit=dict(last, direct=True) if last.get("handles") else None, elevations=True, asked=(command, (), True), autofix=False,
                                      columns=self._acad_columns(last.get("command", ""), plan["storey"] * 1000)))
             if ok:
