@@ -184,7 +184,7 @@ def kitchen(pal, area, seed, want=None):
     # ар хавтан: ихэвчлэн тавцантайгаа ижил чулуу; бараан тавцан, бараан нүүртэй бол цайвар
     splash = tk if not (dark and lch(STONES[tk][1])[0] < 0.42) else ("calacatta" if ft != "c" else "carrara")
     splash = want.get("splash") or splash
-    return {"key": fk, "front": fh, "skin": want.get("skin") or skin, "island": want.get("island", "round"), "top": STONES[tk][1:3], "splash": STONES[splash][1:3], "metal": metals[mk][1], "wood": woods[wk][1], "temp": temp, "kelvin": KELVIN[temp],
+    return {"key": fk, "front": fh, "skin": want.get("skin") or skin, "island": want.get("island", "round"), "top": STONES[tk][1:3], "splash": STONES[splash][1:3], "metal": metals[mk][1], "wood": woods[wk][1], "temp": temp, "kelvin": KELVIN[want["temp"]] if want.get("temp") else 2700,
             "text": f"{name} нүүр, {STONES[tk][0]} тавцан" + ("" if splash == tk else f", {STONES[splash][0]} ар хавтан") + f", {metals[mk][0]}, {woods[wk][0]}", "why": why}
 
 
@@ -264,7 +264,7 @@ def compose(sc, plan):
             r["kit"] = kit
             tx = textiles(pal, get("kitchen").get("temp"), sd, anchor)
             r["pal"] = {**house, "metal": kit["metal"], "wood": kit["wood"], "top": kit["top"][0], **{k: tx[k] for k in ("fabric", "seat", "accent", "linen", "curtain")}}
-            r["kelvin"] = kit["kelvin"]
+            r["kelvin"] = KELVIN[get("kitchen").get("temp")]             # шүүгээний далд LED нь kit["kelvin"]
             lines.append(f"{r['name']}: {kit['text']}")
         elif z in TEXTILE:
             w = get(z)

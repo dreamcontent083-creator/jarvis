@@ -65,7 +65,14 @@ TYPES = {   # түлхүүр: нэр, материал, газар, хамгий
             "words": ["зургаан өнцөг", "zurgaan untsug", "zurgaan ontsog", "hexagon", "зөгийн үүр", "zugiin uur"]},
     "layers": {"name": "Давхарласан хавтан, шугаман гэрэл", "info": "босоо чулуун ба хэвтээ модон хавтан бие биенээ давхарласан, ирмэгээр нь LED", "at": (TV, BED, ANY), "min": 2600, "light": "led", "has": ("stone", "wood", "led"),
                "words": ["давхарласан", "davharlasan", "давхаргат", "davhargat", "layers"]},
+    "ledline": {"name": "Хананд суулгасан босоо LED шугам", "info": "шавардлагатай тэгш хананд шигтгэсэн 18 мм өргөн LED профайл, шалнаас тааз хүртэл", "at": (ANY, TV, BED), "min": 1500, "light": "led", "has": ("led",),
+                "words": ["босоо led", "bosoo led", "босоо лед", "bosoo lid", "led шугам", "led shugam", "led зураас", "led zuraas", "босоо гэрэл", "bosoo gerel", "босоо гэрлүүд", "bosoo gerl", "босоо шугам", "bosoo shugam", "led line"]},
+    "ledwood": {"name": "Модон хавтан, заадсын босоо LED", "info": "том модон хавтангийн заадас бүрд шигтгэсэн босоо LED шугам", "at": (TV, BED, ANY), "min": 1800, "light": "led", "has": ("wood", "led"),
+                "words": ["заадсын led", "zaadsiin led", "модон led", "modon led", "модтой led", "modtoi led"]},
+    "ledslat": {"name": "Рейк, завсрын босоо LED", "info": "модон рейкний бүлэг хооронд шигтгэсэн босоо LED шугам", "at": (TV, ANY, BED), "min": 1800, "light": "led", "has": ("slat", "led"),
+                "words": ["рейк led", "reik led", "рейктэй led", "reiktei led", "рейкэн led", "reiken led", "завсрын led", "zavsriin led"]},
 }
+NEW = ("ledline", "ledwood", "ledslat")      # v23.7-оос хойшхи зурагт ("new") өөрөө сонгогдоно; хуучин зургийн хана өөрчлөгдөхгүй
 CODE = {k: f"ХЗ-{i}" for i, k in enumerate(TYPES, 1)}
 MAT_MN = {"wood": "мод", "wood2": "бараан мод", "fabric": "даавуун зөөлөн хавтан", "leather": "арьсан зөөлөн хавтан", "marble": "гантиг", "stone": "чулуун хавтан", "metal": "металл зураас", "plaster": "чимэглэлийн шавардлага",
           "tint": "өнгөт будаг, гипсэн хавтан", "black": "хар металл", "bronze": "хүрэл толь", "moss": "хөвдөн", "brick": "тоосгон хавтанцар", "concrete": "бетон хавтан", "paper": "гэрэлтэх цаасан хавтан"}
@@ -82,6 +89,8 @@ POOL = {    # хэв маягт зохих загварууд
     "beige_boutique": ("fluted", "niche", "layers", "wave", "arch", "float"), "olive_salon": ("fluted", "wave", "arch", "curve", "channel"), "blush_beauty": ("arch", "channel", "curve", "wave", "fluted"),
     "clay_spa": ("arch", "wave", "halo", "layers", "fluted", "mossline"),
 }
+NEW_POOL = {s: ("ledline", "ledwood", "ledslat") for s in ("trend_2026", "luxury_modern", "warm_minimal", "neo_bar", "tech_gaming", "beige_boutique")}
+NEW_POOL.update({s: ("ledwood", "ledslat") for s in ("japandi", "mid_century", "soft_loft", "velvet_lounge", "green_office")}, **{s: ("ledline",) for s in ("scandinavian", "organic_modern", "olive_salon", "blush_beauty", "clay_spa", "modern_classic")})
 ORDER = {"bedroom": 0, "living": 2, "reception": 0, "manager": 3, "meeting": 1, "dining": 0, "game": 1, "open": 2, "treat": 1, "relax": 2}
 LIMIT = {"bedroom": 9, "living": 2, "reception": 1, "manager": 2, "meeting": 3, "dining": 2, "game": 2, "open": 1, "treat": 3, "relax": 1}      # давхарт хэдэн өрөөнд
 ANCHOR = {"_bed": BED, "_tv": TV, "_screen": TV, "_front_desk": ANY, "_boss_set": ANY, "_backbar": BAR}
@@ -98,6 +107,8 @@ def clean(value):
         v = 0
     rooms = value.get("rooms") if isinstance(value.get("rooms"), dict) else {}
     out = {"v": v, "rooms": {k: t for k, t in rooms.items() if (k == "*" or k in ORDER) and (t == "none" or t in TYPES)}}
+    if value.get("new"):
+        out["new"] = 1
     for k in ("first", "no"):
         rows = [str(m)[:20] for m in value.get(k) or []] if isinstance(value.get(k), (list, tuple)) else []
         if rows:
@@ -153,10 +164,20 @@ def fits(key, c):
     return c["at"] in v["at"] and c["x1"] - c["x0"] >= v["min"] and not (key == "niche" and side < 420)
 
 
+def pool_of(plan):
+    """Хэв маягт зохих загварууд; шинэ зурагт босоо LED-тэй нь бусадтайгаа ээлжилж орно."""
+    style = plan.get("style") if plan.get("style") in POOL else "scandinavian"
+    pool = list(POOL[style])
+    if (clean(plan.get("wallart")) or {}).get("new"):
+        for i, k in enumerate(NEW_POOL.get(style, ())):
+            pool.insert(3 * i, k)
+    return pool
+
+
 def options(plan, c, zone="", no=()):
     """Энэ хананд багтах загварууд: хэв маягт зохих нь түрүүнд."""
-    pool = POOL.get(plan.get("style"), POOL["scandinavian"])
-    return [k for k in (*pool, *(k for k in TYPES if k not in pool)) if fits(k, c) and not set(TYPES[k]["has"]) & set(no)]
+    pool, new = pool_of(plan), (clean(plan.get("wallart")) or {}).get("new")
+    return [k for k in (*pool, *(k for k in TYPES if k not in pool and (new or k not in NEW))) if fits(k, c) and not set(TYPES[k]["has"]) & set(no)]
 
 
 def targets(plan, walls, ceil, done=()):
@@ -193,7 +214,7 @@ def choose(plan, walls, ceil, done=()):
     if not own:
         return []
     out, used, nth = [], set(), {}
-    pool = POOL.get(plan.get("style"), POOL["scandinavian"])
+    pool = pool_of(plan)
     for t, c in targets(plan, walls, ceil, done):
         z = zone_of(t)
         want = own["rooms"].get(z) or own["rooms"].get("*")
@@ -618,6 +639,48 @@ def _shape(key, c, v=0):
                 on = flat(u - r, z - r, u + r, z + r) or bed and z < 1100 and p - 100 < u < q + 100
                 m = "paper" if k > 0.86 and not on else ("tint", "wood", "black", "tint")[int(k * 4) % 4]
                 M.poly(m, _arc(u, z, r - 6, 0, 360, 6)[:-1], 14 if on else 14 + 26 * rnd(j, i), 5, 0.0, 0.05)
+    elif key in NEW:
+        g, dep = 9, 24                                     # ховилын хагас өргөн, хавтангийн зузаан
+        side = [(a, b) for a, b in ((x0, p - 60), (q + 60, x1)) if b - a > 200] if tv or bed else [(x0, x1)]
+        lines = []                                         # (u, доод, дээд)
+        for i, (a, b) in enumerate(side):
+            w = b - a
+            if key == "ledslat":
+                n = max(1, round(w / 560))
+                lines += [(a + w * (k + 0.5) / n, z0, z1) for k in range(n)]
+            elif key == "ledwood":
+                n = max(1, round(w / 620))
+                lines += [(a + w * k / n, z0, z1) for k in range(n + 1) if x0 + 80 < a + w * k / n < x1 - 80] or [(a + w / 2, z0, z1)]
+            elif v % 3 == 0:                               # жигд алхам
+                n = max(1, round(w / 750))
+                lines += [(a + w * (k + 0.5) / n, z0, z1) for k in range(n)]
+            elif v % 3 == 1:                               # хос шугам
+                n = max(1, round(w / 1300))
+                lines += [(a + w * (k + 0.5) / n + e, z0, z1) for k in range(n) for e in (-55, 55)]
+            else:                                          # өөр өөр урттай
+                n = max(2, round(w / 420))
+                for k in range(n):
+                    up = (k + i) % 2
+                    lines.append((a + w * (k + 0.5) / n, z0 + (0 if up else H * (0.28 + 0.2 * rnd(k, i))), z1 - (H * (0.22 + 0.2 * rnd(i, k)) if up else 0)))
+        lines = sorted(lines) or [(x0 + 100, z0, z1), (x1 - 100, z0, z1)]
+        m = "wood" if key == "ledwood" else "wood2" if v % 2 else "wood"
+        if key == "ledline":
+            m = "tint" if v % 2 else "plaster"
+        cut = [x0] + [u for u, *_ in lines] + [x1]
+        for i, (a, b) in enumerate(zip(cut, cut[1:])):
+            a, b = a + (g if i else 0), b - (g if i < len(cut) - 2 else 0)
+            if key == "ledslat" and not ((tv or bed) and a < mid < b):
+                _slats(M, a + 12, b - 12, z0, z1, m, 60, 34, dep - 6)
+            else:
+                M.box(m, a, z0, b, z1, dep, along="z", bev=0 if key == "ledline" else 2, var=0.05 if key == "ledwood" else 0.0)
+        for u, s, t in lines:
+            for e, f in ((z0, s), (t, z1)):                # богино шугамын дээд, доод битүү хэсэг
+                if f - e > 5:
+                    M.box(m, u - g, e, u + g, f, dep, along="z", bev=0)
+            if key == "ledslat":
+                for sg in (-1, 1):
+                    M.box("metal", u + sg * g - 2, s, u + sg * g + 2, t, dep, along="z", bev=0)
+            M.led(u, s + 4, u, t - 4, (0, 0), 16)
     elif key == "layers":
         M.box("plaster", x0, z0, x1, z1, 5, bev=0)
         a, b = (max(x0 + 60, p - 350), mid + 100) if v % 2 else (mid - 100, min(x1 - 60, q + 350))
@@ -674,7 +737,7 @@ def bill(d):
             m2[m] = m2.get(m, 0) + (_area(s["p"]) if s["k"] == "poly" else (r[2] - r[0]) * (r[3] - r[1]))
     out = [(MAT_MN[m], m2[m] / 1e6, "м²") if m in m2 else (MAT_MN[m], run[m] / 1000, "м") for m in order]
     if d["leds"]:
-        out.append(("далд LED 2700K", led_m(d), "м"))
+        out.append(("шигтгэсэн LED профайл 2700K" if d["key"] in NEW else "далд LED 2700K", led_m(d), "м"))
     return [(n, round(q, 1), u) for n, q, u in out if q >= 0.05]
 
 
@@ -906,6 +969,11 @@ def paint(d, pal, size=(760, 520), L=None, things=()):
         top = max(s["b"] + s["d"] for s in rows)
         for s in d["leds"]:
             u0, z0, u1, z1 = s["s"]
+            if s["to"] == (0, 0):                          # гадаргуутай тэгш шугам: хоёр тийш зөөлөн туяа
+                a, b = X(u0, z0), X(u1, z1)
+                for w, c in ((130, (50, 35, 16)), (70, (110, 78, 38)), (26, (215, 165, 95))):
+                    gd.line((a[0] / f, a[1] / f, b[0] / f, b[1] / f), fill=c, width=max(1, int(w * k / f)))
+                continue
             for i in range(10):
                 t, e = i * 38, 1 - i / 10
                 a, b = X(u0 + s["to"][0] * t, z0 + s["to"][1] * t), X(u1 + s["to"][0] * t, z1 + s["to"][1] * t)
@@ -918,6 +986,9 @@ def paint(d, pal, size=(760, 520), L=None, things=()):
         g = g.filter(ImageFilter.GaussianBlur(7)).resize((W, H), Image.BILINEAR)
         im = ImageChops.screen(im, g)
         dr = ImageDraw.Draw(im)
+        for s in d["leds"]:
+            if s["to"] == (0, 0):
+                dr.line((*X(*s["s"][:2]), *X(*s["s"][2:])), fill=(255, 232, 190), width=max(3, int(18 * k)))
     white, soft = (240, 236, 228), _mul(pal["seat"], 1.15)
     for name, a, b in things:
         R = lambda u0, z0, u1, z1, c, r=6: dr.rounded_rectangle((*X(u0, z1), *X(u1, z0)), r, fill=c)
@@ -979,7 +1050,7 @@ WALL = ["хана", "ханы", "ханад", "hana", "hani", "стен", "sten"
 BEHIND = {BED: ["орны ар", "ornii ar", "орны ард", "ornii ard", "ornii ariin", "орны арын", "орны толгой", "ornii tolgoi", "толгойн хана", "tolgoin hana"], TV: ["tv", "тв", "телевиз", "televiz", "зурагт!", "zuragt!", "зурагтын", "zuragtiin", "зурагтны", "zuragtnii"]}
 SHOW = ["хувилбар", "huvilbar", "загвар", "zagvar", "сан!", "san!", "сангаа", "sangaa", "төрөл", "turul", "torol", "жагсаалт", "jagsaalt", "сонголт", "songolt", "ямар", "yamar", "дизайн", "dizain", "design", "заслын", "zasliin", "zaslyn", "zaslin"]
 SEE = ["харуул", "haruul", "үз", "uzuul", "uzii", "uzi", "гарга", "garga", "жагсаа", "jagsaa", "байна", "baina", "bn!"]
-SET = ["болго", "bolgo", "соль", "soli", "сонго", "songo", "тавь", "tavi", "оруул", "oruul", "хий", "hii", "нэм", "nem", "авъя", "avya", "авья", "зур", "zur"]
+SET = ["болго", "bolgo", "соль", "soli", "сонго", "songo", "тавь", "tavi", "оруул", "oruul", "хий", "hii", "нэм", "nem", "авъя", "avya", "авья", "зур", "zur", "суулга", "suulga", "шигтгэ", "shigtge"]
 NEXT = ["өөр", "uur", "oor!", "өөрөөр", "ondoo", "өөрчил", "uurchil", "oorchil", "дараагийн", "daraagiin"]
 DROP = ["хас", "has!", "hasaj", "hasah", "hasaad", "устга", "ustga", "арилга", "arilga", "болиул", "boliul"]
 COLOR = ["будаг", "budag", "будг", "budg", "өнгө!", "ongo!", "ungu!", "өнгийг", "ungiig", "ongiig", "өнгөтэй", "ongotoi", "ungutei"]
@@ -989,7 +1060,7 @@ ROOMS = {"living": ["зочны", "zochnii", "zochny"], "bedroom": ["унтла�
 
 def named_type(c, has):
     """Нэрлэсэн загвар: "хагас дугуй" (гофр) нь "дугуй"-гаас, "давхарласан" нь бусдаас түрүүнд."""
-    return next((k for k in ("fluted", "marble_slat", "quilt", "channel", *TYPES) if has(TYPES[k]["words"])), None)
+    return next((k for k in ("ledwood", "ledslat", "ledline", "fluted", "marble_slat", "quilt", "channel", *TYPES) if has(TYPES[k]["words"])), None)
 
 
 def request(c, has, shown=()):
@@ -1050,12 +1121,13 @@ def assign(plan, want, walls, ceil):
             new["rooms"][z] = "none"
         return new, ""
     if want["do"] == "next":
+        plan, new = dict(plan, wallart=dict(old, new=1)), dict(new, new=1)
         now = {zone_of(t): t["mat"] for t in walls if t.get("mat") in TYPES}
         if want["rooms"] and "*" not in want["rooms"]:
             for z in want["rooms"]:
                 c = next((c for t, c in there if zone_of(t) == z), None)
                 keys = options(plan, c, z, old.get("no", ())) if c else []
-                pool = [k for k in keys if k in POOL.get(plan.get("style"), POOL["scandinavian"])] or keys
+                pool = [k for k in keys if k in pool_of(plan)] or keys
                 if pool:
                     new["rooms"][z] = pool[(pool.index(now[z]) + 1) % len(pool)] if now.get(z) in pool else pool[0]
         else:
