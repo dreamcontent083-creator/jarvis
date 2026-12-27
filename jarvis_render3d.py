@@ -19,6 +19,7 @@ import jarvis_kitchen as KT
 import jarvis_lamps as LP
 import jarvis_sconce as SC
 import jarvis_shop as SH
+import jarvis_shopsign as SG
 import jarvis_ceiling as CL
 import jarvis_light as LT
 import jarvis_plan
@@ -114,6 +115,9 @@ def shop(plan, pal):
         pal["wood0"], pal["wood"] = pal.get("wood0", pal["wood"]), NV.lit(NV.wood_hex(plan))
         if pal["wall"][0] == "panel":                     # модон хавтантай хана
             pal["wall0"], pal["wall"] = pal.get("wall0", pal["wall"]), ("panel", pal["wood"])
+    steel = ((plan.get("tones") or {}).get("all") or {}).get("metal")
+    if steel in HM.METALS:                                # хэрэглэгчийн дүрмээр (jarvis_rules) байшин даяарх металл
+        pal["metal"] = HM.METALS[steel][1]
     tint = paint_hex((have.get("paint") or {}).get("color"))
     if tint:
         pal["wall"] = (pal["wall"][0] if pal["wall"][0] == "molding" else "paint", tint)
@@ -325,6 +329,8 @@ def scene(plan, li=0, style="scandinavian", evening=False):
     out["things"] = [[t[0]] + [m(v) for v in t[1:1 + n.get(t[0], 4)]] + list(t[1 + n.get(t[0], 4):]) for t in B.things]
     _kits(plan, out, walls)
     out["tones"] = HM.compose(out, plan)
+    if out["shop"]:                                  # нэрийн гэрэлт үсэг, гудамжны хаяг
+        out["sign"] = SG.scene(plan, out)
     for r in out["rooms"]:                                # ганц өрөөнд нэрлэсэн модны өнгө
         own = NV.wood_hex(plan, r["zone"])
         if own:
@@ -429,7 +435,7 @@ def cameras(sc, room, n=1):
         goals += [(*_on(room, w["side"], (h[0] + h[2]) / 2), 1.0) for h in w["win"] + [q for q in w["holes"] if q[1] > 0 and q[2] - q[0] > 0.25]]
     goals += [((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, 0.5) for b in boxes]
     goals += [((i["box"][0] + i["box"][2]) / 2, (i["box"][1] + i["box"][3]) / 2, 3.0) for i in sc["items"]
-              if i["room"] == room["idx"] and i["name"] in ("front_desk", "boss_set", "frontbar", "sofa_set", "bed", "screen", "kitchen", "island", "cashdesk", "recdesk", "station", "rail", "jacuzzi", "massbed", "saunabench", "testbar", "aquarium")]
+              if i["room"] == room["idx"] and i["name"] in ("front_desk", "boss_set", "frontbar", "sofa_set", "bed", "screen", "kitchen", "island", "cashdesk", "recdesk", "station", "rail", "jacuzzi", "massbed", "saunabench", "testbar", "aquarium", "lightbox", "deskback")]
     block = [b[:4] for b in boxes if b[4] > 1.5]
     cand = []
     nx, ny = max(2, int(W / 0.45)), max(2, int(D / 0.45))
@@ -515,6 +521,8 @@ def views(sc, kinds=(), everything=False, limit=4):
         out = sorted(out, key=lambda v: v["rank"])[:limit]
         shots = [q for r in pick if r["idx"] in {v["room"] for v in out} for q in [closeup(sc, r)] if q]
         out += shots[:1 if len(out) < 3 else 2]
+        if sc.get("sign") and not kinds:                # гудамжнаас: гэрэлт хаягтайгаа
+            out += [v for v in [SG.street_view(sc)] if v]
     return out
 
 

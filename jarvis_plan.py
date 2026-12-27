@@ -140,6 +140,8 @@ def normalize(plan):
         p["accent"] = [str(a)[:30] for a in plan["accent"]][:20]
     if plan.get("style"):                      # дараа нь сольсон хэв маяг (jarvis_arch.STYLES-ийн түлхүүр)
         p["style"] = str(plan["style"])[:30]
+    if p["purpose"] in SHOPS and str(plan.get("brand") or "").strip():      # дэлгүүр, салоны нэр: рендерийн гэрэлт хаяг (jarvis_shopsign)
+        p["brand"] = str(plan["brand"]).strip()[:24]
     mine = [str(k)[:20] for k in plan.get("mine") or [] if isinstance(k, str)] if isinstance(plan.get("mine"), (list, tuple)) else []
     if mine:                                   # хэрэглэгч өөрөө сонгосон зүйлс ("style", барааны төрөл): рендерт солихгүй
         p["mine"] = list(dict.fromkeys(mine))[:20]
