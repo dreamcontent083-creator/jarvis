@@ -197,7 +197,7 @@ def collect(exterior, sh=3.0, n=1):
                 md.segments = 1
         pic[o.name] = any(picture(m) for m in o.data.materials)
         size = len(o.data.polygons)
-        lim = 5000 if pic[o.name] else 9000 if o.name.startswith(SOFT) else 0
+        lim = 5000 if pic[o.name] else 9000 if o.name.startswith(SOFT) else 1400 if o.name.startswith("garment_") else 0     # дэлгүүрт зуу гаруй хувцас, цүнх байдаг
         if lim and size > lim:
             o.modifiers.new("d", "DECIMATE").ratio = max(lim / size, 0.06)
     vl.update()
