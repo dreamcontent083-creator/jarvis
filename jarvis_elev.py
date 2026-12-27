@@ -14,6 +14,7 @@ import jarvis_kitchen as KT
 import jarvis_light as LT
 import jarvis_plan
 import jarvis_wallpaint as WP
+import jarvis_wallpaper as PP
 import jarvis_window as WN
 
 WORDS = ["дэлгээс", "delgees", "ханын зураг", "haniin zurag", "elevation", "развертка"]
@@ -497,7 +498,7 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
     for name, a, b, face in w["items"]:
         k = len(D.ops)
         _item(S, name, a, b, face, w, ceil)
-        if mat and len(D.ops) > k:
+        if (mat or w.get("paper")) and len(D.ops) > k:
             q = PR._bbox(D.ops[k:])
             solid.append((q[0] - x, q[1] - y, q[2] - x, q[3] - y))
     if wet:
@@ -518,9 +519,12 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
         LT.draw_on_wall(S, lamps, ceil)
     if hung:
         solid += LT.draw_hung(S, hung, ceil)
-    if mat:
+    if mat or w.get("paper"):
         solid += [(u - 70, z - 70, u + 70, z + 70) for u, z, _ in dev] + [(h(0.7), ceil - h(4.4), h(2.3 + 1.5 * len(tag)), ceil - h(0.8))]
+    if mat:
         FN.pattern(S, mat, L, ceil, solid, D.sc, dims, w.get("design"))
+    if w.get("paper") and (not mat or w.get("design")):   # обой: хээ, рулоны заадас; загвартай хананд хажуугийн үлдсэн хэсэгт
+        PP.draw(S, w["paper"], L, ceil, solid + [(a, 0, b, ceil) for a, b in list(w["glass"]) + (WD.spans(w["design"]) if mat else [])], D.sc)
     S.text(T_, tag, (h(1.5), ceil - h(2.6)), 2.0, "l")
     S.text(T_, title[0], (0, ceil + h(7.5)), 3.0, "l")
     S.text(T_, title[1], (0, ceil + h(3)), 2.2, "l")
@@ -611,7 +615,7 @@ STRIP = 48.0                                        # доод зурвас: б�
 def collect(plan, furniture_fn=None):
     """Бүх өрөөний ханууд, өрөө өрөөгөөр: дэс дугаар нь "Дэлгээс 01, 02..."."""
     types, grid = PR.opening_types(plan), PR.shared_axes(plan)
-    out, own = [], WP.rooms(plan)[0]
+    out, own, papers = [], WP.rooms(plan)[0], PP.rooms(plan)[0]
     for li, lv in enumerate(plan["levels"]):
         B, _ = PR.floor_ops(plan, li, 100, types, grid=grid, furniture_fn=furniture_fn, tables=False)
         for idx, (rect, r, num, area) in enumerate(B.room_rects):
@@ -626,6 +630,8 @@ def collect(plan, furniture_fn=None):
                 full = w["glass"] and sum(b - a for a, b in w["glass"]) > 0.9 * w["L"]
                 tag = "ХӨ-2 / ХӨ-1" if wet else ("ХӨ-3" if full else ("ХӨ-1, ХӨ-3" if w["glass"] else "ХӨ-1"))
                 paint = WP.tag(own, li, idx, s)
+                if (li, idx, s) in papers and not wet and not full:
+                    paint, w["paper"], w["paper_own"] = papers[(li, idx, s)]
                 tag = tag.replace("ХӨ-1", paint)
                 out.append({"n": len(out) + 1, "idx": idx, "kind": kind, "room": f"{num} {r['name']}", "side": s, "level": li, "rect": PR.net_rect(r, plan),
                             "wall": w, "dev": [(u, z, t) for q, u, z, t in dev if q == s], "wet": wet, "tag": tag, "paint": paint})
@@ -739,7 +745,7 @@ def finish_names(finish, walls=(), plan=None):
     real = CT.labels(plan or {})
     if "ХӨ-2" in real:
         real["ХӨ-2"] = f"{real['ХӨ-2']}, h={TILE_Z} мм"
-    out = {**{"ХӨ-1": finish or "Будаг, цайвар өнгө", **WP.labels(plan or {}), "ХӨ-2": f"Керамик хавтан h={TILE_Z} мм, дээш нь чийгэнд тэсвэртэй будаг",
+    out = {**{"ХӨ-1": finish or "Будаг, цайвар өнгө", **WP.labels(plan or {}), **(PP.labels(plan) if plan else {}), "ХӨ-2": f"Керамик хавтан h={TILE_Z} мм, дээш нь чийгэнд тэсвэртэй будаг",
             "ХӨ-3": "Шилэн хаалт, 10 мм хатууруулсан шил"}, **FN.names(walls), "ПЛ-1": "Плинтус h=80 мм"}
     return {k: real.get(k, v) for k, v in out.items()}
 

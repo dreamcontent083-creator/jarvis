@@ -188,6 +188,14 @@ def make(name):
     if kind == "paint":
         g = N.noise(N.uv(), 260, 2)
         return N.out(c, 0.75, 0, g, 0.0003)
+    if kind == "wallpaper":                               # обой: jarvis_wallpaper.dress-ийн зураг, ханын зүүн доод булангаас мм-ээрээ
+        q = S["papers"][arg]
+        t, bw = N.n("TexImage", extension="EXTEND" if "@" in arg else "REPEAT"), N.n("RGBToBW")
+        t.image = bpy.data.images.load(q["file"])
+        N.l(N.uv(1 / q["w"], 1 / q["h"]), t.inputs[0])
+        N.l(t.outputs[0], bw.inputs[0])
+        deep = {"stucco": 0.0022, "jute": 0.0016, "grass": 0.0014, "linen": 0.0008, "stria": 0.0008}.get(q["base"], 0.0003)
+        return N.out(t.outputs[0], 0.42 if q["base"] == "silk" else 0.72, 0, bw.outputs[0], deep)
     if kind == "plaster":
         uv = N.uv()
         a, b = N.noise(uv, 1.6, 8, 1.2), N.noise(uv, 14, 6)
@@ -923,7 +931,7 @@ def finish(room, w):
     m = w["mat"]
     if w.get("design"):                                   # ханын загвар (jarvis_walls.shape): дэлгээстэй ижил хэсгүүд
         kind, c = w.get("paint") or P["wall"]
-        flat({"plaster": "plaster", "brick": "brick", "panel": "wood"}.get(kind, "paint") + ":" + c, 0, top)
+        flat({"plaster": "plaster", "brick": "brick", "panel": "wood", "paper": "wallpaper"}.get(kind, "paint") + ":" + c, 0, top)
         wall_design(w["design"], T, w)
     elif w["wet"]:
         flat("tile:" + "ECEAE4", 0, 2.1, 0.008)
@@ -975,7 +983,7 @@ def finish(room, w):
             n = max(1, round(L / 0.9))
             tiles("wood:" + c, [(L * k / n, 0.08, L * (k + 1) / n, top) for k in range(n)], 0.012, 0.008, 0.001, 0.06, "z")
         else:
-            flat({"molding": "paint", "brick": "brick", "plaster": "plaster"}.get(kind, "paint") + ":" + c, 0, top)
+            flat({"molding": "paint", "brick": "brick", "plaster": "plaster", "paper": "wallpaper"}.get(kind, "paint") + ":" + c, 0, top)
             if kind == "molding":                         # сонгодог хүрээ
                 n = max(1, round(L / 1.1))
                 for k in range(n):

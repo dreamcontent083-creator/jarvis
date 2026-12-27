@@ -295,7 +295,7 @@ def scene(plan, li=0, style="scandinavian", evening=False):
             cuts = [[m(a + u), m(s["sill"]), m(a + v), m(s["sill"] + h)] for (a, _), s in w["win"].items() for u, v, h in s["geom"]["cuts"]]
             code = FN.MATS[t["mat"]]["code"] if t.get("mat") else "ХӨ-2" if t["wet"] else t["paint"]
             room["walls"].append({"label": code + " " + re.sub(r" \(дэлгээс [^)]*\)", "", names.get(code, "")), "n": t["n"], "side": t["side"], "L": m(w["L"]), "mat": t.get("mat"), "wet": t["wet"], "holes": holes + cuts,
-                                  "design": WD.scene(w["design"]) if w.get("design") else None,
+                                  "design": WD.scene(w["design"]) if w.get("design") else None, "paper": w.get("paper"),
                                   "win": [[m(a), m(s["sill"]), m(b), m(s["top"])] for (a, b), s in w["win"].items()],
                                   "doors": [[m(a), m(b)] for k, a, b in w["open"] if k in jarvis_plan.DOORS or (a, b) in w["win"] and w["win"][(a, b)]["sill"] < 100],
                                   "glass": [[m(a), m(b)] for a, b in w["glass"]],

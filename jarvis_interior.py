@@ -872,6 +872,11 @@ def _front_sheets(res, plan, fin, floors, project, author):
         gyp = sum(r["area"] for r in LT.design(plan) if LT.gypsum(plan, r["zone"]))
     res["areas"] = {**total, "Ш-1": dry, "Ш-2": wet, **{CT.CODE[k]: n for k, n in bought(plan, slots(floors)).items()}}       # үнийн дүн (jarvis_cost) яг энэ хэмжээгээр бодогдоно
     rows = [(k, names[k], f"{total[k]:.1f} " + ("м" if k == "ПЛ-1" else "м²")) for k in names if k in total]
+    if plan.get("papers"):                               # обойны рулон; айлын таазыг эмульсдэнэ
+        import jarvis_wallpaper as PP
+        rows += PP.rows(plan, EL.collect(plan, furn), EL.ceiling_z(plan))
+        if home:
+            rows.append(("ТБ", "Таазны эмульс, цагаан", f"{dry + wet:.1f} м²"))
     rows += [("Ш-1", floor1, f"{dry:.1f} м²"), ("Ш-2", fin[1], f"{wet:.1f} м²")]
     rows += [("АХ", "Акустик хавтан 600x600" if plan.get("light") else fin[3], f"{dry + wet - gyp:.1f} м²"),
              ("ГТ", "Гипсэн тааз" + (", загвар Т-1 ... таазны хуудсанд" if plan.get("ceilings") and plan.get("light") else ", далд гэрлийн ховилтой" if plan.get("light") else ""), f"{gyp:.1f} м²")]

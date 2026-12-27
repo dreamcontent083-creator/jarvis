@@ -39,6 +39,7 @@ LAYERS = {
     "I-DECO": (14, 25, "Continuous", "Ханын зураг, толь, чимэглэл"),
 }
 MATS.update({k: {"code": WD.CODE[k], "layer": WD.LAYER, "short": v["name"][0].lower() + v["name"][1:], "name": v["name"]} for k, v in WD.TYPES.items()})      # ханын загварууд
+LAYERS["I-WALL-PAPR"] = (253, 9, "Continuous", "Ханын обойн хээ, рулоны заадас")
 LAYERS[WD.LAYER] = (30, 13, "Continuous", "Ханын загвар: зөөлөн хавтан, нуман, гэрэлт г.м.")
 CODES = {m["code"]: k for k, m in MATS.items()}
 SKIRT = 80
@@ -263,21 +264,22 @@ def choose(plan, walls):
     if not want and not own:
         return []
     picked = []
+    full = {(t["level"], t["idx"]) for t in walls if t["wall"].get("paper_own") and any(n == "_bed" for n, *_ in t["wall"]["items"])}      # орны ард нь обой сонгосон өрөө: өөр хананд онцлох материал нэмэхгүй
 
     def plaster(group):
         """Шавардлага: өрөөний үлдсэн хуурай хана бүгд (цагаан будгийн оронд)."""
         for t in group:
-            if not (t["wet"] or t["wall"]["glass"] or t.get("mat") or bare and wall_key(plan, t) in bare):
+            if not (t["wet"] or t["wall"]["glass"] or t.get("mat") or t["wall"].get("paper") or bare and wall_key(plan, t) in bare):
                 t["mat"], t["tag"] = "plaster", MATS["plaster"]["code"]
                 picked.append(t)
 
     def pick(mat, group, limit, named=False):
         rooms = {}
-        done = set() if named else {(t["level"], t["idx"]) for t in picked}      # нэг өрөөнд нэг онцлох хана
+        done = set() if named else full | {(t["level"], t["idx"]) for t in picked}      # нэг өрөөнд нэг онцлох хана
         for t in group:
             if (t["level"], t["idx"]) in done:
                 continue
-            if t["wet"] or t["wall"]["glass"] or t.get("mat") or t["wall"]["L"] < 1400:
+            if t["wet"] or t["wall"]["glass"] or t.get("mat") or t["wall"].get("paper_own") or t["wall"]["L"] < 1400:
                 continue
             f = _free(t)
             if f < 0.55:
@@ -311,7 +313,7 @@ def choose(plan, walls):
                 next((1 for k in [k for k, _ in PANEL_ROOMS[m]] + ["other"] if pick(m, of(k), 1)), 0)
         if own:
             import jarvis_elev
-            picked += WD.choose(plan, lv, jarvis_elev.ceiling_z(plan), {(li, t["idx"]) for t in picked if t["level"] == li})
+            picked += WD.choose(plan, lv, jarvis_elev.ceiling_z(plan), full | {(li, t["idx"]) for t in picked if t["level"] == li})
         plain = [m for m in plain if m not in first]
         for m in [m for m in plain if m != "plaster"]:            # жагсаалтын дараалал = давуу эрх
             if m in STONES:                               # чулуу: хамгийн түрүүнд харагдах нэг хана
