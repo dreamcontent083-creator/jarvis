@@ -36,7 +36,7 @@ def garment(name, cloth, wood, back, z=1.42, turn=0.32, trousers=None):
     R.path("metal:B48A4A", [(-3, 0.45, z + 0.075), (3, 0.45, z + 0.075)], 0.008, T)
     half, drop = W.KINDS[name][2:]
     W.place(T, name, 0.0, 0.45, z, turn, cloth, "satin:2A2320")
-    W.hanger(T, 0.0, 0.45, z + 0.075, z, half, drop, turn, wood)
+    W.hanger(T, 0.0, 0.45, z + 0.075, z, half, drop, turn, wood, name)
 
 
 def care(back, stone, tones, warm):
