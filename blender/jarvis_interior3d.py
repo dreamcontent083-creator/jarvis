@@ -258,6 +258,13 @@ def make(name):
     if kind == "leaf":
         a = N.noise(N.uv(), 40, 3)
         return N.out(N.var(N.mix(shade(c, 0.7), shade(c, 1.2), a)), 0.5)
+    if kind == "rugtile":                                 # хивсэнцэр: jarvis_carpet.fibre-ийн 1x1 м нэхээс
+        t, bw = N.n("TexImage"), N.n("RGBToBW")
+        t.image = bpy.data.images.load(S["carpets"][arg])
+        N.l(N.uv(), t.inputs[0])
+        N.l(t.outputs[0], bw.inputs[0])
+        N.b.inputs["Sheen Weight"].default_value = 0.15
+        return N.out(N.var(t.outputs[0]), 0.95, 0, bw.outputs[0], 0.004 if arg.startswith("cut") else 0.0025, 0.1)
     if kind == "carpet":
         uv = N.uv()
         a, f = N.bricks(uv, 0.5, 0.5, 0.0008, 0.0, shade(c, 0.86), shade(c, 1.14), shade(c, 0.7))
@@ -784,8 +791,26 @@ def herringbone(r, c):
                     poly("wood:" + c, [(*p, z) for p in pts], [(p[0] * ca + p[1] * sa + o, -p[0] * sa + p[1] * ca + o) for p in pts], rnd.uniform(0.8, 1.12))
 
 
+def carpet(room):
+    """Хивсэнцэр (jarvis_carpet.scene): хавтан бүр өөрийн чиг, өнгөөр, нарийн заадастай."""
+    q, r = room["carpet"], room["rect"]
+    if q["hole"]:                                         # барын доор хавтан шал
+        floor_rect(floor_mat(P["wet"]), r)
+    else:
+        floor_rect("paint:" + tone_of(q["hex"][0], 0.45), r)
+    mats = [f"rugtile:{m}" if m in (S.get("carpets") or {}) else f"carpet:{h}" for m, h in zip(q["mats"], q["hex"])]
+    gap = 0.0 if q["roll"] else 0.0005
+    for x0, y0, x1, y1, turn, c in q["tiles"]:
+        p = [(x0 + gap, y0 + gap), (x1 - gap, y0 + gap), (x1 - gap, y1 - gap), (x0 + gap, y1 - gap)]
+        a, b = (0.0, 0.0) if q["roll"] else (rnd.random(), rnd.random())
+        poly(mats[c], [(*v, 0.001) for v in p], [(v[1] + a, v[0] + b) if turn else (v[0] + a, v[1] + b) for v in p], (0.94 if turn and not q["roll"] else 1.0) * (1 if q["roll"] else rnd.uniform(0.97, 1.03)))
+
+
 def floors(room):
     r = room["rect"]
+    if room.get("carpet"):
+        carpet(room)
+        return
     spec = P["wet"] if room["wet"] else P["floor"]
     if room.get("kit") and spec[0] == "tile":             # айлын гал тогоо: ижил өнгийн, өнгөлсөн гантиг хээтэй том хавтан
         floor_rect(f"slabfloor:{tone_of(spec[1], 1.12)}_{tone_of(spec[1], 0.72)}", r)
@@ -2758,7 +2783,7 @@ def item(it, room):
         if S.get("dress") and "accent" in P:
             for u, c, a, q in ((0.36, P["accent"], 0.2, 0.46), (0.68, P["linen"], -0.12, 0.42), (L - 0.38, P["accent"], -0.2, 0.46)):
                 cushion(T, u, 0.36, 0.46, q, c, a)
-        if S.get("dress"):
+        if S.get("dress") and not (room or {}).get("carpet"):
             M.put("rug", T, (L / 2, 1.5, 0), (0, 1), fit=(max(L, 2.4), 2.2, None))
         if M.put("table", T, (L / 2, 1.6, 0), (0, 1), fit=(1.3, 0.75, None)):
             if S.get("dress"):
@@ -3209,7 +3234,7 @@ def dress(room):
         if it["room"] != room["idx"] or it["name"] not in ("couch", "sofa_set"):
             continue
         T, L, D = frame(it["side"], it["box"]), it["L"], it["D"]
-        if it["name"] == "couch":
+        if it["name"] == "couch" and not room.get("carpet"):
             M.put("rug", T, (L / 2, D * 0.75 + 0.5, 0), (0, 1), fit=(max(1.8, L * 1.1), 1.7, None))
         for u in (-0.32, L + 0.32):
             x, y, _ = T(u, 0.32, 0)

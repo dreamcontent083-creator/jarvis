@@ -9,6 +9,7 @@ import re
 
 import jarvis_acadpro as PR
 import jarvis_cafe as JC
+import jarvis_carpet as CP
 import jarvis_catalog as CT
 import jarvis_elev as EL
 import jarvis_finish as FN
@@ -266,6 +267,7 @@ def scene(plan, li=0, style="scandinavian", evening=False):
     out["palette"], out["boards"] = shop(plan, out["palette"])
     out.update(_structure(plan, li, H))
     by = {r["idx"]: r for r in design}
+    soft = {t["idx"]: CP.scene(t) for t in CP.rooms(plan) if t["level"] == li}      # хивсэнцэр
     out["sconce_types"] = SC.scene({f[1] for f in fix if f[1] in SC.KEY})
     out["lamp_types"] = LP.scene({LP.KEY[f[1]] for f in fix if f[1] in LP.KEY})
 
@@ -286,6 +288,8 @@ def scene(plan, li=0, style="scandinavian", evening=False):
                 "lamps": [[LP.KEY[c], m(x), m(y), m(hung(idx, c, x, y))] for i, c, x, y, s in fix if i == idx and c in LP.KEY],
                 "track": [[m(x), m(y)] for i, c, x, y, s in fix if i == idx and c == LP.RAIL],
                 "strips": [[c, s] + [m(v) for v in q] for i, c, s, *q in strips if i == idx]}
+        if idx in soft:
+            room["carpet"] = soft[idx]
         shape = by[idx].get("ceil") if idx in by else None
         if shape:                                    # таазны загвар: түвшин, рейк, зам; унжсан гэрэл, чиглүүлэгч тэр түвшнээсээ
             room["ceiling"] = CL.scene(shape)
