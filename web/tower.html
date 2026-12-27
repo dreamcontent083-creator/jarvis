@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="mn"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title><!--TITLE--></title>
+<style>/*FONT*/</style>
+<style>
+:root{color-scheme:light;--bg:light-dark(#e9edf0,#1b1e20);--panel:light-dark(#ffffff,#25292b);--ink:light-dark(#1d2224,#f1f2f0);--soft:light-dark(#5b6467,#a9b2b3);--line:light-dark(#dcdfde,#3b4143);--acc:light-dark(#8a4b12,#f0b469);--on:light-dark(#ffffff,#241503)}
+:root.night{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Onest,"Segoe UI",Roboto,Arial,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0;text-align:start}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#app{position:fixed;inset:0}
+#view{position:absolute;inset:0;touch-action:none;cursor:grab}
+#view:active{cursor:grabbing}
+#view canvas{display:block}
+#labels{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.lb{position:absolute;left:0;top:0;white-space:nowrap;font-size:13px;line-height:1.25;font-weight:600;text-align:center;padding:4px 9px;border-radius:8px;background:color-mix(in srgb,var(--panel) 90%,transparent);will-change:transform}
+.lb small{display:block;font-size:13px;font-weight:400;color:var(--soft)}
+.lb.on{background:var(--acc);color:var(--on)}.lb.on small{color:inherit}
+.lb.dim{background:none;color:var(--ink);font-weight:700;font-size:15px;text-shadow:0 0 4px var(--bg),0 0 4px var(--bg),0 0 8px var(--bg)}
+header{position:absolute;left:24px;top:20px;pointer-events:none;max-width:min(420px,calc(100vw - 32px))}
+h1{margin:0;font-size:32px;line-height:1.08;font-weight:700;letter-spacing:-.01em;text-wrap:balance}
+header p{margin:8px 0 0;max-width:300px;color:var(--soft)}
+#lev{position:absolute;left:24px;bottom:24px;display:grid;gap:4px;width:196px}
+#lev button{display:grid;grid-template-columns:1fr auto;align-items:center;min-height:48px;padding:0 14px;background:var(--panel);border-radius:4px;font-weight:600}
+#lev button:first-child{border-radius:26px 26px 4px 4px;padding-left:22px}
+#lev button:last-child{border-radius:4px 4px 10px 10px}
+#lev span{color:var(--soft);font-weight:400;font-size:14px}
+#lev [aria-pressed=true]{background:var(--acc);color:var(--on)}#lev [aria-pressed=true] span{color:inherit}
+#tools{position:absolute;left:236px;bottom:24px;display:flex;gap:6px}
+#tools button{min-height:44px;padding:0 14px;border-radius:10px;background:var(--panel);font-size:15px}
+#tools [aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--acc);color:var(--acc);font-weight:600}
+#panel{position:absolute;right:16px;top:16px;bottom:16px;width:372px;background:var(--panel);border-radius:16px;overflow:hidden auto;overscroll-behavior:contain}
+#panel .in{padding:20px 22px 24px}
+h2{margin:0;font-size:24px;line-height:1.15;font-weight:700;text-wrap:balance}
+h3{margin:22px 0 6px;font-size:15px;font-weight:600;color:var(--soft)}
+.sub{margin:6px 0 0;color:var(--soft)}
+.list{margin:14px -10px 0;display:grid}
+.list button{display:grid;grid-template-columns:44px 1fr auto;gap:8px;align-items:center;min-height:46px;padding:6px 10px;border-radius:8px}
+.list button:hover,.list button.hot{background:color-mix(in srgb,var(--acc) 13%,transparent)}
+.list .n,.list .a{color:var(--soft);font-size:14px;font-variant-numeric:tabular-nums}
+.pic{display:block;width:100%;position:relative;cursor:zoom-in}
+.pic img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
+.pic span{position:absolute;right:10px;bottom:10px;background:#1d2224d9;color:#fff;font-size:13px;padding:5px 10px;border-radius:7px}
+.big{display:flex;gap:26px;margin:14px 0 0}
+.big div{font-size:26px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.big small{display:block;font-size:13px;font-weight:400;color:var(--soft);margin-top:3px}
+.row{display:grid;grid-template-columns:28px 1fr;gap:12px;padding:8px 0;align-items:start}
+.row i{width:28px;height:28px;border-radius:6px;border:1px solid var(--line)}
+.row small{display:block;color:var(--soft);font-size:13px}
+.it{display:grid;grid-template-columns:1fr auto;gap:12px;padding:7px 0;border-top:1px solid var(--line)}
+.it:first-of-type{border:0}
+.it span{color:var(--soft);font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.nav{display:grid;grid-template-columns:44px 1fr 44px;gap:6px;margin-top:22px}
+.nav button{min-height:44px;text-align:center;border-radius:10px;background:var(--bg);font-weight:600}
+.fine{margin:24px 0 0;font-size:13px;color:var(--soft)}.fine a{color:inherit}
+#wait{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(280px,70vw);text-align:center;color:var(--soft)}
+#wait b{display:block;height:4px;border-radius:2px;background:var(--line);margin-top:12px;overflow:hidden}#wait b::after{content:"";display:block;height:100%;width:var(--p,4%);background:var(--acc);transition:width .3s}
+#full{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;border:0;padding:0;background:#141718;color:#fff}
+#full img{width:100%;height:100%;object-fit:contain;display:block}
+#full button{position:absolute;min-width:48px;min-height:48px;background:#141718b8;border-radius:10px;padding:0 16px;text-align:center}
+#full .x{right:16px;top:16px}#full .p{left:16px;top:50%}#full .q{right:16px;top:50%}
+#full p{position:absolute;left:16px;bottom:16px;margin:0;background:#141718b8;padding:8px 14px;border-radius:10px;font-weight:600}
+@media(max-width:860px){
+ header{left:16px;top:14px}h1{font-size:24px}header p{font-size:14px;margin-top:4px}
+ #panel{left:0;right:0;top:auto;bottom:0;width:auto;height:44%;border-radius:16px 16px 0 0}
+ #lev{left:12px;right:12px;bottom:calc(44% + 10px);width:auto;grid-template-columns:repeat(3,1fr)}
+ #lev button,#lev button:first-child,#lev button:last-child{display:block;text-align:center;padding:0 4px;border-radius:10px;font-size:14px;min-height:44px}#lev span{display:none}
+ #tools{left:auto;right:12px;bottom:calc(44% + 62px);flex-direction:column;align-items:end}
+ #tools button{font-size:14px;padding:0 12px}
+ .lb{padding:2px 6px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+#lev{width:132px;gap:2px}
+#lev button,#lev button:first-child,#lev button:last-child{min-height:31px;padding:0 12px;border-radius:3px;font-size:14px}
+#lev button:first-child{min-height:44px;border-radius:10px 10px 3px 3px;margin-bottom:4px}#lev button:last-child{border-radius:3px 3px 10px 10px}
+#tools{left:172px}
+header h1,header p{text-shadow:0 0 6px var(--bg),0 0 14px var(--bg)}header p{color:var(--ink)}
+.apt{display:grid;grid-template-columns:1fr auto;width:100%;min-height:44px;align-items:center;column-gap:12px;padding:6px 0;text-align:left;background:none;border:0;border-top:1px solid var(--line);border-radius:0;color:var(--ink);font:inherit;cursor:pointer}.apt:hover b{color:var(--acc)}.apt b{font-weight:600}.apt small{grid-row:2;color:var(--soft);font-size:13px}.apt span{grid-row:1/3;grid-column:2;color:var(--soft);font-size:14px}
+.nav.one{grid-template-columns:1fr}
+@media(min-width:861px){#lev{max-height:calc(100% - 190px);overflow-y:auto;scrollbar-width:thin;overscroll-behavior:contain}}
+@media(max-width:860px){header p{display:none}#tools{left:12px!important;right:auto!important;flex-direction:row!important;align-items:center;bottom:calc(var(--lb,54dvh) + 58px)!important;top:auto!important}#lev{width:auto;left:12px;right:0;display:flex;overflow-x:auto;gap:6px;scrollbar-width:none}#lev button,#lev button:first-child,#lev button:last-child{flex:none;min-width:46px;min-height:44px;margin:0;border-radius:10px;padding:0 12px}#lev button:first-child{order:-1}}
+</style></head><body>
+<div id="app">
+ <div id="view" role="application" aria-label="Барилгын 3D загвар. Чирж эргүүлнэ, давхрыг жагсаалтаас сонгож болно."></div>
+ <div id="labels" aria-hidden="true"></div>
+ <header><h1><!--TITLE--></h1><p id="hint"></p></header>
+ <div id="tools"><button id="tnight" aria-pressed="false">Орой</button><button id="tdim" aria-pressed="false">Хэмжээ</button><button id="tent" aria-pressed="false">Орц руу ойртох</button><button id="tyard" aria-pressed="false">Тохижилт</button></div>
+ <nav id="lev" aria-label="Давхар"></nav>
+ <aside id="panel" aria-live="polite"></aside>
+ <div id="wait" hidden></div>
+</div>
+<script>/*THREE*/</script>
+<script>
+/*LAND*/
+/*APP*/
+</script></body></html>
