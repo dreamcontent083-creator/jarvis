@@ -24,12 +24,16 @@ VOID = 0.2                      # таазны дээрх зай
 SPOT_CD = 5000                  # jarvis_light.SPOT_CD
 FLUX = {"ШЛ": 800, "СЗ": 1000, "ШГ": 3300, "ГЛ": 3600, "ЦГ-1": 900, "ЦГ-2": 1800, "ХГ": 600, "ОГ": 900, "ТГ": 900, "УГ": 1200, "ХБ": 500}
 GROUP = {"ШЛ": "Г1", "СЗ": "Г1", "ШГ": "Г1", "ГЛ": "Г1", "ЦГ-1": "Г1", "ЦГ-2": "Г1", "ХГ": "Г2", "ОГ": "Г3", "ТГ": "Г3", "УГ": "Г4", "ХБ": "Г4"}
-KELVIN = {2700: (1.0, 0.72, 0.45), 3000: (1.0, 0.78, 0.55), 3500: (1.0, 0.84, 0.67), 4000: (1.0, 0.90, 0.79)}
+# Чийдэнгийн өнгө (шугаман RGB): бодит хар биеийн өнгөнөөс зөөлөн, арай шаргал. WHITE тэнцвэртэй зурагт 2700K шаргал, 3000K дулаан цагаан, 4000K цагаан харагдана.
+KELVIN = {2200: (1.0, 0.47, 0.08), 2700: (1.0, 0.58, 0.165), 3000: (1.0, 0.64, 0.27), 3500: (1.0, 0.69, 0.39), 4000: (1.0, 0.75, 0.53)}
+WHITE = 4700                                              # камерын цагааны тэнцвэр, K: KELVIN-тэй хамт тааруулсан, нэгийг нь дангаар бүү өөрчил
+GLOW = 4.0                                                # чийдэнгийн гадаргуугийн зураг дээрх дээд тод: хэтэрвэл өнгө нь цагаан болж түлэгдэнэ (өрөөг lamp() гэрэлтүүлнэ)
 TEMP = {"ШЛ": 3000, "СЗ": 3000, "ШГ": 4000, "ГЛ": 4000, "ЦГ-1": 3000, "ЦГ-2": 3000, "ХГ": 2700, "ОГ": 3000, "ТГ": 3000, "УГ": 2700, "ХБ": 2700}
 
 S = {}                          # сцен
 P = {}                          # өнгө
 MATS = {}
+GLOWS = []                      # [(зангилааны strength, үндсэн хүч)]: чийдэнгийн гадаргуу
 TUNE = []                       # [(зангилааны strength, зургийн дундаж тод, хүссэн тод)]: камерын тодоос хамаарч тааруулах дэлгэц, цонхны цаад тал
 WOOD_TURN = math.pi / 2              # модны зургийн судлыг U чиглэлд эргүүлэх өнцөг
 GEO = {}                        # (материал, ирмэгийн радиус, гөлгөр) → оройнууд ...
@@ -333,7 +337,8 @@ def make(name):
     if kind == "glow":                                    # гэрлийн харагдах гадаргуу: glow:<K>:<хүч>
         k, _, e = arg.partition("-")
         em = N.n("Emission", Strength=float(e))
-        em.inputs[0].default_value = (*KELVIN[int(k)], 1)
+        GLOWS.append((em.inputs[1], float(e)))
+        em.inputs[0].default_value = (*(v ** 1.3 for v in KELVIN[int(k)]), 1)
         N.l(em.outputs[0], N.t.nodes.get("Material Output").inputs[0])
         return N.m
     if kind == "image":                                   # дэлгэц: S["screens"]-ийн зураг
@@ -812,11 +817,17 @@ def shaped_ceiling(room):
         box("powder:141416", min(r[0], r[2]) - 0.014, min(r[1], r[3]) - 0.014, z - 0.002, max(r[0], r[2]) + 0.014, max(r[1], r[3]) + 0.014, z + 0.03)
 
 
+def kelvin(room, code):
+    """Гэрлийн өнгө: төрлийнхөөрөө (TEMP), унтлагын өрөөнд бүгд 2700K. Хүйтэн аяс нэрлэсэн өрөөнд (3500K) бүгд тэр өнгөөр."""
+    k = room.get("kelvin") or TEMP[code]
+    return k if k > 3200 else min(k, TEMP[code])
+
+
 def cove_light(room, s, code):
     """Таазны загварын LED: ХГ нь хаалтын ард, өндөр хавтан руу; ШЛ нь тааздаа шигтгэсэн, доош."""
     from mathutils import Matrix, Vector
     ax, ay, bx, by = s
-    g, t, z = S["groups"][GROUP[code]] / 100.0, room.get("kelvin") or TEMP[code], S["ceil"]
+    g, t, z = S["groups"][GROUP[code]] / 100.0, kelvin(room, code), S["ceil"]
     L = math.hypot(bx - ax, by - ay)
     if L < 0.02:
         return
@@ -824,7 +835,7 @@ def cove_light(room, s, code):
     if code == "ШЛ":
         w = 0.0175
         p = [(ax - uy * w, ay + ux * w), (ax + uy * w, ay - ux * w), (bx + uy * w, by - ux * w), (bx - uy * w, by + ux * w)]
-        poly(f"glow:3000-{11 * max(0.05, g):.2f}", [(*q, z - 0.0015) for q in p], p)
+        poly(f"glow:{t}-{11 * max(0.05, g):.2f}", [(*q, z - 0.0015) for q in p], p)
         aim, at, k, size = (0, 0, -1.0), z - 0.004, GENERAL(), 0.035
     else:
         q = room["ceiling"]
@@ -1186,7 +1197,6 @@ def library_lamps(room):
     """Гэрлийн сангийн төрлүүд (jarvis_lamps.scene): хэлбэр нь зургийнхтай яг ижил хэсгүүдээс, доод ирмэг нь дэлгээсийн өндөрт."""
     base, g = S["ceil"], S["groups"]["Г4"] / 100.0
     glow = max(0.05, g)
-    KELVIN.setdefault(2200, (1.0, 0.58, 0.28))
     for i, (key, x, y, z) in enumerate(room.get("lamps") or []):
         v, up = S["lamp_types"][key], (room.get("lamps_up") or [0] * (i + 1))[i]
         ceil = base + up                                  # шаталсан таазны өндөр хэсэгт
@@ -1233,7 +1243,6 @@ def library_sconce(T, v, c, z0):
     from mathutils import Vector
     g = S["groups"]["Г4"] / 100.0
     glow, k, W = max(0.05, g), v["k"], v["lm"] * g * LM
-    KELVIN.setdefault(2200, (1.0, 0.58, 0.28))
     mats = dict(LAMP_MATS, metal=metal(), glow=f"glow:{k}-{11 * glow:.2f}", bulb=f"glow:{k}-{16 * glow:.2f}", **{n: f"shell:{col}_{k}_{e * glow:.2f}" for n, (col, e) in SHELLS.items()})
     at = lambda u, w, h: T(c + u, max(w, 0.002), z0 + h)      # хананд орсон тал нь хананы гадаргууд хавтгайрна
     for p in v["parts"]:
@@ -1304,25 +1313,25 @@ def lights(room):
         z = base + up
         if code == "УГ" and room.get("lamps") or code == "ЦГ-1" and (round(x, 2), round(y, 2)) in heads:
             continue                                      # дээр нь зурсан
-        g, t = S["groups"][GROUP[code]] / 100.0, room.get("kelvin") or TEMP[code]
+        g, t = S["groups"][GROUP[code]] / 100.0, kelvin(room, code)
         W = FLUX[code] * g * LM * (GENERAL() if GROUP[code] == "Г1" else 1.0)
         glow = max(0.05, g)
         T = lambda u, v, h, x=x, y=y: (x + u, y + v, h)
         if code == "ГЛ":
             box(white, -0.3, -0.3, z - 0.012, 0.3, 0.3, z - 0.001, T)
-            box(f"glow:4000-{6 * glow:.2f}", -0.285, -0.285, z - 0.0135, 0.285, 0.285, z - 0.0125, T)
+            box(f"glow:{t}-{6 * glow:.2f}", -0.285, -0.285, z - 0.0135, 0.285, 0.285, z - 0.0125, T)
             if W > 0.01:
                 lamp("AREA", (x, y, z - 0.02), W, t, shape="SQUARE", size=0.57)
         elif code in ("ЦГ-1", "ЦГ-2"):
             r = 0.045 if code == "ЦГ-1" else 0.075
             turned(white, [(r + 0.012, z - 0.001), (r + 0.012, z - 0.006), (r, z - 0.006)], (0, 0), T, 32, cap=False)
-            cyl(f"glow:3000-{22 * glow:.2f}", (0, 0), r, z - 0.0035, z - 0.003, T, 32)
+            cyl(f"glow:{t}-{22 * glow:.2f}", (0, 0), r, z - 0.0035, z - 0.003, T, 32)
             if W > 0.01:
                 lamp("SPOT", (x, y, z - 0.02), W * 8, t, spot_size=math.radians(105), spot_blend=0.85, shadow_soft_size=r)
         elif code == "СЗ":                                # соронзон замын чиглүүлэгч
             box("powder:141416", -0.017, -0.017, z - 0.05, 0.017, 0.017, z, T)
             tube("powder:141416", (x, y, z - 0.045), (x, y, z - 0.16), 0.026, 24)
-            tube(f"glow:3000-{22 * glow:.2f}", (x, y, z - 0.1605), (x, y, z - 0.161), 0.021, 24)
+            tube(f"glow:{t}-{22 * glow:.2f}", (x, y, z - 0.1605), (x, y, z - 0.161), 0.021, 24)
             if W > 0.01:
                 lamp("SPOT", (x, y, z - 0.17), W * 8, t, spot_size=math.radians(80), spot_blend=0.85, shadow_soft_size=0.025)
         elif code == "ОГ":                                # чиглүүлэгч: хана руу 30°
@@ -1334,7 +1343,7 @@ def lights(room):
             n = math.sqrt(sum(c * c for c in v))
             e = tuple(c / n for c in v)
             tube(dark, (x - e[0] * 0.02, y - e[1] * 0.02, z - 0.06 - e[2] * 0.02), (x + e[0] * 0.1, y + e[1] * 0.1, z - 0.06 + e[2] * 0.1), 0.034, 24)
-            tube(f"glow:3000-{25 * glow:.2f}", (x + e[0] * 0.1, y + e[1] * 0.1, z - 0.06 + e[2] * 0.1), (x + e[0] * 0.101, y + e[1] * 0.101, z - 0.06 + e[2] * 0.101), 0.028, 24)
+            tube(f"glow:{t}-{25 * glow:.2f}", (x + e[0] * 0.1, y + e[1] * 0.1, z - 0.06 + e[2] * 0.1), (x + e[0] * 0.101, y + e[1] * 0.101, z - 0.06 + e[2] * 0.101), 0.028, 24)
             if g > 0.01:
                 lamp("SPOT", (x + e[0] * 0.11, y + e[1] * 0.11, z - 0.06 + e[2] * 0.11), 4 * math.pi * SPOT_CD * g * LM * 0.5, t, aim=e,
                      spot_size=math.radians(38), spot_blend=0.9, shadow_soft_size=0.03)
@@ -1344,7 +1353,7 @@ def lights(room):
             cyl(dark, (0, 0), 0.05, z - 0.02, z, T, 24)
             turned(dark, [(0.022, h + 0.21), (0.03, h + 0.17), (0.09, h + 0.13), (0.15, h + 0.05), (0.165, h)], (0, 0), T, 48, cap=False)
             turned("paint:F4EBDD", [(0.028, h + 0.166), (0.086, h + 0.127), (0.146, h + 0.048), (0.162, h)], (0, 0), T, 48, cap=False)
-            turned(f"glow:2700-{16 * glow:.2f}", [(0.002, h + 0.02), (0.028, h + 0.03), (0.038, h + 0.055), (0.028, h + 0.085), (0.014, h + 0.12)], (0, 0), T, 24, cap=False)
+            turned(f"glow:{t}-{16 * glow:.2f}", [(0.002, h + 0.02), (0.028, h + 0.03), (0.038, h + 0.055), (0.028, h + 0.085), (0.014, h + 0.12)], (0, 0), T, 24, cap=False)
             if W > 0.01:
                 lamp("SPOT", (x, y, h + 0.03), W * 6, t, spot_size=math.radians(125), spot_blend=0.6, shadow_soft_size=0.04)
                 lamp("POINT", (x, y, h - 0.03), W * 0.12, t, shadow_soft_size=0.05)
@@ -1360,14 +1369,14 @@ def lights(room):
         if code == "БГ":
             shelf_light((code, side, ax, ay, bx, by))
             continue
-        g, t = S["groups"][GROUP[code]] / 100.0, room.get("kelvin") or TEMP[code]
+        g, t = S["groups"][GROUP[code]] / 100.0, kelvin(room, code)
         L = math.hypot(bx - ax, by - ay)
         if code == "ШГ":                                  # ширээний дээгүүр урт унжсан гэрэл
             along = abs(bx - ax) >= abs(by - ay)
             cx, cy, h = (ax + bx) / 2, (ay + by) / 2, S["hang"]
             T = (lambda u, v, zz, x=cx, y=cy: (x + u, y + v, zz)) if along else (lambda u, v, zz, x=cx, y=cy: (x - v, y + u, zz))
             box(dark, -L / 2, -0.03, h, L / 2, 0.03, h + 0.07, T, 0.002)
-            box(f"glow:4000-{8 * max(0.05, g):.2f}", -L / 2 + 0.01, -0.024, h - 0.0015, L / 2 - 0.01, 0.024, h - 0.0005, T)
+            box(f"glow:{t}-{8 * max(0.05, g):.2f}", -L / 2 + 0.01, -0.024, h - 0.0015, L / 2 - 0.01, 0.024, h - 0.0005, T)
             n = max(1, math.ceil(L / 1.8))
             for k in range(n + 1):
                 u = -L / 2 + 0.1 + (L - 0.2) * k / n
@@ -2780,9 +2789,11 @@ def backdrop(nt, bg):
 
 
 def tune(ev, pretty):
-    """Дэлгэц, цонхны цаад талыг камерын тодод тааруулна; гэрлийн зөөлөн туяа."""
+    """Дэлгэц, цонхны цаад тал, чийдэнгийн гадаргууг камерын тодод тааруулна; гэрлийн зөөлөн туяа."""
     for sock, avg, want in TUNE:
         sock.default_value = want / avg / 2 ** ev
+    for sock, e in GLOWS:
+        sock.default_value = min(e, GLOW / 2 ** ev)
     g = GLARE.get("node")
     bpy.context.scene.render.use_compositing = bool(pretty and g)
     if g:
@@ -2918,7 +2929,7 @@ def shoot(path_):
 CAP = 0.62                                                # айлд: зургийн хамгийн цайвар тавны нэгийн дээд тод
 
 
-def expose(tmp, warm=4500, fixed=None):
+def expose(tmp, fixed=None):
     """Камерын тодыг жижиг туршилтын зургаар тааруулна (өрөө бүр өөр гэрэлтэй)."""
     sc = bpy.context.scene
     sc.render.use_compositing = False
@@ -2948,9 +2959,9 @@ def expose(tmp, warm=4500, fixed=None):
         if os.path.exists(tmp):
             os.remove(tmp)
     sc.view_settings.exposure = max(-8.0, min(8.0, ev))
-    try:                                                  # цагааны тэнцвэр: дулаан гэрлийн шарыг багасгана (бүрэн арилгахгүй)
+    try:                                                  # цагааны тэнцвэр: 4000K цагаан, 2700-3000K шаргал үлдэнэ
         sc.view_settings.use_white_balance = True
-        sc.view_settings.white_balance_temperature = warm
+        sc.view_settings.white_balance_temperature = WHITE
     except AttributeError:
         pass
     return ev
@@ -3096,11 +3107,6 @@ def build(scene):
     flush()
 
 
-def warmth(v):
-    base = 5400 if any(f[0] == "ГЛ" for r in S["rooms"] if r["idx"] == v["room"] for f in r["fix"]) else 4700
-    return base + 1.4 * max(0.0, 3000 - float(MOOD("kelvin", 3000)))      # бар, лаунжийн гэрэл илүү шаргал харагдана
-
-
 def main(argv):
     with open(argv[0], encoding="utf-8") as f:
         scene = json.load(f)
@@ -3116,11 +3122,11 @@ def main(argv):
         evs = []
         for v in [v for v in S["views"] if v["room"] == room]:
             camera(v)
-            evs.append(expose(os.path.splitext(v["out"])[0] + "_t.exr", warmth(v)))
+            evs.append(expose(os.path.splitext(v["out"])[0] + "_t.exr"))
         same[room] = sorted(evs)[len(evs) // 2]
     for i, v in enumerate(S["views"]):
         camera(v)
-        ev = expose(os.path.splitext(v["out"])[0] + "_t.exr", warmth(v), same.get(v["room"]))
+        ev = expose(os.path.splitext(v["out"])[0] + "_t.exr", fixed=same.get(v["room"]))
         tune(bpy.context.scene.view_settings.exposure, not v.get("ortho"))
         print(f"JARVIS_ROOM_START {i} exposure={ev:.2f}", flush=True)
         shoot(v["out"])
