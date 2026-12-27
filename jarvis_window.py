@@ -337,7 +337,7 @@ def auto(plan, skip=None):
 
 INDOOR = {   # дотор хэв маяг → PRESETS-ийн багц: гадна талыг нь зурдаггүй оффис, бар, кафе, кондод
     "scandinavian": "scandinavian", "japandi": "scandinavian", "green_office": "scandinavian", "warm_minimal": "minimal", "trend_2026": "minimal", "japanese": "minimal", "hanok": "minimal",
-    "modern_classic": "classic", "earthy_cafe": "classic", "speakeasy": "classic", "soft_loft": "brick", "neo_bar": "brick", "mongolian": "mongolian", "olive_salon": "scandinavian", "blush_beauty": "minimal", "clay_spa": "scandinavian"}
+    "modern_classic": "classic", "earthy_cafe": "classic", "speakeasy": "classic", "soft_loft": "brick", "neo_bar": "brick", "concrete": "brick", "concrete_bar": "brick", "mongolian": "mongolian", "olive_salon": "scandinavian", "blush_beauty": "minimal", "clay_spa": "scandinavian"}
 
 
 def indoor(plan):

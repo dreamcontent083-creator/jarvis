@@ -23,6 +23,7 @@ import jarvis_shop as SH
 import jarvis_shopsign as SG
 import jarvis_ceiling as CL
 import jarvis_light as LT
+import jarvis_parquet as PQ
 import jarvis_plan
 import jarvis_veneer as NV
 import jarvis_window as WN
@@ -120,7 +121,7 @@ def shop(plan, pal):
     if steel in HM.METALS:                                # хэрэглэгчийн дүрмээр (jarvis_rules) байшин даяарх металл
         pal["metal"] = HM.METALS[steel][1]
     tint = paint_hex((have.get("paint") or {}).get("color"))
-    if tint:
+    if tint and (pal["wall"][0] != "concrete" or "paint" in (plan.get("mine") or [])):      # ил бетоныг зөвхөн хэрэглэгчийн нэрлэсэн будаг дарна
         pal["wall"] = (pal["wall"][0] if pal["wall"][0] == "molding" else "paint", tint)
     tone = lambda kind, name, base: next((h for words, h in TONES[kind] if any(w in name for w in words)), base)
     if have.get("floor"):
@@ -268,6 +269,7 @@ def scene(plan, li=0, style="scandinavian", evening=False):
     out.update(_structure(plan, li, H))
     by = {r["idx"]: r for r in design}
     soft = {t["idx"]: CP.scene(t) for t in CP.rooms(plan) if t["level"] == li}      # хивсэнцэр
+    zig = {t["idx"]: PQ.scene(t) for t in PQ.rooms(plan) if t["level"] == li}
     out["sconce_types"] = SC.scene({f[1] for f in fix if f[1] in SC.KEY})
     out["lamp_types"] = LP.scene({LP.KEY[f[1]] for f in fix if f[1] in LP.KEY})
 
@@ -290,6 +292,8 @@ def scene(plan, li=0, style="scandinavian", evening=False):
                 "strips": [[c, s] + [m(v) for v in q] for i, c, s, *q in strips if i == idx]}
         if idx in soft:
             room["carpet"] = soft[idx]
+        if idx in zig:
+            room["parquet"] = zig[idx]
         shape = by[idx].get("ceil") if idx in by else None
         if shape:                                    # таазны загвар: түвшин, рейк, зам; унжсан гэрэл, чиглүүлэгч тэр түвшнээсээ
             room["ceiling"] = CL.scene(shape)

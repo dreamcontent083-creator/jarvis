@@ -69,7 +69,7 @@ OLD = "ХБ"                      # сонголтгүй хуучин зурги
 POOL = {    # хэв маягт зохих төрлүүд
     "scandinavian": ("globe", "disc", "swing", "line", "shade", "tube"), "warm_minimal": ("disc", "tube", "bowl", "line", "shade"), "japandi": ("paper", "bowl", "line", "disc"),
     "organic_modern": ("rattan", "bowl", "disc", "globe"), "luxury_modern": ("glass", "ring", "tube", "line", "shade"), "modern_classic": ("candle", "shade", "glass", "globe"),
-    "soft_loft": ("bulb", "swing", "box", "tube"), "mongolian": ("shade", "tube", "disc", "candle", "globe"), "japanese": ("paper", "bowl", "line", "disc"), "hanok": ("paper", "line", "bowl", "disc"),
+    "soft_loft": ("bulb", "swing", "box", "tube"), "concrete": ("box", "tube", "line", "swing"), "concrete_bar": ("bulb", "box", "tube", "glass"), "mongolian": ("shade", "tube", "disc", "candle", "globe"), "japanese": ("paper", "bowl", "line", "disc"), "hanok": ("paper", "line", "bowl", "disc"),
     "trend_2026": ("ring", "glass", "bowl", "globe", "disc"), "tech_gaming": ("line", "ring", "box", "tube"), "mid_century": ("globe", "swing", "disc", "shade"), "green_office": ("rattan", "box", "line", "globe"),
     "earthy_cafe": ("rattan", "globe", "bowl", "bulb"), "speakeasy": ("bulb", "glass", "candle", "shade"), "neo_bar": ("ring", "line", "box", "tube"), "velvet_lounge": ("glass", "globe", "candle", "shade"),
     "beige_boutique": ("line", "tube", "disc", "ring"), "olive_salon": ("globe", "glass", "ring", "disc"), "blush_beauty": ("globe", "ring", "glass", "tube"), "clay_spa": ("bowl", "rattan", "disc", "tube"),

@@ -41,6 +41,7 @@ LAYERS = {
 }
 MATS.update({k: {"code": WD.CODE[k], "layer": WD.LAYER, "short": v["name"][0].lower() + v["name"][1:], "name": v["name"]} for k, v in WD.TYPES.items()})      # ханын загварууд
 LAYERS["I-WALL-PAPR"] = (253, 9, "Continuous", "Ханын обойн хээ, рулоны заадас")
+LAYERS["I-FLOR-PARQ"] = (8, 9, "Continuous", "Зигзаг шалны хээ")
 LAYERS["I-FLOR-CRPT"] = (8, 9, "Continuous", "Хивсэнцэр: хавтангийн заадас, өнгө")
 LAYERS[WD.LAYER] = (30, 13, "Continuous", "Ханын загвар: зөөлөн хавтан, нуман, гэрэлт г.м.")
 CODES = {m["code"]: k for k, m in MATS.items()}
@@ -170,7 +171,7 @@ def apply(plan, req, style="scandinavian"):
     acc = merge(plan.get("accent"), req)
     if req["auto"]:
         import random
-        new["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 1}              # "haniig goyo bolgo": ханын загварууд ч шинэчлэгдэнэ
+        new["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 2}              # "haniig goyo bolgo": ханын загварууд ч шинэчлэгдэнэ
         auto = AUTO.get(style, AUTO["scandinavian"])
         acc = clean(auto + acc if req.get("lux") else acc + auto)
     if acc or plan.get("accent") is not None:

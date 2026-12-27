@@ -22,6 +22,7 @@ import jarvis_finish as FN
 import jarvis_light as LT
 import jarvis_mep as MEP
 import jarvis_norms as NM
+import jarvis_parquet as PQ
 import jarvis_plan
 import jarvis_walls as WD
 
@@ -517,14 +518,15 @@ def _around(rect, hole):
 
 def _floor(B, P, rects, door_zones):
     lv = next(i for i, v in enumerate(B.plan["levels"]) if v is B.plan_lv)
-    soft = {t["idx"]: t for t in CP.rooms(B.plan) if t["level"] == lv}
+    soft = {t["idx"]: (mod, t) for mod in (CP, PQ) for t in mod.rooms(B.plan) if t["level"] == lv}
     for i, (rect, r, num, area) in enumerate(rects):
         k = _kind(r["name"])
-        if i in soft:                  # хивсэнцэр: хавтан бүрээр нь
-            CP.draw(B, soft[i], rect)
-            if soft[i]["hole"]:
-                x, y = rect[0] - soft[i]["rect"][0], rect[1] - soft[i]["rect"][1]
-                a, b, c, d = soft[i]["hole"]
+        if i in soft:                  # хивсэнцэр, зигзаг шал: хавтан, банз бүрээр нь
+            mod, t = soft[i]
+            mod.draw(B, t, rect)
+            if t["hole"]:
+                x, y = rect[0] - t["rect"][0], rect[1] - t["rect"][1]
+                a, b, c, d = t["hole"]
                 B.pl("I-FLOR-PATT", _rect(a + x, b + y, c + x, d + y), hatch=("I-FLOR-PATT", "_USER_X", 0.9 * B.sc))
             continue
         wet = k in ("wc", "kitchen")
@@ -877,21 +879,29 @@ def _front_sheets(res, plan, fin, floors, project, author):
     gyp = sum(a for lv in floors for rect, r, _, a in lv[0].room_rects if _kind(r["name"]) in ("wc", "server"))
     bars = sum((b[2] - b[0]) * (b[3] - b[1]) / 1e6 for b in (getattr(lv[0], "bar", {}).get("box") for lv in floors) if b)
     dry, wet = dry - bars, wet + bars          # барын доор хавтан
+    raw = 0.0
     if plan.get("light"):
-        gyp = sum(r["area"] for r in LT.design(plan) if LT.gypsum(plan, r["zone"]))
+        lit = LT.design(plan)
+        gyp = sum(r["area"] for r in lit if LT.gypsum(plan, r["zone"]) and r["ctype"] not in LT.CL.RAW)
+        raw = sum(r["area"] for r in lit if r["ctype"] in LT.CL.RAW)
     soft = {k: o["m2"] for k, o in CP.need(plan).items()}
-    bare = max(0.0, dry - sum(soft.values()))          # хивсэнцэргүй үлдсэн хуурай шал
-    res["areas"] = {**total, "Ш-1": bare, "Ш-2": wet, **soft, **{CT.CODE[k]: n for k, n in bought(plan, slots(floors)).items()}}       # үнийн дүн (jarvis_cost) яг энэ хэмжээгээр бодогдоно
+    zig = PQ.need(plan)
+    bare = max(0.0, dry - sum(soft.values()) - sum(o["dry"] for o in zig.values()))          # хивсэнцэр, зигзаг шалгүй үлдсэн хуурай шал
+    left = max(0.0, wet - sum(o["wet"] for o in zig.values()))
+    soft.update({k: o["m2"] for k, o in zig.items()})
+    res["areas"] = {**total, "Ш-1": bare, "Ш-2": left, **soft, **{CT.CODE[k]: n for k, n in bought(plan, slots(floors)).items()}}       # үнийн дүн (jarvis_cost) яг энэ хэмжээгээр бодогдоно
     rows = [(k, names[k], f"{total[k]:.1f} " + ("м" if k == "ПЛ-1" else "м²")) for k in names if k in total]
     if plan.get("papers"):                               # обойны рулон; айлын таазыг эмульсдэнэ
         import jarvis_wallpaper as PP
         rows += PP.rows(plan, EL.collect(plan, furn), EL.ceiling_z(plan))
         if home:
             rows.append(("ТБ", "Таазны эмульс, цагаан", f"{dry + wet:.1f} м²"))
-    rows += [("Ш-1", floor1, f"{bare:.1f} м²")] * (not soft or bare > 0.05) + [("Ш-2", fin[1], f"{wet:.1f} м²")] + CP.rows(plan)
-    rows += [("АХ", "Акустик хавтан 600x600" if plan.get("light") else fin[3], f"{dry + wet - gyp:.1f} м²"),
+    rows += [("Ш-1", floor1, f"{bare:.1f} м²")] * (not soft or bare > 0.05) + [("Ш-2", fin[1], f"{left:.1f} м²")] * (not zig or left > 0.05) + CP.rows(plan) + PQ.rows(plan)
+    rows += [("АХ", "Акустик хавтан 600x600" if plan.get("light") else fin[3], f"{dry + wet - gyp - raw:.1f} м²"),
              ("ГТ", "Гипсэн тааз" + (", загвар Т-1 ... таазны хуудсанд" if plan.get("ceilings") and plan.get("light") else ", далд гэрлийн ховилтой" if plan.get("light") else ""), f"{gyp:.1f} м²")]
-    rows = [q for q in rows if q[0] != "АХ" or dry + wet - gyp > 0.05]
+    rows = [q for q in rows if q[0] != "АХ" or dry + wet - gyp - raw > 0.05]
+    if raw:
+        rows.append(("ИБ", "Ил бетон тааз: цэвэрлэх, засах, тоос тогтоогч матт лак", f"{raw:.1f} м²"))
     if any(k in total for k in ("ХӨ-5", "ХӨ-6", "ХӨ-9") if k not in CT.labels(plan)):
         rows.append(("", "Чулууны жин ~50-75 кг/м²: гипсэн хаалтын бэхэлгээг инженер шалгана", ""))
     rows += [("", n[:76], cost[:16]) for n, cost in CT.notes(plan)]          # сонгосон барааны эх сурвалж, огноо
@@ -1031,7 +1041,8 @@ def _legend(B, key, rooms, fin, plan):
     elif key == "floor":
         real = {**FN.NV.labels(plan), **CT.labels(plan)}
         rows = [("Ш-1", real.get("Ш-1", fin[0])[:60] + " (налуу штрих)"), ("Ш-2", fin[1][:60] + " (тор штрих)")]
-        rows += CP.legend(plan, next(i for i, v in enumerate(plan["levels"]) if v is B.plan_lv))
+        lv = next(i for i, v in enumerate(plan["levels"]) if v is B.plan_lv)
+        rows += CP.legend(plan, lv) + PQ.legend(plan, lv, B.sc)
         used = {t["mat"] for t in EL.collect(plan, LT.furniture_fn(plan)) if t.get("mat")} if plan.get("accent") or plan.get("wallart") else ()
         rows += [(m["code"], real.get(m["code"], m["name"])) for k, m in FN.MATS.items() if k in used]
         PR._table(B, tx, ty, "Шал, онцлох ханын өнгөлгөө" if used else "Шалны өнгөлгөө", [("Тэмдэг", 16), ("Материал", 104)], rows,
@@ -1188,7 +1199,7 @@ def _turn(plan):
     """x, y-г солино (богино тал нь урд талдаа байх барилгад)."""
     side = {"front": "left", "left": "front", "back": "right", "right": "back"}
     p = dict(plan, w=plan["d"], d=plan["w"])
-    p["levels"] = [{"rooms": [dict(r, x=r["y"], y=r["x"], w=r["d"], d=r["w"]) for r in lv["rooms"]],
+    p["levels"] = [{**lv, "rooms": [dict(r, x=r["y"], y=r["x"], w=r["d"], d=r["w"]) for r in lv["rooms"]],
                     "openings": [dict(o, side=side[o["side"]]) for o in lv["openings"]]} for lv in plan["levels"]]
     return p
 
@@ -1227,7 +1238,9 @@ def in_range(w, d):
 def office_plan(w, d, n=0):
     """w×d м (гадна) нэг давхар оффисын план, n ажилтан (0 = талбайгаар). Энэ схемд тохирохгүй хэмжээнд None."""
     if not in_range(w, d):
-        return None
+        import jarvis_layout
+        deep = jarvis_layout.office_choices(w, d, n, 1)      # гүн, том оффис
+        return deep[0][0] if deep else None
     p, _, _ = _pick(max(w, d), min(w, d), n, coarse=d > w or w > 30 or (d > 10 and w > 20))
     return p if w >= d else _turn(p)
 

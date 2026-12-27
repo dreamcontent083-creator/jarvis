@@ -840,7 +840,7 @@ def furniture(B, rect, room, door_zones):
 
 
 # ---------- Төлөвлөлт (AI-гүй, тавилгаар нь шалгаж сонгоно) ----------
-SPAN = {"hall": ((4.5, 26.0), (5.0, 20.0)), "body": ((8.5, 30.0), (5.0, 12.5))}      # заалтай: (гудамжны өргөн, гүн); өрөөнүүдтэй: (урт, богино тал)
+SPAN = {"hall": ((4.5, 32.0), (5.0, 22.0)), "body": ((8.5, 30.0), (5.0, 12.5))}      # заалтай: (гудамжны өргөн, гүн); өрөөнүүдтэй: (урт, богино тал)
 DEFAULT = {"boutique": (12, 8), "petshop": (12, 9), "cosmetics": (10, 8), "salon": (10, 9), "beauty": (11, 8), "massage": (15, 10), "spa": (19, 10)}
 CORRIDOR = 1.5
 
@@ -875,6 +875,11 @@ def _service(kind, W, D, n, side):
         rooms = [(LAB, 2.1, 2.8), (WC, 2.2, 2.5)] + [(FACIAL + (f" {i + 1}" if k > 1 else ""), 2.9, 3.8) for i in range(k)]
     else:
         rooms = [(STORE, 2.3, 4.5), (WC, 2.2, 2.5)]
+    if kind not in SALON and length > 11.5:          # том дэлгүүр: ажилтны өрөө, их урттай бол техникийн өрөө
+        rooms += [("Ажилтны өрөө", 2.6, 4.0)] + ([("Техникийн өрөө", 2.0, 3.0)] if length > 15 else [])
+    if big >= 200:                                   # олон зочинтой: эр, эм тусдаа (БНбД 31-03-22, 5.14.1)
+        k = next(i for i, q in enumerate(rooms) if q[0] == WC)
+        rooms[k:k + 1] = [(WC + " (эр)", 2.1, 2.4), (WC + " (эм)", 2.1, 2.4)]
     while sum(a for _, a, _ in rooms) > length + 1e-6 and len(rooms) > 2:
         rooms.pop()
     return rooms if sum(a for _, a, _ in rooms) <= length + 1e-6 else None
@@ -890,7 +895,7 @@ def _hall_plan(W, D, kind, n, side, b, frac):
     if hw < 3.9 or hd < 3.9:
         return None
     sizes = _stretch(rooms, D if side else W)
-    if kind not in SALON and max(sizes) > 6.5 or max(sizes) > 7.5:            # хэт урт агуулах
+    if kind not in SALON and max(sizes) > (6.5 if W * D < 200 else 11) or max(sizes) > 7.5:            # хэт урт агуулах
         return None
     out, at = [], 0.0
     x0 = b if side else 0.0
