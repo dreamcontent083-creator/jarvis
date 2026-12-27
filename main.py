@@ -2060,7 +2060,8 @@ class JarvisApp:
         # Ханын загвар: "hanii zagvar haruul", "ornii ariin hana yamar baina", "3-r hana songo", "untlagiin oroonii haniig numan bolgo"
         want = None if self.mode != "chat" or self._is_capability_question(c) or self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + self.RENDER_WORDS + jarvis_dream.WORDS) \
             else jarvis_walls.request(c, lambda ws: self._has(c, ws), time.time() - self._walls_at < 900)
-        if want:
+        both = bool(jarvis_arch.CONCRETE_RE.search(c)) and self.mode == "chat" and jarvis_trend.request(c, lambda ws: self._has(c, ws)) == "restyle"      # тааз, хана хоёуланг нь: хэв маягаар
+        if want and not both:
             if want["do"] != "show" and self._acad_job:
                 self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
                 return
@@ -2153,7 +2154,7 @@ class JarvisApp:
             threading.Thread(target=self.library_command, args=(c, what), daemon=True).start()
             return
         # Таазны загвар: хувилбаруудыг харуулах, сонгох, өөр болгох
-        want = None if self._is_capability_question(c) or self.mode != "chat" else jarvis_ceiling.request(
+        want = None if both or self._is_capability_question(c) or self.mode != "chat" else jarvis_ceiling.request(
             c, lambda ws: self._has(c, ws), self._ceil_shown if time.time() - self._ceil_at < 900 else ())
         if want:
             if want["do"] != "show" and job:
@@ -6573,7 +6574,7 @@ class JarvisApp:
         if want and want["do"] == "set":
             plan["lamps"] = jarvis_lamps.assign(dict(plan.get("lamps") or {}), want, jarvis_light.lamp_places(plan), jarvis_cafe.is_food(plan))[0] or plan["lamps"]
         if plan.get("light") and "ceilings" not in plan:         # таазны загвар зураг бүрт өөр; "kesson taaztai" гэж нэрлэж болно
-            got = jarvis_ceiling.named(c, lambda ws: self._has(c, ws))
+            got = None if jarvis_arch.CONCRETE_RE.search(c) else jarvis_ceiling.named(c, lambda ws: self._has(c, ws))      # "beton taaz hanatai" бол хэв маяг нь өөрөө
             plan["ceilings"] = jarvis_ceiling.fresh(random.randrange(1000))
             if got:
                 new, why = jarvis_ceiling.assign(plan, got, jarvis_light.design(plan))
@@ -6584,7 +6585,7 @@ class JarvisApp:
         if ruled and "accent" in plan:
             used = jarvis_rules.wood(plan, self.rules.items)
         if "accent" in plan and "wallart" not in plan:           # ханын загвар зураг бүрт өөр; "numan hanatai" гэж нэрлэж болно
-            plan["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 1}
+            plan["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 2}
             style = jarvis_arch.style_of(plan, command)          # модны өнгө, хулсан хавтангийн гадаргуу, залгаас зураг бүрт өөр
             plan["veneer"] = jarvis_veneer.auto(style, plan.get("purpose"), plan.get("veneer"))
             for part in re.split(r"[,.;]", c):                   # "tsagaan tsars veneertei, zes zalgaastai hulsan havtantai"
@@ -6600,7 +6601,7 @@ class JarvisApp:
                 plan["wallart"]["first"] = ["bamboo"]
             if req:
                 plan["wallart"].update(first=[v.split(":")[0] for v in req["add"]], no=list(req["remove"]))
-            got = jarvis_walls.named(rest, lambda ws: self._has(rest, ws))      # rest: "гуулин ханын гэрэлтэй" нь ханын загвар биш
+            got = None if jarvis_arch.CONCRETE_RE.search(rest) else jarvis_walls.named(rest, lambda ws: self._has(rest, ws))      # rest: "гуулин ханын гэрэлтэй" нь ханын загвар биш
             if got:
                 new, why = jarvis_walls.assign(plan, got, self._plan_walls(plan), jarvis_elev.ceiling_z(plan))
                 if new:
@@ -6668,7 +6669,7 @@ class JarvisApp:
         """Хадгалсан дэлгүүрүүдээс бодит материалыг асуухгүйгээр сонгож планд өгнө. Сайт унасан ч зураг зогсохгүй."""
         # named: хэрэглэгч материалаа нэрлэсэн бол өөр онцлох материал нэмэхгүй, зөвхөн будаг, шал
         # wallart: онцлох ханыг загварууд (jarvis_walls) эзэлнэ, хавтанг өөрөө нэмэхгүй
-        kinds = ([] if named or plan.get("wallart") else ["board", "stone"]) + ["paint"] + (["floor"] if plan.get("purpose") == "office" or jarvis_house.is_full(plan) else [])
+        kinds = ([] if named or plan.get("wallart") else ["board", "stone"]) + ([] if style in jarvis_styles.CONCRETE else ["paint"]) + (["floor"] if plan.get("purpose") == "office" or jarvis_house.is_full(plan) else [])
         kinds = [k for k in kinds if k not in (plan.get("products") or {}) and not (k == "stone" and "marble" in (plan.get("accent") or []))]
         if not kinds:
             self._auto_paint(plan, style)
@@ -7435,7 +7436,8 @@ class JarvisApp:
                 req = dict(none, add=[f"{veneer['mat']}:{r}" for r in veneer["rooms"]] or [veneer["mat"]])
         c = command.lower()
         first = last.get("command", "")
-        style = restyle or jarvis_arch.detect_style(command)
+        restyle = jarvis_arch.fit_style(restyle, last["plan"])
+        style = restyle or jarvis_arch.fit_style(jarvis_arch.detect_style(command), last["plan"])
         if style == jarvis_arch.DEFAULT_STYLE:
             style = "luxury_modern" if self._has(c, F.LUX_WORDS) else jarvis_arch.style_of(last["plan"], first)
         old = F.apply(last["plan"], none)
@@ -7445,7 +7447,7 @@ class JarvisApp:
             plan["lamps"] = jarvis_lamps.choose(restyle, plan)
             plan["ceilings"] = jarvis_ceiling.fresh(random.randrange(1000))
             plan["sconces"] = {"v": random.randrange(1000), "rooms": {}}
-            plan["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 1}
+            plan["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 2}
             plan["veneer"] = jarvis_veneer.auto(restyle, plan.get("purpose"))
             plan.pop("products", None)
             plan.pop("paints", None)

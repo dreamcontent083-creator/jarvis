@@ -170,7 +170,7 @@ def apply(plan, req, style="scandinavian"):
     acc = merge(plan.get("accent"), req)
     if req["auto"]:
         import random
-        new["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 1}              # "haniig goyo bolgo": ханын загварууд ч шинэчлэгдэнэ
+        new["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 2}              # "haniig goyo bolgo": ханын загварууд ч шинэчлэгдэнэ
         auto = AUTO.get(style, AUTO["scandinavian"])
         acc = clean(auto + acc if req.get("lux") else acc + auto)
     if acc or plan.get("accent") is not None:

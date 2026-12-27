@@ -15,6 +15,7 @@ import re
 import urllib.parse
 import urllib.request
 
+import jarvis_arch
 import jarvis_plan
 
 CHECKED = "2026-12-24"
@@ -122,7 +123,7 @@ def request(c, has):
         return None                        # шинэ зураг: хэв маягийг detect_style таньж хэрэглэнэ
     if has(CHANGE) and not has(["нэм", "nem"]) and named_style(c) and (has(TREND_WORDS + TRAD_WORDS) or has(["загвар", "zagvar", "хэв маяг", "hev mayag", "стиль", "stil", "style"])):
         return "restyle"
-    if other_style(c, has):
+    if has(CHANGE) and jarvis_arch.CONCRETE_RE.search(c) or other_style(c, has):      # "taaz hanaa beton bolgo": бүхэлд нь ил бетон
         return "restyle"
     if has(TREND_WORDS) and has(DESIGN) or has(TRAD_WORDS) and has(DESIGN) and has(IDEA_WORDS + TREND_WORDS + ["ямар", "yamar", "харуул", "haruul"]):
         return "live" if has(LIVE_WORDS) else "ideas"
@@ -148,7 +149,7 @@ QUERY = [   # монгол үг -> англи хайлтын үг
     (["орон сууц", "oron suuts", "apartment"], "apartment"), (["байшин", "baishin", "house"], "house"),
 ]
 STYLE_EN = {"scandinavian": "scandinavian", "warm_minimal": "warm minimalist", "japandi": "japandi", "organic_modern": "organic modern",
-            "luxury_modern": "luxury modern", "modern_classic": "modern classic", "soft_loft": "soft loft", "tech_gaming": "gaming room",
+            "luxury_modern": "luxury modern", "modern_classic": "modern classic", "soft_loft": "soft loft", "concrete": "exposed concrete industrial", "concrete_bar": "exposed concrete bar lounge", "tech_gaming": "gaming room",
             "mongolian": "mongolian traditional", "japanese": "traditional japanese", "hanok": "korean hanok", TREND: "2026 trend"}
 
 

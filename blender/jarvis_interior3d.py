@@ -205,6 +205,51 @@ def make(name):
         uv = N.uv()
         a, b = N.noise(uv, 0.9, 9, 1.5), N.noise(uv, 9, 6)
         return N.out(N.mix(shade(c, 0.78), shade(c, 1.12), N.ramp(a, (0.3, 0.0), (0.7, 1.0))), N.ramp(b, (0.0, 0.32), (1.0, 0.5)), 0, b, 0.0004)
+    if kind in ("beton", "slabform", "board"):            # ил бетон: хана (хэвний заадас, татлагын нүх), таазны хучилт (заадас), банзан хэвний ул
+        uv = N.uv()
+        if kind == "board":                               # банзны судал нь бетонд үлдсэн
+            mp = N.n("Mapping")
+            mp.inputs["Scale"].default_value = (1.0, 26, 1)
+            N.l(uv, mp.inputs[0])
+            g = N.noise(mp.outputs[0], 1.8, 8, 0.35)
+            m = sum(c[:3]) / 3
+            c = tuple(m + (x - m) * 0.35 for x in c[:3])  # саармаг саарал: модон ханатай андуурахааргүй
+            stain, pore = N.noise(uv, 1.3, 8, 1.2), N.noise(uv, 55, 5)
+            col = N.mix(N.mix(shade(c, 0.76), shade(c, 1.1), N.ramp(stain, (0.3, 0.0), (0.7, 1.0))), N.ramp(g, (0.3, 0.9), (0.65, 1.0)), 1.0, "MULTIPLY")
+            col = N.mix(col, N.ramp(pore, (0.27, 0.8), (0.34, 1.0)), 1.0, "MULTIPLY")
+            return N.out(N.var(col), 0.85, 0, N.mix(g, pore, 0.35), 0.0022)
+        w, h = (1.2, 2.4) if kind == "beton" else (2.4, 1.2)
+        big, mid, pore = N.noise(uv, 0.55, 9, 1.3), N.noise(uv, 3.4, 9, 0.6), N.noise(uv, 95, 3)
+        cell, f = N.bricks(uv, w, h, 0.0028, 0.0 if kind == "beton" else 0.5, shade(c, 0.93), shade(c, 1.07), shade(c, 0.5))
+        col = N.mix(cell, N.ramp(big, (0.28, 0.74), (0.5, 0.97), (0.74, 1.12)), 1.0, "MULTIPLY")      # цутгалтын том толбо
+        col = N.mix(col, N.ramp(mid, (0.3, 0.88), (0.7, 1.05)), 1.0, "MULTIPLY")
+        spots = N.ramp(pore, (0.27, 0.72), (0.33, 1.0))   # жижиг хөндий
+        col = N.mix(col, spots, 1.0, "MULTIPLY")
+        inv = N.n("Invert")
+        N.l(f, inv.inputs["Color"])
+        high = N.mix(inv.outputs[0], spots, 0.12)
+        if kind == "beton":                               # татлагын конус нүх: 600 мм тутамд
+            sep, d = N.n("SeparateXYZ"), []
+            N.l(uv, sep.inputs[0])
+            for i in (0, 1):
+                p, m = N.n("Math", operation="PINGPONG"), N.n("Math", operation="SUBTRACT")
+                N.l(sep.outputs[i], p.inputs[0])
+                p.inputs[1].default_value, m.inputs[1].default_value = 0.6, 0.3
+                N.l(p.outputs[0], m.inputs[0])
+                d.append(m.outputs[0])
+            r, k = N.n("CombineXYZ"), N.n("VectorMath", operation="LENGTH")
+            N.l(d[0], r.inputs[0])
+            N.l(d[1], r.inputs[1])
+            N.l(r.outputs[0], k.inputs[0])
+            hole = N.ramp(k.outputs["Value"], (0.0115, 0.0), (0.0135, 1.0))
+            col = N.mix(col, N.mix((0.3, 0.3, 0.3), (1.0, 1.0, 1.0), hole), 1.0, "MULTIPLY")
+            high = N.mix(high, hole, 0.5, "MULTIPLY")
+        return N.out(col, N.ramp(mid, (0.3, 0.5), (0.7, 0.68)), 0, high, 0.003)
+    if kind == "spiral":                                  # спираль оёдолтой хоолой: ороомог нь уртын дагуу
+        uv = N.uv(1, 1)
+        x = N.n("TexWave", Scale=2.6, Distortion=0.0, wave_type="BANDS", bands_direction="Y")
+        N.l(uv, x.inputs["Vector"])
+        return N.out(c, 0.42, 0.55, N.ramp(x.outputs["Fac"], (0.9, 0.0), (0.98, 1.0)), 0.003)
     if kind == "plank":
         uv = N.uv()
         a, f = N.bricks(uv, 1.22, 0.18, 0.0012, 0.37, shade(c, 0.86), shade(c, 1.1), shade(c, 0.35))
@@ -520,7 +565,7 @@ def box(material, u0, v0, z0, u1, v1, z1, T=ID, bevel=0.0, var=1.0, along=None):
     cs = [(x, y, z) for z in (a[2], b[2]) for x, y in ((a[0], a[1]), (b[0], a[1]), (b[0], b[1]), (a[0], b[1]))]
     g["v"] += [T(*p) for p in cs]
     o1, o2 = rnd.random() * 7, rnd.random() * 7
-    if material.partition(":")[0] in ("paint", "tile", "plaster", "brick", "bigtile"):
+    if material.partition(":")[0] in ("paint", "tile", "plaster", "brick", "bigtile", "beton", "slabform"):
         o1 = o2 = 0.0
     for f, ax in (((0, 3, 2, 1), 2), ((4, 5, 6, 7), 2), ((0, 1, 5, 4), 1), ((2, 3, 7, 6), 1), ((1, 2, 6, 5), 0), ((3, 0, 4, 7), 0)):
         g["f"].append(tuple(n + i for i in f))
@@ -857,6 +902,17 @@ def shaped_ceiling(room):
                            (2, x1, (inner[2] - 0.012, inner[1], inner[2], inner[3])), (3, y1, (inner[0], inner[3] - 0.012, inner[2], inner[3]))):
             if abs(inner[a] - b) > 0.01:
                 box(c, edge[0], edge[1], z, edge[2], edge[3], z + 0.1)
+    if q.get("raw") is not None:                          # гипсгүй: бетон хучилт нь өөрөө тааз
+        slab = "slabform:" + (P["ceil"] if P["wall"][0] == "concrete" else "8E8B85" if P["ceil"] < "80" else "A9A6A0")
+        plate(slab, corners(room["rect"]), [], high)
+        for l in loops:                                   # хөвөгч хавтан: ханын өнгөөс цайвар, эсвэл модон
+            plate("paint:" + ("26241F" if P["ceil"] < "80" else "EFECE6"), l, [], z)
+            skirt("paint:" + ("26241F" if P["ceil"] < "80" else "EFECE6"), l, z, z + q["lip"])
+            for u, v in ((u, v) for u in (0.2, 0.8) for v in (0.2, 0.8)):
+                x, y = l[0][0] + (l[2][0] - l[0][0]) * u, l[0][1] + (l[2][1] - l[0][1]) * v
+                tube("steel", (x, y, z + 0.02), (x, y, high), 0.002)
+        services(q, z, high)
+        return
     if q["wood"]:                                         # рейкний дээд дэвсгэр бараан
         plate(c, corners(inner), [corners(q["wood"])], z)
         skirt(c, corners(q["wood"]), z, z + q["slat_h"])
@@ -878,6 +934,50 @@ def shaped_ceiling(room):
         skirt(c, [tuple(p) for p in l], z, high)
     for r in q["rails"]:
         box(RAIL_MAT(q), min(r[0], r[2]) - 0.014, min(r[1], r[3]) - 0.014, z - 0.002, max(r[0], r[2]) + 0.014, max(r[1], r[3]) + 0.014, z + 0.03)
+
+
+def services(q, z, high):
+    """Ил тааз: спираль хоолой, шатан тавиур, цахилгааны хоолой, дүүжин зам (jarvis_ceiling._raw)."""
+    dark = "powder:18181A"
+    for kind, d, (ax, ay, bx, by), outs in q["raw"]:
+        L = math.hypot(bx - ax, by - ay)
+        ux, uy, c = (bx - ax) / L, (by - ay) / L, high - 0.02 - d / 2
+        T = lambda u, v, h, ax=ax, ay=ay, ux=ux, uy=uy: (ax + ux * u - uy * v, ay + uy * u + ux * v, h)
+        if kind == "tray":
+            zz = high - 0.11
+            for s in (-1, 1):
+                box(dark, 0, s * d / 2 - 0.004, zz, L, s * d / 2 + 0.004, zz + 0.05, T)
+            for i in range(int(L / 0.3)):
+                box(dark, 0.15 + 0.3 * i - 0.01, -d / 2, zz, 0.15 + 0.3 * i + 0.01, d / 2, zz + 0.012, T)
+            for i, v in enumerate((-0.055, -0.03, -0.012, 0.02, 0.045)):      # кабелиуд
+                tube(("plastic:202022", "plastic:2E3134", "plastic:202022")[i % 3], T(0, v, zz + 0.02), T(L, v, zz + 0.02), 0.007 + 0.002 * (i % 2), 8)
+        else:
+            tube("spiral:1D1D1F" if kind == "duct" else dark, T(0, 0, c), T(L, 0, c), d / 2, 40 if kind == "duct" else 14)
+        n = max(2, int(L / 1.8))
+        for i in range(n + 1):                            # дүүжин, хамут
+            u = 0.25 + (L - 0.5) * i / n
+            if kind == "duct":
+                tube(dark, T(u - 0.015, 0, c), T(u + 0.015, 0, c), d / 2 + 0.003, 40)
+                tube("steel", T(u, 0, c + d / 2), T(u, 0, high), 0.004)
+            elif kind == "tray":
+                for s in (-1, 1):
+                    tube("steel", T(u, s * d / 2, high - 0.11), T(u, s * d / 2, high), 0.003)
+            else:
+                box(dark, u - 0.012, -0.022, c, u + 0.012, 0.022, high, T)
+        for x, y in outs:                                 # хажуугийн агаарын тор
+            u = (x - ax) * ux + (y - ay) * uy
+            for s in (-1, 1):
+                v = s * (d / 2 - 0.004)
+                box(dark, u - 0.2, min(v, v + s * 0.02), c - 0.055, u + 0.2, max(v, v + s * 0.02), c + 0.055, T, 0.002)
+                for k in range(5):
+                    box("powder:3A3A3D", u - 0.185, min(v + s * 0.02, v + s * 0.026), c - 0.042 + 0.02 * k, u + 0.185, max(v + s * 0.02, v + s * 0.026), c - 0.034 + 0.02 * k, T)
+    for ax, ay, bx, by in q["rails"]:
+        box(RAIL_MAT(q), min(ax, bx) - 0.014, min(ay, by) - 0.014, z - 0.002, max(ax, bx) + 0.014, max(ay, by) + 0.014, z + 0.03)
+        n = max(1, round(math.hypot(bx - ax, by - ay) / 1.6))
+        for i in range(n + 1):
+            x, y = ax + (bx - ax) * (0.04 + 0.92 * i / n), ay + (by - ay) * (0.04 + 0.92 * i / n)
+            tube("steel", (x, y, z + 0.03), (x, y, high), 0.0016, 8)
+            cyl(dark, (x, y), 0.02, high - 0.012, high)
 
 
 def RAIL_MAT(q):
@@ -1037,7 +1137,8 @@ def courses(mat_, L, top):
 def finish(room, w):
     """Нэг ханын өнгөлгөө: нүх, шилийг тойрсон хавтгай эсвэл товгор хавтан."""
     T = wall_frame(room["rect"], w["side"])
-    L, top = w["L"], S["ceil"] + (VOID if any(s[1] == w["side"] for s in room["strips"]) else room["ceiling"]["rise"] if (room.get("ceiling") or {}).get("up") == "out" else 0.0)
+    raw = (room.get("ceiling") or {}).get("raw") is not None
+    L, top = w["L"], S["ceil"] + (VOID if not raw and any(s[1] == w["side"] for s in room["strips"]) else room["ceiling"]["rise"] if (room.get("ceiling") or {}).get("up") == "out" else 0.0)
     holes = [tuple(h) for h in w["holes"]] + [(a, 0, b, S["ceil"]) for a, b in w["glass"]]
     e = 0.004
 
@@ -1053,7 +1154,7 @@ def finish(room, w):
     m = w["mat"]
     if w.get("design"):                                   # ханын загвар (jarvis_walls.shape): дэлгээстэй ижил хэсгүүд
         kind, c = w.get("paint") or P["wall"]
-        flat({"plaster": "plaster", "brick": "brick", "panel": "wood", "paper": "wallpaper"}.get(kind, "paint") + ":" + c, 0, top)
+        flat({"plaster": "plaster", "brick": "brick", "panel": "wood", "paper": "wallpaper", "concrete": "beton"}.get(kind, "paint") + ":" + c, 0, top)
         wall_design(w["design"], T, w)
     elif w["wet"]:
         flat("tile:" + "ECEAE4", 0, 2.1, 0.008)
@@ -1105,7 +1206,7 @@ def finish(room, w):
             n = max(1, round(L / 0.9))
             tiles("wood:" + c, [(L * k / n, 0.08, L * (k + 1) / n, top) for k in range(n)], 0.012, 0.008, 0.001, 0.06, "z")
         else:
-            flat({"molding": "paint", "brick": "brick", "plaster": "plaster", "paper": "wallpaper"}.get(kind, "paint") + ":" + c, 0, top)
+            flat({"molding": "paint", "brick": "brick", "plaster": "plaster", "paper": "wallpaper", "concrete": "beton"}.get(kind, "paint") + ":" + c, 0, top)
             if kind == "molding":                         # сонгодог хүрээ
                 n = max(1, round(L / 1.1))
                 for k in range(n):
@@ -1117,7 +1218,7 @@ def finish(room, w):
                             box("paint:" + c, u0, e, z0, u1, e + 0.016, z1, T, 0.005)
     if not w["wet"]:                                      # плинтус h=80
         for a, p, b, q in minus((0, 0, L, 0.08), holes):
-            box("paint:F2F0EB" if P["ceil"] > "80" else "paint:" + P["ceil"], a, 0, 0, b, 0.016, 0.08, T, 0.003)
+            box("powder:1D1D1F" if P["wall"][0] == "concrete" else "paint:F2F0EB" if P["ceil"] > "80" else "paint:" + P["ceil"], a, 0, 0, b, 0.016, 0.08, T, 0.003)
     for u, z, kind in w["dev"]:
         d = design_depth(w["design"], u, z) + 0.008 if w.get("design") else 0.032 if on_splash(room, T(u, 0, z)) else 0.028 if m in ("bamboo", "wood", "stone", "marble", "panel") else 0.05 if m in ("artstone", "slat") else e + 0.008
         box("plastic:F3F2EE", u - 0.042, 0.0, z - 0.042, u + 0.042, d, z + 0.042, T, 0.004)
@@ -1135,10 +1236,10 @@ def wall_mat(name):
     if name == "tint":                                    # jarvis_walls.tint_of
         kind, w = P["wall"][:2]
         rgb_ = lambda h: [int(h[i:i + 2], 16) for i in (0, 2, 4)]
-        dark = kind in ("paint", "plaster") and sum(rgb_(w)) < 459
+        dark = kind in ("paint", "plaster", "concrete") and sum(rgb_(w)) < 459
         a, b, p, q = (P["fabric"], w, 0.2, 0.55) if dark else (P["fabric"], P["plaster"], 0.5, 0.5)
         return "paint:" + "".join(f"{round(x * p + y * q):02X}" for x, y in zip(rgb_(a), rgb_(b)))
-    return {"marble": "slab:ECE8E0_8F877B", "stone": "stone:9A8F80", "black": "powder:1C1B1A", "moss": "moss", "brick": "brick:A9674B", "concrete": "cement:9C9A95",
+    return {"marble": "slab:ECE8E0_8F877B", "stone": "stone:9A8F80", "black": "powder:1C1B1A", "moss": "moss", "brick": "brick:A9674B", "concrete": "cement:9C9A95", "board": "board:" + (P["wall"][1] if P["wall"][0] == "concrete" else "A3A09A"),
             "paper": f"shell:FFF0D8_2700_{4.0 * max(0.15, S['groups']['Г2'] / 100.0):.2f}"}[name]
 
 
@@ -1578,8 +1679,9 @@ def lights(room):
             n = max(1, math.ceil(L / 1.8))
             for k in range(n + 1):
                 u = -L / 2 + 0.1 + (L - 0.2) * k / n
-                path(dark, [(u, 0, h + 0.07), (u, 0, z)], 0.0015, T)
-                cyl(dark, (u, 0), 0.03, z - 0.02, z, T, 20)
+                up = room["ceiling"]["rise"] if (room.get("ceiling") or {}).get("key") == "concrete" else 0.0      # ил хучилт хүртэл
+                path(dark, [(u, 0, h + 0.07), (u, 0, z + up)], 0.0015, T)
+                cyl(dark, (u, 0), 0.03, z + up - 0.02, z + up, T, 20)
             if g > 0.01:
                 o = lamp("AREA", (cx, cy, h - 0.004), FLUX[code] * L * g * LM, t, shape="RECTANGLE", size=L, size_y=0.05)
                 o.rotation_euler = (0, 0, 0 if along else math.pi / 2)
@@ -1599,6 +1701,12 @@ def lights(room):
             cx = r[2] - off if side == "right" else r[0] + off
         aim = (nx * 0.35, ny * 0.35, -1.0) if code == "ТГ" else (nx, ny, -0.45)
         W = FLUX[code] * L * g * LM
+        if (room.get("ceiling") or {}).get("raw") is not None:      # ил таазанд ховилгүй: гэрлийг нуусан хар профайл
+            q = (min(ax, bx), cy - 0.03, max(ax, bx), cy + 0.03) if side in ("back", "front") else (cx - 0.03, min(ay, by), cx + 0.03, max(ay, by))
+            box("powder:18181A", q[0], q[1], z + 0.08, q[2], q[3], z + 0.12)
+            for k in (0.05, 0.5, 0.95):
+                p = (q[0] + (q[2] - q[0]) * k, cy) if side in ("back", "front") else (cx, q[1] + (q[3] - q[1]) * k)
+                tube("steel", (*p, z + 0.12), (*p, z + room["ceiling"]["rise"]), 0.002)
         o = lamp("AREA", (cx, cy, z + 0.075), W, t, shape="RECTANGLE", size=L, size_y=0.02)
         from mathutils import Matrix, Vector
         zax = -Vector(aim).normalized()                   # гэрэл -Z тийш; X тэнхлэг ханын дагуу

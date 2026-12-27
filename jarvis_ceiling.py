@@ -4,12 +4,13 @@ plan["ceilings"] = {"v": тоо, "rooms": {бүс эсвэл "*": загвар}}
 нэрлэсэн загвар "rooms"-д орж, автомат сонголтоос давуу. "ceilings"-гүй хуучин зураг урьдын адил, хана дагуу далд ховилтой.
 Хамгийн доод түвшин нь үргэлж таазны цэвэр өндөр (jarvis_elev.ceiling_z): шат, хөндий нь түүнээс дээш RISE мм. Тиймээс цэвэр өндөр,
 дэлгээс, шүүгээ загвараас хамаарч өөрчлөгдөхгүй. "mag": {бүс: {"mods", "white", "wall"}} нь соронзон замын модуль, өнгө, хана руу буух эсэх,
-дутуу нь өөрөө сонгогдоно. "mods": 1 тэмдэггүй хуучин зургийн зам зөвхөн СЗ чиглүүлэгчтэй хэвээр. Таазны план, огтлол, рендер гурвуулаа shape()-ийн нэг үр дүнг зурна. Хэмжээ мм.
+дутуу нь өөрөө сонгогдоно. "raw": 1 бол оффис, дэлгүүр, бар, лаунжид ил бетон тааз ч ээлжилж орно (v24.4-өөс). "mods": 1 тэмдэггүй хуучин зургийн зам зөвхөн СЗ чиглүүлэгчтэй хэвээр. Таазны план, огтлол, рендер гурвуулаа shape()-ийн нэг үр дүнг зурна. Хэмжээ мм.
 """
 import math
 import re
 
 RISE = 150                       # шаталсан хэсгийн өндөр (хучилт хүртэл 300 мм зайтай)
+DEEP = 280                       # ил бетон тааз цэвэр өндрөөс дээш: гипсгүй тул хучилтын доод тал хүртэл
 LIP = 60                         # LED-ийг нуух хаалтын өндөр
 BACK = 150                       # LED-ийн хөндийн гүн: гэрэл ирмэгээс 100 мм-т
 LED = 100
@@ -37,7 +38,16 @@ TYPES = {   # түлхүүр: нэр, тайлбар, хамгийн бага (�
                "words": ["кессон", "kesson", "нүдтэй", "nudtei", "coffer"]},
     "track": {"name": "Соронзон замтай тааз", "info": "таазанд суулгасан хар, цагаан зам, зөөдөг модулиуд", "min": (2200, 2400),
               "words": ["соронзон", "soronzon", "magnet", "магнит"]},
+    "concrete": {"name": "Ил бетон тааз, ил хоолой", "info": "ил бетон хучилт, ил агаарын хоолой, кабелийн тавиур, дүүжин хар зам", "min": (1100, 1800),
+                 "words": ["бетон", "beton", "concrete", "ил хоолой", "il hooloi", "задгай тааз", "zadgai taaz", "индастриал", "industrial", "industri"]},
+    "raft": {"name": "Ил бетон тааз, хөвөгч хавтан", "info": "ил бетон хучилтын доор хөвөгч хавтангууд, захаар нь далд LED", "min": (2600, 2600),
+             "words": ["бетон хөвөгч", "beton huvugch", "beton hovogch", "хөвөгч бетон", "бетон арал", "beton aral"]},
 }
+RAW = ("concrete", "raft")       # гипсэн таазгүй, хучилт нь ил
+RAW_POOL = {     # оффис, дэлгүүр, бар, лаунжид ("raw" зураг) өөр хэв маягт ч ээлжилж орох нь
+    "soft_loft": ("concrete", "raft"), "neo_bar": ("concrete", "raft"), "tech_gaming": ("concrete",), "trend_2026": ("raft",), "green_office": ("raft",),
+    "beige_boutique": ("raft",), "velvet_lounge": ("raft",)}
+HOMES = ("house", "apartment", "dormitory", None)
 MODS = {     # соронзон замын модуль: код, товч нэр, урт (зам дагуу), Вт, лм, гэрлийн жагсаалтын нэр
     "spot": ("СЗ", "чиглүүлэгч", 60, 12, 1000, "Соронзон замын чиглүүлэгч 36°, 3000K, CRI 90+"),
     "line": ("СЗ-1", "урт шугаман гэрэл", 600, 12, 1000, "Соронзон замын шугаман гэрэл 600 мм, 3000K, CRI 90+"),
@@ -64,14 +74,15 @@ POOL = {    # хэв маягт зохих загварууд
     "mid_century": ("slats", "tray", "lines", "ring", "slot"), "green_office": ("slats", "lines", "island", "soft"), "earthy_cafe": ("slats", "soft", "ring", "slot"),
     "speakeasy": ("coffer", "tray", "slats", "track"), "neo_bar": ("frame", "track", "lines", "island"), "velvet_lounge": ("ring", "tray", "soft", "coffer"),
     "beige_boutique": ("slot", "track", "frame", "tray", "lines"), "olive_salon": ("ring", "slats", "island", "soft"), "blush_beauty": ("ring", "island", "soft", "slot"), "clay_spa": ("soft", "slot", "slats", "tray"),
+    "concrete": ("concrete", "raft"), "concrete_bar": ("concrete",),
 }
 ORDER = {"living": 0, "bedroom": 1, "dining": 0, "meeting": 1, "reception": 3, "manager": 2, "corridor": 0, "game": 2, "open": 1, "treat": 1, "pool": 3, "relax": 2}      # сангийн хэд дэхээс эхлэх: зэргэлдээ өрөөнүүд өөр
 NARROW = ("corridor",)           # коридорт зөвхөн эдгээр:
-NARROW_OK = ("lines", "slats", "slot")
+NARROW_OK = ("lines", "slats", "slot", "concrete")
 WITH_RAIL = ("slot", "slats")    # заалын гадна замтай чиглүүлэгчтэй (jarvis_lamps.RAIL) зохих нь
 RAFT_GAP = 700                   # хөвөгч хавтангуудын хоорондох завсар
-OPEN_OK = ("lines", "slats", "frame", "island")      # оффисын нээлттэй ажлын талбайд: гэрэл нь том талбайд жигд хүрдэг
-WALLED = ("slot", "island")      # ханын ирмэгээр нээлттэй: таазанд тулсан шүүгээтэй хананд болохгүй
+OPEN_OK = ("lines", "slats", "frame", "island", *RAW)      # оффисын нээлттэй ажлын талбайд: гэрэл нь том талбайд жигд хүрдэг
+WALLED = ("slot", "island", *RAW)      # ханын ирмэгээр нээлттэй: таазанд тулсан шүүгээтэй хананд болохгүй
 
 
 def clean(value):
@@ -92,6 +103,8 @@ def clean(value):
         out["mods"] = 1
     if value.get("open"):                                  # нээлттэй ажлын талбай ч загвартай; үгүй бол 600x600 хавтантай (v21.7 хүртэлх зураг)
         out["open"] = True
+    if value.get("raw"):
+        out["raw"] = 1
     return out
 
 
@@ -104,7 +117,7 @@ def _spec(q):
 
 def fresh(v):
     """Шинэ зургийн таазны сонголт."""
-    return {"v": v, "rooms": {}, "open": True, "mods": 1}
+    return {"v": v, "rooms": {}, "open": True, "mods": 1, "raw": 1}
 
 
 def magnet(plan, zone):
@@ -123,10 +136,19 @@ def fits(key, zone, w, d):
     return lo >= a and hi >= b and (zone not in NARROW or key in NARROW_OK) and (zone != "open" or key in OPEN_OK)
 
 
+def pool_of(plan):
+    """Хэв маягт зохих загварууд; шинэ зурагт айлаас бусад газарт ил бетон тааз ч орно."""
+    style = plan.get("style")
+    pool = POOL.get(style, POOL["scandinavian"])
+    if (clean(plan.get("ceilings")) or {}).get("raw") and plan.get("purpose") not in HOMES:
+        pool = (*(k for k in RAW_POOL.get(style, ())), *pool)
+    return pool
+
+
 def options(plan, zone, w, d, rail=False, tall=False):
     """Энэ өрөөнд багтах загварууд, хэв маягт зохих нь түрүүнд. tall: гал тогооны таазанд тулсан шүүгээтэй өрөө."""
-    pool = POOL.get(plan.get("style"), POOL["scandinavian"])
-    keys = [k for k in (*pool, *(k for k in TYPES if k not in pool)) if fits(k, zone, w, d) and not (rail and k not in WITH_RAIL) and not (tall and k in WALLED)]
+    pool, raw = pool_of(plan), (clean(plan.get("ceilings")) or {}).get("raw")
+    keys = [k for k in (*pool, *(k for k in TYPES if k not in pool and (raw or k not in RAW))) if fits(k, zone, w, d) and not (rail and k not in (*WITH_RAIL, *RAW)) and not (tall and k in WALLED)]
     return keys or [None if tall else "slot"]
 
 
@@ -138,7 +160,7 @@ def pick(plan, zone, nth, w, d, rail=False, tall=False):
     want = own["rooms"].get(zone) or own["rooms"].get("*")
     if want and fits(want, zone, w, d) and not (tall and want in WALLED):
         return want
-    pool = POOL.get(plan.get("style"), POOL["scandinavian"])
+    pool = pool_of(plan)
     keys = [k for k in options(plan, zone, w, d, rail, tall) if k in pool] or options(plan, zone, w, d, rail, tall)
     n = own["v"] + ORDER.get(zone, 0) + (nth if zone not in NARROW else 0)
     return keys[n % len(keys)]
@@ -189,12 +211,19 @@ def seg_gap(p, s):
     return math.dist(p, (ax + (bx - ax) * t, ay + (by - ay) * t))
 
 
+def high_of(c):
+    """Өндөр хэсэг нь доод түвшнээс хэдэн мм дээш."""
+    return DEEP if c and c["key"] in RAW else RISE
+
+
 def rise_at(c, x, y):
     """Тухайн цэг дээрх тааз доод түвшнээс хэдэн мм өндөр вэ."""
+    if c and c["key"] == "concrete":
+        return DEEP
     if not c or not c["loops"]:
         return 0
     hit = any(inside((x, y), q) for q in c["loops"])
-    return RISE if hit == (c["up"] == "in") else 0
+    return high_of(c) if hit == (c["up"] == "in") else 0
 
 
 def _inset(want, gaps, side):
@@ -241,11 +270,13 @@ def shape(key, rect, walled=(), slot=150, spot=0, spots=(), pend=(), lumens=0.0,
             out["loops"].append(_loop(k, r, 12))
             out["back"].append(_loop(_grow(k, BACK), r + BACK, 12))
             out["cove"] += _segments(_loop(_grow(k, LED), r + LED, 5))
-    elif key == "island":
+    elif key == "concrete":
+        out.update(_raw(rect, w, d, along, pend, spots, legs is not None, lumens))
+    elif key in ("island", "raft"):
         c = _inset((400, 500)[v % 2], gaps, lo)
         k = (x0 + c, y0 + c, x1 - c, y1 - c)
         rafts = [k]
-        if split and v // 2 % 2 and max(w, d) >= 6500 and lo >= 3500:           # том өрөөнд хэд хэдэн хөвөгч хавтан, завсар нь өндөр
+        if split and (v // 2 % 2 or key == "raft") and max(w, d) >= 6500 and lo >= 3500:           # том өрөөнд хэд хэдэн хөвөгч хавтан, завсар нь өндөр
             n, o = max(2, round(max(w, d) / 4000)), 0 if along else 1
             step = (k[o + 2] - k[o] + RAFT_GAP) / n
             hits = [p[1 + o] for p in spots]
@@ -314,6 +345,43 @@ def shape(key, rect, walled=(), slot=150, spot=0, spots=(), pend=(), lumens=0.0,
     return out
 
 
+def _raw(rect, w, d, along, pend, spots, mag, lumens):
+    """Ил бетон таазны инженерийн шугам: урт талын дагуу хоолой, кабелийн тавиур, дүүжин зам. Унжсан, онцлох гэрлээс зайтай."""
+    x0, y0, x1, y1 = rect
+    L0, L1, S0, S1 = (x0, x1, y0, y1) if along else (y0, y1, x0, x1)
+    wide, o = S1 - S0, 1 if along else 0
+    hang, lamp = [p[o] for p in pend], [p[1 + o] for p in spots]
+    put = lambda a, s, b: (a, s, b, s) if along else (s, a, s, b)
+    taken = []
+
+    def free(want, gap, lo, hi):
+        """want-д хамгийн ойр, аль хэдийн тавьсан зүйлтэй давхцахгүй байрлал."""
+        rows = [v for v in range(int(S0 + lo), int(S1 - hi) + 1, 20) if all(abs(v - t) >= gap + g for t, g in taken)]
+        if not rows:
+            return None
+        v = min(rows, key=lambda v: (sum(abs(v - p) < gap + 60 for p in hang + lamp), abs(v - want)))
+        taken.append((v, gap))
+        return v
+    e = min(400, (L1 - L0) * 0.08)
+    n = 1 if wide < 2400 else max(2, math.ceil(wide / 2600 - 0.05))
+    rails = [r for r in (free(S0 + wide * (k + 0.5) / n, 60, 350, 350) for k in range(n)) if r is not None]
+    pipes = []
+    if wide >= 2400:                                       # спираль хоолой: өрөөний өргөнөөр Ø
+        dia = 250 if wide >= 4500 else 160
+        s = free(S0 + wide * 0.3, dia / 2 + 40, dia / 2 + 150, dia / 2 + 150)
+        if s is not None:
+            k = max(1, round((L1 - L0) / 2800))
+            pipes.append({"kind": "duct", "d": dia, "line": put(L0, s, L1), "outs": [put(a, s, a)[:2] for a in (L0 + (L1 - L0) * (i + 0.5) / k for i in range(k))]})
+    if wide >= 1500:
+        s = free(S0 + wide * 0.72, 140, 260, 260)
+        if s is not None:
+            pipes.append({"kind": "tray", "d": 200, "line": put(L0, s, L1), "outs": []})
+    s = free(S1 - 200, 30, 120, 120)
+    if s is not None:
+        pipes.append({"kind": "tube", "d": 32, "line": put(L0, s, L1), "outs": []})
+    return {"rails": [put(L0 + e, s, L1 - e) for s in rails], "pipes": pipes}
+
+
 def _trim(s, run_x, spots):
     """Шугамын төгсгөлийг онцлох чиглүүлэгчээс 150 мм зайд дуусгана."""
     i = 0 if run_x else 1
@@ -342,7 +410,7 @@ def _band(rect, c, lumens):
 
 def edges(c):
     """Гэрэл дээр нь таарч болохгүй шугамууд."""
-    return [s for q in c["loops"] for s in _segments(q)] + list(c["glow"]) + list(c["rails"])
+    return [s for q in c["loops"] for s in _segments(q)] + list(c["glow"]) + list(c["rails"]) + [q["line"] for q in c.get("pipes") or ()]
 
 
 def track_heads(c, lumens, each=1000):
@@ -401,7 +469,10 @@ def scene(c):
     if mag:                                                # x, y, чиглэл; хананых нь өндөртэй
         mag = {"white": mag["white"], "hang": m(mag["hang"]), "drops": [[s] + [m(v) for v in q] for s, *q in mag["drops"]],
                "heads": [[KIND[k], m(x), m(y), *map(lambda t: round(t, 4), way(c, x, y))] for k, x, y in mag["heads"]]}
-    return {"mag": mag, "key": c["key"], "inner": [m(v) for v in c["inner"]], "loops": pts(c["loops"]), "back": pts(c["back"]), "up": c["up"], "rise": m(RISE), "lip": m(LIP),
+    more = {}
+    if c["key"] in RAW:
+        more["raw"] = [[q["kind"], m(q["d"]), [m(v) for v in q["line"]], [[m(v) for v in p] for p in q["outs"]]] for q in c.get("pipes") or ()]
+    return {**more, "mag": mag, "key": c["key"], "inner": [m(v) for v in c["inner"]], "loops": pts(c["loops"]), "back": pts(c["back"]), "up": "out" if c["key"] == "concrete" else c["up"], "rise": m(high_of(c)), "lip": m(LIP),
             "slats": rects(c["slats"]), "slat_h": m(SLAT_H), "wood": [m(v) for v in c["wood"]] if c["wood"] else None, "rails": rects(c["rails"])}
 
 
@@ -418,11 +489,11 @@ def cut(c, along=None):
     Шугаман гэрэл, рейкний хөндлөн огтолно."""
     x0, y0, x1, y1 = c["rect"]
     lines = c["glow"] or c["rails"] or c["slats"]
-    rafts = c["key"] == "island" and len(c["loops"]) > 1
+    rafts = c["key"] in ("island", "raft") and len(c["loops"]) > 1
     if rafts:                                              # хавтангууд, завсрыг нь хөндлөн
         along = abs(c["loops"][0][0][0] - c["loops"][1][0][0]) > 1
     if along is None:
-        if c["key"] in ("lines", "slats") or c["key"] == "track" and len(c["rails"]) == 2:
+        if c["key"] in ("lines", "slats") or c["key"] == "track" and len(c["rails"]) == 2 or c["key"] == "concrete":
             s = lines[0]
             along = abs(s[2] - s[0]) < abs(s[3] - s[1])
         else:
@@ -440,13 +511,16 @@ def cut(c, along=None):
     if c["up"] == "out" and high:
         high = [(a, b) for a, b in zip([0] + [h[1] for h in high], [h[0] for h in high] + [L])]
     pierce = lambda rows: sorted({round(r[o] - base, 1) for r in rows if abs(r[o] - r[o + 2]) < 1 and min(r[ax], r[ax + 2]) <= at <= max(r[ax], r[ax + 2])})
-    return {"L": L, "x": along, "high": high, "led": led, "glow": pierce(c["glow"]), "rails": pierce(c["rails"]),
+    if c["key"] == "concrete":
+        high = [(0, L)]
+    pipes = [(q["kind"], q["d"], q["line"][o] - base) for q in c.get("pipes") or () if abs(q["line"][o] - q["line"][o + 2]) < 1]
+    return {"L": L, "x": along, "high": high, "led": led, "raw": c["key"] in RAW, "pipes": pipes, "rise": high_of(c), "glow": pierce(c["glow"]), "rails": pierce(c["rails"]),
             "slats": sorted((r[o] - base, r[o + 2] - base) for r in c["slats"]), "wood": (c["wood"][o] - base, c["wood"][o + 2] - base) if c["wood"] else None}
 
 
 def draw_cut(D, P, k, ceil, a, b, lay, cove, glow, wood, ray=1.0):
     """Таазны огтлолыг [a, b] хооронд зурна. ray: доош туссан гэрлийн зураасны урт. P(u, z): хуудсан дээрх цэг; lay, cove, glow, wood: давхаргууд."""
-    T = 25
+    T, rise, raw = 25, k.get("rise", RISE), k.get("raw")
     clip = lambda u0, u1: (max(a, u0), min(b, u1))
 
     def rc(layer, u0, z0, u1, z1, solid=False):
@@ -460,21 +534,39 @@ def draw_cut(D, P, k, ceil, a, b, lay, cove, glow, wood, ray=1.0):
     low.append((at, k["L"]))
     for u0, u1 in low:
         rc(lay, u0, ceil, u1, ceil + T)
+    if raw:                                                # ил хучилтын доод гадаргуу, хоолой, тавиур, дүүжин зам
+        rc(lay, 0, ceil + rise, k["L"], ceil + rise + 8)
+        for kind, dia, u in k["pipes"]:
+            if not a + dia / 2 <= u <= b - dia / 2:
+                continue
+            z = ceil + rise - 20 - dia / 2
+            if kind == "tray":
+                rc(lay, u - dia / 2, ceil + rise - 110, u + dia / 2, ceil + rise - 105)
+                for t in (-1, 1):
+                    rc(lay, u + t * dia / 2 - 3, ceil + rise - 110, u + t * dia / 2 + 3, ceil + rise - 60)
+                    D.line(lay, P(u + t * dia / 2, ceil + rise - 60), P(u + t * dia / 2, ceil + rise))
+            else:
+                D.circle(lay, P(u, z), dia / 2)
+                D.line(lay, P(u, z + dia / 2), P(u, ceil + rise))
+        for u in k["rails"]:
+            if a <= u <= b:
+                D.line(lay, P(u, ceil + 50), P(u, ceil + rise))
     for h0, h1 in k["high"]:
         deep = BACK if k["led"] else 0                     # LED-ийн хөндий нам хавтангийн дээр үргэлжилнэ
-        rc(lay, max(0, h0 - deep), ceil + RISE, min(k["L"], h1 + deep), ceil + RISE + T)
+        if not raw:
+            rc(lay, max(0, h0 - deep), ceil + rise, min(k["L"], h1 + deep), ceil + rise + T)
         for u, sg in ((h0, -1), (h1, 1)):
             if not 1 < u < k["L"] - 1:
                 continue
-            rc(lay, min(u, u + sg * 12), ceil, max(u, u + sg * 12), ceil + (LIP if deep else RISE))
+            rc(lay, min(u, u + sg * 12), ceil, max(u, u + sg * 12), ceil + (LIP if deep else rise))
             if deep:
                 w = u + sg * deep
-                rc(lay, min(w, w + sg * 12), ceil + T, max(w, w + sg * 12), ceil + RISE)
+                rc(lay, min(w, w + sg * 12), ceil + T, max(w, w + sg * 12), ceil + (LIP if raw else rise))
     for u in k["led"]:
         rc(cove, u - 15, ceil + T, u + 15, ceil + T + 12, True)
         near = min((v for h in k["high"] for v in h), key=lambda v: abs(v - u))
         sg = 1 if near > u else -1
-        for far, z in ((420, RISE - 4), (180, RISE - 4)):
+        for far, z in ((420, rise - 4), (180, rise - 4)):
             if a <= u + sg * far <= b and a <= u <= b:
                 D.line(cove, P(u, ceil + T + 12), P(u + sg * far, ceil + z))
     for u in k["glow"]:
@@ -595,6 +687,10 @@ def _mag(now, want):
 
 def named_type(c, has):
     """Нэрлэсэн загвар. "дугуй булантай шаталсан", "дугуй шаталсан" нь энгийн шаталсанаас түрүүнд шалгагдана."""
+    if has(TYPES["raft"]["words"]) or has(["бетон", "beton"]) and has(["хөвөгч", "huvugch", "hovogch", "huwugch", "howogch"]):
+        return "raft"
+    if re.search(r"(?<!\w)(?:бетон|beton|concrete)\w*\s+(?:\w+\s+)?(?:тааз|taaz|ceiling)", c):      # "beton hanatai, kesson taaztai" биш
+        return "concrete"
     return next((k for k in ("soft", "ring", *TYPES) if has(TYPES[k]["words"])), None)
 
 
@@ -623,7 +719,7 @@ def named(c, has):
 def assign(plan, want, rooms):
     """Хүсэлтийг тусгасан (шинэ сонголт, тайлбар). rooms: jarvis_light.design-ийн таазны загвартай өрөөнүүд. Болохгүй бол (None, шалтгаан)."""
     old = clean(plan.get("ceilings")) or {"v": 0, "rooms": {}}
-    keep = {k: old[k] for k in ("open", "mods", "mag") if k in old}
+    keep = {k: old[k] for k in ("open", "mods", "mag", "raw") if k in old}
     there = [r for r in rooms if r.get("ctype") and (not want["rooms"] or "*" in want["rooms"] or r["czone"] in want["rooms"])]
     if not there:
         return None, "Энэ зурагт гипсэн таазтай тийм өрөө алга."
@@ -641,12 +737,14 @@ def assign(plan, want, rooms):
             return None, "Энэ зурагт соронзон зам алга."
         elif not want["rooms"]:                              # өрөө нэрлээгүй: хувилбарыг нь харуулсан гол өрөө (main)
             zones = {want["main"]} if want.get("main") in zones else {max(ok, key=lambda r: r["area"])["czone"]}
+        if key in RAW and (("open" in want["rooms"]) or "*" in want["rooms"] or not want["rooms"]) and any(r["czone"] == "open" for r in ok):
+            zones |= {"open"}
         if key == "track":
             keep["mag"] = {**(old.get("mag") or {}), **{z: _mag((magnet(plan, z) or {"mods": ["spot"], "white": False, "wall": False}) if z in on else {}, want) for z in zones}}
         return {**keep, "v": old["v"], "rooms": {**{k: t for k, t in old["rooms"].items() if k not in zones}, **{z: key for z in zones}}}, ""
     zones = {r["czone"] for r in there} if want["rooms"] and "*" not in want["rooms"] else None
     if zones is None:
-        return {**{k: keep[k] for k in keep if k != "mag"}, "mods": 1, "v": old["v"] + 1, "rooms": {}}, ""
+        return {**{k: keep[k] for k in keep if k != "mag"}, "mods": 1, "raw": 1, "v": old["v"] + 1, "rooms": {}}, ""
     new = dict(old["rooms"])
     for z in zones:                                        # зөвхөн энэ өрөөнийх дараагийн загварт шилжинэ
         r = max((r for r in there if r["czone"] == z), key=lambda r: r["area"])

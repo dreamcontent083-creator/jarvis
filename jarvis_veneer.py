@@ -75,7 +75,7 @@ _RICH = (("walnut_l", "teak", "elm", "cherry", "walnut", "greige_oak"), ("walnut
 _LOFT = (("honey", "elm", "grey_oak", "walnut_l", "teak", "larch"), ("concrete", "grey_oak", "walnut_l", "grey_cloth", "oak"), ("black", "copper", "silver"))
 POOL = {"scandinavian": _LIGHT, "japandi": _LIGHT, "japanese": _LIGHT, "green_office": _LIGHT, "blush_beauty": _LIGHT, "warm_minimal": _WARM, "organic_modern": _WARM,
         "earthy_cafe": _WARM, "beige_boutique": _WARM, "clay_spa": _WARM, "luxury_modern": _RICH, "modern_classic": _RICH, "trend_2026": _RICH, "mid_century": _RICH,
-        "mongolian": _RICH, "hanok": _RICH, "speakeasy": _RICH, "velvet_lounge": _RICH, "soft_loft": _LOFT, "neo_bar": _LOFT, "olive_salon": _WARM,
+        "mongolian": _RICH, "hanok": _RICH, "speakeasy": _RICH, "velvet_lounge": _RICH, "soft_loft": _LOFT, "neo_bar": _LOFT, "concrete": _WARM, "concrete_bar": _RICH, "olive_salon": _WARM,
         "tech_gaming": (("grey_oak", "silver_oak", "black_oak"), ("concrete", "grey_oak", "marquina"), ("black", "silver"))}
 
 

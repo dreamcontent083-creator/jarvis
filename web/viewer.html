@@ -141,7 +141,7 @@ const texes={
  marble:(c,v)=>canvasTex(1024,1024,2.4,2.4,(g,w,h)=>{seed=21;g.fillStyle=hex(c,1.06);g.fillRect(0,0,w,h);for(let i=0;i<26;i++){let x=rnd()*w,y=rnd()*h,a=rnd()*.8+.3;g.strokeStyle=hex(v);g.globalAlpha=.1+rnd()*.35;g.lineWidth=.5+rnd()*2.4;g.beginPath();g.moveTo(x,y);for(let k=0;k<14;k++){a+=rnd()*.9-.45;x+=Math.cos(a)*34;y+=Math.sin(a)*34;g.lineTo(x,y)}g.stroke()}g.globalAlpha=1})
 };
 const mats=new Map();
-const PROP={panel:[.6,0],molding:[.9,0],carpet:[1,0],cement:[.9,0],brick:[.95,0],herringbone:[.55,0],marblefloor:[.25,0],marble:[.25,0],leather:[.6,0],mosaic:[.35,0],stone:[.9,0],artstone:[.95,0],bamboo:[.6,0],moss:[1,0],paint:[.9,0],plaster:[.9,0],plank:[.55,0],slabfloor:[.25,0],slab:[.25,0],tile:[.35,0],bigtile:[.35,0],wood:[.6,0],metal:[.35,.8],steel:[.35,.9],powder:[.5,.2],satin:[.45,0],matt:[.7,0],gloss:[.15,0],ceramic:[.15,0],mirror:[.05,1],plastic:[.5,0]};
+const PROP={panel:[.6,0],molding:[.9,0],carpet:[1,0],cement:[.9,0],beton:[.85,0],slabform:[.85,0],board:[.9,0],brick:[.95,0],herringbone:[.55,0],marblefloor:[.25,0],marble:[.25,0],leather:[.6,0],mosaic:[.35,0],stone:[.9,0],artstone:[.95,0],bamboo:[.6,0],moss:[1,0],paint:[.9,0],plaster:[.9,0],plank:[.55,0],slabfloor:[.25,0],slab:[.25,0],tile:[.35,0],bigtile:[.35,0],wood:[.6,0],metal:[.35,.8],steel:[.35,.9],powder:[.5,.2],satin:[.45,0],matt:[.7,0],gloss:[.15,0],ceramic:[.15,0],mirror:[.05,1],plastic:[.5,0]};
 const lin=a=>new T.Color(a[0],a[1],a[2]);
 function material(e,ao,map){                                 // JARVIS-ийн материалын нэр → вэбийн материал
  const nm=e.m.replace(/\.\d{3}$/,''),kind=e.k,key=nm+kind+e.g[0]+(ao?ao.id:'')+(map?map.id:'');
@@ -155,7 +155,7 @@ function material(e,ao,map){                                 // JARVIS-ийн м
   const [r,me]=PROP[k]||[.9,0];m=new T.MeshStandardMaterial({color:lin(e.c),roughness:r,metalness:me});
   const c=arg.slice(0,6),ok=/^[0-9A-Fa-f]{6}$/.test(c);let t=null;
   if(ok){if(k==='plank'||k==='wood')t=texes[k](c);else if(k==='panel'||k==='bamboo')t=texes.wood(c);else if(k==='tile')t=texes.tile(c,.6,.3);else if(k==='bigtile')t=texes.tile(c,.6,.6);
-   else if(/^(slab|slabfloor|marble|marblefloor)$/.test(k))t=texes.marble(c,arg.split('_')[1]||'8C857B');else if(k==='brick')t=texes.tile(c,.25,.075)}
+   else if(/^(slab|slabfloor|marble|marblefloor)$/.test(k))t=texes.marble(c,arg.split('_')[1]||'8C857B');else if(k==='brick')t=texes.tile(c,.25,.075);else if(k==='beton')t=texes.tile(c,1.2,2.4);else if(k==='slabform')t=texes.tile(c,2.4,1.2)}
   if(t){m.map=t;m.color.set(0xffffff)}
   if(k==='glow'||k==='shell')m.color.set(0xfff0d8);if(k==='image'||k==='display')m.color.set(0x15191b);
   if(k==='steel')m.color.set(0xb9bcbd);if(k==='mirror')m.color.set(0xdfe8ea)

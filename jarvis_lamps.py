@@ -192,6 +192,7 @@ SHADE_POOL = {   # хэв маяг: (ширээний, шалны)
     "modern_classic": (("t_drum", "t_pleat", "t_marble"), ("f_pleat", "f_dark")), "soft_loft": (("t_marble", "t_mushroom"), ("f_dark", "f_arc", "f_tripod")), "mid_century": (("t_mushroom", "t_petal", "t_drum"), ("f_mushroom", "f_tripod", "f_arc")),
     "tech_gaming": (("t_mushroom",), ("f_mushroom", "f_dark")), "speakeasy": (("t_petal", "t_marble"), ("f_dark", "f_pleat")), "velvet_lounge": (("t_petal", "t_pleat", "t_mushroom"), ("f_arc", "f_pleat", "f_mushroom")),
 }
+SHADE_POOL.update(concrete=SHADE_POOL["soft_loft"], concrete_bar=SHADE_POOL["speakeasy"])
 SHADE_POOL.update({k: SHADE_POOL["japandi"] for k in ("japanese", "hanok")}, **{k: SHADE_POOL["organic_modern"] for k in ("mongolian", "earthy_cafe", "clay_spa", "green_office")}, warm_minimal=SHADE_POOL["trend_2026"])
 WALK = 2130                 # хүн явдаг газар гэрлийн доод ирмэг
 PITCH = 700                 # тавцан дээрх гэрлийн төв хоорондын зай
@@ -219,7 +220,9 @@ STYLE = {
     "mid_century": dict(table="globe", bar="globe", reception="sputnik", meeting="disc", living="sputnik", bedroom="drum"),
     "tech_gaming": dict(table="tube", bar="tube", reception="tube", meeting="ring", living="ring", bedroom="ring"),
 }
-STYLE.update(beige_boutique=dict(table="tube", bar="tube", reception="tube", meeting="disc", living="ring", bedroom="drum"),
+STYLE.update(concrete=dict(table="dome", bar="tube", reception="ring", meeting="tube", living="sputnik", bedroom="drum"),
+             concrete_bar=dict(table="bell", bar="bulb", reception="bell", meeting="tube", living="sputnik", bedroom="drum"),
+             beige_boutique=dict(table="tube", bar="tube", reception="tube", meeting="disc", living="ring", bedroom="drum"),
              olive_salon=dict(table="globe", bar="globe", reception="ring", meeting="disc", living="ring", bedroom="drum"),
              blush_beauty=dict(table="globe", bar="globe", reception="ring", meeting="disc", living="ring", bedroom="drum"),
              clay_spa=dict(table="rattan", bar="rattan", reception="rattan", meeting="disc", living="rattan", bedroom="rattan"))
@@ -233,7 +236,7 @@ NEW = {   # 2026 оны төрлүүд: зураг бүрт STYLE-ийн сон�
     "earthy_cafe": dict(living=("straw",), bedroom=("straw",)), "green_office": dict(living=("saucer",)), "blush_beauty": dict(table=("napkin", "pleat"), reception=("pleat",), living=("petal",)), "olive_salon": dict(table=("mushroom",), living=("twodrum",)),
     "clay_spa": dict(living=("straw", "hat"), bedroom=("straw", "hat")),
 }
-TRACK = ("soft_loft", "tech_gaming", "neo_bar", "beige_boutique")      # заалын ерөнхий гэрэл нь замтай чиглүүлэгч
+TRACK = ("soft_loft", "tech_gaming", "neo_bar", "beige_boutique", "concrete", "concrete_bar")      # заалын ерөнхий гэрэл нь замтай чиглүүлэгч
 
 
 def clean(value):
