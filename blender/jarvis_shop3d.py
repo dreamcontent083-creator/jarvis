@@ -3,20 +3,27 @@
 Нэр, хэмжээ нь jarvis_shop.EQUIP-тэй ижил тул AutoCAD зураг, рендер нэг загвартай. use(ns) нь үндсэн скриптийн
 зурах функцүүдийг (box, path, turned, sheet, led...) авна. T(u, v, z): u ханын дагуу, v ханаас өрөө рүү, z дээш, метрээр.
 """
+import itertools
 import math
 import random
 
+import jarvis_shopsign3d as SIGN                            # гэрэлт самбар
+import jarvis_garment as W                                  # физикээр унжуулсан бодит хувцас
+
 G = {}
+DRESS = itertools.cycle(tuple(enumerate((0, 1, 2, 4, 1, 3))))                # зэрэгцээ манекенууд өөр өөр хувцастай
 rnd = random.Random(11)
 CLOTH = ("E9E2D6", "CDBBA0", "A98F72", "6E5A48", "2B2A2C", "F4F1EB", "8D8A86", "C9B6A8", "4C5148", "B79C86")
 BOTTLES = ("F1E9E2", "E3C9BE", "2A2828", "C9A27A", "D9D2CB", "B7776B", "EFE6D2", "8E9A86")
-KEYS = {"rail", "litshelf", "petshelf", "podium", "mannequin", "freerail", "shoptable", "gondola", "glasscase", "testbar", "aquarium", "cages", "fitting", "fitting_a", "deskback",
+KEYS = {"lightbox", "rail", "litshelf", "petshelf", "podium", "mannequin", "freerail", "shoptable", "gondola", "glasscase", "testbar", "aquarium", "cages", "fitting", "fitting_a", "deskback",
         "cashdesk", "recdesk", "till", "waitsofa", "pouf", "station", "salonchair", "washunit", "climazone", "nail", "pedi", "massbed", "facialbed", "spacab", "spasink", "lockers",
         "showercab", "saunabench", "saunaheater", "jacuzzi", "lounger", "towelrack", "groomtub", "groomtable", "petdryer", "labsink", "steril", "laundry"}
 
 
 def use(ns):
     G.update(ns)
+    W.use(ns)
+    SIGN.use(ns)
 
 
 # ---------------------------------------------------------------- бараа
@@ -50,8 +57,10 @@ def garment(T, u, v, z, long, color, wide=0.4):
     G["path"]("steel", [(u, v, z - 0.05), (u, v + h * 0.7, z - 0.105)], 0.0024, T)
 
 
-def hang(T, a, b, v, z, long, tones=None):
-    """a..b хооронд өлгөсөн хувцаснууд: ижил өнгийн хэдэн ширхэгээр."""
+def hang(T, a, b, v, z, long, tones=None, room=0.5):
+    """a..b хооронд өлгөсөн хувцаснууд: ижил өнгийн хэдэн ширхэгээр. room: гүний дагуух чөлөөт зай."""
+    if W.hang(T, a, b, v, z, long, room=room):
+        return
     tones, u = tones or CLOTH, a
     while u < b:
         c, n, ln = rnd.choice(tones), rnd.randint(2, 4), long * rnd.uniform(0.9, 1.04)
@@ -72,9 +81,40 @@ def fold(T, u, v, z, n=4, w=0.3, d=0.26):
 
 
 def shoes(T, u, v, z):
-    c = rnd.choice(("2A2624", "6B4A35", "D8CBB8", "F0EDE8"))
-    for s in (-0.055, 0.055):
-        _loop("leather:" + c, T, [(z, u + s, v, 0.04, 0.125), (z + 0.03, u + s, v, 0.041, 0.125), (z + 0.06, u + s, v - 0.03, 0.036, 0.09), (z + 0.09, u + s, v - 0.075, 0.03, 0.045)], 20)
+    """Хос гутал: лоферь, пүүз эсвэл богино түрийтэй. Хоншоор нь +v."""
+    kind, c = rnd.randrange(3), rnd.choice(("2A2624", "6B4A35", "B99B77", "F0EDE8", "3A3F48"))
+    sole = "plastic:" + ("F4F1EA" if kind == 1 else "2A2320")
+    upper = ("suede:" if kind == 2 else "leather:") + c if kind != 1 else "leather:" + ("F0EDE8" if c == "2A2624" else c)
+    upper = upper.replace("suede:", "velvet:")
+    top = ((0.060, 0.056, 0.052, 0.05), (0.082, 0.077, 0.066, 0.058), (0.165, 0.165, 0.162, 0.072))[kind]     # өсгийгөөс уяа хүртэл
+    heel = 0.022 if kind != 1 else 0.028
+    for s in (-0.054, 0.054):
+        # уртын дагуух хэрчим: (v, хагас өргөн, дээд өндөр)
+        prof = [(-0.133, 0.012, top[0] * 0.7), (-0.125, 0.027, top[0]), (-0.095, 0.034, top[1]), (-0.045, 0.034, top[2]), (-0.005, 0.036, top[3]), (0.035, 0.042, 0.052), (0.08, 0.045, 0.04), (0.115, 0.038, 0.031), (0.135, 0.022, 0.023), (0.142, 0.006, 0.012)]
+        r = W.smooth([(q[0], q[1], q[2], 0, 0) for q in prof], 4)
+        n = len(r) - 1
+
+        def at(a, b, s=s):
+            y, w, h, *_ = r[min(n, int(round(b * n)))]
+            an = math.pi * (1 - a)
+            p = 0.72 if y < 0 else 0.85                    # хажуу нь босоо, дээд тал нь бөөрөнхий
+            c0, s0 = math.cos(an), math.sin(an)
+            bend = 0.006 * math.sin(math.pi * (y + 0.13) / 0.27) * (-1 if s > 0 else 1)
+            return T(u + s + bend + max(0.004, w) * math.copysign(abs(c0) ** p, c0), v + y, z + heel + max(0.004, h) * abs(s0) ** p)
+        G["sheet"](upper, at, 24, n, 0.14, 0.3)
+        ring = [(u + s + 0.006 * math.sin(math.pi * (y + 0.13) / 0.27) * (-1 if s > 0 else 1) + sg * (max(0.005, w) + 0.0035), v + y) for sg, rr in ((1, r), (-1, r[::-1])) for y, w, *_ in rr]
+        low = 0.0 if kind == 1 else 0.012
+        G["prism"](sole, ring, z + low, z + heel + 0.004, T)
+        if low:                                           # өсгий
+            G["prism"](sole, [q for q in ring if q[1] < v - 0.045], z, z + low + 0.001, T)
+        o = 0.024
+        G["prism"]("fabric:1B1918" if c < "6" else "fabric:5A4636", [(u + s + o * 0.92 * math.cos(6.2832 * i / 24), v - 0.082 + 0.043 * math.sin(6.2832 * i / 24)) for i in range(24)], z + heel + top[1] * 0.6, z + heel + top[1] + 0.0015, T)
+        if kind == 1:                                     # үдээс
+            for k in range(4):
+                y, h = -0.022 + 0.017 * k, 0.0
+                G["path"]("fabric:F6F4EF", [(u + s + a * 0.02, v + y, z + heel + 0.062 - 0.0036 * k - abs(a) * 0.006) for a in (-1, -0.5, 0, 0.5, 1)], 0.0022, T)
+        elif kind == 0:                                   # лоферийн хөндлөн сур
+            G["path"](upper, [(u + s + 0.041 * math.cos(math.pi * i / 10), v + 0.012, z + heel + 0.049 * abs(math.sin(math.pi * i / 10)) ** 0.85) for i in range(11)], 0.0035, T)
 
 
 def bag(T, u, v, z, w=0.27, h=0.2):
@@ -188,7 +228,7 @@ def rail(T, L, D, H):
         if long < 0.75:
             G["led"](T, a + 0.02, b - 0.02, 0.03, 1.09, 3.0, 3000)
             box(w, a, 0.018, 1.09, b, 0.2, 1.108, T, 0.001, along="u")
-        hang(T, a + 0.07, b - 0.06, v, z, long, tones)
+        hang(T, a + 0.05, b - 0.05, v, z, long, tones, 0.47)
     if D > 0.4:
         for u in (half + 0.16, half + 0.4):
             shoes(T, u, D - 0.17, 0.09)
@@ -202,7 +242,7 @@ def freerail(T, L, D, H):
         G["path"](m, [(u, c, 0.012), (u, c, H)], 0.012, T)
     G["path"](m, [(0.03, c, H), (L - 0.03, c, H)], 0.012, T)
     box(G["wood"](), 0.05, c - 0.16, 0.2, L - 0.05, c + 0.16, 0.222, T, 0.002, along="u")
-    hang(T, 0.12, L - 0.14, c, H, 0.95, rnd.sample(CLOTH, 4))
+    hang(T, 0.12, L - 0.14, c, H, 0.95, rnd.sample(CLOTH, 4), 0.56)
     for k in range(3):
         shoes(T, L * (0.22 + 0.28 * k), c, 0.222)
 
@@ -336,6 +376,12 @@ def mannequin(T, L, D, H):
     m, c, d = "plastic:1C1C1D" if G["P"]["metal"] < "80" else "satin:EDE6DC", L / 2, D / 2
     k = rnd.uniform(-0.06, 0.06)
     G["cyl"]("steel", (c, d), 0.17, 0, 0.012, T, 48)
+    if W.ready():                                         # бие дээр нь физикээр унжуулсан хувцас
+        n = next(DRESS)
+        a = math.pi + (0.35, -0.3, 0.12, math.pi + 0.35, -0.38, 0.25)[n[0]]      # витринд гудамж руу харна, зарим нь заал руу
+        ca, sa = math.cos(a), math.sin(a)
+        W.dressed(lambda u, v, z: T(c + u * ca - v * sa, d + u * sa + v * ca, z + 0.012), 0.0, 0.0, m, n[1])
+        return
     body = [(1.52, c, d, 0.05, 0.052), (1.47, c, d, 0.055, 0.056), (1.435, c, d, 0.15, 0.07), (1.39, c, d, 0.195, 0.085), (1.27, c, d + 0.012, 0.16, 0.112), (1.17, c, d + 0.005, 0.135, 0.095), (1.07, c, d, 0.118, 0.085),
             (0.96, c, d, 0.155, 0.1), (0.86, c, d - 0.01, 0.168, 0.112), (0.78, c, d, 0.15, 0.1)]
     _loop(m, T, body, 36)
@@ -784,6 +830,9 @@ def item(it, room, T, L, D):
                 else:
                     G["herb"](T, u, D * 0.5, z, 0.9)
         case(T, L, D, H, (0.9, 1.3, 1.65, 2.0), w, fill, 0.9)
+        SIGN.behind_desk(T, L, D, H)
+    elif k == "lightbox":
+        SIGN.lightbox(T, L, D, H)
     elif k == "podium":
         podium(T, L, D, H)
     elif k == "mannequin":

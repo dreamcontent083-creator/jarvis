@@ -19,6 +19,7 @@ import jarvis_kitchen as KT
 import jarvis_lamps as LP
 import jarvis_sconce as SC
 import jarvis_shop as SH
+import jarvis_shopsign as SG
 import jarvis_ceiling as CL
 import jarvis_light as LT
 import jarvis_plan
@@ -319,6 +320,8 @@ def scene(plan, li=0, style="scandinavian", evening=False):
     out["things"] = [[t[0]] + [m(v) for v in t[1:1 + n.get(t[0], 4)]] + list(t[1 + n.get(t[0], 4):]) for t in B.things]
     _kits(plan, out, walls)
     out["tones"] = HM.compose(out, plan)
+    if out["shop"]:                                  # нэрийн гэрэлт үсэг, гудамжны хаяг
+        out["sign"] = SG.scene(plan, out)
     return out
 
 
@@ -500,6 +503,8 @@ def views(sc, kinds=(), everything=False, limit=4):
         out = sorted(out, key=lambda v: v["rank"])[:limit]
         shots = [q for r in pick if r["idx"] in {v["room"] for v in out} for q in [closeup(sc, r)] if q]
         out += shots[:1 if len(out) < 3 else 2]
+        if sc.get("sign") and not kinds:                # гудамжнаас: гэрэлт хаягтайгаа
+            out += [v for v in [SG.street_view(sc)] if v]
     return out
 
 

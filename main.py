@@ -63,6 +63,7 @@ import jarvis_planview
 import jarvis_interior
 import jarvis_cafe
 import jarvis_shop
+import jarvis_shopsign
 import jarvis_venue
 import jarvis_check
 import jarvis_dxf
@@ -4342,7 +4343,11 @@ class JarvisApp:
         False: дотор рендер биш, барилгын гадна талыг рендерлэнэ."""
         R = jarvis_render3d
         walls = has(jarvis_elev.WORDS + ["хана!", "ханын", "ханаа", "ханануу", "hana!", "haniin", "hanaa", "hananuu"])
-        if has(R.OUTSIDE):
+        now = (self._render_plan() or {}).get("plan") if has(R.OUTSIDE + jarvis_shopsign.WORDS) else None
+        # дэлгүүр, салоны нүүр: гэрэлт хаягтай гудамжны зураг (өвлийн зураг, шинэ хэмжээтэй барилга бол хуучнаараа)
+        front = jarvis_shop.is_shop(now) and now.get("floors", 1) == 1 and not re.search(r"\d+\s*[*xх]\s*\d+", c) and \
+            not has(["өвөл", "uvul", "ovol", "winter", "цас", "tsas", "snow"])
+        if has(R.OUTSIDE) and not front:
             if not re.search(r"\d+\s*[*xх]\s*\d+", c) and ((self._render_plan() or {}).get("plan") or {}).get("blind"):
                 self.reply("Энэ зураг олон айлын байрны нэг айлынх тул барилгын гадна тал байхгүй. Дотор талыг нь \"render hii\" эсвэл өрөөг нь нэрлэж рендерлүүлээрэй.")
                 return True
@@ -4354,7 +4359,7 @@ class JarvisApp:
                        "гэвэл яг тэр зургийн материал, гэрэл, тавилгаар рендерлэнэ.")
             return True
         last = self._render_plan()
-        if not last or not (walls or R.is_inside(last["plan"], c, has)):
+        if not last or not (walls or front or R.is_inside(last["plan"], c, has)):
             if not last and (walls or has(R.WORDS)):
                 self.reply("Рендерлэх JARVIS-ийн зураг алга. Эхлээд план зуруулаад дараа нь \"render hii\" гэж хэлээрэй.")
                 return True
@@ -4476,6 +4481,11 @@ class JarvisApp:
         plan = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]))[0]
         plan["tones"] = jarvis_harmony.Store(DATA_DIR).get(plan)       # айлын өрөөний өнгийн сонголт
         plan["shades"] = jarvis_lamps.Store(DATA_DIR).get(plan)       # сонгосон абажур
+        shop, sign = jarvis_shop.is_shop(plan), not walls and has(R.OUTSIDE + jarvis_shopsign.WORDS)
+        if shop:                                         # гэрэлт хаяг дээрх нэр: одоо хэлсэн, эс бол зураг зуруулахад хэлсэн
+            plan["brand"] = jarvis_shopsign.brand(c) or plan.get("brand") or jarvis_shopsign.brand(last.get("command"))
+            if last.get("plan") is not None:
+                last["plan"]["brand"] = plan["brand"]    # дараагийн рендерт ч мөн
         drawn = jarvis_arch.style_of(plan, last.get("command") or "")
         plan, style = jarvis_styles.for_render(plan, self._render_style(c), last.get("command") or "")
         evening = evening or style in jarvis_styles.EVENING and not has(["өдөр", "udur", "odor", "өдрийн", "udriin", "odriin"])
@@ -4489,7 +4499,7 @@ class JarvisApp:
                 break
             sc = R.scene(plan, li, style, evening)
             sc["mood"] = jarvis_styles.mood(plan, evening)       # оффис, байшин, бар, лаунж, кофе шоп бүр өөр мэдрэмжтэй
-            sc["views"] = (R.elevations if walls else R.views)(sc, kinds, everything, left)
+            sc["views"] = [jarvis_shopsign.street_view(sc)] if shop and sign and jarvis_shopsign.street_view(sc) else (R.elevations if walls else R.views)(sc, kinds, everything, left)
             if sc["views"]:
                 jobs.append(sc)
                 if not everything:
@@ -8049,6 +8059,8 @@ class JarvisApp:
         if plan is None:
             return None
         self._force_structure(command, plan)
+        if kind in jarvis_shop.MN and jarvis_shopsign.brand(command):       # гэрэлт хаяг дээрх нэр
+            plan["brand"] = jarvis_shopsign.brand(command)
         if self._has(c, jarvis_venue.extra(kind)):
             if not has_ai:
                 self.reply("Нэмэлт шаардлагыг тусгахад AI түлхүүр хэрэгтэй, стандарт бүрдлээр эхэллээ.")

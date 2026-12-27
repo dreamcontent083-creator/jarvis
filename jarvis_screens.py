@@ -8,6 +8,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+import jarvis_shopsign
+
 W, H = 1600, 900
 
 
@@ -222,4 +224,5 @@ def make(sc, folder):
         p = Path(folder) / f"screen_{k}.png"
         f(sc).save(p)
         out[k] = str(p)
+    out.update(jarvis_shopsign.posters(sc, folder))                     # дэлгүүрийн гэрэлт хайрцагны зураг
     return out
