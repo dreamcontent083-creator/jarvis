@@ -353,12 +353,15 @@ def su_paint(plan, base):
     import jarvis_light as LT
     import jarvis_plan
     import jarvis_su3d as SU
-    colors = rooms(plan)[1]
-    if not colors:
+    import jarvis_wallpaper as PP
+    colors, papers = rooms(plan)[1], PP.rooms(plan)[1]
+    if not colors and not papers:
         return []
     colors = {"ХӨ-1": main_color(plan), **colors} if hex_of(main_color(plan)) else colors       # гадна ханын дотор тал ч будгийнхаа өнгөтэй
     rgb = lambda h: [int(h[i:i + 2], 16) for i in (0, 2, 4)]
     out = [f"paint{i} = JarvisSU.mat(model, {SU._q(su_material(c))}, {rgb(hex_of(c))})" for i, c in enumerate(colors.values())]
+    out += [PP.su_material(v, f"paint{len(colors) + i}") for i, v in enumerate(papers.values())]
+    colors = {**colors, **papers}
     out.append("pg = ents.add_group\npg.name = 'Өрөөний будаг'\npg = pg.entities")
     top = min(plan["storey"] - 0.2, EL.ceiling_z(plan) / 1000)
     sill, dh = EL.SILL / 1000, (plan.get("door_h") or 2.1)

@@ -201,7 +201,7 @@ def textiles(pal, temp, seed, anchor=None, v=0, fix=None):
             for h2, name2 in HUES[t] + HUES["cool" if t == "warm" else "warm"]:
                 main = hexa(0.60 if lwall > 0.6 else 0.48, 0.042, h)
                 acc = hexa(0.52, _soft(h2), h2)
-                s = 1.5 * relation(main, acc) + 0.8 * relation(main, pal["wood"]) + (0.0 if h != h2 else -0.9)
+                s = 1.5 * relation(main, acc) + 0.8 * relation(main, pal.get("wood0", pal["wood"])) + (0.0 if h != h2 else -0.9)
                 s += 1.2 * relation(main, anchor) + 0.4 * relation(acc, anchor) if anchor else 0.0
                 s -= 0.8 * (tone(acc) != tone(main) and bool(temp))             # нэрлэсэн аясаас гарахгүй
                 rows.append((s + rnd.uniform(0, 0.5), t, h, name, h2, name2))
@@ -242,7 +242,9 @@ def base(pal, plan):
     allw = want.get("all", {})
     get = lambda z: {**allw, **want.get(z, {})}
     area = max((r["w"] * r["d"] for lv in plan["levels"] for r in lv["rooms"] if EL._kind(r["name"]) == "kitchen"), default=12)       # бүх давхарт ижил гал тогоо
-    kit = kitchen(pal, area, KT.seed(plan), get("kitchen"))
+    kit = kitchen(dict(pal, wood=pal.get("wood0", pal["wood"]), wall=pal.get("wall0", pal["wall"])), area, KT.seed(plan), get("kitchen"))
+    if pal.get("wood0") == kit["wood"]:                   # байшингийн модтой гал тогоо: сонгосон veneer-ийн өнгөөр
+        kit["wood"] = pal["wood"]
     return kit, kit["front"] if lch(kit["front"])[1] > 0.025 else None, get
 
 

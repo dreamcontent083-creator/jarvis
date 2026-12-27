@@ -22,7 +22,7 @@ LM = 0.01                       # 1 люменд ногдох ватт (сцен
 SLOT = 0.15                     # далд гэрлийн ховил (jarvis_light.SLOT)
 VOID = 0.2                      # таазны дээрх зай
 SPOT_CD = 5000                  # jarvis_light.SPOT_CD
-FLUX = {"ШЛ": 800, "СЗ": 1000, "ШГ": 3300, "ГЛ": 3600, "ЦГ-1": 900, "ЦГ-2": 1800, "ХГ": 600, "ОГ": 900, "ТГ": 900, "УГ": 1200, "ХБ": 500}
+FLUX = {"ШЛ": 800, "СЗ": 1000, "СЗ-1": 1000, "СЗ-2": 800, "СЗ-3": 500, "ШГ": 3300, "ГЛ": 3600, "ЦГ-1": 900, "ЦГ-2": 1800, "ХГ": 600, "ОГ": 900, "ТГ": 900, "УГ": 1200, "ХБ": 500}
 GROUP = {"ШЛ": "Г1", "СЗ": "Г1", "ШГ": "Г1", "ГЛ": "Г1", "ЦГ-1": "Г1", "ЦГ-2": "Г1", "ХГ": "Г2", "ОГ": "Г3", "ТГ": "Г3", "УГ": "Г4", "ХБ": "Г4"}
 # Чийдэнгийн өнгө (шугаман RGB): бодит хар биеийн өнгөнөөс зөөлөн, арай шаргал. WHITE тэнцвэртэй зурагт 2700K шаргал, 3000K дулаан цагаан, 4000K цагаан харагдана.
 KELVIN = {2200: (1.0, 0.47, 0.08), 2700: (1.0, 0.58, 0.165), 3000: (1.0, 0.64, 0.27), 3500: (1.0, 0.69, 0.39), 4000: (1.0, 0.75, 0.53)}
@@ -188,6 +188,14 @@ def make(name):
     if kind == "paint":
         g = N.noise(N.uv(), 260, 2)
         return N.out(c, 0.75, 0, g, 0.0003)
+    if kind == "wallpaper":                               # обой: jarvis_wallpaper.dress-ийн зураг, ханын зүүн доод булангаас мм-ээрээ
+        q = S["papers"][arg]
+        t, bw = N.n("TexImage", extension="EXTEND" if "@" in arg else "REPEAT"), N.n("RGBToBW")
+        t.image = bpy.data.images.load(q["file"])
+        N.l(N.uv(1 / q["w"], 1 / q["h"]), t.inputs[0])
+        N.l(t.outputs[0], bw.inputs[0])
+        deep = {"stucco": 0.0022, "jute": 0.0016, "grass": 0.0014, "linen": 0.0008, "stria": 0.0008}.get(q["base"], 0.0003)
+        return N.out(t.outputs[0], 0.42 if q["base"] == "silk" else 0.72, 0, bw.outputs[0], deep)
     if kind == "plaster":
         uv = N.uv()
         a, b = N.noise(uv, 1.6, 8, 1.2), N.noise(uv, 14, 6)
@@ -844,7 +852,75 @@ def shaped_ceiling(room):
     for l in q["back"]:
         skirt(c, [tuple(p) for p in l], z, high)
     for r in q["rails"]:
-        box("powder:141416", min(r[0], r[2]) - 0.014, min(r[1], r[3]) - 0.014, z - 0.002, max(r[0], r[2]) + 0.014, max(r[1], r[3]) + 0.014, z + 0.03)
+        box(RAIL_MAT(q), min(r[0], r[2]) - 0.014, min(r[1], r[3]) - 0.014, z - 0.002, max(r[0], r[2]) + 0.014, max(r[1], r[3]) + 0.014, z + 0.03)
+
+
+def RAIL_MAT(q):
+    return "powder:F1EFEA" if (q.get("mag") or {}).get("white") else "powder:141416"
+
+
+def magnet(room):
+    """Соронзон замын модулиуд (jarvis_ceiling.modules): чиглүүлэгч, урт шугаман, олон нүдтэй grille, унжсан цилиндр; хана руу буусан зам."""
+    q = room["ceiling"]
+    mag, z, body = q["mag"], S["ceil"], RAIL_MAT(q)
+    g, t = S["groups"]["Г1"] / 100.0, kelvin(room, "СЗ")
+    glow, W = max(0.05, g), g * LM * GENERAL()
+    shine = lambda e: f"glow:{t}-{e * glow:.2f}"
+    from mathutils import Matrix, Vector
+
+    def bar(kind, T, zz=0.0):
+        """Зам дотор суусан урт модуль. T(зам дагуу, хөндлөн, доош): дэлхийн цэг."""
+        L = 0.3 if kind == "line" else 0.14
+        box(body, -L, -0.0135, zz, L, 0.0135, zz + 0.028, T, 0.0015)
+        if kind == "line":                                # сарниулагч нь бүтэн уртаараа
+            box(shine(13), -L + 0.004, -0.0105, zz + 0.0275, L - 0.004, 0.0105, zz + 0.0295, T)
+            return
+        n = 10
+        box("powder:0C0C0D", -L + 0.004, -0.0115, zz + 0.0275, L - 0.004, 0.0115, zz + 0.0285, T)
+        for i in range(n):                                # нүд бүр гүн суусан тод цэг
+            u = -L + 0.004 + (2 * L - 0.008) * (i + 0.5) / n
+            box(shine(24), u - 0.0075, -0.0075, zz + 0.028, u + 0.0075, 0.0075, zz + 0.0292, T)
+
+    def strip_light(at, aim, long, L, power, spread):
+        o = lamp("AREA", at, power, t, shape="RECTANGLE", size=L, size_y=0.025)
+        zax = -Vector(aim).normalized()
+        xax = Vector(long).normalized()
+        o.matrix_world = Matrix.Translation(at) @ Matrix((xax, zax.cross(xax).normalized(), zax)).transposed().to_4x4()
+        o.data.spread = math.radians(spread)
+        o.visible_glossy = False
+    for kind, x, y, dx, dy in mag["heads"]:
+        T = lambda u, v, h, x=x, y=y, dx=dx, dy=dy: (x + u * dx - v * dy, y + u * dy + v * dx, z - h)
+        if kind in ("line", "grille"):
+            bar(kind, T)
+            if W > 0:
+                strip_light((x, y, z - 0.034), (0, 0, -1), (dx, dy, 0), 0.58 if kind == "line" else 0.26, FLUX["СЗ-1" if kind == "line" else "СЗ-2"] * W * (1.0 if kind == "line" else 1.25), 165 if kind == "line" else 80)
+            continue
+        box(body, -0.05, -0.013, 0.0, 0.05, 0.013, 0.02, T, 0.0015)      # замд суудаг адаптер
+        if kind == "spot":
+            tube(body, (x, y, z - 0.018), (x, y, z - 0.045), 0.008, 16)
+            tube(body, (x, y, z - 0.04), (x, y, z - 0.15), 0.026, 28)
+            tube(shine(22), (x, y, z - 0.1505), (x, y, z - 0.151), 0.021, 24)
+            low, power, cone = z - 0.16, FLUX["СЗ"] * 8, 80
+        else:                                             # нарийн утастай цилиндр
+            end = z - mag["hang"]
+            tube(body, (x, y, z - 0.018), (x, y, end + 0.24), 0.0015, 8)
+            tube(body, (x, y, end), (x, y, end + 0.24), 0.0225, 32)
+            tube(LAMP_MATS["brass"], (x, y, end + 0.24), (x, y, end + 0.25), 0.0228, 32)
+            tube(shine(22), (x, y, end - 0.0005), (x, y, end - 0.001), 0.0185, 24)
+            low, power, cone = end - 0.01, FLUX["СЗ-3"] * 8, 70
+        if W > 0:
+            lamp("SPOT", (x, y, low), power * W, t, spot_size=math.radians(cone), spot_blend=0.85, shadow_soft_size=0.025)
+    into = {"back": (0, -1), "front": (0, 1), "left": (1, 0), "right": (-1, 0)}
+    for side, x, y, z0, z1 in mag["drops"]:               # хананы хэсэг: зам нь гадаргуутай тэгш, модуль нь голд
+        nx, ny = into[side]
+        mid = (z0 + z1) / 2
+        T = lambda u, v, h, x=x, y=y, nx=nx, ny=ny, mid=mid: (x + nx * h - ny * v, y + ny * h + nx * v, mid + u)
+        half = (z1 - z0) / 2
+        box(body, -half, -0.014, -0.01, half, 0.014, 0.004, T)
+        kind = "grille" if {h[0] for h in mag["heads"]} == {"grille"} else "line"
+        bar(kind, T, 0.004)
+        if W > 0:
+            strip_light((x + nx * 0.045, y + ny * 0.045, mid), (nx, ny, 0), (0, 0, 1), 0.58 if kind == "line" else 0.26, FLUX["СЗ-1" if kind == "line" else "СЗ-2"] * W * 0.6, 170)
 
 
 def kelvin(room, code):
@@ -952,7 +1028,7 @@ def finish(room, w):
     m = w["mat"]
     if w.get("design"):                                   # ханын загвар (jarvis_walls.shape): дэлгээстэй ижил хэсгүүд
         kind, c = w.get("paint") or P["wall"]
-        flat({"plaster": "plaster", "brick": "brick", "panel": "wood"}.get(kind, "paint") + ":" + c, 0, top)
+        flat({"plaster": "plaster", "brick": "brick", "panel": "wood", "paper": "wallpaper"}.get(kind, "paint") + ":" + c, 0, top)
         wall_design(w["design"], T, w)
     elif w["wet"]:
         flat("tile:" + "ECEAE4", 0, 2.1, 0.008)
@@ -985,10 +1061,10 @@ def finish(room, w):
             r += [(a, 0.08, b, min(2.48, top))] + ([(a, 2.48, b, top)] if top > 2.48 else [])
         tiles("marble:EAE5DB", r, 0.014, 0.002, 0.0008, 0.03, "u")
     elif m == "bamboo":
-        flat("metal:" + P["metal"], 0, top)
-        off = (L % 1.22) / 2
-        us = [0.0] + [off + 1.22 * k for k in range(int(L / 1.22) + 2) if 0.001 < off + 1.22 * k < L - 0.001] + [L]
-        tiles("bamboo:C9A468", [(a, 0.08, b, top) for a, b in zip(us, us[1:])], 0.012, 0.012, 0.001, 0.06, "z")
+        g = w["sheets"]                                   # jarvis_veneer.layout: дэлгээстэй ижил хуваалт, металл залгаас
+        flat("paint:3A3631", 0, top)
+        tiles(g["m"], g["panels"], 0.012, 0.0, 0.0006, 0.04, g["along"])
+        tiles("metal:" + g["trim"], g["strips"], 0.0135, 0.0, 0.0008, 0.0)
     elif m == "slat":
         flat("fabric:26241F", 0, top)
         tiles("wood:" + P["wood"], [(0.02 + 0.08 * k, 0.08, 0.06 + 0.08 * k, top) for k in range(int((L - 0.04) / 0.08) + 1)], 0.024, 0.0, 0.002, 0.12, "z", 0.009)
@@ -1004,7 +1080,7 @@ def finish(room, w):
             n = max(1, round(L / 0.9))
             tiles("wood:" + c, [(L * k / n, 0.08, L * (k + 1) / n, top) for k in range(n)], 0.012, 0.008, 0.001, 0.06, "z")
         else:
-            flat({"molding": "paint", "brick": "brick", "plaster": "plaster"}.get(kind, "paint") + ":" + c, 0, top)
+            flat({"molding": "paint", "brick": "brick", "plaster": "plaster", "paper": "wallpaper"}.get(kind, "paint") + ":" + c, 0, top)
             if kind == "molding":                         # сонгодог хүрээ
                 n = max(1, round(L / 1.1))
                 for k in range(n):
@@ -1396,6 +1472,9 @@ def shelf_light(s):
 
 def lights(room):
     library_lamps(room)
+    mag = (room.get("ceiling") or {}).get("mag")
+    if mag:
+        magnet(room)
     track(room)
     heads = {(round(x, 2), round(y, 2)) for x, y in room.get("track") or []}
     base = S["ceil"]
@@ -1405,6 +1484,8 @@ def lights(room):
         z = base + up
         if code == "УГ" and room.get("lamps") or code == "ЦГ-1" and (round(x, 2), round(y, 2)) in heads:
             continue                                      # дээр нь зурсан
+        if mag and code.startswith("СЗ"):
+            continue
         g, t = S["groups"][GROUP[code]] / 100.0, kelvin(room, code)
         W = FLUX[code] * g * LM * (GENERAL() if GROUP[code] == "Г1" else 1.0)
         glow = max(0.05, g)
