@@ -102,7 +102,7 @@ def pack(b, out):
     read = lambda n: (WEB / n).read_text(encoding="utf-8")
     data = json.dumps({k: v for k, v in b.items() if k != "note"}, ensure_ascii=False).replace("</", "<\\/")
     fill = {"<!--TITLE-->": html.escape(title(b)), "/*FONT*/": read("onest.css"), "/*THREE*/": read("three.min.js").replace("</script", "<\\/script"),
-            "/*LAND*/": read("land.js"), "/*APP*/": read("tower.js").replace("/*DATA*/", data)}
+            "/*LAND*/": read("land.js"), "/*ROOMS*/": read("rooms.js") if b.get("cad") else "", "/*APP*/": read("tower.js").replace("/*DATA*/", data)}
     page = re.sub("|".join(re.escape(k) for k in fill), lambda m: fill[m.group(0)], read("tower.html"))
     out = Path(out)
     out.write_text(page, encoding="utf-8")
