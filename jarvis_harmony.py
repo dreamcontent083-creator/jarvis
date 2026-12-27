@@ -295,6 +295,8 @@ def mats(w):
         out["top"], out["marble"] = top[1], list(_slab(top))
     if back or top:
         out["stone"] = list(_slab(back or top))
+    if w.get("cloth") and w.get("main"):
+        out["chair"] = w["main"]
     if w.get("cloth") == "leather":
         out["cloth"] = "leather"
     return out

@@ -2403,7 +2403,7 @@ def prism(material, pts, z0, z1, T=ID, caps=True, only=None):
 
 def bar_chair(T, c, v, line):
     """Барын сандал: дугуй суудал, цувсан зөөлөн түшлэг (-v рүү харна), металл багана, суурь."""
-    f = uph(P["linen"])
+    f = uph(P.get("chair") or P["linen"])                 # хэрэглэгчийн зохицолд нэрлэсэн даавуу
     turned(line, [(0.2, 0.0), (0.2, 0.012), (0.17, 0.022), (0.03, 0.032), (0.022, 0.06), (0.022, 0.56), (0.05, 0.58)], (c, v), T, 48)
     ring = [(c + 0.15 * math.cos(2 * math.pi * i / 28), v + 0.15 * math.sin(2 * math.pi * i / 28), 0.24) for i in range(29)]
     path(line, ring, 0.008, T)
