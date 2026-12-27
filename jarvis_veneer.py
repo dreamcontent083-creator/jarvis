@@ -40,6 +40,9 @@ WOODS = {
     "wenge": ("венге", "35271F", ["венге", "wenge", "венгэ"]),
     "black_oak": ("хар царс", "282523", ["хар царс", "har tsars", "хар мод", "har mod!", "black oak"]),
 }
+# Модны бүлэг (jarvis_harmony.WOODS): "хушгатай бол ..." гэсэн дүрэмд. Бүлэггүй нь аль ч нэрлэсэн модонд тооцогдохгүй
+FAMILY = {"walnut_l": "walnut", "walnut": "walnut", "walnut_d": "walnut", "smoked": "smoked", "wenge": "smoked", "black_oak": "smoked", "ash": "ash", "birch": "ash", "maple": "ash",
+          **{k: "oak" for k in ("bleached", "white_oak", "silver_oak", "oak", "greige_oak", "honey", "grey_oak", "olive")}}
 # Хулсан хавтангийн гадаргуу: (нэр, рендерийн материал, дундаж өнгө, үгс)
 SKINS = {
     "natural": ("байгалийн хулсны хээ", "bamboo:C9A468", "C9A468", ["байгалийн хулс", "baigaliin huls", "хулсны хээ", "hulsnii hee"]),

@@ -136,6 +136,20 @@ def rate(front, top, wood, metal, floor, wall, area=12.0):
     return s, [w for w in why if w]
 
 
+def _near(h, table):
+    """Өнгөнд хамгийн ойр нэрлэсэн мод, металл."""
+    def far(v):
+        (l, c, q), (l0, c0, q0) = lch(v[1]), lch(h)
+        return (l - l0) ** 2 + 4 * (c - c0) ** 2 + (0.0 if min(c, c0) < 0.02 else (_gap(q, q0) / 180) ** 2)
+    return min(table, key=lambda k: far(table[k]))
+
+
+def broken(rules, have):
+    """Хэрэглэгчийн дүрмийн (jarvis_rules) хэдийг нь зөрчсөн бэ. have: {"wood": "oak", "metal": .., "top": .., "front": ..}."""
+    return sum(all(have.get(k) == v for k, v in r.get("if", {}).items())
+               and (any(k in have and have[k] != v for k, v in r.get("use", {}).items()) or any(have.get(k) in vs for k, vs in r.get("no", {}).items())) for r in rules)
+
+
 def kitchen(pal, area, seed, want=None):
     """Гал тогооны бүрэн өнгөлгөө. want-д нэрлэсэн хэсэг (front, top, splash, metal, wood, skin) тогтмол, үлдсэнийг зохионо. pal: хэв маягийн өнгө (jarvis_render3d.PALETTE), want: {'front': бүлэг, 'temp': .., 'v': хэд дэх хувилбар}."""
     want = want or {}
@@ -154,6 +168,8 @@ def kitchen(pal, area, seed, want=None):
     stones = {want["top"]: STONES[want["top"]]} if want.get("top") else STONES
     metals = {want["metal"]: METALS[want["metal"]]} if want.get("metal") else metals
     woods = {want["wood"]: WOODS[want["wood"]]} if want.get("wood") else woods
+    rules = want.get("rules") or ()
+    fam = {"wood": {k: k if k != "house" else pal.get("wood_kind", _near(v[1], WOODS)) for k, v in woods.items()}, "metal": {k: k if k != "house" else _near(v[1], METALS) for k, v in metals.items()}} if rules else {}
     big = 1.5 if area > 14 else 1.0                       # том гал тогоо илүү тансаг: цайвар дулаан нүүр, гантиг, алтлаг металл
     floor, wall = pal["wet"][1], pal["wall"][1]
     best = {}
@@ -167,6 +183,8 @@ def kitchen(pal, area, seed, want=None):
                         continue
                     s, why = rate((fh, ft), (th, tt), (wh, wt), (mh, mt), floor, wall, area)
                     s += 0.35 * (wk == "house") + 0.25 * (mk == "house") + big * (TASTE.get(tk, 0) + TASTE.get(mk, 0) * (ft != "c") + 0.35 * (L > 0.68 and ft != "c")) + rnd.uniform(0, 0.25)
+                    if rules:                             # зөрчсөн хослол зөвхөн өөр боломжгүй үед үлдэнэ
+                        s -= 20 * broken(rules, {"front": fk, "top": tk, "metal": fam["metal"][mk], "wood": fam["wood"][wk]})
                     key = (fk, tk) if ask else fk         # өнгийг нь нэрлэсэн бол "өөр" гэхэд тавцан нь солигдоно
                     if key not in best or s > best[key][0]:
                         best[key] = (s, fk, fh, tk, mk, wk, why)
@@ -183,6 +201,9 @@ def kitchen(pal, area, seed, want=None):
     temp = want.get("temp") or ("cool" if ft == "c" else "warm" if ft == "w" else None)
     # ар хавтан: ихэвчлэн тавцантайгаа ижил чулуу; бараан тавцан, бараан нүүртэй бол цайвар
     splash = tk if not (dark and lch(STONES[tk][1])[0] < 0.42) else ("calacatta" if ft != "c" else "carrara")
+    ban = {v for r in rules if all({"front": fk, "top": tk}.get(k) == v for k, v in r.get("if", {}).items()) for v in r.get("no", {}).get("splash", ())}
+    if splash in ban:
+        splash = next((k for k in (tk, "calacatta", "carrara", "quartz", "travertine", "concrete") if k not in ban), splash)
     splash = want.get("splash") or splash
     return {"key": fk, "front": fh, "skin": want.get("skin") or skin, "island": want.get("island", "round"), "top": STONES[tk][1:3], "splash": STONES[splash][1:3], "metal": metals[mk][1], "wood": woods[wk][1], "temp": temp, "kelvin": KELVIN[want["temp"]] if want.get("temp") else 2700,
             "text": f"{name} нүүр, {STONES[tk][0]} тавцан" + ("" if splash == tk else f", {STONES[splash][0]} ар хавтан") + f", {metals[mk][0]}, {woods[wk][0]}", "why": why}
@@ -242,7 +263,11 @@ def base(pal, plan):
     allw = want.get("all", {})
     get = lambda z: {**allw, **want.get(z, {})}
     area = max((r["w"] * r["d"] for lv in plan["levels"] for r in lv["rooms"] if EL._kind(r["name"]) == "kitchen"), default=12)       # бүх давхарт ижил гал тогоо
-    kit = kitchen(dict(pal, wood=pal.get("wood0", pal["wood"]), wall=pal.get("wall0", pal["wall"])), area, KT.seed(plan), get("kitchen"))
+    own = {}
+    if (plan.get("veneer") or {}).get("wood"):            # дүрэм модны нэрээр шалгагдана, өнгөөр нь таамаглахгүй
+        import jarvis_veneer as NV
+        own["wood_kind"] = NV.FAMILY.get(plan["veneer"]["wood"])
+    kit = kitchen(dict(pal, wood=pal.get("wood0", pal["wood"]), wall=pal.get("wall0", pal["wall"]), **own), area, KT.seed(plan), get("kitchen"))
     if pal.get("wood0") == kit["wood"]:                   # байшингийн модтой гал тогоо: сонгосон veneer-ийн өнгөөр
         kit["wood"] = pal["wood"]
     return kit, kit["front"] if lch(kit["front"])[1] > 0.025 else None, get
@@ -289,6 +314,17 @@ def compose(sc, plan):
     return lines
 
 
+def _rule(r):
+    """Гал тогооны нэг дүрмийн танигдсан хэсэг; нөхцөл нь танигдахгүй бол None."""
+    ok = {"front": FRONTS, "top": STONES, "splash": STONES, "metal": METALS, "wood": WOODS}
+    if not isinstance(r, dict) or not all(k in ok and isinstance(v, str) and v in ok[k] for k, v in (r.get("if") or {}).items()):
+        return None
+    out = {"if": dict(r.get("if") or {}), "use": {k: v for k, v in (r.get("use") or {}).items() if k in ok and isinstance(v, str) and v in ok[k]},
+           "no": {k: [v for v in vs if isinstance(v, str) and v in ok[k]] for k, vs in (r.get("no") or {}).items() if k in ok and isinstance(vs, (list, tuple))}}
+    out = {k: v for k, v in out.items() if v}
+    return out if "use" in out or "no" in out else None
+
+
 def clean(t):
     """plan["tones"]-оос зөвхөн танигдсан утгууд."""
     out = {}
@@ -301,6 +337,10 @@ def clean(t):
             q.update({k: w[k].upper() for k in ("main", "accent", "wall") if HEX.fullmatch(str(w.get(k) or ""))})
             if w.get("temp") in ("warm", "cool"):
                 q["temp"] = w["temp"]
+            if z == "kitchen" and isinstance(w.get("rules"), (list, tuple)):       # хэрэглэгчийн дүрэм: [{"if", "use", "no"}]
+                rows = [_rule(r) for r in w["rules"][:40]]
+                if any(rows):
+                    q["rules"] = [r for r in rows if r]
             if isinstance(w.get("v"), int) and 0 < w["v"] < 1000:
                 q["v"] = w["v"]
             if q:
@@ -364,7 +404,7 @@ def merge(old, want):
             q.update(w)
             q.pop("v", None)
             if "front" in w and "temp" not in w or "temp" in w and "front" not in w and z != "all":
-                q = {k: v for k, v in q.items() if k in w}                  # шинэ хүсэлт хуучнаа орлоно
+                q = {k: v for k, v in q.items() if k in w or k == "rules"}                  # шинэ хүсэлт хуучнаа орлоно
         out[z] = q
         if z == "all":
             out = {"all": q}
