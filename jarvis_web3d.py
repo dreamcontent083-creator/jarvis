@@ -175,7 +175,7 @@ def data(plan, scs, credits=""):
             main = max(walls, key=walls.get) if walls else fin[2]
             hexa = lambda v: "#" + (v[1] if isinstance(v, (list, tuple)) else v)[:6]
             e = {"i": r["idx"], "num": r["num"], "name": r["name"], "area": r["area"], "rect": r["rect"], "stairs": stairs,
-                 "floor": None if stairs else [fin[1] if r["wet"] else fin[0], hexa(q["wet"] if r["wet"] else q["floor"])],
+                 "floor": None if stairs else [fin[1] if r["wet"] else fin[0], hexa(q["wet"] if r["wet"] else q["floor"])] if not r.get("carpet") else ["Хивсэнцэр" + (", бүтнээр" if r["carpet"]["roll"] else ""), "#" + r["carpet"]["hex"][0]],
                  "wall": [main, hexa(q["wet"] if main.startswith("Керамик") else q["wall"])],
                  "tone": next((t.split(": ", 1)[1] for t in sc.get("tones") or [] if t.split(":")[0] == r["name"] and sum(o["name"] == r["name"] for o in sc["rooms"]) == 1), None),
                  "items": [[a, b, n] for (a, b), n in items.items()]}

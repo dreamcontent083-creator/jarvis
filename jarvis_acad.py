@@ -737,18 +737,21 @@ def _dimstyle(doc, scale):
         return False
 
 
+SWEPT = [0]     # сүүлийн draw, make_sheets хэдэн үлдэгдэл объект арилгасан
 REPLACED = [0]  # сүүлийн draw(replace=...) хэдэн объект устгасан
 MADE = {}     # draw(groups=...): {хуудас: [Handle]}
 CREATED = []  # draw(track=True) үед JARVIS-ийн үүсгэсэн объектуудын Handle (дараа нь засахад)
 
 
-def draw(doc, ops, zoom=True, space=None, layers=None, track=False, replace=(), groups=None, dimsc=None):
+def draw(doc, ops, zoom=True, space=None, layers=None, track=False, replace=(), groups=None, dimsc=None, sweep=None):
     """Үйлдлүүдийг нэг Undo mark дотор зурна. Зурсан объектын тоо буцаана. Жижиг алдаанууд ISSUES-д.
     track: үүсгэсэн объектын Handle-ийг CREATED-д хадгална. replace: эхлээд эдгээр Handle-тэй (JARVIS-ийн өмнө
     зурсан) объектуудыг устгана — хэрэглэгчийн өөрөө зурсан зүйлд хүрэхгүй, бүгд нэг Undo.
     groups: үйлдэл бүрийн хуудасны нэр; өгвөл хуудас тус бүрийн Handle MADE-д орно. dimsc: зурагт байгаа хэмжээсийн
-    хэв маягийн масштаб (хэсэгчлэн зурахад үлдсэн хэмжээсүүдийн хэмжээг өөрчлөхгүйн тулд)."""
+    хэв маягийн масштаб (хэсэгчлэн зурахад үлдсэн хэмжээсүүдийн хэмжээг өөрчлөхгүйн тулд).
+    sweep: (үлдэх Handle-ууд, бүх хуудасны үйлдэл): өмнөх засвараас тэмдэглэлгүй үлдсэн объектыг leftovers-оор олж арилгана."""
     del ISSUES[:]
+    SWEPT[0] = 0
     del CREATED[:]
     MADE.clear()
     if dimsc:                       # хэсэгчилсэн засвар: байгаа давхаргын өнгө, тохиргоог хэвээр үлдээнэ
@@ -773,14 +776,10 @@ def draw(doc, ops, zoom=True, space=None, layers=None, track=False, replace=(), 
     call(doc, "StartUndoMark")
     failed = 0
     try:
-        gone = 0
-        for hnd in replace:
-            try:
-                call(call(doc, "HandleToObject", hnd), "Delete")
-                gone += 1
-            except AcadError:
-                pass  # хэрэглэгч аль хэдийн устгасан
+        gone = erase(doc, replace)
         REPLACED[0] = gone
+        if sweep:
+            SWEPT[0] += erase(doc, leftovers(ms, *sweep))
         ctx["track"] = track
         for op, group in ops:
             before = len(CREATED)
@@ -1130,11 +1129,105 @@ def erase(doc, handles):
     n = 0
     for h in handles:
         try:
-            call(call(doc, "HandleToObject", h), "Delete")
-            n += 1
+            ent = call(doc, "HandleToObject", h)
         except AcadError:
-            pass            # аль хэдийн устсан
+            continue        # аль хэдийн устсан
+        try:
+            call(ent, "Delete")
+            n += 1
+        except AcadError as e:              # түгжээтэй давхарга: тайлж устгаад буцааж түгжинэ
+            try:
+                lay = call(get(doc, "Layers"), "Item", get(ent, "Layer"))
+                if not get(lay, "Lock"):
+                    raise e
+                put(lay, "Lock", False)
+                try:
+                    call(ent, "Delete")
+                    n += 1
+                finally:
+                    put(lay, "Lock", True, quiet=True)
+            except AcadError as e2:
+                _issue(f"хуучин объект {h} устгах: {e2}")
     return n
+
+
+def _spot(kind, pts, tol, r=0.0):
+    return (kind, round(r / tol)) + tuple(round(c / tol) for p in pts for c in p[:2])
+
+
+def _op_spots(op, tol):
+    """Үйлдлийн байрлалын хээ. Бичвэрийг агуулгаар нь биш, зөвхөн байраар нь: нэг цэгт хоёр бичиг байж болохгүй."""
+    k = op[0]
+    if k == "text":                         # торны зах дээр буусан цэгийг хөрш нүдээр нь ч олно
+        x, y = op[3][0] / tol, op[3][1] / tol
+        return [("text", 0, a, b) for a in {round(x - 0.4), round(x + 0.4)} for b in {round(y - 0.4), round(y + 0.4)}]
+    if k == "pline":
+        return [_spot(k, op[2], tol)]
+    if k in ("line", "dim"):
+        return [_spot(k, op[2:4], tol)]
+    return [_spot(k, [op[2]], tol, op[3])] if k in ("arc", "circle") else []
+
+
+def _ent_spot(ent, name, tol):
+    if name == "AcDbText":
+        p = get(ent, "InsertionPoint" if get(ent, "Alignment") == 0 else "TextAlignmentPoint")
+        return _spot("text", [p], tol)
+    if name == "AcDbPolyline":
+        c = list(get(ent, "Coordinates"))
+        return _spot("pline", list(zip(c[0::2], c[1::2])), tol)
+    if name == "AcDbLine":
+        return _spot("line", [get(ent, "StartPoint"), get(ent, "EndPoint")], tol)
+    if name == "AcDbAlignedDimension":
+        return _spot("dim", [get(ent, "ExtLine1Point"), get(ent, "ExtLine2Point")], tol)
+    if name in ("AcDbArc", "AcDbCircle"):
+        return _spot(name[4:].lower(), [get(ent, "Center")], tol, get(ent, "Radius"))
+    return None
+
+
+def leftovers(block, keep, ops, tol=1.0, view=None):
+    """Өмнөх засвараас үлдсэн, тэмдэглэлд байхгүй JARVIS-ийн объектын Handle-ууд. Хэрэглэгчийн зурсныг дараахаар ялгана:
+    1) JARVIS-ийн давхаргад байгаа бөгөөд одоогийн зургийн объекттой яг нэг байранд давхарласан нь үлдэгдэл;
+    2) JARVIS нэг зурлагыг тасралтгүй зурдаг тул Handle нь тийм давхарласан объектуудын дунд орсон нь ч мөн тэр зурлагынх.
+    view: (өргөн, өндөр) өгвөл ийм хэмжээтэй хуучин харах цонхыг ч оруулна."""
+    import jarvis_acadpro as PR
+    keep, mine, rows, out = set(keep), {*LAYERS, *PR.LAYERS, *(o[1] for o in ops)}, [], []
+    count = int(get(block, "Count"))
+    if count <= len(keep):                      # илүү объект алга: том зургийг нэг бүрчлэн уншихгүй
+        return []
+    for i in range(count):
+        try:
+            ent = call(block, "Item", i)
+            h = str(get(ent, "Handle"))
+            if h in keep:
+                continue
+            name, layer = str(get(ent, "ObjectName")), str(get(ent, "Layer"))
+            if name == "AcDbViewport":
+                if view and i and layer == "A-ANNO-VPRT" and abs(get(ent, "Width") - view[0]) < 0.5 and abs(get(ent, "Height") - view[1]) < 0.5:
+                    out.append(h)
+            elif layer in mine:
+                rows.append((int(h, 16), h, _ent_spot(ent, name, tol)))
+        except (AcadError, TypeError, ValueError):
+            continue
+    if not rows:
+        return out
+    want = {}
+    for o in ops:
+        for q in _op_spots(o, tol):
+            want[q] = want.get(q, 0) + 1
+    rows.sort()
+    runs, seen = [], {}
+    for k, (_, _, q) in enumerate(rows):            # нэг зурлагад нэг байр давтагдахгүй: давтагдвал дараагийн зурлага эхэлсэн
+        if q in want:
+            if not runs or seen.get(q, 0) >= want[q]:
+                runs.append([])
+                seen = {}
+            seen[q] = seen.get(q, 0) + 1
+            runs[-1].append(k)
+    gone = {k for r in runs for k in r}
+    for r in runs:
+        if len(r) >= 3:
+            gone.update(range(r[0], r[-1] + 1))
+    return out + [rows[k][1] for k in sorted(gone)]
 
 
 def rename_sheet(doc, old, new, num, paper):
@@ -1157,6 +1250,17 @@ def rename_sheet(doc, old, new, num, paper):
     except AcadError as e:
         _issue(f"{old} дугаар солих: {e}")
         return False
+
+
+def sweep_sheet(doc, lay, sh, keep=()):
+    """Хуудас (layout) дээр өмнөх засвараас үлдсэн хүрээ, штамп, харах цонх, шууд зурсан зургийг арилгана."""
+    import jarvis_acadpro as PR
+    try:
+        return erase(doc, leftovers(get(lay, "Block"), keep, list(sh["paper"]) + PR.to_paper(sh["ops"], sh["center"], sh["sc"]), 0.1,
+                                    (PR.VIEW[2] - PR.VIEW[0], PR.VIEW[3] - PR.VIEW[1])))
+    except AcadError as e:
+        _issue(f"хуудасны үлдэгдэл: {e}")
+        return 0
 
 
 def make_sheets(app, doc, res, out_dir=None, pdf=False, only=None, was=None, before_save=None):
@@ -1193,6 +1297,7 @@ def make_sheets(app, doc, res, out_dir=None, pdf=False, only=None, was=None, bef
                 if was and i in was:            # хэрэглэгчийн хуудсан дээр нэмсэн зүйлд хүрэхгүй
                     lay = call(layouts, "Item", layout_name(was[i][0]))
                     erase(doc, was[i][1])
+                    SWEPT[0] += sweep_sheet(doc, lay, sh)
                     if layout_name(was[i][0]) != name:
                         put(lay, "Name", name)
                     kept = True
@@ -1321,6 +1426,11 @@ def make_sheets(app, doc, res, out_dir=None, pdf=False, only=None, was=None, bef
         call(app, "ZoomExtents")
     except AcadError as e:
         _issue(f"Model таб: {e}")
+    if only is not None:
+        try:
+            call(doc, "Regen", 1)           # acAllViewports: устсан бичиг дэлгэцэнд үлдэж харагдахгүй
+        except AcadError as e:
+            _issue(f"Regen: {e}")
     if looking and looking != "Model":
         try:
             put_ref(doc, "ActiveLayout", call(layouts, "Item", looking))

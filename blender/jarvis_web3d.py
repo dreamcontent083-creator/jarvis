@@ -54,6 +54,11 @@ def flat(name):
         n.image = bpy.data.images.load(q["file"])
         m.node_tree.links.new(n.outputs[0], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
         m["span"] = [q["w"], q["h"]]
+    if kind == "rugtile" and arg in (J.S.get("carpets") or {}):                 # хивсэнцэр: 1x1 м нэхээс
+        n = m.node_tree.nodes.new("ShaderNodeTexImage")
+        n.image = bpy.data.images.load(J.S["carpets"][arg])
+        m.node_tree.links.new(n.outputs[0], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
+        m["span"] = [1.0, 1.0]
     if kind == "image" and arg in (J.S.get("screens") or {}):
         n = m.node_tree.nodes.new("ShaderNodeTexImage")
         n.image = bpy.data.images.load(J.S["screens"][arg])
