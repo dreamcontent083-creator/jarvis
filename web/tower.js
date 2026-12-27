@@ -3,8 +3,8 @@
 const B=/*DATA*/;
 const $=s=>document.querySelector(s),T=THREE,mm=v=>v.toFixed(2).replace('.',','),n0=v=>Math.round(v).toLocaleString('en').replace(',',' ');
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
-const Y=i=>i===0?B.base:B.base+B.first+(i-1)*B.storey,H=i=>i===0?B.first:B.storey,TOP=Y(B.floors),PAR=1.2;
-const gross=B.w*B.d;
+const Y=i=>i===0?B.base:B.base+B.first+(i-1)*B.storey,H=i=>i===0?B.first:B.storey,TOP=Y(B.floors),PAR=B.cad&&B.floors<4?.6:1.2;
+const CAD=B.cad||null,LV=i=>CAD.levels[CAD.seq[i]],GA=i=>CAD?LV(i).area:B.w*B.d,allArea=Array.from({length:B.floors},(_,i)=>GA(i)).reduce((a,b)=>a+b,0);
 let level=-1,apt=-1,hot=null,night=false,dims=false,near=false,yardView=false,ready=false,R;
 try{R=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'})}catch(e){}
 const scene=new T.Scene(),cam=new T.PerspectiveCamera(34,1,.5,2500),floors=[],hit=[];
@@ -35,8 +35,8 @@ const KIND=OFFICE?(B.d>=16.5?'mid':'slim'):NS<=2&&SW>=18.5&&SW<=22.6&&B.d>=18.5&
 const XS=Array.from({length:NS},(_,i)=>-W2+SW*(i+.5)),CW=KIND==='slim'&&SW<14.6?6.2:7;
 const ku=(SW-7.3)/12.7,U=u=>u<=4.5?u*ku:u<=11.5?4.5*ku+u-4.5:4.5*ku+7+(u-11.5)*ku,ZC=KIND==='slim'?-F+(B.d<13.4?5.4:6.4):KIND==='hall'?-.9:3.2,ZM=ZC+(B.d<13.4&&KIND==='slim'?1.4:KIND==='hall'?1.8:1.7);
 /* цөм: шат, лифт. s: толин дүр */
-const C=XS.map((x,i)=>{const s=i<NS/2?-1:1;return{x:KIND==='wide'?s*(U(8)+(NS===1?-SW/2:0)):x,s,z0:KIND==='slim'||KIND==='hall'?-F:-3.2,z1:ZC}});
-const DOORS=C.map(c=>c.x),sortR=(a,b,c,d)=>[Math.min(a,c),Math.min(b,d),Math.max(a,c),Math.max(b,d)];
+const C=CAD?[]:XS.map((x,i)=>{const s=i<NS/2?-1:1;return{x:KIND==='wide'?s*(U(8)+(NS===1?-SW/2:0)):x,s,z0:KIND==='slim'||KIND==='hall'?-F:-3.2,z1:ZC}});
+const DOORS=CAD?CAD.doors.map(q=>q[0]):C.map(c=>c.x),sortR=(a,b,c,d)=>[Math.min(a,c),Math.min(b,d),Math.max(a,c),Math.max(b,d)];
 const bed=(u0,z0,u1,z1,p)=>{const a=[['wood',u0,z0,u1,z1,.3],['cloth',u0+.04,z0+.04,u1-.04,z1-.04,.24,.3]],e=.42;
  if(p==='u0')a.push(['white',u0+.08,z0+.12,u0+e,z1-.12,.1,.54]);if(p==='u1')a.push(['white',u1-e,z0+.12,u1-.08,z1-.12,.1,.54]);if(p==='z0')a.push(['white',u0+.12,z0+.08,u1-.12,z0+e,.1,.54]);return a};
 const sofa=(u0,z0,u1,z1,b)=>[['sofa',u0,z0,u1,z1,.42],b==='u0'?['sofa',u0,z0,u0+.25,z1,.8]:b==='u1'?['sofa',u1-.25,z0,u1,z1,.8]:b==='z1'?['sofa',u0,z1-.25,u1,z1,.8]:['sofa',u0,z0,u1,z0+.25,.8]];
@@ -110,10 +110,12 @@ function offices(){                                          // задгай а�
   const desk=(u0,u1,z0,z1)=>{const nx=Math.floor((u1-u0+.6)/3.4),nz=Math.floor((z1-z0+1)/3);for(let p=0;p<nx;p++)for(let q=0;q<nz;q++){const u=u0+p*3.4+.2,z=z0+q*3+.7;a.fur.push(['wood',u,z,u+2.8,z+1.4,.06,.68],['dark',u+.1,z+.66,u+2.7,z+.74,1.1]);for(const e of[.5,1.9])a.fur.push(['cloth',u+e,z-.6,u+e+.5,z-.12,.5],['cloth',u+e,z+1.52,u+e+.5,z+2,.5])}};
   desk(.8,b-mr-.6,ZC+1.9,F-.3);if(c.z0>-F+.5)desk(.8,b-mr-.6,-F+.3,c.z0-.5);const m=b-mr/2,z=F-mz/2;a.fur.push(...table(m-1.4,z-.6,m+1.4,z+.6),['wood',m-1,-F+mz/2-.4,m+1,-F+mz/2+.4,.06,.7],['cloth',m-.3,-F+mz/2-1.1,m+.3,-F+mz/2-.6,.5],['white',ca-wc+.2,c.z0+.3,ca-wc+.7,c.z0+.9,.42],['white',ca-wc+.2,c.z0+1.4,ca-wc+.7,c.z0+2,.42]);
   const p=placed(X,v=>v,a);apts.push({n:0,ent:i,rooms:p.rooms});walls.push(...p.walls);fur.push(...p.fur)});return{apts,walls,fur,lobby:[]}}
-const TYP=OFFICE?offices():flats(false),GND=B.shops||KIND==='wide'||OFFICE?shops():flats(true),PLAN=i=>i?TYP:GND;
+const WET=/угаал|ugaal|ариун|ariun|wc|bath|ванн|сан\.?\s?уз|туалет|toilet/i,HALL=/коридор|corr|hall|хонгил|танхим|холл|тамбур|үүд|прихож|шат|stair|лифт|lift/i;
+const cadPlan=l=>({apts:l.rooms.map((q,i)=>({n:0,ent:0,area:q.area,name:q.name||'Өрөө '+(i+1),rooms:[[q.name||'Өрөө '+(i+1),WET.test(q.name)?'t':HALL.test(q.name)?'h':OFFICE?'s':'w',...q.rects]]})),walls:[],fur:[],lobby:[]});
+const CADP=CAD&&CAD.levels.map(cadPlan),TYP=CAD?null:OFFICE?offices():flats(false),GND=CAD?null:B.shops||KIND==='wide'||OFFICE?shops():flats(true),PLAN=i=>CAD?CADP[CAD.seq[i]]:i?TYP:GND;
 /* багана: айл хоорондын ханын дагуу */
-const LX=(()=>{const a=[-G+.3];const c=[...new Set(TYP.walls.filter(q=>q[0]==='z'&&q[4]>=.15).map(q=>+q[1].toFixed(1)).concat(C.flatMap(q=>[q.x-CW/2-.4,q.x+CW/2+.4])))].sort((p,q)=>p-q);for(const x of c)if(x-a.at(-1)>3.8&&G-.3-x>3.8)a.push(x);a.push(G-.3);const out=[a[0]];for(let i=1;i<a.length;i++){const n=Math.ceil((a[i]-a[i-1])/9);for(let k=1;k<=n;k++)out.push(a[i-1]+(a[i]-a[i-1])*k/n)}return out})();
-const COL={x:KIND==='wide'?[...new Set(C.flatMap(c=>[3.6,12.4,19.2].map(u=>+(c.s*(U(u)-(NS===1?SW/2:0))).toFixed(2))))].concat(NS===1?[-G+.3]:[]).sort((a,b)=>a-b):LX,z:KIND==='wide'?[-F+.5,-2.9,2.9,F-.5]:KIND==='mid'?[-F+.5,-3.5,3.5,F-.5]:KIND==='hall'?[-F+.3,-1.15,1.15,F-.3]:[-F+.3,...(ZM<F-3?[ZM+.2]:[]),F-.3]};
+const LX=CAD?[]:(()=>{const a=[-G+.3];const c=[...new Set(TYP.walls.filter(q=>q[0]==='z'&&q[4]>=.15).map(q=>+q[1].toFixed(1)).concat(C.flatMap(q=>[q.x-CW/2-.4,q.x+CW/2+.4])))].sort((p,q)=>p-q);for(const x of c)if(x-a.at(-1)>3.8&&G-.3-x>3.8)a.push(x);a.push(G-.3);const out=[a[0]];for(let i=1;i<a.length;i++){const n=Math.ceil((a[i]-a[i-1])/9);for(let k=1;k<=n;k++)out.push(a[i-1]+(a[i]-a[i-1])*k/n)}return out})();
+const COL=CAD?{x:[],z:[]}:{x:KIND==='wide'?[...new Set(C.flatMap(c=>[3.6,12.4,19.2].map(u=>+(c.s*(U(u)-(NS===1?SW/2:0))).toFixed(2))))].concat(NS===1?[-G+.3]:[]).sort((a,b)=>a-b):LX,z:KIND==='wide'?[-F+.5,-2.9,2.9,F-.5]:KIND==='mid'?[-F+.5,-3.5,3.5,F-.5]:KIND==='hall'?[-F+.3,-1.15,1.15,F-.3]:[-F+.3,...(ZM<F-3?[ZM+.2]:[]),F-.3]};
 const inCore=(x,z)=>C.some(c=>Math.abs(x-c.x)<CW/2+.25&&z<c.z1+.25&&z>c.z0-.25),COLS=COL.x.flatMap(x=>COL.z.filter(z=>!inCore(x,z)).map(z=>[x,z]));
 /* цонх: [тал(0 урд,1 ар,2 баруун хажуу,3 зүүн хажуу), t0, t1, тавцан, дээд ирмэг, тагт] ; t нь x эсвэл z */
 function windows(i){const P=PLAN(i),h=i?B.storey:B.first,out=[],top=Math.min(h-.75,i?2.55:3.4),push=(s,a,b,name,shop)=>{const len=b-a;if(len<1)return;if(shop||len>5.2){const n=Math.max(1,Math.round(len/3.2)),m=len/n;for(let k=0;k<n;k++)out.push([s,a+m*k+.35,a+m*(k+1)-.35,shop?.25:.9,top,false]);return}
@@ -127,16 +129,30 @@ function windows(i){const P=PLAN(i),h=i?B.storey:B.first,out=[],top=Math.min(h-.
 /* ---------- нэг давхар ---------- */
 const NX=Math.round(B.w/B.mod),NZ=Math.round(B.d/B.mod),MX=B.w/NX,MZ=B.d/NZ;
 const sides=[{n:NX,m:MX,at:t=>[-W2+t,D2],ax:0,s:1},{n:NX,m:MX,at:t=>[-W2+t,-D2],ax:0,s:-1},{n:NZ,m:MZ,at:t=>[W2,-D2+t],ax:1,s:1},{n:NZ,m:MZ,at:t=>[-W2,-D2+t],ax:1,s:-1}];
-const WIN=[windows(0),windows(1)];
+const WIN=CAD?[[],[]]:[windows(0),windows(1)];
 const isDoor=(i,sd,x)=>i===0&&sd===0&&DOORS.some(d=>Math.abs(x-d)<2.5);
 function build(i){
  const g=new T.Group(),h=H(i),y=0,o={g,shell:new T.Group(),inner:new T.Group(),lit:null};g.position.y=Y(i);g.add(o.shell,o.inner);
- box(g,M.slab,0,-B.slab,0,B.w-.3,B.slab,B.d-.3);box(g,M.floor,0,0,0,B.w-.5,.02,B.d-.5,{cast:false});
- B.facade==='glass'?curtain(o,i,h):solid(o,i,h);if(B.balcony&&i)balconies(o,i,h);
+ if(CAD){many(g,M.slab,LV(i).slab.map(q=>flatBox(q,-B.slab,B.slab)));cadShell(o,i,h)}else{box(g,M.slab,0,-B.slab,0,B.w-.3,B.slab,B.d-.3);box(g,M.floor,0,0,0,B.w-.5,.02,B.d-.5,{cast:false})}
+ if(!CAD)B.facade==='glass'?curtain(o,i,h):solid(o,i,h);if(B.balcony&&i)balconies(o,i,h);
  many(o.inner,M.conc,COLS.map(([x,z])=>[x,.02,z,.5,h-B.slab-.02,.5]));for(const c of C){const m=new T.Group();m.position.x=c.x;m.scale.x=-c.s;o.inner.add(m);core(m,c,h,i)}
- if(i===0)for(const x of DOORS)entrance(o.shell,x,h);
+ if(i===0&&!CAD)for(const x of DOORS)entrance(o.shell,x,h);
  scene.add(g);floors.push(o);
  const b=new T.Mesh(cube,new T.MeshBasicMaterial({visible:false}));b.scale.set(B.w+.6,h,B.d+.6);b.position.set(0,Y(i)+h/2,0);b.userData.i=i;b.updateMatrixWorld();hit.push(b)}
+/* ---------- AutoCAD планаас: хана [x,z,урт,зузаан,эргэлт,гадна], нүх [төрөл,x,z,урт,зузаан,эргэлт,гадна] ---------- */
+const flatBox=(q,y,h)=>[(q[0]+q[2])/2,y,(q[1]+q[3])/2,q[2]-q[0],h,q[3]-q[1]];
+function cadWalls(l,top,open,up){                               // open: огтолсон давхар, бүх хана; үгүй бол зөвхөн гадна тал
+ const out=[],inn=[],fr=[],gl=[],li=[],lf=[],sl=[],sill=.9,head=Math.min(2.4,H(1)-.45);
+ const put=(to,x,z,L,t,a,y0,y1,u=0)=>{y1=Math.min(y1,top);if(y1-y0>.005&&L>.01)to.push([x+Math.cos(a)*u,y0,z-Math.sin(a)*u,L,y1-y0,t,a])};
+ for(const[x,z,L,t,a,e]of l.walls)if(e||open)put(e?out:inn,x,z,L,t,a,0,top);
+ for(let[k,x,z,L,t,a,e]of l.ops){if(!e&&!open)continue;if(up&&e&&k===2)k=1;const w=e?out:inn,s=k===1?(L>2.6?.45:sill):0,hd=k===1?head:2.1;if(s)put(w,x,z,L,t,a,0,s);put(w,x,z,L,t,a,hd,top);
+  if(k===1){const y=Math.min(hd,top);put(gl,x,z,L,.03,a,s,y);const n=Math.max(1,Math.round(L/1.1));for(let j=0;j<=n;j++)put(fr,x,z,.06,.09,a,s,y,-L/2+.03+(L-.06)*j/n);put(fr,x,z,L,.09,a,s,s+.06);if(top>=hd)put(fr,x,z,L,.09,a,hd-.06,hd);put(sl,x,z,L+.1,t+.12,a,s-.05,s);if(!open)li.push([x,s,z,L-.1,y-s,.05,a])}
+  else if(k===2)put(lf,x,z,L-.06,.05,a,.02,2.08)}
+ return{out,inn,fr,gl,li,lf,sl}}
+function cadShell(o,i,h){const l=LV(i),q=cadWalls(l,h,false,i>0);many(o.shell,M.wall,q.out);many(o.shell,M.frame,q.fr,{cast:false});many(o.shell,M.win,q.gl,{cast:false,recv:false});many(o.shell,M.fin,q.sl,{cast:false});many(o.shell,M.bronze,q.lf);
+ if(i===0)many(o.shell,M.bronze,l.ops.filter(p=>p[0]!==1&&p[6]).map(p=>[p[1],2.45,p[2],p[3]+.8,.14,p[4]+2.2,p[5]]));glow(o,q.li,.55)}
+function cadOpen(g,k){const l=LV(k),q=cadWalls(l,CUT,true,k>0);many(g,M.wall,q.out);many(g,std(0xf5f3ee,.9),q.inn);many(g,M.frame,q.fr,{cast:false});many(g,M.glass,q.gl,{cast:false,recv:false});
+ if(l.lines.length){const b=new T.BufferGeometry();b.setAttribute('position',new T.BufferAttribute(new Float32Array(l.lines.flatMap(e=>[e[0],.05,e[1],e[2],.05,e[3]])),3));g.add(new T.LineSegments(b,new T.LineBasicMaterial({color:0x5b4a38})))}}
 function glow(o,li,p){o.lit=many(o.shell,lit,li,{cast:false,recv:false});const c=new T.Color();for(let q=0;q<li.length;q++){const on=o.g.userData.i===0||rnd()<p,k=.55+rnd()*.45;c.set(on?(rnd()<.8?0xffcf8a:0xffe9c8):0x1a2733);if(on)c.multiplyScalar(k);o.lit.setColorAt(q,c)}o.lit.visible=false}
 function curtain(o,i,h){                                     // шилэн фасад
  const gl=[],sp=[],mu=[],fin=[],tr=[],li=[];
@@ -175,14 +191,15 @@ function entrance(g,x,h){
 
 /* ---------- нээсэн давхар ---------- */
 const mid=a=>{const q=a.rooms[0].slice(2).sort((p,q)=>(q[2]-q[0])*(q[3]-q[1])-(p[2]-p[0])*(p[3]-p[1]))[0];return[(q[0]+q[2])/2,(q[1]+q[3])/2]};
-const rA=r=>r.slice(2).reduce((a,q)=>a+Math.max(0,q[2]-q[0]-.1)*Math.max(0,q[3]-q[1]-.1),0),aA=a=>a.rooms.reduce((s,r)=>s+rA(r),0),items=l=>PLAN(l).apts;
-const homes=l=>items(l).filter(a=>a.n),nApt=homes(0).length+homes(1).length*(B.floors-1);
+const rA=r=>r.slice(2).reduce((a,q)=>a+Math.max(0,q[2]-q[0]-.1)*Math.max(0,q[3]-q[1]-.1),0),aA=a=>a.area??a.rooms.reduce((s,r)=>s+rA(r),0),items=l=>PLAN(l).apts;
+const homes=l=>items(l).filter(a=>a.n),nApt=CAD?0:homes(0).length+homes(1).length*(B.floors-1);
 const aptNo=(l,k)=>{const e=items(l)[k].ent;let n=0;for(let q=0;q<e;q++)for(let i=0;i<B.floors;i++)n+=homes(i).filter(a=>a.ent===q).length;for(let i=0;i<l;i++)n+=homes(i).filter(a=>a.ent===e).length;return n+items(l).slice(0,k+1).filter(a=>a.n&&a.ent===e).length};
 const planG=new T.Group(),selG=new T.Group(),plans=[];
 function plan(k){const g=new T.Group(),P=PLAN(k),FM={wood:std(0x9c7650,.7),cloth:std(0xb9c3c6,.95),white:std(0xf4f3ef,.5),sofa:std(0x5f7a78,.95),dark:std(0x3b3f41,.5)};
  const fl={w:std(0xc9a77c,.65),t:std(0xaebcc0,.5),h:std(0xd9d2c4,.7),s:std(0xcfd2d0,.6),c:std(0xb7b2a8,.75)},wall=std(0xf5f3ee,.9),at=(x0,z0,x1,z1,h,y=.02)=>[(x0+x1)/2,y,(z0+z1)/2,x1-x0,h,z1-z0];
- box(g,fl.c,0,.02,0,2*G,.012,2*F,{cast:false});
+ if(CAD)many(g,fl.c,LV(k).slab.map(q=>flatBox(q,0,.012)),{cast:false});else box(g,fl.c,0,.02,0,2*G,.012,2*F,{cast:false});
  for(const f of'wths')many(g,fl[f],P.apts.flatMap(a=>a.rooms.filter(r=>r[1]===f).flatMap(r=>r.slice(2).map(q=>at(...q,.02)))),{cast:false});
+ if(CAD){cadOpen(g,k);g.visible=false;planG.add(g);plans[CAD.seq[k]]=g;return}
  const W=[];for(const[d,c,a,b,t,...dr]of P.walls){let p=a;const seg=(x,y)=>{if(y-x>.01)W.push(d==='u'?at(x,c-t/2,y,c+t/2,CUT):at(c-t/2,x,c+t/2,y,CUT))};for(const[m,w]of dr.sort((x,y)=>x[0]-y[0])){seg(p,m-w/2);p=m+w/2}seg(p,b)}many(g,wall,W);
  for(const m in FM)many(g,FM[m],P.fur.filter(f=>f[0]===m&&f[3]>f[1]&&f[4]>f[2]).map(f=>at(f[1],f[2],f[3],f[4],f[5],.04+(f[6]||0))));
  for(const c of C){const m=new T.Group();m.position.x=c.x;m.scale.x=-c.s;g.add(m);core(m,c,H(k),k,CUT)}
@@ -198,16 +215,18 @@ const ground=(x,z)=>items(level).findIndex(a=>a.rooms.some(r=>r.slice(2).some(q=
 /* ---------- орчин ---------- */
 const roofG=new T.Group(),site=new T.Group();
 const PM=B.facade==='glass'?M.fin:M.wall;
-function roof(){roofG.position.y=TOP;box(roofG,M.slab,0,-B.slab,0,B.w-.3,B.slab,B.d-.3);box(roofG,M.roof,0,0,0,B.w-.4,.06,B.d-.4);
+function roof(){roofG.position.y=TOP;if(CAD){const l=LV(B.floors-1);many(roofG,M.slab,l.slab.map(q=>flatBox(q,-B.slab,B.slab)));many(roofG,M.roof,l.slab.map(q=>flatBox(q,0,.06)));many(roofG,PM,l.edge.map(([a,b,c,d])=>[(a+c)/2,-.02,(b+d)/2,Math.abs(c-a)+.3,PAR+.02,Math.abs(d-b)+.3]));many(roofG,M.fin,l.edge.map(([a,b,c,d])=>[(a+c)/2,PAR,(b+d)/2,Math.abs(c-a)+.38,.06,Math.abs(d-b)+.38]));scene.add(roofG);return}
+ box(roofG,M.slab,0,-B.slab,0,B.w-.3,B.slab,B.d-.3);box(roofG,M.roof,0,0,0,B.w-.4,.06,B.d-.4);
  for(const s of[-1,1]){box(roofG,PM,0,-.4,s*(D2-.1),B.w+.3,PAR+.4,.3);box(roofG,PM,s*(W2-.1),-.4,0,.3,PAR+.4,B.d+.3)}
  for(const c of C){const z=(c.z0+c.z1)/2,d=c.z1-c.z0;box(roofG,M.core,c.x,0,z,CW,3,d);box(roofG,M.frame,c.x,3,z,CW+.4,.18,d+.4)}
  many(roofG,M.conc,XS.flatMap(x=>[[x+SW*.32,.06,D2*.35,2.4,1.5,2],[x-SW*.32,.06,D2*.35,2.4,1.5,2.6]]));scene.add(roofG)}
 const FAR=Math.max(1,(B.w+B.d+TOP)/105);
 let yard;function outside(){
  const e=new T.Mesh(new T.CircleGeometry(1500,64),earth);e.rotation.x=-Math.PI/2;e.position.y=-.6;site.add(e);scene.fog=new T.Fog(0xe9edf0,170,620);
- box(site,M.stone,0,0,0,B.w+.5,B.base,B.d+.5);
- for(const x of DOORS){box(site,M.stone,x,0,D2+1.9,7.4,B.base,3.6);box(site,M.stone,x,0,D2+3.9,7.4,B.base/2,.5);box(site,M.stone,x+5.2,0,D2+2.4,3,.02,4);const rp=box(site,M.stone,x+6.1,-.02,D2+1.1,4.8,.12,1.3);rp.rotation.z=-Math.atan(B.base/4.6);rp.position.y=B.base/2-.03}
- yard=land(T,{kind:'block',office:OFFICE,w:B.w,d:B.d,doors:DOORS.map(x=>['front',x])});site.add(yard.all);scene.add(site)}
+ if(CAD){many(site,M.stone,LV(0).slab.map(q=>flatBox([q[0]-.12,q[1]-.12,q[2]+.12,q[3]+.12],0,B.base-.02)));for(const[x,z]of CAD.doors){box(site,M.stone,x,0,z+.9,2.4,B.base,1.6);box(site,M.stone,x,0,z+1.9,2.4,B.base/2,.5)}}
+ else box(site,M.stone,0,0,0,B.w+.5,B.base,B.d+.5);
+ if(!CAD)for(const x of DOORS){box(site,M.stone,x,0,D2+1.9,7.4,B.base,3.6);box(site,M.stone,x,0,D2+3.9,7.4,B.base/2,.5);box(site,M.stone,x+5.2,0,D2+2.4,3,.02,4);const rp=box(site,M.stone,x+6.1,-.02,D2+1.1,4.8,.12,1.3);rp.rotation.z=-Math.atan(B.base/4.6);rp.position.y=B.base/2-.03}
+ yard=land(T,{kind:CAD&&B.floors<4&&B.w<26?'house':'block',office:OFFICE,w:B.w,d:B.d,doors:DOORS.map(x=>['front',x])});site.add(yard.all);scene.add(site)}
 
 /* ---------- тэнгэр, гэрэл ---------- */
 function sky(n){const c=document.createElement('canvas');c.width=1024;c.height=512;const g=c.getContext('2d'),q=g.createLinearGradient(0,0,0,512);
@@ -237,7 +256,7 @@ function fly(ms=1000){const g=goal(),t0=ctl.target.clone(),s0=new T.Spherical().
  if(flight)flight.dead=1;const me=flight={};tween(ms,k=>{if(me.dead)return;const s=new T.Spherical(s0.radius+(s1.radius-s0.radius)*k,s0.phi+(s1.phi-s0.phi)*k,s0.theta+dt*k);ctl.target.lerpVectors(t0,g.t,k);cam.position.setFromSpherical(s).add(ctl.target);cam.lookAt(ctl.target)})}
 let up=1e3,run=null;                                           // up: үүнээс дээших давхрууд өргөгдсөн
 function show(ms=1000){const cut=level<0?B.floors:level,me=run={},from=floors.map((f,i)=>f.g.position.y-Y(i)),r0=roofG.position.y-TOP;
- floors.forEach((f,i)=>{f.g.visible=f.g.visible||i<=cut;f.shell.visible=f.inner.visible=i!==level});plans[0].visible=level===0;plans[1].visible=level>0;if(level>=0)planG.position.y=Y(level);roofG.visible=roofG.visible||level<0;
+ floors.forEach((f,i)=>{f.g.visible=f.g.visible||i<=cut;f.shell.visible=f.inner.visible=i!==level});plans.forEach((p,i)=>{p.visible=level>=0&&i===(CAD?CAD.seq[level]:+(level>0))});if(level>=0)planG.position.y=Y(level);roofG.visible=roofG.visible||level<0;
  tween(ms,k=>{if(me!==run)return;floors.forEach((f,i)=>f.g.position.y=Y(i)+from[i]+((i>cut?55:0)-from[i])*k);roofG.position.y=TOP+r0+((level>=0?55:0)-r0)*k;R.shadowMap.needsUpdate=true},
   ()=>{if(me!==run)return;floors.forEach((f,i)=>f.g.visible=i<=cut);roofG.visible=level<0;R.shadowMap.needsUpdate=true;need()})}
 
@@ -246,7 +265,7 @@ let tags=[];const dimG=new T.Group(),sel=new T.LineSegments(new T.EdgesGeometry(
 function labels(){const bx=$('#labels');bx.textContent='';tags=[];$('#labels').classList.toggle('many',level>=0);dimG.clear();
  const add=(t,s,x,y,z,c='')=>{const e=document.createElement('div');e.className='lb '+c;e.textContent=t;if(s){const m=document.createElement('small');m.textContent=s;e.append(m)}bx.append(e);tags.push({e,pos:new T.Vector3(x,y,z)})};
  sel.visible=level<0&&hot!==null;if(sel.visible){sel.scale.set(B.w+.9,H(hot),B.d+.9);sel.position.set(0,Y(hot)+H(hot)/2,0);add(hot+1+'-р давхар','дарж нээнэ',W2-3,Y(hot)+H(hot)/2,D2+.6,'on')}
- if(level>=0){const y=Y(level),a=items(level);  if(apt<0)a.forEach(q=>{const[u,z]=mid(q);add(q.n?q.n+' өрөө':wide()?(OFFICE&&level?'Оффис':'Үйлчилгээ'):'',a.length>8?null:'≈ '+n0(aA(q))+' м²',u,y+.6,z)});
+ if(level>=0){const y=Y(level),a=items(level);  if(apt<0)a.forEach(q=>{const[u,z]=mid(q);add(CAD?q.name:q.n?q.n+' өрөө':wide()?(OFFICE&&level?'Оффис':'Үйлчилгээ'):'',a.length>8?null:'≈ '+n0(aA(q))+' м²',u,y+.6,z)});
   else a[apt].rooms.forEach(q=>{const c=q[2];if(rA(q)>4)add(q[0].split(',')[0],null,(c[0]+c[2])/2,y+.8,(c[1]+c[3])/2)});C.forEach((c,i)=>{if(apt<0?wide():a[apt].ent===i){add('Шат',null,c.x+c.s*(CW/2-1.45),y+1.6,(c.z0+c.z1)/2);add('Лифт',null,c.x-c.s*(CW/2-2),y+1.6,c.z0+1.3)}});if(level===0)DOORS.forEach((x,i)=>add(i+1+'-р орц',null,x,y+1,D2+.8,'on'))}
  else if(near)DOORS.forEach((x,i)=>add(i+1+'-р орц',null,x,Y(0)+5.2,D2+2.6,'on'));
  if(dims){const m=new T.LineBasicMaterial({color:0xd9691a}),L=(...p)=>dimG.add(new T.Line(new T.BufferGeometry().setFromPoints(p.map(q=>new T.Vector3(...q))),m)),y=level<0?.4:Y(level)+.1,o=level<0?4.6:2.2,k=.6;
@@ -263,17 +282,17 @@ function layout(){const[w,h]=size(),used=[];                 // давхцсан
 const row=(a,b)=>`<div class="it"><div>${a}</div><span>${b}</span></div>`,mat=(c,t,w)=>`<div class="row"><i style="background:${c}"></i><div><small>${t}</small>${w}</div></div>`;
 const hx=c=>'#'+new T.Color(c).getHexString(),FACE=B.facade==='glass'?[['#7fa3b5','Фасад','Шилэн фасад, '+mm(MX)+' м алхамтай'],['#43606e','Давхрын зааг','Бараан шилэн хавтан'],['#e9ebea','Босоо хавирга, хүрээ','Цайвар хөнгөн цагаан'],['#9a5b22','Орцны хүрээ, саравч','Хүрэл өнгийн металл']]
  :[[hx(PAL[0]),'Фасад',B.facade==='brick'?'Өнгөлгөөний тоосго':'Дулаалгатай, нимгэн шавардлага'],[hx(PAL[1]),'Онцлох хэсэг, орцны хүрээ',B.facade==='brick'?'Цайвар тууз':'Өнгөт шавардлага'],['#4b626d','Цонх','Бараан хүрээтэй шилэн цонх']];if(B.balcony)FACE.push(['#a9c4cd','Тагт','Шилэн хашлагатай, гүн 1,5 м']);
-const fine='<p class="fine">Эскиз загвар. Давхрын өндөр, баганын алхам, өрөөний хуваалтыг таамаглаж авсан. Бүтээц, галын аюулгүй байдал, шат, лифтийн тоог инженерүүд тооцож батална.</p>';
-const head=k=>{const a=items(level)[k];return a.n?`${aptNo(level,k)} тоот, ${a.n} өрөө`:level?'Оффисын талбай':'Үйлчилгээний талбай'},orts=k=>items(level)[k].ent+1+'-р орц';
-function aptPanel(){const q=items(level)[apt];return`<h2>${head(apt)}</h2><p class="sub">${level+1}-р давхар, ${orts(apt)}</p><div class="big"><div>≈ ${n0(aA(q))} м²<small>өрөөнүүдийн нийт талбай</small></div></div><h3>Өрөөнүүд</h3>${q.rooms.map(r=>row(r[0],'≈ '+rA(r).toFixed(1).replace('.',',')+' м²')).join('')}<div class="nav one"><button data-a="-1">Давхрыг бүтнээр</button></div>${fine}`}
-function panel(){$('#panel').innerHTML='<div class="in">'+(apt>=0?aptPanel():level<0?`<h2>Барилгын үзүүлэлт</h2><div class="big"><div>${n0(gross*B.floors)} м²<small>нийт талбай</small></div><div>${mm(TOP+PAR)} м<small>өндөр, парапеттай</small></div></div>
- <h3>Хэмжээ</h3>${row('Гадна хэмжээ',mm(B.w).replace(',00','')+' × '+mm(B.d).replace(',00','')+' м')}${row('Зориулалт',OFFICE?'Оффис':'Орон сууц')}${row('Давхар',B.floors)}${OFFICE?'':row('Айл',nApt)}${row('Нэг давхрын талбай',n0(gross)+' м²')}${row('1-р давхрын өндөр',mm(B.first)+' м')}${row('Бусад давхрын өндөр',mm(B.storey)+' м')}${row('Орц',NS+', урд талд')}${row('Шат, лифт',NS+' шат, '+NS*B.lifts+' лифт')}
+const fine=CAD?'<p class="fine">Таны AutoCAD зургаас босгосон. Өндөр, цонхны хэмжээ, гадна тохижилтыг таамаглаж авсан.</p>':'<p class="fine">Эскиз загвар. Давхрын өндөр, баганын алхам, өрөөний хуваалтыг таамаглаж авсан. Бүтээц, галын аюулгүй байдал, шат, лифтийн тоог инженерүүд тооцож батална.</p>';
+const head=k=>{const a=items(level)[k];return CAD?a.name:a.n?`${aptNo(level,k)} тоот, ${a.n} өрөө`:level?'Оффисын талбай':'Үйлчилгээний талбай'},orts=k=>CAD?'':items(level)[k].ent+1+'-р орц';
+function aptPanel(){const q=items(level)[apt];if(CAD){const x=q.rooms[0].slice(2),w=Math.max(...x.map(c=>c[2]))-Math.min(...x.map(c=>c[0])),d=Math.max(...x.map(c=>c[3]))-Math.min(...x.map(c=>c[1]));return`<h2>${q.name}</h2><p class="sub">${level+1}-р давхар</p><div class="big"><div>${q.area.toFixed(1).replace('.',',')} м²<small>цэвэр талбай</small></div></div>${row('Дотор хэмжээ','≈ '+mm(w)+' × '+mm(d)+' м')}<div class="nav one"><button data-a="-1">Давхрыг бүтнээр</button></div>${fine}`}return`<h2>${head(apt)}</h2><p class="sub">${level+1}-р давхар, ${orts(apt)}</p><div class="big"><div>≈ ${n0(aA(q))} м²<small>өрөөнүүдийн нийт талбай</small></div></div><h3>Өрөөнүүд</h3>${q.rooms.map(r=>row(r[0],'≈ '+rA(r).toFixed(1).replace('.',',')+' м²')).join('')}<div class="nav one"><button data-a="-1">Давхрыг бүтнээр</button></div>${fine}`}
+function panel(){$('#panel').innerHTML='<div class="in">'+(apt>=0?aptPanel():level<0?`<h2>Барилгын үзүүлэлт</h2><div class="big"><div>${n0(allArea)} м²<small>нийт талбай</small></div><div>${mm(TOP+PAR)} м<small>өндөр, парапеттай</small></div></div>
+ <h3>Хэмжээ</h3>${row('Гадна хэмжээ',mm(B.w).replace(',00','')+' × '+mm(B.d).replace(',00','')+' м')}${CAD?'':row('Зориулалт',OFFICE?'Оффис':'Орон сууц')}${row('Давхар',B.floors)}${OFFICE||CAD?'':row('Айл',nApt)}${row('Нэг давхрын талбай',n0(GA(Math.max(level,0)))+' м²')}${row('1-р давхрын өндөр',mm(B.first)+' м')}${B.floors>1?row('Бусад давхрын өндөр',mm(B.storey)+' м'):''}${CAD?'':row('Орц',NS+', урд талд')}${CAD?'':row('Шат, лифт',NS+' шат, '+NS*B.lifts+' лифт')}
  <h3>Гадна тал</h3>${FACE.map(q=>mat(...q)).join('')}${fine}`
- :`<h2>${level+1}-р давхар</h2><p class="sub">Шалны түвшин +${mm(Y(level)-B.base)} м</p><div class="big"><div>${n0(gross)} м²<small>нийт талбай</small></div><div>${homes(level).length||NS}<small>${homes(level).length?'айл':'орц'}</small></div></div>
- <h3>${homes(level).length?'Айлууд':'Талбайнууд'}</h3>${items(level).map((a,k)=>[a,k]).sort((p,q)=>p[0].ent-q[0].ent||p[1]-q[1]).map(([a,k])=>`<button class="apt" data-a="${k}"><b>${head(k)}</b><small>${orts(k)}</small><span>≈ ${n0(aA(a))} м²</span></button>`).join('')}
- <h3>Энэ давхарт</h3>${row('Давхрын өндөр',mm(H(level))+' м')}${row('Багана',COLS.length+' ш, 500 × 500 мм')}${row('Шат, лифт',NS+' шат, '+NS*B.lifts+' лифт')}<div class="nav"><button data-l="${level-1}" ${level===0?'disabled style="visibility:hidden"':''} aria-label="Доод давхар">↓</button><button data-l="-1">Барилгыг бүтнээр</button><button data-l="${level+1}" ${level===B.floors-1?'disabled style="visibility:hidden"':''} aria-label="Дээд давхар">↑</button></div>${fine}`)+'</div>';$('#panel').scrollTop=0}
+ :`<h2>${level+1}-р давхар</h2><p class="sub">Шалны түвшин +${mm(Y(level)-B.base)} м</p><div class="big"><div>${n0(GA(Math.max(level,0)))} м²<small>нийт талбай</small></div><div>${CAD?items(level).length:homes(level).length||NS}<small>${CAD?'өрөө':homes(level).length?'айл':'орц'}</small></div></div>
+ <h3>${CAD?'Өрөөнүүд':homes(level).length?'Айлууд':'Талбайнууд'}</h3>${items(level).map((a,k)=>[a,k]).sort((p,q)=>p[0].ent-q[0].ent||p[1]-q[1]).map(([a,k])=>`<button class="apt" data-a="${k}"><b>${head(k)}</b><small>${orts(k)}</small><span>≈ ${n0(aA(a))} м²</span></button>`).join('')}
+ <h3>Энэ давхарт</h3>${row('Давхрын өндөр',mm(H(level))+' м')}${CAD?'':row('Багана',COLS.length+' ш, 500 × 500 мм')}${CAD?'':row('Шат, лифт',NS+' шат, '+NS*B.lifts+' лифт')}<div class="nav"><button data-l="${level-1}" ${level===0?'disabled style="visibility:hidden"':''} aria-label="Доод давхар">↓</button><button data-l="-1">Барилгыг бүтнээр</button><button data-l="${level+1}" ${level===B.floors-1?'disabled style="visibility:hidden"':''} aria-label="Дээд давхар">↑</button></div>${fine}`)+'</div>';$('#panel').scrollTop=0}
 function bar(){if(yard)yard.tall.visible=!near;$('#lev').innerHTML=`<button data-l="-1" aria-pressed="${level<0}">Гадна тал</button>`+Array.from({length:B.floors},(_,k)=>B.floors-1-k).map(i=>`<button data-l="${i}" aria-pressed="${i===level}" aria-label="${i+1}-р давхар">${wide()?i+1+'-р давхар':i+1}</button>`).join('');$('#lev [aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
- $('#tent').hidden=$('#tyard').hidden=level>=0;$('#tyard').setAttribute('aria-pressed',yardView);$('header').hidden=near||level>=0&&!wide();$('#tent').setAttribute('aria-pressed',near);$('#tent').textContent=near?'Бүтнээр харах':'Орц руу ойртох';$('#hint').textContent=level<0?'Чирж эргүүлнэ. Давхар дээр дарж дотрыг нь нээнэ.':homes(level).length?'Айл дээр дарж өрөөнүүдийг нь үзнэ.':'Талбай дээр дарж дэлгэрэнгүйг нь үзнэ.'}
+ $('#tent').hidden=$('#tyard').hidden=level>=0;$('#tyard').setAttribute('aria-pressed',yardView);$('header').hidden=near||level>=0&&!wide();$('#tent').setAttribute('aria-pressed',near);$('#tent').textContent=near?'Бүтнээр харах':'Орц руу ойртох';$('#hint').textContent=level<0?'Чирж эргүүлнэ. Давхар дээр дарж дотрыг нь нээнэ.':CAD?'Өрөө дээр дарж хэмжээг нь үзнэ.':homes(level).length?'Айл дээр дарж өрөөнүүдийг нь үзнэ.':'Талбай дээр дарж дэлгэрэнгүйг нь үзнэ.'}
 function go(l){const ch=l!==level;hot=null;near=yardView=false;apt=-1;level=l;mark();bar();panel();if(!ready)return;if(ch)show();labels();fly();$('#lev [aria-pressed=true]').scrollIntoView({block:'nearest',inline:'center'})}
 const open=k=>{apt=k;$('header').hidden=k>=0||!wide();mark();panel();labels();fly(800)};
 document.addEventListener('click',e=>{const a=e.target.closest('[data-a]');if(a)return open(+a.dataset.a);const b=e.target.closest('[data-l]');if(b)go(+b.dataset.l)});
@@ -289,7 +308,7 @@ bar();panel();
 function start(){
  if(!R){$('#wait').hidden=false;$('#wait').textContent='Энэ хөтөч 3D загварыг харуулж чадахгүй байна.';return}
  $('#view').append(R.domElement);R.setPixelRatio(Math.min(devicePixelRatio,2));R.toneMapping=T.NeutralToneMapping;R.shadowMap.enabled=true;R.shadowMap.type=T.PCFShadowMap;R.shadowMap.autoUpdate=false;
- for(let i=0;i<B.floors;i++)build(i);roof();outside();plan(0);plan(1);scene.add(planG,selG);
+ for(let i=0;i<B.floors;i++)build(i);roof();outside();if(CAD)[...new Set(CAD.seq)].forEach(q=>plan(CAD.seq.indexOf(q)));else{plan(0);plan(1)}scene.add(planG,selG);
  const pm=new T.PMREMGenerator(R);skies=[sky(0),sky(1)];envs=skies.map(s=>pm.fromEquirectangular(s).texture);
  sun.position.set(-48,78,58);sun.castShadow=true;sun.shadow.mapSize.set(4096,4096);Object.assign(sun.shadow.camera,{left:-(W2+48),right:W2+48,top:TOP+34,bottom:-(D2+48),near:5,far:330});sun.shadow.bias=-.0006;sun.shadow.normalBias=.08;scene.add(sun,amb,...pts);
  ctl=new T.OrbitControls(cam,R.domElement);Object.assign(ctl,{enableDamping:!calm,dampingFactor:.09,minDistance:9,maxDistance:420*FAR,maxPolarAngle:1.53});ctl.addEventListener('change',()=>need());ctl.addEventListener('start',()=>{if(flight)flight.dead=1});
