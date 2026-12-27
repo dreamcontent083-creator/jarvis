@@ -72,7 +72,7 @@ STYLES = {
                     "шил; эргономик сандал; кабель далд суваг; хүчтэй агааржуулалт",
                     ("plaster_grey", "tile_floor", "metal_dark", "metal_steel")),
     # Доорх ерөнхий үгс: өөр хэв маяг нэрлээгүй үед л таарна (жагсаалтын төгсгөлд)
-    "trend_2026": ("2026 оны чиг хандлага", ("чиг хандлаг", "chig handlag", "chig khandlag", "тренд", "trend", "сүүлийн үеийн", "suuliin ueiin", "suuliin uyiin", "suuluun ueiin"),
+    "trend_2026": ("2026 оны чиг хандлага", ("2026 он", "2026 on", "26 оны", "26 onii", "чиг хандлаг", "chig handlag", "chig khandlag", "тренд", "trend", "сүүлийн үеийн", "suuliin ueiin", "suuliin uyiin", "suuluun ueiin"),
                    "тайван, давхаргатай орчин; бараан мод, товгор чулуу, шохойн шавардлага; эрдэс өнгө дээр ганц тод онцлол; хром; далд гэрэл",
                    ("plaster_clay", "wood_floor", "wood_dark", "metal_steel")),
 }

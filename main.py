@@ -83,7 +83,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "23.4"
+APP_VERSION = "23.5"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -3990,14 +3990,10 @@ class JarvisApp:
         if not units:
             self.reply("Нээлттэй загварт гадаргуу (face) олдсонгүй. Загвараа нээсэн эсэхээ шалгаарай.")
             return
-        style = jarvis_trend.named_style(command)
-        named = style is not None
-        if not named:                                # бусад зургийн адил: нэрлээгүй бол өмнөхөөсөө өөр хэв маяг
-            size = [float(v or 0) for v in data.get("size_m") or (0, 0)]
-            style = self.style_turn.next({"purpose": "house", "w": size[0], "d": size[1]})
-            self.style_turn.add(style)
+        named = self._render_style(command)
+        style = named or jarvis_styles.RENDER        # нэрлээгүй бол рендертэй адил 2026 оных
         mats = jarvis_arch.STYLES[style][3]
-        self.reply(f"Хэв маяг: {jarvis_arch.STYLES[style][0]}" + ("." if named else " (нэрлээгүй тул би сонголоо). Өөр хэв маяг хүсвэл нэрийг нь "
+        self.reply(f"Хэв маяг: {jarvis_arch.STYLES[style][0]}" + ("." if named else " (нэрлээгүй бол энэ). Өөр хэв маяг хүсвэл нэрийг нь "
                    "хэлээрэй (Скандинав, Japandi, органик модерн, тансаг модерн, сонгодог, лофт, тех)."))
         mapping = None
         if self._ai_attempts(False) and self.ask_yes_no(
@@ -4430,9 +4426,9 @@ class JarvisApp:
                 return
             store = jarvis_harmony.Store(DATA_DIR)
             plan["tones"] = jarvis_harmony.merge(store.get(plan), want)
-            style, lines = jarvis_arch.style_of(plan, last.get("command") or ""), []
+            (look, style), lines = jarvis_styles.for_render(plan, None, last.get("command") or ""), []
             for li in range(len(plan["levels"])):
-                sc = jarvis_render3d.scene(plan, li, style, False)
+                sc = jarvis_render3d.scene(look, li, style, False)
                 names = {r["name"] for r in sc["rooms"] if "all" in want or r["zone"] in want or r.get("kit") and "kitchen" in want}
                 lines += [t for t in sc["tones"] if t.split(":")[0] in names]
             if not lines:
@@ -4457,11 +4453,17 @@ class JarvisApp:
         if now:
             self.arch_render(command)
 
+    def _render_style(self, command):
+        """Рендер, материалын командад нэрлэсэн хэв маяг, үгүй бол None. "Тоглоомын өрөөг рендерлэ" бол гейм маяг биш, өрөөний нэр."""
+        key = jarvis_trend.named_style(command)
+        return None if key == "tech_gaming" and not self._has(command.lower(), jarvis_trend.STYLE_NAME + ["tech", "tex!", "тех", "cyber", "кибер"]) else key
+
     def _room_render_run(self, blender, last, c, has, evening, walls, quality):
         R = jarvis_render3d
         plan = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]))[0]
         plan["tones"] = jarvis_harmony.Store(DATA_DIR).get(plan)       # айлын өрөөний өнгийн сонголт
-        style = jarvis_arch.style_of(plan, last.get("command") or "")
+        drawn = jarvis_arch.style_of(plan, last.get("command") or "")
+        plan, style = jarvis_styles.for_render(plan, self._render_style(c), last.get("command") or "")
         evening = evening or style in jarvis_styles.EVENING and not has(["өдөр", "udur", "odor", "өдрийн", "udriin", "odriin"])
         kinds, everything = R.wanted(c, has), has(R.ALL)
         m = re.search(r"(\d)\s*-?\s*(?:р|r)?\s*(?:давхар|давхр|davhar|davhr)", c)
@@ -4491,7 +4493,10 @@ class JarvisApp:
                 v["out"] = str(out_dir / (f"{v['n']:02d}_delgees.png" if walls else f"{todo:02d}_{name}.png"))
         rooms = list(dict.fromkeys(v["name"] for sc in jobs for v in sc["views"]))
         self.reply(f"{'Ханын дэлгээсийн' if walls else 'Дотор талын'} {'оройн ' if evening else ''}рендер эхэллээ: {', '.join(rooms)} ({todo} {'хана' if walls else 'зураг'}). "
-                   f"Зурагтай чинь ижил материал, гэрэл, тавилгаар ({jarvis_arch.STYLES[style][0]}). JARVIS-ийг ашиглаж болно, дуусмагц хэлнэ.")
+                   + (f"Зурагтай чинь ижил материал, гэрэл, тавилгаар ({jarvis_arch.STYLES[style][0]}). " if style == drawn else
+                      f"Хэв маяг: {jarvis_arch.STYLES[style][0]}, харин зураг чинь {jarvis_arch.STYLES[drawn][0]} маягтай хэвээр. Зургаа ч ийм болгох бол "
+                      f"\"{'2026 onii trend' if style == jarvis_styles.RENDER else jarvis_arch.STYLES[style][0]} zagvartai bolgo\" гэнэ. ") +
+                   "JARVIS-ийг ашиглаж болно, дуусмагц хэлнэ.")
         t0, device, made = time.time(), "?", []
         for sc in jobs:
             self._dress_scene(sc, out_dir, walls)
@@ -6288,6 +6293,8 @@ class JarvisApp:
         if "paint" in got and not auto and got["paint"].get("color") != jarvis_wallpaint.main_color(plan):       # өнгөө нэрлэсэн: бүх хана тэр өнгөөр
             plan["paints"] = {"v": 0, "rooms": {}}
         plan["products"] = {**(plan.get("products") or {}), **got}
+        if not auto:
+            plan["mine"] = [*(plan.get("mine") or []), *got]
         acc = list(plan.get("accent") or [])
         if "board" in got and not any(v.split(":")[0] == "panel" for v in acc):
             acc.insert(1 if auto else 0, "panel")
@@ -6949,7 +6956,7 @@ class JarvisApp:
         old = F.apply(last["plan"], none)
         plan = F.apply(old, req, style)
         if restyle:
-            plan["style"], plan["furn"] = restyle, self.style_turn.add(restyle)
+            plan["style"], plan["furn"], plan["mine"] = restyle, self.style_turn.add(restyle), ["style"]
             plan["lamps"] = jarvis_lamps.choose(restyle)
             plan["ceilings"] = {"v": random.randrange(1000), "rooms": {}, "open": True}
             plan["sconces"] = {"v": random.randrange(1000), "rooms": {}}
@@ -7010,6 +7017,7 @@ class JarvisApp:
                 return False
             plan["tones"] = jarvis_harmony.Store(DATA_DIR).get(plan)
             painted = jarvis_wallpaint.apply(plan, paint, style)
+            plan["mine"] = [*(plan.get("mine") or []), "paint"]
             if not painted:
                 self.reply("Энэ зурагт тийм өрөө, эсвэл өрөөний хананд тохирох Samhwa-гийн цайвар өнгөнүүдийн дунд тийм код алга. Зураг өөрчлөгдөөгүй.")
                 return False
