@@ -111,7 +111,7 @@ def behind_desk(T, L, D, H):
         return
     room = G["S"]["ceil"] - H
     if room >= 0.4:
-        letters(s["name"], T, L / 2, 0.075, H + min(room * 0.5, 0.42), min(L * 1.15, 2.4), min(0.24, room * 0.45), halo=3000)
+        letters(s["name"], T, L / 2, 0.075, H + min(room * 0.5, 0.42), min(L * 1.15, 2.4), min(0.24, room * 0.45), halo=3000, power=3.0)
     else:
         letters(s["name"], T, L / 2, D, H - 0.09, L * 0.7, 0.085, halo=None, deep=0.012, gap=0.004)
 

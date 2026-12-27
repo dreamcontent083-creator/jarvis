@@ -357,7 +357,7 @@ def make(name):
         N.l(N.n("UVMap", uv_map="UV").outputs[0], im.inputs[0])
         if arg == "keys":
             return N.out(im.outputs[0], 0.4, 0.3)
-        N.l(im.outputs[0], em.inputs[0])
+        N.l(N.mix(im.outputs[0], (1.0, 0.87, 0.72), 1.0, "MULTIPLY") if arg.startswith("poster") else im.outputs[0], em.inputs[0])      # камерын цагааны тэнцвэрт хөхрөхгүй
         TUNE.append((em.inputs[1], 1.0, 1.05 if arg.startswith("poster") else 0.55 if S["evening"] else 0.8))      # зурагт гэрэлт хайрцаг илүү тод
         gl, mx = N.n("BsdfGlossy", Roughness=0.12), N.n("MixShader")
         mx.inputs[0].default_value = 0.04
@@ -3156,7 +3156,7 @@ def camera(v):
     o = bpy.data.objects.new("Камер", d)
     o.location = v["pos"]
     o.rotation_euler = (math.radians(90) + v.get("pitch", 0.0), 0, v["yaw"] - math.pi / 2)       # түвшин: босоо шугам шулуун
-    d.shift_y = 0.0 if v.get("ortho") or v.get("focus") else 0.07 if v.get("street") else -0.04
+    d.shift_y = 0.0 if v.get("ortho") or v.get("focus") else 0.04 if v.get("street") else -0.04
     if v.get("focus"):                                    # ойрын зураг: ард тал нь зөөлөн бүдгэрнэ
         d.dof.use_dof, d.dof.focus_distance, d.dof.aperture_fstop = True, v["focus"], v.get("fstop", 1.6)
     bpy.context.scene.collection.objects.link(o)
