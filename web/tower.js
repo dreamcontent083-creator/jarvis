@@ -126,6 +126,12 @@ function windows(i){const P=PLAN(i),h=i?B.storey:B.first,out=[],top=Math.min(h-.
  if(KIND==='hall')for(const s of[2,3])out.push([s,-.55,.55,.9,top,false]);
  if(i===0)return out.filter(q=>q[0]||DOORS.every(d=>q[2]<d-2.9||q[1]>d+2.9));return out}
 
+/* ---------- AutoCAD давхрын дотор тал (rooms.js) ---------- */
+const CC=1.6,cutP=new T.Plane(new T.Vector3(0,-1,0),1e4);let tav=true,full=false,inside=null,jobs=[];
+const span=(k,w,e,u)=>k===1||u&&e&&k===2?[w>2.6?.45:.9,Math.min(2.4,H(1)-.45)]:[0,2.1];
+const RM=CAD?interiors(T,CAD.pal,{cut:CC,plane:cutP,ops:span}):null,INS=[],clones=new Map();
+const cl=m=>{if(!clones.has(m)){const c=m.clone();c.onBeforeCompile=m.onBeforeCompile;c.clippingPlanes=[cutP];c.clipShadows=true;c.shadowSide=T.DoubleSide;clones.set(m,c)}return clones.get(m)};
+const INNER=CAD&&{wall:std(0xf1eee7,.92),cap:std(0x4a4d4e,.9),line:new T.LineBasicMaterial({color:0x5b4a38}),floor:std(0xb7b2a8,.75)};
 /* ---------- нэг давхар ---------- */
 const NX=Math.round(B.w/B.mod),NZ=Math.round(B.d/B.mod),MX=B.w/NX,MZ=B.d/NZ;
 const sides=[{n:NX,m:MX,at:t=>[-W2+t,D2],ax:0,s:1},{n:NX,m:MX,at:t=>[-W2+t,-D2],ax:0,s:-1},{n:NZ,m:MZ,at:t=>[W2,-D2+t],ax:1,s:1},{n:NZ,m:MZ,at:t=>[-W2,-D2+t],ax:1,s:-1}];
@@ -142,17 +148,26 @@ function build(i){
 /* ---------- AutoCAD планаас: хана [x,z,урт,зузаан,эргэлт,гадна], нүх [төрөл,x,z,урт,зузаан,эргэлт,гадна] ---------- */
 const flatBox=(q,y,h)=>[(q[0]+q[2])/2,y,(q[1]+q[3])/2,q[2]-q[0],h,q[3]-q[1]];
 function cadWalls(l,top,open,up){                               // open: огтолсон давхар, бүх хана; үгүй бол зөвхөн гадна тал
- const out=[],inn=[],fr=[],gl=[],li=[],lf=[],sl=[],sill=.9,head=Math.min(2.4,H(1)-.45);
+ const out=[],inn=[],fr=[],gl=[],li=[],lf=[],sl=[];
  const put=(to,x,z,L,t,a,y0,y1,u=0)=>{y1=Math.min(y1,top);if(y1-y0>.005&&L>.01)to.push([x+Math.cos(a)*u,y0,z-Math.sin(a)*u,L,y1-y0,t,a])};
  for(const[x,z,L,t,a,e]of l.walls)if(e||open)put(e?out:inn,x,z,L,t,a,0,top);
- for(let[k,x,z,L,t,a,e]of l.ops){if(!e&&!open)continue;if(up&&e&&k===2)k=1;const w=e?out:inn,s=k===1?(L>2.6?.45:sill):0,hd=k===1?head:2.1;if(s)put(w,x,z,L,t,a,0,s);put(w,x,z,L,t,a,hd,top);
+ for(let[k,x,z,L,t,a,e]of l.ops){if(!e&&!open)continue;if(up&&e&&k===2)k=1;const w=e?out:inn,[s,hd]=span(k,L,e,up);if(s)put(w,x,z,L,t,a,0,s);put(w,x,z,L,t,a,hd,top);
   if(k===1){const y=Math.min(hd,top);put(gl,x,z,L,.03,a,s,y);const n=Math.max(1,Math.round(L/1.1));for(let j=0;j<=n;j++)put(fr,x,z,.06,.09,a,s,y,-L/2+.03+(L-.06)*j/n);put(fr,x,z,L,.09,a,s,s+.06);if(top>=hd)put(fr,x,z,L,.09,a,hd-.06,hd);put(sl,x,z,L+.1,t+.12,a,s-.05,s);if(!open)li.push([x,s,z,L-.1,y-s,.05,a])}
   else if(k===2)put(lf,x,z,L-.06,.05,a,.02,2.08)}
  return{out,inn,fr,gl,li,lf,sl}}
 function cadShell(o,i,h){const l=LV(i),q=cadWalls(l,h,false,i>0);many(o.shell,M.wall,q.out);many(o.shell,M.frame,q.fr,{cast:false});many(o.shell,M.win,q.gl,{cast:false,recv:false});many(o.shell,M.fin,q.sl,{cast:false});many(o.shell,M.bronze,q.lf);
  if(i===0)many(o.shell,M.bronze,l.ops.filter(p=>p[0]!==1&&p[6]).map(p=>[p[1],2.45,p[2],p[3]+.8,.14,p[4]+2.2,p[5]]));glow(o,q.li,.55)}
-function cadOpen(g,k){const l=LV(k),q=cadWalls(l,CUT,true,k>0);many(g,M.wall,q.out);many(g,std(0xf5f3ee,.9),q.inn);many(g,M.frame,q.fr,{cast:false});many(g,M.glass,q.gl,{cast:false,recv:false});
- if(l.lines.length){const b=new T.BufferGeometry();b.setAttribute('position',new T.BufferAttribute(new Float32Array(l.lines.flatMap(e=>[e[0],.05,e[1],e[2],.05,e[3]])),3));g.add(new T.LineSegments(b,new T.LineBasicMaterial({color:0x5b4a38})))}}
+function cadOpen(g,k){                                         // нээсэн давхар: бүтэн өндөр хана (огтлох хавтгайгаар таслана), өрөөний дотор тал
+ const l=LV(k),h=H(k)-B.slab,u=k>0,q=cadWalls(l,h,true,u),I=RM.level(l,h,u,H(k),k>0&&k===B.floors-1);many(g,INNER.floor,l.slab.map(b=>flatBox(b,0,.006)),{cast:false});
+ many(g,cl(M.wall),q.out);many(g,cl(INNER.wall),q.inn);many(g,cl(M.frame),q.fr,{cast:false});many(g,cl(M.glass),q.gl,{cast:false,recv:false});many(g,cl(M.fin),q.sl,{cast:false});
+ many(g,cl(M.bronze),l.ops.filter(o=>o[0]===2&&!(o[7]||[]).length&&!(u&&o[6])).map(o=>[o[1],.02,o[2],o[3]-.06,2.06,.05,o[5]]));
+ const cap=new T.Group();many(cap,INNER.cap,l.walls.map(w=>[w[0],CC-.012,w[1],w[2],.01,w[3],w[4]]).concat(l.ops.filter(o=>o[0]===1&&span(1,o[3])[0]>CC).map(o=>[o[1],CC-.012,o[2],o[3],.01,o[4],o[5]])),{cast:false});g.add(cap);
+ let ln=null;if(l.lines.length){const b=new T.BufferGeometry();b.setAttribute('position',new T.BufferAttribute(new Float32Array(l.lines.flatMap(e=>[e[0],.03,e[1],e[2],.03,e[3]])),3));ln=new T.LineSegments(b,INNER.line);g.add(ln)}
+ many(I.ceil,INNER.floor,l.slab.map(b=>flatBox(b,h+.005,.3)));g.add(I.all,I.fur,I.ceil);const caps=[cap];I.fur.traverse(o=>o.userData.cap&&caps.push(o));I.all.traverse(o=>o.userData.cap&&caps.push(o));INS[CAD.seq[k]]={...I,ln,caps}}
+/* огтлол, тааз, тавилга: юу харагдахыг нэг газраас */
+function dress(){if(!RM)return;const f=full||!!inside;cutP.constant=level>=0&&!f?Y(level)+CC:1e4;for(const i of INS)if(i){i.fur.visible=tav;if(i.ln)i.ln.visible=!tav;i.ceil.visible=!!inside;i.caps.forEach(c=>c.visible=!f)}
+ const s=sun.shadow.camera,o=level>=0,r=Math.hypot(W2,D2)+3;Object.assign(s,o?{left:-r,right:r,top:r,bottom:-r}:{left:-(W2+48),right:W2+48,top:TOP+34,bottom:-(D2+48)});s.updateProjectionMatrix();sun.target.position.set(0,o?Y(level):0,0);sun.position.set(-48,78+(o?Y(level):0),58);sun.target.updateMatrixWorld();sun.shadow.normalBias=o?.025:.08;
+ $('#tfur').hidden=$('#tfull').hidden=level<0||!!inside;$('#tin').hidden=!inside;$('#tnight').hidden=false;$('#tdim').hidden=!!inside;$('#app').classList.toggle('in',!!inside);mode();cl(M.glass).opacity=inside?(night?.3:.12):.5}
 function glow(o,li,p){o.lit=many(o.shell,lit,li,{cast:false,recv:false});const c=new T.Color();for(let q=0;q<li.length;q++){const on=o.g.userData.i===0||rnd()<p,k=.55+rnd()*.45;c.set(on?(rnd()<.8?0xffcf8a:0xffe9c8):0x1a2733);if(on)c.multiplyScalar(k);o.lit.setColorAt(q,c)}o.lit.visible=false}
 function curtain(o,i,h){                                     // шилэн фасад
  const gl=[],sp=[],mu=[],fin=[],tr=[],li=[];
@@ -197,9 +212,9 @@ const aptNo=(l,k)=>{const e=items(l)[k].ent;let n=0;for(let q=0;q<e;q++)for(let 
 const planG=new T.Group(),selG=new T.Group(),plans=[];
 function plan(k){const g=new T.Group(),P=PLAN(k),FM={wood:std(0x9c7650,.7),cloth:std(0xb9c3c6,.95),white:std(0xf4f3ef,.5),sofa:std(0x5f7a78,.95),dark:std(0x3b3f41,.5)};
  const fl={w:std(0xc9a77c,.65),t:std(0xaebcc0,.5),h:std(0xd9d2c4,.7),s:std(0xcfd2d0,.6),c:std(0xb7b2a8,.75)},wall=std(0xf5f3ee,.9),at=(x0,z0,x1,z1,h,y=.02)=>[(x0+x1)/2,y,(z0+z1)/2,x1-x0,h,z1-z0];
- if(CAD)many(g,fl.c,LV(k).slab.map(q=>flatBox(q,0,.012)),{cast:false});else box(g,fl.c,0,.02,0,2*G,.012,2*F,{cast:false});
- for(const f of'wths')many(g,fl[f],P.apts.flatMap(a=>a.rooms.filter(r=>r[1]===f).flatMap(r=>r.slice(2).map(q=>at(...q,.02)))),{cast:false});
  if(CAD){cadOpen(g,k);g.visible=false;planG.add(g);plans[CAD.seq[k]]=g;return}
+ box(g,fl.c,0,.02,0,2*G,.012,2*F,{cast:false});
+ for(const f of'wths')many(g,fl[f],P.apts.flatMap(a=>a.rooms.filter(r=>r[1]===f).flatMap(r=>r.slice(2).map(q=>at(...q,.02)))),{cast:false});
  const W=[];for(const[d,c,a,b,t,...dr]of P.walls){let p=a;const seg=(x,y)=>{if(y-x>.01)W.push(d==='u'?at(x,c-t/2,y,c+t/2,CUT):at(c-t/2,x,c+t/2,y,CUT))};for(const[m,w]of dr.sort((x,y)=>x[0]-y[0])){seg(p,m-w/2);p=m+w/2}seg(p,b)}many(g,wall,W);
  for(const m in FM)many(g,FM[m],P.fur.filter(f=>f[0]===m&&f[3]>f[1]&&f[4]>f[2]).map(f=>at(f[1],f[2],f[3],f[4],f[5],.04+(f[6]||0))));
  for(const c of C){const m=new T.Group();m.position.x=c.x;m.scale.x=-c.s;g.add(m);core(m,c,H(k),k,CUT)}
@@ -209,7 +224,7 @@ function plan(k){const g=new T.Group(),P=PLAN(k),FM={wood:std(0x9c7650,.7),cloth
  if(B.balcony&&k)balconies({},k,H(k),g,CUT);
  g.visible=false;planG.add(g);plans[k]=g}
 const selM=new T.MeshBasicMaterial({color:0xf0903a,transparent:true,opacity:.38,depthWrite:false,toneMapped:false});
-function mark(){selG.clear();if(level<0||apt<0)return;selG.position.y=Y(level)+.05;for(const r of items(level)[apt].rooms)for(const q of r.slice(2)){const m=box(selG,selM,(q[0]+q[2])/2,0,(q[1]+q[3])/2,q[2]-q[0],.012,q[3]-q[1],{cast:false,recv:false});m.renderOrder=2}}
+function mark(){selG.clear();if(level<0||apt<0||CAD)return;selG.position.y=Y(level)+.05;for(const r of items(level)[apt].rooms)for(const q of r.slice(2)){const m=box(selG,selM,(q[0]+q[2])/2,0,(q[1]+q[3])/2,q[2]-q[0],.012,q[3]-q[1],{cast:false,recv:false});m.renderOrder=2}}
 const ground=(x,z)=>items(level).findIndex(a=>a.rooms.some(r=>r.slice(2).some(q=>x>=q[0]&&x<=q[2]&&z>=q[1]&&z<=q[3])));
 
 /* ---------- орчин ---------- */
@@ -235,8 +250,9 @@ function sky(n){const c=document.createElement('canvas');c.width=1024;c.height=5
  const t=new T.CanvasTexture(c);t.mapping=T.EquirectangularReflectionMapping;t.colorSpace=T.SRGBColorSpace;return t}
 const sun=new T.DirectionalLight(0xfff0da,3),amb=new T.HemisphereLight(0xe6f1fa,0xb9b3a6,.9),pts=DOORS.map(x=>{const p=new T.PointLight(0xffcf90,0,26,1.6);p.position.set(x,3,D2+2.4);return p});
 let envs=[],skies=[];
-function mode(){document.documentElement.classList.toggle('night',night);const k=+night;scene.environment=envs[k];scene.environmentIntensity=night?.55:.85;scene.background=skies[k];scene.fog.color.set(night?0x3a3a4c:0xe9edf0);scene.fog.near=(night?120:170)*FAR;scene.fog.far=620*FAR;earth.color.set(night?0x1d2622:0x90ae68);scene.backgroundBlurriness=.03;
- sun.intensity=night?.25:3;sun.color.set(night?0x9db4d8:0xfff0da);amb.intensity=night?.35:.75;pts.forEach(p=>p.intensity=night?110:0);M.glass.opacity=night?.42:.74;yard.night(night);lamp.color.set(night?0xffdca4:0xe9e4da);
+const room=()=>CAD&&level>=0;
+function mode(){document.documentElement.classList.toggle('night',night);const k=+night;scene.environment=room()?envs[2]:envs[k];scene.environmentIntensity=room()?(inside?.62:.42)*(night?.8:1):night?.55:.85;scene.background=skies[k];scene.fog.color.set(night?0x3a3a4c:0xe9edf0);scene.fog.near=(night?120:170)*FAR;scene.fog.far=620*FAR;earth.color.set(night?0x1d2622:0x90ae68);scene.backgroundBlurriness=.03;
+ sun.intensity=night?.25:room()?(inside?4:2.7):3;sun.color.set(night?0x9db4d8:0xfff0da);amb.intensity=room()?(night?.6:inside?1.25:.8):night?.35:.75;amb.color.set(room()?0xffffff:0xe6f1fa);amb.groundColor.set(inside?0xf4ece0:0xb9b3a6);pts.forEach(p=>p.intensity=night?110:0);M.glass.opacity=night?.42:.74;yard.night(night);lamp.color.set(night?0xffdca4:0xe9e4da);
  floors.forEach(f=>f.lit.visible=night);R.shadowMap.needsUpdate=true;need()}
 
 /* ---------- камер ---------- */
@@ -247,8 +263,8 @@ function frameOff(){const[w,h]=size();wide()?cam.setViewOffset(w,h,120,0,w,h):ca
 function fit(w,h){const[a,b]=size(),t=Math.tan(cam.fov*Math.PI/360);return Math.max(w/2/(t*(a/b)*(wide()?(a-560)/a:.96)),h/2/(t*(wide()?.8:.35)))}
 function goal(){const dir=(x,y,z)=>new T.Vector3(x,y,z).normalize();
  if(level>=0&&apt>=0){const q=items(level)[apt].rooms.flatMap(r=>r.slice(2)),x0=Math.min(...q.map(c=>c[0])),x1=Math.max(...q.map(c=>c[2])),z0=Math.min(...q.map(c=>c[1])),z1=Math.max(...q.map(c=>c[3]));
-  return{t:new T.Vector3((x0+x1)/2,Y(level)+.3,(z0+z1)/2),p:dir(.05,1.7,1).multiplyScalar(fit(x1-x0+3,z1-z0+2)+3)}}
- if(level>=0)return{t:new T.Vector3(0,Y(level)+.5,0),p:dir(.1,1.7,1).multiplyScalar(fit(B.w+4,B.d+3)+6)};
+  return{t:new T.Vector3((x0+x1)/2,Y(level)+.3,(z0+z1)/2),p:dir(.05,CAD?1.35:1.7,1).multiplyScalar(fit(x1-x0+(CAD?1.2:3),z1-z0+(CAD?1:2))+3)}}
+ if(level>=0)return{t:new T.Vector3(0,Y(level)+.5,0),p:dir(.1,1.7,1).multiplyScalar(fit(B.w+(CAD?1.5:4),B.d+(CAD?1:3))+(CAD?3:6))};
  if(near)return{t:new T.Vector3(0,3.4,D2),p:dir(-.34,.16,1).multiplyScalar(fit(Math.min(B.w*.75,34),12)+3)};
  if(yardView)return{t:new T.Vector3(0,4,-D2-6),p:dir(-.6,.8,-1).multiplyScalar(fit(B.w+44,B.d+34)+8)};
  return{t:new T.Vector3(0,TOP*.47,0),p:dir(.72,.24,1).multiplyScalar(fit(B.w*.75+B.d*.9,TOP+7)+B.d*.8)}}
@@ -263,7 +279,7 @@ function show(ms=1000){const cut=level<0?B.floors:level,me=run={},from=floors.ma
 /* ---------- шошго, хэмжээ ---------- */
 let tags=[];const dimG=new T.Group(),sel=new T.LineSegments(new T.EdgesGeometry(cube),new T.LineBasicMaterial({color:0xf0903a}));scene.add(dimG,sel);sel.visible=false;
 function labels(){const bx=$('#labels');bx.textContent='';tags=[];$('#labels').classList.toggle('many',level>=0);dimG.clear();
- const add=(t,s,x,y,z,c='')=>{const e=document.createElement('div');e.className='lb '+c;e.textContent=t;if(s){const m=document.createElement('small');m.textContent=s;e.append(m)}bx.append(e);tags.push({e,pos:new T.Vector3(x,y,z)})};
+ const add=(t,s,x,y,z,c='')=>{if(inside)return;const e=document.createElement('div');e.className='lb '+c;e.textContent=t;if(s){const m=document.createElement('small');m.textContent=s;e.append(m)}bx.append(e);tags.push({e,pos:new T.Vector3(x,y,z)})};
  sel.visible=level<0&&hot!==null;if(sel.visible){sel.scale.set(B.w+.9,H(hot),B.d+.9);sel.position.set(0,Y(hot)+H(hot)/2,0);add(hot+1+'-р давхар','дарж нээнэ',W2-3,Y(hot)+H(hot)/2,D2+.6,'on')}
  if(level>=0){const y=Y(level),a=items(level);  if(apt<0)a.forEach(q=>{const[u,z]=mid(q);add(CAD?q.name:q.n?q.n+' өрөө':wide()?(OFFICE&&level?'Оффис':'Үйлчилгээ'):'',a.length>8?null:'≈ '+n0(aA(q))+' м²',u,y+.6,z)});
   else a[apt].rooms.forEach(q=>{const c=q[2];if(rA(q)>4)add(q[0].split(',')[0],null,(c[0]+c[2])/2,y+.8,(c[1]+c[3])/2)});C.forEach((c,i)=>{if(apt<0?wide():a[apt].ent===i){add('Шат',null,c.x+c.s*(CW/2-1.45),y+1.6,(c.z0+c.z1)/2);add('Лифт',null,c.x-c.s*(CW/2-2),y+1.6,c.z0+1.3)}});if(level===0)DOORS.forEach((x,i)=>add(i+1+'-р орц',null,x,y+1,D2+.8,'on'))}
@@ -274,7 +290,7 @@ function labels(){const bx=$('#labels');bx.textContent='';tags=[];$('#labels').c
   if(level<0){const h=TOP+PAR;L([-W2-2,0,D2],[-W2-2,h,D2]);for(const q of[0,h])L([-W2-2-k,q,D2],[-W2-2+k,q,D2]);add(mm(h)+' м',null,-W2-3.6,h*.5,D2,'dim')}
   else if(apt<0){const x=COL.x,z=COL.z.at(-1);for(let i=0;i<x.length-1;i++)add(mm(x[i+1]-x[i]),null,(x[i]+x[i+1])/2,y,z,'dim')}}need()}
 const v=new T.Vector3();
-function layout(){const[w,h]=size(),used=[];                 // давхцсан шошгоны хоёр дахийг нуана
+function layout(){if(inside)return;const[w,h]=size(),used=[];                 // давхцсан шошгоны хоёр дахийг нуана
  for(const t of tags){v.copy(t.pos).project(cam);const x=(v.x+1)/2*w,y=(1-v.y)/2*h,bw=(t.w??=t.e.offsetWidth)/2+1,bh=(t.h??=t.e.offsetHeight)/2+1,hit=level>=0&&used.some(u=>Math.abs(u[0]-x)<u[2]+bw&&Math.abs(u[1]-y)<u[3]+bh);
   t.e.style.visibility=v.z>1||hit?'hidden':'visible';if(!hit)used.push([x,y,bw,bh]);t.e.style.transform=`translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`}}
 
@@ -284,23 +300,54 @@ const hx=c=>'#'+new T.Color(c).getHexString(),FACE=B.facade==='glass'?[['#7fa3b5
  :[[hx(PAL[0]),'Фасад',B.facade==='brick'?'Өнгөлгөөний тоосго':'Дулаалгатай, нимгэн шавардлага'],[hx(PAL[1]),'Онцлох хэсэг, орцны хүрээ',B.facade==='brick'?'Цайвар тууз':'Өнгөт шавардлага'],['#4b626d','Цонх','Бараан хүрээтэй шилэн цонх']];if(B.balcony)FACE.push(['#a9c4cd','Тагт','Шилэн хашлагатай, гүн 1,5 м']);
 const fine=CAD?'<p class="fine">Таны AutoCAD зургаас босгосон. Өндөр, цонхны хэмжээ, гадна тохижилтыг таамаглаж авсан.</p>':'<p class="fine">Эскиз загвар. Давхрын өндөр, баганын алхам, өрөөний хуваалтыг таамаглаж авсан. Бүтээц, галын аюулгүй байдал, шат, лифтийн тоог инженерүүд тооцож батална.</p>';
 const head=k=>{const a=items(level)[k];return CAD?a.name:a.n?`${aptNo(level,k)} тоот, ${a.n} өрөө`:level?'Оффисын талбай':'Үйлчилгээний талбай'},orts=k=>CAD?'':items(level)[k].ent+1+'-р орц';
-function aptPanel(){const q=items(level)[apt];if(CAD){const x=q.rooms[0].slice(2),w=Math.max(...x.map(c=>c[2]))-Math.min(...x.map(c=>c[0])),d=Math.max(...x.map(c=>c[3]))-Math.min(...x.map(c=>c[1]));return`<h2>${q.name}</h2><p class="sub">${level+1}-р давхар</p><div class="big"><div>${q.area.toFixed(1).replace('.',',')} м²<small>цэвэр талбай</small></div></div>${row('Дотор хэмжээ','≈ '+mm(w)+' × '+mm(d)+' м')}<div class="nav one"><button data-a="-1">Давхрыг бүтнээр</button></div>${fine}`}return`<h2>${head(apt)}</h2><p class="sub">${level+1}-р давхар, ${orts(apt)}</p><div class="big"><div>≈ ${n0(aA(q))} м²<small>өрөөнүүдийн нийт талбай</small></div></div><h3>Өрөөнүүд</h3>${q.rooms.map(r=>row(r[0],'≈ '+rA(r).toFixed(1).replace('.',',')+' м²')).join('')}<div class="nav one"><button data-a="-1">Давхрыг бүтнээр</button></div>${fine}`}
+const dm=(a,b)=>mm(a)+' × '+mm(b)+' м',inn=()=>LV(level).inner[apt];
+function cadPanel(q){const x=q.rooms[0].slice(2),w=Math.max(...x.map(c=>c[2]))-Math.min(...x.map(c=>c[0])),d=Math.max(...x.map(c=>c[3]))-Math.min(...x.map(c=>c[1])),r=inn(),fin=new Map(r.sides.filter(s=>s.tag).map(s=>[s.fin.join(),s])),el=r.sides.map((s,i)=>[s,i]).filter(([s])=>s.tag);
+ return`<h2>${q.name}</h2><p class="sub">${level+1}-р давхар${r.guess?'. Зурагт нэргүй тул зориулалтыг таамаглав.':''}</p><div class="big"><div>${q.area.toFixed(1).replace('.',',')} м²<small>цэвэр талбай</small></div></div>${row('Дотор хэмжээ','≈ '+dm(w,d))}${row('Таазны өндөр',mm(H(level)-B.slab)+' м')}
+ ${inside?'<button class="enter" data-a="'+apt+'">Дээрээс нь харах</button>':'<button class="enter" data-in>Дотор нь орж харах</button>'}
+ <h3>Өнгөлгөө</h3>${mat('#'+r.floor[1],'Шал',r.floor[2])}${[...fin.values()].map(s=>mat('#'+s.fin[1],fin.size>1?[...new Set(el.filter(([t])=>t.fin.join()===s.fin.join()).map(([t])=>t.tag))].join(', ')+' хана':'Хана',s.fin[2])).join('')}
+ ${r.rows.length?'<h3>Тавилга'+(r.drawn?', зургаас таньсан':', санал болгосон')+'</h3>'+r.rows.map(t=>row(t[0]+(t[2]>1?' × '+t[2]:''),t[1])).join(''):''}
+ ${el.length?'<h3>Ханын дэлгээс, мм</h3><div class="els">'+el.map(([s,i])=>`<button class="pic" data-e="${i}" aria-label="${s.tag} ханыг томоор харах"><img alt="${s.tag} ханын дэлгээс"></button>`).join('')+'</div>':''}<div class="nav one"><button data-a="-1">Давхрыг бүтнээр</button></div>${fine}`}
+const wallPic=(i,W=900)=>RM.elevation(R,envs[2],[CAD.seq[level],apt,i,W].join(),inn(),inn().sides[i],H(level)-B.slab,level>0,W);
+function elevs(){jobs=[];if(!CAD||apt<0)return;const l=level,a=apt;for(const b of document.querySelectorAll('.els [data-e]'))jobs.push(()=>{if(l===level&&a===apt)b.firstChild.src=wallPic(+b.dataset.e)});need()}
+function zoom(i){let d=$('#full');if(!d){d=document.createElement('dialog');d.id='full';d.innerHTML='<img alt=""><button class="x">Хаах</button><button class="p" aria-label="Өмнөх хана">‹</button><button class="q" aria-label="Дараагийн хана">›</button><p></p>';document.body.append(d)}
+ const r=inn(),L=r.sides.map((s,k)=>k).filter(k=>r.sides[k].tag);const set=k=>{i=k;jobs.push(()=>{d.querySelector('img').src=wallPic(i,1800)});d.querySelector('p').textContent=items(level)[apt].name+', '+r.sides[k].tag+' хана';need()},step=n=>set(L[(L.indexOf(i)+n+L.length)%L.length]);
+ d.querySelector('.x').onclick=()=>d.close();d.querySelector('.p').onclick=()=>step(-1);d.querySelector('.q').onclick=()=>step(1);d.onkeydown=e=>{if(e.key==='ArrowLeft')step(-1);if(e.key==='ArrowRight')step(1)};set(i);if(!d.open)d.showModal()}
+/* ---------- өрөөн дотор: чирж эргэж харна, шалан дээр дарж эсвэл сумаар явна ---------- */
+const EYE=1.5,solidAt=(x,z,m)=>LV(level).st.some(q=>x>q[0]-m&&x<q[2]+m&&z>q[1]-m&&z<q[3]+m)||tav&&LV(level).inner.some(r=>r.items.some(i=>{if(['rug','art','pendant'].includes(i[0])||i[7]>1.2)return false;const c=Math.cos(i[3]),s=Math.sin(i[3]),a=x-i[1],b=z-i[2];return Math.abs(a*c-b*s)<i[4]/2+m&&Math.abs(a*s+b*c)<i[5]/2+m}));
+const leafAt=(x,z,m)=>LV(level).ops.some(o=>o[0]===2&&(o[7]||[]).some(([a,b,c,d])=>{const L=(c-a)**2+(d-b)**2,t=Math.max(0,Math.min(1,((x-a)*(c-a)+(z-b)*(d-b))/L));return Math.hypot(x-a-(c-a)*t,z-b-(d-b)*t)<m}));
+const clear=(x,z,m)=>[[m,0],[-m,0],[0,m],[0,-m]].every(([a,b])=>ground(x+a,z+b)>=0)&&!solidAt(x,z,m*.8);
+const doorAt=(x,z)=>LV(level).ops.some(o=>{if(o[0]===1||o[6])return false;const c=Math.cos(o[5]),s=Math.sin(o[5]),a=x-o[1],b=z-o[2];return Math.abs(a*c-b*s)<o[3]/2-.12&&Math.abs(a*s+b*c)<o[4]/2+.45});
+function look(){cam.position.set(inside.x,Y(level)+EYE,inside.z);const c=Math.cos(inside.p);cam.lookAt(inside.x+Math.sin(inside.a)*c,Y(level)+EYE+Math.sin(inside.p),inside.z-Math.cos(inside.a)*c);need()}
+function enter(k){const r=LV(level).inner[k],pts=[];let cx=0,cz=0,n=0;for(const[x0,z0,x1,z1]of r.rects){const a=(x1-x0)*(z1-z0);cx+=a*(x0+x1)/2;cz+=a*(z0+z1)/2;n+=a}cx/=n;cz/=n;
+ for(const m of[.35,.22,.08]){for(const[x0,z0,x1,z1]of r.rects)for(let x=x0+.1;x<x1;x+=.2)for(let z=z0+.1;z<z1;z+=.2)if(ground(x,z)===k&&clear(x,z,m))pts.push([x,z,Math.hypot(x-cx,z-cz)]);if(pts.length)break}
+ const it=r.items.filter(i=>!['rug','art','pendant','plant','lamp'].includes(i[0]));let best=[cx,cz],bs=-1e9;for(const[x,z,d]of pts){const yaw=Math.atan2(cx-x,-(cz-z));let v=Math.min(d,3.4)-(leafAt(x,z,1.1)?2.5:0);for(const i of it){const a=i[1]-x,b=i[2]-z,e=Math.hypot(a,b)||1,f=(a*Math.sin(yaw)-b*Math.cos(yaw))/e;if(f>.72&&e>.8)v+=.25*Math.min(1,i[4]*i[5])+(-(a*Math.sin(i[3])+b*Math.cos(i[3]))/e>.3?.35:0)}if(v>bs){bs=v;best=[x,z]}}
+ inside={x:best[0],z:best[1],a:Math.atan2(cx-best[0],-(cz-best[1])),p:-.13};if(flight)flight.dead=1;ctl.enabled=false;apt=k;cam.fov=wide()?66:78;cam.near=.05;frameOff();dress();labels();panel();$('header').hidden=!wide();$('#hint').textContent='Чирж эргэж харна. Шалан дээр дарж эсвэл сумтай товчоор явна.';look()}
+function leave(back=true){inside=null;ctl.enabled=true;cam.fov=34;cam.near=.5;frameOff();const g=goal();ctl.target.copy(g.t);cam.position.copy(g.p).add(g.t);dress();if(back){bar();panel();labels()}need()}
+function moved(){const k=ground(inside.x,inside.z);if(k>=0&&k!==apt){apt=k;panel()}}
+function walk(e){const f={ArrowUp:1,w:1,ArrowDown:-1,s:-1}[e.key]||0,t={ArrowLeft:-1,a:-1,ArrowRight:1,d:1}[e.key]||0;if(!f&&!t)return false;e.preventDefault();if(t)inside.a+=t*.12;else{const s=.22*f,x=inside.x+Math.sin(inside.a)*s,z=inside.z-Math.cos(inside.a)*s,ok=(p,q)=>clear(p,q,.16)||doorAt(p,q);if(ok(x,z)){inside.x=x;inside.z=z}else if(ok(x,inside.z))inside.x=x;else if(ok(inside.x,z))inside.z=z}look();moved();return true}
+function step(ev){const b=$('#view').getBoundingClientRect();pt.set((ev.clientX-b.left)/b.width*2-1,1-(ev.clientY-b.top)/b.height*2);ray.setFromCamera(pt,cam);const o=ray.ray.origin,d=ray.ray.direction;if(d.y>-.03)return;const t=(Y(level)-o.y)/d.y;let k=1;
+ for(;k>0;k-=.04){const x=o.x+d.x*t*k,z=o.z+d.z*t*k;if(clear(x,z,.2))break}if(k<=0)return;const x0=inside.x,z0=inside.z,x1=o.x+d.x*t*k,z1=o.z+d.z*t*k;let ok=true;for(let q=0;q<=1;q+=.02){const x=x0+(x1-x0)*q,z=z0+(z1-z0)*q;if(ground(x,z)<0&&!doorAt(x,z))ok=false}if(!ok)return;
+ const me=inside;tween(500,q=>{if(inside!==me)return;me.x=x0+(x1-x0)*q;me.z=z0+(z1-z0)*q;look()},()=>inside===me&&moved())}
+function aptPanel(){const q=items(level)[apt];if(CAD)return cadPanel(q);return`<h2>${head(apt)}</h2><p class="sub">${level+1}-р давхар, ${orts(apt)}</p><div class="big"><div>≈ ${n0(aA(q))} м²<small>өрөөнүүдийн нийт талбай</small></div></div><h3>Өрөөнүүд</h3>${q.rooms.map(r=>row(r[0],'≈ '+rA(r).toFixed(1).replace('.',',')+' м²')).join('')}<div class="nav one"><button data-a="-1">Давхрыг бүтнээр</button></div>${fine}`}
 function panel(){$('#panel').innerHTML='<div class="in">'+(apt>=0?aptPanel():level<0?`<h2>Барилгын үзүүлэлт</h2><div class="big"><div>${n0(allArea)} м²<small>нийт талбай</small></div><div>${mm(TOP+PAR)} м<small>өндөр, парапеттай</small></div></div>
  <h3>Хэмжээ</h3>${row('Гадна хэмжээ',mm(B.w).replace(',00','')+' × '+mm(B.d).replace(',00','')+' м')}${CAD?'':row('Зориулалт',OFFICE?'Оффис':'Орон сууц')}${row('Давхар',B.floors)}${OFFICE||CAD?'':row('Айл',nApt)}${row('Нэг давхрын талбай',n0(GA(Math.max(level,0)))+' м²')}${row('1-р давхрын өндөр',mm(B.first)+' м')}${B.floors>1?row('Бусад давхрын өндөр',mm(B.storey)+' м'):''}${CAD?'':row('Орц',NS+', урд талд')}${CAD?'':row('Шат, лифт',NS+' шат, '+NS*B.lifts+' лифт')}
  <h3>Гадна тал</h3>${FACE.map(q=>mat(...q)).join('')}${fine}`
  :`<h2>${level+1}-р давхар</h2><p class="sub">Шалны түвшин +${mm(Y(level)-B.base)} м</p><div class="big"><div>${n0(GA(Math.max(level,0)))} м²<small>нийт талбай</small></div><div>${CAD?items(level).length:homes(level).length||NS}<small>${CAD?'өрөө':homes(level).length?'айл':'орц'}</small></div></div>
  <h3>${CAD?'Өрөөнүүд':homes(level).length?'Айлууд':'Талбайнууд'}</h3>${items(level).map((a,k)=>[a,k]).sort((p,q)=>p[0].ent-q[0].ent||p[1]-q[1]).map(([a,k])=>`<button class="apt" data-a="${k}"><b>${head(k)}</b><small>${orts(k)}</small><span>≈ ${n0(aA(a))} м²</span></button>`).join('')}
- <h3>Энэ давхарт</h3>${row('Давхрын өндөр',mm(H(level))+' м')}${CAD?'':row('Багана',COLS.length+' ш, 500 × 500 мм')}${CAD?'':row('Шат, лифт',NS+' шат, '+NS*B.lifts+' лифт')}<div class="nav"><button data-l="${level-1}" ${level===0?'disabled style="visibility:hidden"':''} aria-label="Доод давхар">↓</button><button data-l="-1">Барилгыг бүтнээр</button><button data-l="${level+1}" ${level===B.floors-1?'disabled style="visibility:hidden"':''} aria-label="Дээд давхар">↑</button></div>${fine}`)+'</div>';$('#panel').scrollTop=0}
+ <h3>Энэ давхарт</h3>${row('Давхрын өндөр',mm(H(level))+' м')}${CAD?'':row('Багана',COLS.length+' ш, 500 × 500 мм')}${CAD?'':row('Шат, лифт',NS+' шат, '+NS*B.lifts+' лифт')}<div class="nav"><button data-l="${level-1}" ${level===0?'disabled style="visibility:hidden"':''} aria-label="Доод давхар">↓</button><button data-l="-1">Барилгыг бүтнээр</button><button data-l="${level+1}" ${level===B.floors-1?'disabled style="visibility:hidden"':''} aria-label="Дээд давхар">↑</button></div>${fine}`)+'</div>';$('#panel').scrollTop=0;elevs()}
 function bar(){if(yard)yard.tall.visible=!near;$('#lev').innerHTML=`<button data-l="-1" aria-pressed="${level<0}">Гадна тал</button>`+Array.from({length:B.floors},(_,k)=>B.floors-1-k).map(i=>`<button data-l="${i}" aria-pressed="${i===level}" aria-label="${i+1}-р давхар">${wide()?i+1+'-р давхар':i+1}</button>`).join('');$('#lev [aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
  $('#tent').hidden=$('#tyard').hidden=level>=0;$('#tyard').setAttribute('aria-pressed',yardView);$('header').hidden=near||level>=0&&!wide();$('#tent').setAttribute('aria-pressed',near);$('#tent').textContent=near?'Бүтнээр харах':'Орц руу ойртох';$('#hint').textContent=level<0?'Чирж эргүүлнэ. Давхар дээр дарж дотрыг нь нээнэ.':CAD?'Өрөө дээр дарж хэмжээг нь үзнэ.':homes(level).length?'Айл дээр дарж өрөөнүүдийг нь үзнэ.':'Талбай дээр дарж дэлгэрэнгүйг нь үзнэ.'}
-function go(l){const ch=l!==level;hot=null;near=yardView=false;apt=-1;level=l;mark();bar();panel();if(!ready)return;if(ch)show();labels();fly();$('#lev [aria-pressed=true]').scrollIntoView({block:'nearest',inline:'center'})}
-const open=k=>{apt=k;$('header').hidden=k>=0||!wide();mark();panel();labels();fly(800)};
-document.addEventListener('click',e=>{const a=e.target.closest('[data-a]');if(a)return open(+a.dataset.a);const b=e.target.closest('[data-l]');if(b)go(+b.dataset.l)});
+function go(l){if(inside)leave(false);const ch=l!==level;hot=null;near=yardView=false;apt=-1;level=l;mark();bar();panel();if(!ready)return;dress();if(ch)show();labels();fly();$('#lev [aria-pressed=true]').scrollIntoView({block:'nearest',inline:'center'})}
+const open=k=>{if(inside)leave(false);apt=k;$('header').hidden=k>=0||!wide();mark();panel();labels();fly(800)};
+document.addEventListener('click',e=>{const a=e.target.closest('[data-a]');if(a)return open(+a.dataset.a);const b=e.target.closest('[data-l]');if(b)return go(+b.dataset.l);if(e.target.closest('[data-in]'))return enter(apt);const p=e.target.closest('[data-e]');if(p)zoom(+p.dataset.e)});
+$('#tfur').onclick=e=>{tav=!tav;e.currentTarget.setAttribute('aria-pressed',tav);dress()};
+$('#tfull').onclick=e=>{full=!full;e.currentTarget.setAttribute('aria-pressed',full);dress()};
+$('#tin').onclick=()=>leave();
 $('#tnight').onclick=e=>{night=!night;e.currentTarget.setAttribute('aria-pressed',night);mode()};
 $('#tdim').onclick=e=>{dims=!dims;e.currentTarget.setAttribute('aria-pressed',dims);labels()};
 $('#tyard').onclick=()=>{yardView=!yardView;near=false;bar();labels();fly(1300)};
 $('#tent').onclick=()=>{yardView=false;near=!near;bar();labels();fly()};
-addEventListener('keydown',e=>{if(e.key==='Escape'){if(apt>=0)open(-1);else if(level>=0||near||yardView)go(-1)}});
+addEventListener('keydown',e=>{if($('#full')?.open)return;if(inside&&walk(e))return;if(e.key==='Escape'){if(inside)return leave();if(apt>=0)open(-1);else if(level>=0||near||yardView)go(-1)}});
 const ray=new T.Raycaster(),pt=new T.Vector2();
 const pick=ev=>{const b=$('#view').getBoundingClientRect();pt.set((ev.clientX-b.left)/b.width*2-1,1-(ev.clientY-b.top)/b.height*2);ray.setFromCamera(pt,cam);if(level>=0){const y=Y(level)+.3,o=ray.ray.origin,d=ray.ray.direction,t=(y-o.y)/d.y,x=o.x+d.x*t,z=o.z+d.z*t;return t>0?ground(x,z):-1}const h=ray.intersectObjects(hit)[0];return h?h.object.userData.i:null};
 
@@ -309,19 +356,20 @@ function start(){
  if(!R){$('#wait').hidden=false;$('#wait').textContent='Энэ хөтөч 3D загварыг харуулж чадахгүй байна.';return}
  $('#view').append(R.domElement);R.setPixelRatio(Math.min(devicePixelRatio,2));R.toneMapping=T.NeutralToneMapping;R.shadowMap.enabled=true;R.shadowMap.type=T.PCFShadowMap;R.shadowMap.autoUpdate=false;
  for(let i=0;i<B.floors;i++)build(i);roof();outside();if(CAD)[...new Set(CAD.seq)].forEach(q=>plan(CAD.seq.indexOf(q)));else{plan(0);plan(1)}scene.add(planG,selG);
- const pm=new T.PMREMGenerator(R);skies=[sky(0),sky(1)];envs=skies.map(s=>pm.fromEquirectangular(s).texture);
- sun.position.set(-48,78,58);sun.castShadow=true;sun.shadow.mapSize.set(4096,4096);Object.assign(sun.shadow.camera,{left:-(W2+48),right:W2+48,top:TOP+34,bottom:-(D2+48),near:5,far:330});sun.shadow.bias=-.0006;sun.shadow.normalBias=.08;scene.add(sun,amb,...pts);
- ctl=new T.OrbitControls(cam,R.domElement);Object.assign(ctl,{enableDamping:!calm,dampingFactor:.09,minDistance:9,maxDistance:420*FAR,maxPolarAngle:1.53});ctl.addEventListener('change',()=>need());ctl.addEventListener('start',()=>{if(flight)flight.dead=1});
- const resize=()=>{const[w,h]=size();document.documentElement.style.setProperty('--lb',h-$('#lev').getBoundingClientRect().bottom+'px');R.setSize(w,h);cam.aspect=w/h;frameOff();bar();const g=goal();ctl.target.copy(g.t);cam.position.copy(g.p).add(g.t);ctl.update();need()};resize();new ResizeObserver(resize).observe($('#view'));
- mode();ready=true;labels();
- let down=null,wait=null;const el=R.domElement;
- el.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]});
- el.addEventListener('pointerup',e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<7){const h=pick(e);if(level>=0){if(h>=0&&h!==apt)open(h)}else if(h!==null)go(h)}down=null});
+ const pm=new T.PMREMGenerator(R);skies=[sky(0),sky(1)];envs=skies.map(s=>pm.fromEquirectangular(s).texture);if(CAD){R.localClippingEnabled=true;envs.push(pm.fromScene(new T.RoomEnvironment(),.04).texture)}
+ sun.position.set(-48,78,58);sun.castShadow=true;sun.shadow.mapSize.set(4096,4096);Object.assign(sun.shadow.camera,{left:-(W2+48),right:W2+48,top:TOP+34,bottom:-(D2+48),near:5,far:330});sun.shadow.bias=-.0006;sun.shadow.normalBias=.08;scene.add(sun,sun.target,amb,...pts);
+ ctl=new T.OrbitControls(cam,R.domElement);Object.assign(ctl,{enableDamping:!calm,dampingFactor:.09,minDistance:CAD?3:9,maxDistance:420*FAR,maxPolarAngle:1.53});ctl.addEventListener('change',()=>need());ctl.addEventListener('start',()=>{if(flight)flight.dead=1});
+ const resize=()=>{const[w,h]=size();document.documentElement.style.setProperty('--lb',h-$('#lev').getBoundingClientRect().bottom+'px');R.setSize(w,h);cam.aspect=w/h;frameOff();bar();if(inside)return look();const g=goal();ctl.target.copy(g.t);cam.position.copy(g.p).add(g.t);ctl.update();need()};resize();new ResizeObserver(resize).observe($('#view'));
+ dress();mode();ready=true;labels();
+ let down=null,wait=null,last=null;const el=R.domElement;
+ el.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY];if(inside){last=down;el.setPointerCapture(e.pointerId)}});
+ el.addEventListener('pointermove',e=>{if(!inside||!last||!e.buttons)return;const k=cam.fov/size()[1]*Math.PI/180*1.15;inside.a-=(e.clientX-last[0])*k;inside.p=Math.max(-1.2,Math.min(1.1,inside.p+(e.clientY-last[1])*k));last=[e.clientX,e.clientY];look()});
+ el.addEventListener('pointerup',e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<7&&inside)step(e);else if(down&&!inside&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<7){const h=pick(e);if(level>=0){if(h>=0&&h!==apt)open(h)}else if(h!==null)go(h)}down=null});
  el.addEventListener('pointermove',e=>{if(e.pointerType!=='mouse'||e.buttons||wait||level>=0)return;wait=requestAnimationFrame(()=>{wait=null;if(tweens.length)return;const h=pick(e);if(h!==hot){hot=h;el.style.cursor=h===null?'':'pointer';labels()}})});
  el.addEventListener('pointerleave',()=>{if(hot!==null){hot=null;labels()}});
- requestAnimationFrame(loop);window.__app={go,open,cam:(a,b)=>{cam.position.set(...a);ctl.target.set(...b);ctl.update();need()}}}
+ requestAnimationFrame(loop);window.__app={go,open,enter,step,zoom,jobs:()=>jobs.length,inside:()=>inside,set:(a,p)=>{inside.a=a;inside.p=p;look()},cam:(a,b)=>{cam.position.set(...a);ctl.target.set(...b);ctl.update();need()}}}
 function loop(){requestAnimationFrame(loop);if(document.hidden)return;
  for(const t of[...tweens]){const k=Math.min(1,(performance.now()-t.t0)/t.ms);t.f(ease(k));if(k===1){tweens.splice(tweens.indexOf(t),1);t.end?.()}need()}
- ctl.update();if(dirty>0){dirty--;R.render(scene,cam);layout()}}
+ if(!inside)ctl.update();if(jobs.length&&!tweens.length){jobs.shift()();need(jobs.length?1:2)}if(dirty>0){dirty--;R.render(scene,cam);layout()}}
 start();
 }
