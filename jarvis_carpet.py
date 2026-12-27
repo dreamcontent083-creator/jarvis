@@ -11,6 +11,7 @@ import random
 import re
 import zlib
 
+KEY, NAME = "carpets", "Хивсэнцэр"
 LAYER = "I-FLOR-CRPT"
 TRIM = 100                       # бүтнээр дэвсэхэд зурвас бүрийн огтлох нөөц, мм
 BOX = 5.0                        # нэг хайрцагт хэдэн м² гэдгийг хэлээгүй үеийн жишиг
@@ -34,7 +35,7 @@ LAYS = {     # тавилт: нэр, таних үгс
     "turn": ("чигийг ээлжлүүлсэн (90°)", ["ээлж", "eelj", "эргүүл", "erguul", "ergvvl"]),
     "brick": ("тоосгон өрөлт (хагасаар зөрүүлсэн)", ["тоосго", "toosgo", "зөрүү", "zuruu", "zoruu", "zurvv"]),
     "step": ("шаталсан зөрүүтэй (1/3-аар)", ["шаталсан", "shatalsan", "шатлал", "shatlal", "ashlar"]),
-    "herring": ("ёлк", ["ёлк", "yolk", "elk", "ёлочк", "yolochk", "загасны яс", "zagasnii yas", "herringbone"]),
+    "herring": ("ёлк", ["ёлк", "yolk", "elk", "ёлочк", "yolochk", "зигзаг", "zigzag", "зиг заг", "zig zag", "загасны яс", "zagasnii yas", "herringbone"]),
     "basket": ("сагсан сүлжээ", ["сагс", "sags", "сүлжээ", "suljee", "svljee", "basket"]),
 }
 MIXES = {
@@ -154,6 +155,11 @@ def brief(value, most=2):
 
 
 # ---------- Өрөөнүүд ----------
+def EL_kind(name):
+    import jarvis_elev as EL
+    return EL._kind(name)
+
+
 def _zone(plan, r):
     import jarvis_elev as EL
     import jarvis_finish as FN
@@ -520,6 +526,11 @@ def _parse(c, has):
     return {"do": "show", "size": size_of(c, has), "lay": pick(LAYS), "mix": pick(MIXES), "tex": pick(TEXTURES), "colors": _numbers(c) or colors(c), "rooms": zones, "box": None}
 
 
+def is_new(c, has):
+    """Шинэ зургийн хүсэлт: "22x8 offis zur, saaral drojtoi"."""
+    return bool(has(PLACES) and (has(NEW) or re.search(r"(?<!\d)\d{1,2}(?:[.,]\d)?\s*[*xх]\s*\d(?:[.,]\d)?(?!\d)", c)) and re.search(r"\d\s*[*xх]\s*\d", c))
+
+
 def request(c, has, shown=False):
     """{"do": show|set|next|drop|count|box, "size", "lay", "mix", "tex", "colors", "rooms", "box"}; хивсэнцэрийн тухай биш бол None.
     shown: сая каталог, тооцоог нь харуулсан тул "5-r ongiig songo", "neg hairtsagt 4 m2" гэвэл хивсэнцэрийнх."""
@@ -527,7 +538,7 @@ def request(c, has, shown=False):
     short = shown and len(c.split()) <= 6 and (has(COUNT[:5]) or bool(_numbers(c)) and has(["сонго", "songo", "авъя", "avya", "авья", "тавь", "tavi", "болго", "bolgo", "холи", "holi"]))
     if not named and not short:
         return None
-    if has(PLACES) and (has(NEW) or re.search(r"(?<!\d)\d{1,2}(?:[.,]\d)?\s*[*xх]\s*\d(?:[.,]\d)?(?!\d)", c)) and re.search(r"\d\s*[*xх]\s*\d", c):      # шинэ зургийн хүсэлт: named()
+    if is_new(c, has):                                    # named()
         return None
     out = _parse(c, has)
     m = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:м2|м²|m2|m²|мкв|mkv|м\.?кв|метр кв|metr kv)", c)
@@ -608,6 +619,12 @@ def draw(B, t, rect):
     for (c, y0, y1), row in runs.items():                 # зэргэлдээ ижил өнгийг нэг штрихээр
         for _, _, a, b in _merge_lines({("h", 0): row}):
             B.pl(LAYER, PR._rect(a + dx, y0 + dy, b + dx, y1 + dy), hatch=(LAYER, "_USER_X" if c == 3 else "_USER", {1: 0.3, 2: 0.6, 3: 0.45}[c] * B.sc))
+    put_tag(B, t["tag"], rect, LAYER)
+
+
+def put_tag(B, tag, rect, layer):
+    """Шалны тэмдэг: өрөөний дугаар, хаалгатай давхцахгүй цэгт."""
+    import jarvis_acadpro as PR
     w, h = B.h(4.2), B.h(1.7)
     x0, y0, x1, y1 = rect
     best = None
@@ -619,8 +636,8 @@ def draw(B, t, rect):
             if best is None or n < best[0]:
                 best = (n, c, box)
     B.boxes.append(best[2])
-    B.pl(LAYER, PR._rect(*best[2]))
-    B.text("A-ANNO-TEXT", t["tag"], best[1], 2.2)
+    B.pl(layer, PR._rect(*best[2]))
+    B.text("A-ANNO-TEXT", tag, best[1], 2.2)
 
 
 def legend(plan, level):
@@ -717,33 +734,37 @@ def dress(sc, folder):
 
 # ---------- SketchUp ----------
 def su_floor(plan, base):
-    """Ruby мөрүүд: өрөө бүрд хивсэнцэрийн 6 мм давхарга, хавтан бүрийн хээтэй зургаар."""
+    return su_layer(plan, base, rooms(plan), "Хивсэнцэр", "carpet", lambda t, w, d, k: paint(t["value"], w, d, k, t["seed"]), hex_of)
+
+
+def su_layer(plan, base, items, name, var, image, color):
+    """Ruby мөрүүд: өрөө бүрд 6 мм шалны давхарга, тавилтынхаа зурагтай (хивсэнцэр, зигзаг шал). image(t, w, d, k): PIL зураг, color(утга): дундаж өнгө."""
     import tempfile
     from pathlib import Path
     from PIL import ImageChops
     import jarvis_render3d as R3
     import jarvis_su3d as SU
-    out = []
-    for i, t in enumerate(rooms(plan)):
+    out, g = [], f"{var}_g"
+    for i, t in enumerate(items):
         x0, y0, x1, y1 = t["rect"]
-        w, d, h = x1 - x0, y1 - y0, hex_of(t["value"])
+        w, d, m = x1 - x0, y1 - y0, f"{var}{i}"
         if not out:
-            out.append("cg = ents.add_group\ncg.name = 'Хивсэнцэр'\ncg = cg.entities")
+            out.append(f"{g} = ents.add_group\n{g}.name = {SU._q(name)}\n{g} = {g}.entities")
         label = SU._q(f"JARVIS {t['tag']} {t['name']} {t['level'] + 1}-{t['idx'] + 1}")
-        out.append(f"carpet{i} = JarvisSU.mat(model, {label}, {list(_rgb(h))})")
+        out.append(f"{m} = JarvisSU.mat(model, {label}, {list(_rgb(color(t['value'])))})")
         try:
-            im = paint(t["value"], w, d, min(0.5, 1800 / max(w, d)), t["seed"])
+            im = image(t, w, d, min(0.5, 1800 / max(w, d)))
             im = ImageChops.offset(im, round(x0 / w * im.width) % im.width, -round(y0 / d * im.height) % im.height)      # SketchUp зургийг эх цэгээс давтана
-            path = Path(tempfile.gettempdir()) / "jarvis_hivs" / f"{zlib.crc32(repr((t['value'], t['rect'], t['hole'], t['seed'])).encode()):x}.png"
+            path = Path(tempfile.gettempdir()) / "jarvis_shal" / f"{zlib.crc32(repr((t['value'], t['rect'], t['hole'], t['seed'])).encode()):x}.png"
             path.parent.mkdir(parents=True, exist_ok=True)
             im.save(path)
             f = SU._q(str(path).replace("\\", "/"))
-            out.append(f"if File.exist?({f})\n  carpet{i}.texture = {f}\n  carpet{i}.texture.size = [{w / 1000:.3f}.m, {d / 1000:.3f}.m] if carpet{i}.texture\nend")
+            out.append(f"if File.exist?({f})\n  {m}.texture = {f}\n  {m}.texture.size = [{w / 1000:.3f}.m, {d / 1000:.3f}.m] if {m}.texture\nend")
         except Exception:                                 # зураггүй бол дундаж өнгөөр
             pass
         z = base + t["level"] * plan["storey"] + 0.008
         for a, b, p, q in R3._solids(x0, y0, x1, y1, [t["hole"]] if t["hole"] else []):
-            out.append(f"JarvisSU.box(cg, {a / 1000:.3f}, {b / 1000:.3f}, {z:.3f}, {(p - a) / 1000:.3f}, {(q - b) / 1000:.3f}, 0.006, carpet{i}, {SU._q('Хивсэнцэр ' + t['tag'])})")
+            out.append(f"JarvisSU.box({g}, {a / 1000:.3f}, {b / 1000:.3f}, {z:.3f}, {(p - a) / 1000:.3f}, {(q - b) / 1000:.3f}, 0.006, {m}, {SU._q(name + ' ' + t['tag'])})")
     return out
 
 

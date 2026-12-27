@@ -183,10 +183,10 @@ BUILTIN = {
 BUILTIN.update({
     "concrete": _rec("Ил бетон интерьер", ("ил бетон", "il beton", "нүцгэн бетон", "nutsgen beton", "бетон загвар", "beton zagvar", "бетон хэв маяг", "beton hev mayag", "бетон стиль", "beton stil", "beton style",
                                           "бетон интерьер", "beton interier", "beton interior", "concrete style", "индастриал", "industrial", "industrialnii"),
-                     "хэвний заадас, нүх нь харагдах бетон хана, гипсгүй ил бетон тааз, хар зам, ил хоолой; дулаан царс, арьс, ногоон ургамлаар зөөлрүүлнэ",
+                     "хэвний заадас, нүх нь харагдах бетон хана, гипсгүй ил бетон тааз, хар зам, ил хоолой; царс мод, арьс, ногоон ургамлаар зөөлрүүлнэ",
                      ("concrete", "wood_floor", "wood_light", "metal_dark"), ("slat", "wood"),
-                     ("Царс өнгийн паркет эсвэл LVT", "Бетон хээтэй керамогранит 600x600", "Ил бетон, тунгалаг матт лак (гипсэн хананд микроцемент 3 мм)", "Ил бетон тааз, тоос тогтоогч матт лак"), ("саарал", "модон", "чулуун"), "#A9A59E",
-                     {"floor": ("plank", "B08A60"), "wet": ("tile", "9A9791"), "wall": ("concrete", "A7A39C"), "ceil": "A19E98", "wood": "A87C50",
+                     ("Саарал царс паркет эсвэл LVT", "Бетон хээтэй керамогранит 600x600", "Ил бетон, тунгалаг матт лак (гипсэн хананд микроцемент 3 мм)", "Ил бетон тааз, тоос тогтоогч матт лак"), ("саарал", "модон", "чулуун"), "#A9A59E",
+                     {"floor": ("plank", "A3968A"), "wet": ("tile", "9A9791"), "wall": ("concrete", "A0A09D"), "ceil": "94938F", "wood": "A87C50",
                       "plaster": "B4AFA6", "metal": "1D1D1F", "fabric": "6F7565", "seat": "7A4F33", "top": "D3CEC4"}),
     "concrete_bar": _rec("Ил бетон бар, лаунж", ("бетон бар", "beton bar", "бетон лаунж", "beton launj", "beton lounge", "бараан бетон", "baraan beton"),
                          "бараан бетон хана, ил бетон тааз, хар хоолой; хушга мод, коньяк арьс, зэс, намхан дулаан гэрэл",
@@ -556,6 +556,9 @@ def present(plan, path, style, mode="color", li=0, px=6):
         rect(b, _tint(P["wet" if r["wet"] else "floor"][1], 0.55) if color else (255, 255, 255))
         for x0, y0, x1, y1, _, c in (r.get("carpet") or {}).get("tiles", ()) if color else ():      # хивсэнцэр: хавтан бүр өөрийн өнгөөр
             rect([v * 1000 for v in (x0, y0, x1, y1)], _tint(r["carpet"]["hex"][c], 0.6))
+        if color and r.get("parquet"):
+            for pts, _ in r["parquet"]["planks"]:
+                d.polygon([T(x * 1000, y * 1000) for x, y in pts], fill=_tint(r["parquet"]["hex"], 0.55), outline=_tint(r["parquet"]["hex"], 0.75))
     soft = ("sofa", "couch", "bed", "banquette", "booth", "chair", "stool")
     seat, busy = _tint(P["seat"], 0.75), []
     for t in sc["things"]:                             # сандал [төв x, y], ширээ [x0, y0, x1, y1] метрээр

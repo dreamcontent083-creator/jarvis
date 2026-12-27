@@ -74,7 +74,7 @@ POOL = {    # хэв маягт зохих загварууд
     "mid_century": ("slats", "tray", "lines", "ring", "slot"), "green_office": ("slats", "lines", "island", "soft"), "earthy_cafe": ("slats", "soft", "ring", "slot"),
     "speakeasy": ("coffer", "tray", "slats", "track"), "neo_bar": ("frame", "track", "lines", "island"), "velvet_lounge": ("ring", "tray", "soft", "coffer"),
     "beige_boutique": ("slot", "track", "frame", "tray", "lines"), "olive_salon": ("ring", "slats", "island", "soft"), "blush_beauty": ("ring", "island", "soft", "slot"), "clay_spa": ("soft", "slot", "slats", "tray"),
-    "concrete": ("concrete", "raft"), "concrete_bar": ("concrete",),
+    "concrete": ("concrete", "raft"), "concrete_bar": ("concrete", "raft"),
 }
 ORDER = {"living": 0, "bedroom": 1, "dining": 0, "meeting": 1, "reception": 3, "manager": 2, "corridor": 0, "game": 2, "open": 1, "treat": 1, "pool": 3, "relax": 2}      # сангийн хэд дэхээс эхлэх: зэргэлдээ өрөөнүүд өөр
 NARROW = ("corridor",)           # коридорт зөвхөн эдгээр:
@@ -104,7 +104,7 @@ def clean(value):
     if value.get("open"):                                  # нээлттэй ажлын талбай ч загвартай; үгүй бол 600x600 хавтантай (v21.7 хүртэлх зураг)
         out["open"] = True
     if value.get("raw"):
-        out["raw"] = 1
+        out["raw"] = 2 if value["raw"] == 2 else 1
     return out
 
 
@@ -115,9 +115,9 @@ def _spec(q):
     return dict(out, mods=mods) if mods else out
 
 
-def fresh(v):
-    """Шинэ зургийн таазны сонголт."""
-    return {"v": v, "rooms": {}, "open": True, "mods": 1, "raw": 1}
+def fresh(v, style=None):
+    """Шинэ зургийн таазны сонголт. Ил бетон хэв маягт өрөө бүр эхлээд бүтэн ил хучилттай ("raw": 2); хөвөгч хавтан нь "өөр болго" гэхэд гарна."""
+    return {"v": v, "rooms": {}, "open": True, "mods": 1, "raw": 2 if style in ("concrete", "concrete_bar") else 1}
 
 
 def magnet(plan, zone):
@@ -162,6 +162,8 @@ def pick(plan, zone, nth, w, d, rail=False, tall=False):
         return want
     pool = pool_of(plan)
     keys = [k for k in options(plan, zone, w, d, rail, tall) if k in pool] or options(plan, zone, w, d, rail, tall)
+    if own.get("raw") == 2 and "concrete" in keys:
+        return "concrete"
     n = own["v"] + ORDER.get(zone, 0) + (nth if zone not in NARROW else 0)
     return keys[n % len(keys)]
 
@@ -744,7 +746,12 @@ def assign(plan, want, rooms):
         return {**keep, "v": old["v"], "rooms": {**{k: t for k, t in old["rooms"].items() if k not in zones}, **{z: key for z in zones}}}, ""
     zones = {r["czone"] for r in there} if want["rooms"] and "*" not in want["rooms"] else None
     if zones is None:
-        return {**{k: keep[k] for k in keep if k != "mag"}, "mods": 1, "raw": 1, "v": old["v"] + 1, "rooms": {}}, ""
+        new = {**{k: keep[k] for k in keep if k != "mag"}, "mods": 1, "raw": 1, "v": old["v"] + 1, "rooms": {}}
+        if old.get("raw") == 2:                            # бүтэн ил хучилттай эхэлсэн зураг: гол өрөө нь заавал солигдоно
+            r = max(there, key=lambda r: r["area"])
+            size = (r["rect"][2] - r["rect"][0], r["rect"][3] - r["rect"][1])
+            new["v"] = next((v for v in range(new["v"], new["v"] + 4) if pick(dict(plan, ceilings=dict(new, v=v)), r["czone"], 0, *size, tall=r["tall"]) != r["ctype"]), new["v"])
+        return new, ""
     new = dict(old["rooms"])
     for z in zones:                                        # зөвхөн энэ өрөөнийх дараагийн загварт шилжинэ
         r = max((r for r in there if r["czone"] == z), key=lambda r: r["area"])

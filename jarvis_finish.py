@@ -41,6 +41,7 @@ LAYERS = {
 }
 MATS.update({k: {"code": WD.CODE[k], "layer": WD.LAYER, "short": v["name"][0].lower() + v["name"][1:], "name": v["name"]} for k, v in WD.TYPES.items()})      # ханын загварууд
 LAYERS["I-WALL-PAPR"] = (253, 9, "Continuous", "Ханын обойн хээ, рулоны заадас")
+LAYERS["I-FLOR-PARQ"] = (8, 9, "Continuous", "Зигзаг шалны хээ")
 LAYERS["I-FLOR-CRPT"] = (8, 9, "Continuous", "Хивсэнцэр: хавтангийн заадас, өнгө")
 LAYERS[WD.LAYER] = (30, 13, "Continuous", "Ханын загвар: зөөлөн хавтан, нуман, гэрэлт г.м.")
 CODES = {m["code"]: k for k, m in MATS.items()}

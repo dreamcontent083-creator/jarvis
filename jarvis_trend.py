@@ -123,7 +123,7 @@ def request(c, has):
         return None                        # шинэ зураг: хэв маягийг detect_style таньж хэрэглэнэ
     if has(CHANGE) and not has(["нэм", "nem"]) and named_style(c) and (has(TREND_WORDS + TRAD_WORDS) or has(["загвар", "zagvar", "хэв маяг", "hev mayag", "стиль", "stil", "style"])):
         return "restyle"
-    if has(CHANGE) and jarvis_arch.CONCRETE_RE.search(c) or other_style(c, has):      # "taaz hanaa beton bolgo": бүхэлд нь ил бетон
+    if has(CHANGE) and (jarvis_arch.CONCRETE_RE.search(c) or named_style(c) == "concrete" and has(["интерьер", "interier", "interior"])) or other_style(c, has):      # "taaz hanaa beton bolgo": бүхэлд нь ил бетон
         return "restyle"
     if has(TREND_WORDS) and has(DESIGN) or has(TRAD_WORDS) and has(DESIGN) and has(IDEA_WORDS + TREND_WORDS + ["ямар", "yamar", "харуул", "haruul"]):
         return "live" if has(LIVE_WORDS) else "ideas"
