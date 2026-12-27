@@ -114,6 +114,9 @@ def shop(plan, pal):
         pal["wood0"], pal["wood"] = pal.get("wood0", pal["wood"]), NV.lit(NV.wood_hex(plan))
         if pal["wall"][0] == "panel":                     # модон хавтантай хана
             pal["wall0"], pal["wall"] = pal.get("wall0", pal["wall"]), ("panel", pal["wood"])
+    steel = ((plan.get("tones") or {}).get("all") or {}).get("metal")
+    if steel in HM.METALS:                                # хэрэглэгчийн дүрмээр (jarvis_rules) байшин даяарх металл
+        pal["metal"] = HM.METALS[steel][1]
     tint = paint_hex((have.get("paint") or {}).get("color"))
     if tint:
         pal["wall"] = (pal["wall"][0] if pal["wall"][0] == "molding" else "paint", tint)
