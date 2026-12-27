@@ -189,7 +189,7 @@ def targets(plan, walls, ceil, done=()):
         for z in ORDER:
             rooms, more = {}, []
             for t in walls:
-                if t["level"] != li or zone_of(t) != z or t.get("mat") or (li, t["idx"]) in done:
+                if t["level"] != li or zone_of(t) != z or t.get("mat") or t["wall"].get("paper_own") or (li, t["idx"]) in done:
                     continue
                 c = place(t, ceil)
                 if not c or z in ("bedroom", "living") and c["at"] == ANY and any(n in ("_bed", "_tv") for q in walls if (q["level"], q["idx"]) == (li, t["idx"]) for n, *_ in q["wall"]["items"]):
@@ -225,6 +225,8 @@ def choose(plan, walls, ceil, done=()):
             key = want
         else:
             keys = [k for k in keys if k in pool] or keys
+            if z == "bedroom" and plan.get("papers"):      # обойтой унтлагын өрөөний орны ард: будаг, молдинг биш, тансаг хавтан
+                keys = [k for k in keys if k not in ("curve", "boiserie", "brick", "concrete")] or keys
             if not keys:
                 continue
             n = own["v"] + ORDER[z] + nth.get(z, 0)
