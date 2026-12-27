@@ -87,7 +87,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "23.12"
+APP_VERSION = "23.12.1"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -2082,6 +2082,13 @@ class JarvisApp:
             return
         if self._has(c, jarvis_planner.RULE_WORDS):
             self.reply(jarvis_planner.rules_text(), speak="Төлөвлөлтийн дүрмээ бичлээ.")
+            return
+        if self._clean_request(c) and not self._is_capability_question(c) and not self._has(c, ["excel", "эксел", "word", "ворд", "photoshop", "фотошоп", "sketch", "скетч", "powerpoint", "pdf"]) and (
+                self.last_app == "autocad" or self._last_plan or jarvis_system.is_running("acad")):
+            if self._acad_job:
+                self.reply(f"Одоо ажил явж байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.acad_clean, daemon=True).start()
             return
         # Хянагч: "zurgaa shalga", "hyanagch ai untraa / asaa"
         what = None if self._is_capability_question(c) else jarvis_check.request(c, lambda ws: self._has(c, ws))
@@ -5800,6 +5807,74 @@ class JarvisApp:
             self._acad_job = None
             self.ui(lambda: self.set_hud("idle"))
 
+    CLEAN_WORDS = ["давхц", "давхард", "давхарла", "davhts", "davhc", "davhard", "davharla", "davhtsaj"]
+    CLEAN_WHAT = ["текст", "text", "tekst", "бичиг", "бичвэр", "bichig", "bichver", "хуучин зураг", "huuchin zurag", "үлдэгд", "uldegd"]
+
+    @classmethod
+    def _clean_request(cls, c):
+        """"text davhtsaj baina", "huuchin zurag uldegdeliig tseverle": зурагт үлдсэн хуучин бичгийг арилгах хүсэлт."""
+        has = lambda ws: any(w in c for w in ws)
+        return has(cls.CLEAN_WHAT) and (has(cls.CLEAN_WORDS) or has(["үлдэгд", "uldegd"]) and has(["цэвэрл", "tseverl", "арилг", "arilg", "устга", "ustga"]))
+
+    def acad_clean(self):
+        """Засварын дараа хуучин текст, шугам шинэ дээрээ давхарласан бол арилгана. Шинээр юу ч зурахгүй, хэрэглэгчийн зурсанд хүрэхгүй."""
+        found = self._plan_from_open_drawing()
+        if found and (not self._last_plan or os.path.normcase(found["dwg"]) != os.path.normcase(str(self._last_plan.get("dwg")))):
+            self._last_plan = found
+        last = self._last_plan
+        if not last or not last.get("plan") or not last.get("state"):
+            self.reply("Цэвэрлэх JARVIS-ийн зураг олдсонгүй. JARVIS-ийн зурсан DWG-ээ AutoCAD-д нээгээд дахин бичээрэй.")
+            return False
+        self._acad_job = {"stage": "давхардсан бичгийг хайж байна", "start": time.time()}
+        try:
+            A, D, plan, state = jarvis_acad, jarvis_delta, last["plan"], last["state"]
+            if plan.get("purpose") == "office" and any("жагсаалт" in n for n in last.get("layouts", [])) or jarvis_venue.is_public(plan):
+                res = jarvis_interior.build_office(plan, style=jarvis_arch.style_of(plan, last.get("command", "")))
+            else:
+                res = jarvis_acadpro.build(plan, elevations=any("Дэлгээс" in n for n in last.get("layouts", [])),
+                                           columns=self._acad_columns(last.get("command", ""), plan["storey"] * 1000))
+            if not D.usable(state, res):
+                self.reply("Энэ зургийг хуудсаар нь цэвэрлэх боломжгүй байна. Зураг өөрчлөгдөөгүй.")
+                return False
+            D.place(state, res)
+            app, _ = A.connect()
+            edit = dict(last, direct=True)
+            doc = self._acad_edit_doc(app, edit)
+            if not doc:
+                self.reply("Зураг AutoCAD-д олдсонгүй. DWG-ээ нээгээд дахин бичээрэй.")
+                return False
+            A.draw(doc, [], zoom=False, dimsc=state["dimsc"], sweep=(D.handles(state), res["model"]))
+            n = A.SWEPT[0]
+            for sh in res["sheets"]:
+                old = state["sheets"].get(D.title(sh))
+                if old:
+                    try:
+                        n += A.sweep_sheet(doc, A.call(A.get(doc, "Layouts"), "Item", A.layout_name(old["name"])), sh, old["paper"])
+                    except A.AcadError:
+                        continue
+            bad = [t for t in A.ISSUES if "устгах" in t]
+            try:
+                A.call(doc, "Regen", 1)
+            except A.AcadError as e:
+                log(f"regen: {e}")
+            log(f"acad_clean: {n} арилгав, {len(bad)} болсонгүй {bad[:1]}")
+            if n:
+                A.call(doc, "Save")
+                self.reply(f"Өмнөх засвараас үлдсэн {n} объектыг (бичиг, шугам) арилгаж, зургаа хадгаллаа. Таны өөрөө зурсан зүйл хэвээр."
+                           + (f" Нөөц: {edit['backup']}" if edit.get("backup") else ""))
+            elif not bad:
+                self.reply("Давхардаж үлдсэн хуучин бичиг олдсонгүй, зураг өөрчлөгдөөгүй. Давхцсан хэвээр харагдвал дэлгэцийн зургийг нь явуулаарай.")
+            if bad:
+                self.reply(f"⚠️ {len(bad)} хуучин объектыг AutoCAD устгуулсангүй: {bad[0][:200]}")
+            return bool(n)
+        except Exception as e:
+            log(f"acad_clean: {type(e).__name__}: {e}")
+            self.reply(f"Цэвэрлэж чадсангүй: {type(e).__name__}: {str(e)[:200]}")
+            return False
+        finally:
+            self._acad_job = None
+            self.ui(lambda: self.set_hud("idle"))
+
     def _acad_edit_doc(self, app, edit):
         """Засах зургаа олно (нээлттэй эсвэл дискнээс нээнэ). Хэрэглэгч зөвшөөрөхгүй бол False, олдохгүй бол None."""
         dwg = edit.get("dwg")
@@ -5861,8 +5936,20 @@ class JarvisApp:
             groups = [jarvis_delta.title(sh) for sh in todo for _ in sh["ops"]] if split else None
             first_dim = next((o for o in model if o[0] == "dim"), None)
             dimsc = part["state"]["dimsc"] if part else float(first_dim[5]) if first_dim and len(first_dim) > 5 else jarvis_acad.DIM_SCALE
+            sweep = None
+            if edit:                # өмнөх засвар, Ctrl+Z-ийн дараа тэмдэглэлгүй үлдсэн хуучин зургийг цуг арилгана
+                olds = [h for o in ((edit.get("state") or {}).get("sheets") or {}).values() for h in o["old"]]
+                sweep = ([h for t, o in part["state"]["sheets"].items() if t in part["kept"] for h in o["model"]] if part else (), res["model"])
             n = jarvis_acad.draw(doc, model, layers=jarvis_acadpro.LAYERS, track=True, groups=groups, dimsc=dimsc if part else None,
-                                 replace=part["erase"] if part else edit["handles"] if edit else (), zoom=not part)
+                                 replace=part["erase"] if part else [*edit["handles"], *olds] if edit else (), zoom=not part, sweep=sweep)
+            if part:                # дахин зурахгүй хуудсуудын хүрээ, штамп дээр давхарлаж үлдсэнийг ч арилгана
+                for sh in res["sheets"]:
+                    if jarvis_delta.title(sh) in part["kept"]:
+                        try:
+                            lay = jarvis_acad.call(jarvis_acad.get(doc, "Layouts"), "Item", jarvis_acad.layout_name(sh["name"]))
+                            jarvis_acad.SWEPT[0] += jarvis_acad.sweep_sheet(doc, lay, sh, part["state"]["sheets"][jarvis_delta.title(sh)]["paper"])
+                        except jarvis_acad.AcadError:
+                            continue
             if res.get("rgb"):
                 jarvis_acad.true_colors(doc, res["rgb"])
             made = dict(jarvis_acad.MADE)
@@ -5907,6 +5994,10 @@ class JarvisApp:
             sheets = {"layouts": [], "pdf": [], "dwg": None, "errors": [str(e)], "facts": [],
                       "missing": [jarvis_acad.layout_name(sh["name"]) for sh in res["sheets"]]}
         issues += jarvis_acad.ISSUES
+        if jarvis_acad.SWEPT[0]:
+            log(f"acad edit: {jarvis_acad.SWEPT[0]} үлдэгдэл объект арилгав")
+        for t in [t for t in issues if "устгах" in t][:3]:
+            log(f"acad edit: {t}")
         if edit:
             edit["confirmed"] = True  # "Нээлттэй зураг дээр засах" товчийг дарсан
         if self._last_plan is not None:
@@ -6032,6 +6123,11 @@ class JarvisApp:
                  f"Бусад {rest} хуудсыг дахин зураагүй" + (f" ({len(part['renum'])} хуудасны зөвхөн дугаар нь шилжсэн)." if part["renum"] else ".")]
         if part["gone"]:
             lines.append("Хэрэггүй болсон хуудсыг хассан: " + ", ".join(part["gone"]) + ".")
+        if jarvis_acad.SWEPT[0]:
+            lines.append(f"Өмнөх засвараас давхарлаж үлдсэн {jarvis_acad.SWEPT[0]} хуучин объектыг цуг арилгалаа.")
+        stuck = [t for t in issues if t.startswith("хуучин объект")]
+        if stuck:
+            lines.append(f"⚠️ {len(stuck)} хуучин объектыг AutoCAD устгуулсангүй, бичиг давхцаж харагдаж магадгүй. \"text davhtsaj baina\" гэж бичвэл дахин арилгана. Алдаа: {stuck[0][:160]}")
         if missing:
             lines.append(f"⚠️ {len(missing)} хуудас үүссэнгүй: " + ", ".join(missing))
         if thin:
@@ -10197,6 +10293,7 @@ if __name__ == "__main__":
         assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
         assert jarvis_rules.FIELDS.keys() == jarvis_rules.ROOMS.keys() and jarvis_rules.clean({"use": {"metal": "brass"}})
         assert JarvisApp and jarvis_veneer.WOODS and SkillAPI and jarvis_files and jarvis_skills and jarvis_venue.WORDS and jarvis_shopsign.brand('"Bella" nertei butik') == "BELLA" and jarvis_shopsign.posters and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_walls.TYPES and set(jarvis_wallpaper.POOL) <= set(jarvis_interior.FINISH) and all(map(jarvis_wallpaper.split, sum(jarvis_wallpaper.POOL.values(), ()))) and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_window.TYPES and set(jarvis_sconce.POOL) == set(jarvis_ceiling.POOL) and jarvis_kitchen3d.request("gal togoo 3d", lambda ws: "3d" in ws or "gal togoo" in ws)
+        assert JarvisApp._clean_request("ene zasvar hiilgeheer text davhtsaj baina") and not JarvisApp._clean_request("2 davhar baishin zur")
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     HIDDEN = "--hidden" in sys.argv
