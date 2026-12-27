@@ -12,6 +12,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
+import jarvis_arch
+import jarvis_cadroom
 import jarvis_tower
 import jarvis_web3d
 
@@ -21,10 +23,12 @@ UNITS = {1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1.0, 14: 0.1}
 WALL_L = re.compile(r"wall|hana|хана|стен|sten[ay]|қабырға|tuurga|туурга|partition|хамар|перегород|brick|тоосго|несущ|бетон|concrete", re.I)
 WIN_L = re.compile(r"wind|glaz|tsonh|conh|цонх|окн|okn|vitraj|витраж", re.I)
 DOOR_L = re.compile(r"door|haalga|хаалга|двер|dver", re.I)
-SKIP_L = re.compile(r"dim|axis|axes|grid|тэнхлэг|tenhleg|ось|оси|разм|хэмжээс|hemjees|hatch|штрих|text|бичиг|title|frame|viewport|defpoints|furn|тавилг|tavilg|мебел|mebel|sanit|сантех|equip|plumb|elec|цахилг|hvac|kitchen|tree|car|"
+SKIP_L = re.compile(r"dim|axis|axes|grid|тэнхлэг|tenhleg|ось|оси|разм|хэмжээс|hemjees|hatch|штрих|text|бичиг|title|frame|viewport|defpoints|furn|тавилг|tavilg|мебел|mebel|sanit|sant|strs|stair|сантех|equip|plumb|elec|цахилг|hvac|kitchen|tree|car|"
                     r"annot|anno|symb|level|roof|дээв|кровл|center|leader|sheet|stamp|штамп|hidden", re.I)
 HATCH_L = re.compile(r"hatch|patt|штрих|fill", re.I)
 AXIS_LT = re.compile(r"cent|dashdot|chain|осев|штрихпунк|axis|тэнхлэг|hidden|dash|пунктир|тасархай", re.I)
+SKIP_BLOCK = re.compile(r"door|haalga|хаалга|двер|dver|wind|tsonh|цонх|окн|axis|title|frame|north|section|level|tag|mark|тэмдэг", re.I)
+TAG = re.compile(r"[A-ZА-ЯЁӨҮ]{1,3}\s?-\s?\d{1,3}[a-zа-я]?")     # ханын, цонхны төрлийн тэмдэг: ХХ-1, Ц-2
 CODE = re.compile(r"\d{1,3}(?:[.\-]\d{1,3})?")
 FLOOR_T = re.compile(r"(?:(\d{1,2})\s*(?:-|–|…|\.\.)\s*)?(\d{1,2})\s*-?\s*(?:р|r|й|ый|ой|го|st|nd|rd|th)?\.?\s*(?:давх|davh|этаж|floor|flr)|(?:этаж|floor|давхар|level)\s*(\d{1,2})", re.I)
 NOT_PLAN = re.compile(r"дээвр|deevr|кровл|roof|суурийн|фундамент|foundation|огтлол|ogtlol|разрез|section|фасад|facade|elevation|зангилаа|detail|узел|тааз|ceiling|потол", re.I)
@@ -99,6 +103,7 @@ class Drawing:
 
     def __init__(self, path):
         rows = _pairs(path)
+        self.inserts = []                                 # гол зургийн блок: [нэр, (4 булан)]
         self.segs, self.arcs, self.texts, self.marks, self.unit, self.off, self._table = [], [], [], [], 0, set(), None
         self.rings, self.thin = [], set()                 # тойрог (тэнхлэгийн дугаар байж болно), тасархай шугамтай давхарга
         self.blocks, sec, i, n = {}, None, 0, len(rows)
@@ -208,7 +213,12 @@ class Drawing:
                             q = (-q[0], q[1], -q[2], q[3], -q[4], q[5])
                         mm = (a * q[0] + c * q[1], b * q[0] + d * q[1], a * q[2] + c * q[3], b * q[2] + d * q[3], a * q[4] + c * q[5] + e, b * q[4] + d * q[5] + f)
                         self.marks.append([nm + " " + lay, *P(ox * s, oy)])
+                        n0, a0 = len(self.segs), len(self.arcs)
                         self._add(body, mm, lay, depth + 1)
+                        box = [(x, y) for g_ in self.segs[n0:] for x, y in (g_[:2], g_[2:4])] + [p_ for g_ in self.arcs[a0:] for p_ in g_[4:6]]
+                        if box and depth < 2:
+                            xs, ys = [q_[0] for q_ in box], [q_[1] for q_ in box]
+                            self.inserts.append([nm + " " + lay, [(min(xs), min(ys)), (max(xs), min(ys)), (max(xs), max(ys)), (min(xs), max(ys))]])
                         if len(self.segs) > 400000:
                             raise CadError("Зураг хэт том байна. Зөвхөн планаа тусад нь файл болгоод дахин оролдоорой.")
 
@@ -272,11 +282,25 @@ class Drawing:
             self._table, rows = {}, defaultdict(list)
             for x, y, s, h in self.texts:
                 rows[round(y / 0.25)].append((x, y, s, h))
+            cols = defaultdict(list)
             for x, y, s, h in self.texts:
                 if CODE.fullmatch(s):
                     near = [(q[0] - x, q[2]) for k in (-1, 0, 1) for q in rows.get(round(y / 0.25) + k, ()) if 0 < q[0] - x < 40 * max(h, 0.05) and abs(q[1] - y) < max(h, 0.05) * 0.7 and re.search(r"[^\W\d_]{2,}", q[2])]
-                    if near and ROOM_T.search(min(near)[1]):
-                        self._table.setdefault(s, re.sub(r"[<>&]", "", min(near)[1]))
+                    if near:
+                        cols[round(x / 0.4)].append((y, s, re.sub(r"[<>&]", "", min(near)[1]), max(h, 0.05)))
+            groups = []                                   # нэг баганад дараалсан мөрүүд = нэг хүснэгт
+            for q in cols.values():
+                q.sort(reverse=True)
+                for r in q:
+                    if groups and groups[-1][-1] in q and groups[-1][-1][0] - r[0] < 6 * r[3]:
+                        groups[-1].append(r)
+                    else:
+                        groups.append([r])
+            hits = lambda g: len({r[1] for r in g if ROOM_T.search(r[2])}) - 2 * (len(g) - len({r[1] for r in g}))
+            for g in sorted(groups, key=hits, reverse=True):
+                for _, s, name, _ in g:
+                    if g is max(groups, key=hits) and hits(g) > 0.45 * len(g) or ROOM_T.search(name):
+                        self._table.setdefault(s, name)
         return self._table
 
     # ---------- нэгж, чиг ----------
@@ -308,6 +332,8 @@ class Drawing:
         self.arcs = [[*F(q[0], q[1]), q[2] * u, q[3], F(*q[4]), F(*q[5]), q[6]] for q in self.arcs]
         self.texts = [[*F(q[0], q[1]), q[2], q[3] * u] for q in self.texts]
         self.marks = [[q[0], *F(q[1], q[2])] for q in self.marks]
+        self.inserts = [(n, [F(*p) for p in q]) for n, q in self.inserts]
+        self.inserts = [(n, (min(p[0] for p in q), min(p[1] for p in q), max(p[0] for p in q), max(p[1] for p in q))) for n, q in self.inserts]
         self.scale = u
         return self
 
@@ -427,11 +453,22 @@ def _stairs(rows):
     return bad
 
 
+def _is_leaf(w, arcs):
+    """Ханатай зэрэгцээ онгойсон хаалганы хавтас цонхны тэмдэг шиг харагддаг."""
+    r = math.radians(w[0])
+    co, si = math.cos(r), math.sin(r)
+    for x, y, rad, ang, *_ in arcs:
+        u, v = x * co + y * si, -x * si + y * co
+        if 1.3 < ang < 1.85 and abs(rad - (w[2] - w[1])) < 0.12 and w[3] - 0.1 < v < w[4] + 0.1 and min(abs(u - w[1]), abs(u - w[2])) < 0.15:
+            return True
+    return False
+
+
 def walls(dr):
     """[(өнцөг, u0, u1, v0, v1)], цонхны тэмдгүүд."""
     use = [q for q in dr.segs if not SKIP_L.search(q[4]) or WALL_L.search(q[4]) and not HATCH_L.search(q[4])]
     named = [q for q in use if WALL_L.search(q[4]) and not HATCH_L.search(q[4]) and not WIN_L.search(q[4]) and not DOOR_L.search(q[4])]
-    wins = _windows(use)
+    wins = [w for w in _windows(use) if not _is_leaf(w, dr.arcs)]
 
     def find(segs, strict):
         out = []
@@ -509,6 +546,7 @@ class Level:
         self.texts = [q for q in dr.texts if inside(q[0], q[1])]
         self.marks = [q for q in dr.marks if inside(q[1], q[2]) and (DOOR_L.search(q[0]) or WIN_L.search(q[0]))]
         self.wins = [w for w in wins if inside(*_box(w)[0]) and inside(*_box(w)[2])]
+        self.blocks = [q for q in dr.inserts if inside(q[1][0], q[1][1]) and inside(q[1][2], q[1][3]) and not SKIP_BLOCK.search(q[0])]
         self.table = dr.table()
         self.walls, self.ops = self._openings(self._join(ws))
         self._corners()
@@ -582,7 +620,38 @@ class Level:
                 ends = [x for x in out if x[0] == a and x[3] < v1 + 0.05 and x[4] > v0 - 0.05 and (abs(x[2] - p) < 0.12 or abs(x[1] - q) < 0.12)]
                 if ends:
                     ops.append(["window", a, p, q, min(ends[0][3], v0), max(ends[0][4], v1)])
+        self._corner_doors(out, ops)
         return [w for w in out if w[2] - w[1] > 0.04], ops
+
+    def _corner_doors(self, out, ops):
+        """Буланд тулсан хаалга: нэг талд нь ханын үлдэгдэлгүй тул завсар болж харагддаггүй. Нумаар нь олно."""
+        for x, y, rad, ang, e0, e1, _ in self.arcs:
+            if not (0.55 <= rad <= 1.3 and 1.3 < ang < 1.85):
+                continue
+            for a, w0, w1, v0, v1 in list(out):
+                r = math.radians(a)
+                co, si = math.cos(r), math.sin(r)
+                uv = lambda q: (q[0] * co + q[1] * si, -q[0] * si + q[1] * co)
+                h, tips = uv((x, y)), [uv(e0), uv(e1)]
+                t = next((t for t in tips if abs(t[1] - h[1]) < 0.06), None)
+                if t is None or not v0 - 0.12 <= h[1] <= v1 + 0.12:
+                    continue
+                p, q = sorted((h[0], t[0]))
+                if min(abs(w1 - p), abs(w0 - q)) > 0.1 or any(b[0] == a and b[3] < v1 and b[4] > v0 and min(b[2], q) - max(b[1], p) > 0.15 for b in out) or any(
+                        o[1] == a and o[4] < v1 + 0.1 and o[5] > v0 - 0.1 and min(o[3], q) - max(o[2], p) > 0.15 for o in ops):
+                    continue
+                away = tips[0] if tips[1] is t else tips[1]     # хаалтай үеийн үзүүр нь өөр нүхэнд таарч байвал энэ нь зүгээр онгорхой хавтас
+                shut = (away[0] * co - away[1] * si, away[0] * si + away[1] * co)
+                if any(all(min(math.hypot(z[0] - b[0], z[1] - b[1]) for b in _box(o[1:])) < 0.25 for z in ((x, y), shut)) for o in ops):
+                    continue
+                cross = lambda u: any(b[0] != a and b[1] <= (u * co - (v0 + v1) / 2 * si) * math.cos(math.radians(b[0])) + (u * si + (v0 + v1) / 2 * co) * math.sin(math.radians(b[0])) <= b[2]
+                                      and b[3] <= -(u * co - (v0 + v1) / 2 * si) * math.sin(math.radians(b[0])) + (u * si + (v0 + v1) / 2 * co) * math.cos(math.radians(b[0])) <= b[4] for b in out)
+                while q - p > 0.5 and cross(p + 0.02):
+                    p += 0.02
+                while q - p > 0.5 and cross(q - 0.02):
+                    q -= 0.02
+                ops.append(["door", a, p, q, v0, v1])
+                break
 
     def _crossed(self, a, p, q, v0, v1, lanes):
         """Завсарт өөр чигийн хана ирж тулсан эсэх."""
@@ -672,7 +741,7 @@ class Level:
             names, codes = [], []
             for x, y, s, h in self.texts:
                 p = (int((x - x0) / CELL + 1), int((y - y0) / CELL + 1))
-                if any((p[0] + i, p[1] + j) in c for i, j in ((0, 0), (3, 2), (6, 2), (0, -4))) and re.search(r"[^\W\d_]{2,}", s) and len(s) < 60 and not re.fullmatch(r"[\d.,]+\s*(?:м2|м²|m2|m²|кв\.?\s?м)?", s):
+                if any((p[0] + i, p[1] + j) in c for i, j in ((0, 0), (3, 2), (6, 2), (0, -4))) and re.search(r"[^\W\d_]{2,}", s) and len(s) < 60 and not TAG.fullmatch(s) and not re.fullmatch(r"[\d.,]+\s*(?:м2|м²|m2|m²|кв\.?\s?м)?", s):
                     names.append((bool(ROOM_T.search(s)), h, re.sub(r"\s*[,;:(-]?\s*\d+(?:[.,]\d+)?\s*(?:м2|м²|m2|m²|кв\.?\s?м).*$", "", s) or s))
                 elif p in c and CODE.fullmatch(s):
                     codes.append(("." in s or "-" in s, h, s))
@@ -727,6 +796,22 @@ class Level:
                             out.append([(self.box[0] + (x - 1) * CELL, self.box[1] + (y - 1) * CELL) for x, y in ([(v, u) for u, v in q] if flip else q)])
                         start = None
         return out
+
+    def leaf(self, o):
+        """Онгорхой хаалганы хавтас: [(нугас, үзүүр)]. Зурсан нумаас уншина."""
+        if o[0] != "door":
+            return []
+        a, p, q, v0, v1 = o[1:]
+        t = math.radians(a)
+        co, si, w, out = math.cos(t), math.sin(t), q - p, []
+        uv = lambda x, y: (x * co + y * si, -x * si + y * co)
+        for cx, cy, r, ang, e0, e1, _ in self.arcs:
+            u, v = uv(cx, cy)
+            if 0.35 <= r <= 1.5 and 0.9 < ang < 1.9 and v0 - 0.25 < v < v1 + 0.25 and min(abs(u - p), abs(u - q)) < 0.2 and r < w + 0.25:
+                far = max((e0, e1), key=lambda e: abs(uv(*e)[1] - v))
+                if abs(uv(*far)[1] - v) > 0.6 * r and not any(math.hypot(cx - h[0], cy - h[1]) < 0.15 for h, _ in out):
+                    out.append(((cx, cy), far))
+        return out[:2]
 
     def outside(self, o):
         """Гадна хаалга бол аль тал руу харсан нь, биш бол None."""
@@ -788,16 +873,44 @@ def read(path):
     dims = lambda L: (L.box[2] - L.box[0], L.box[3] - L.box[1])
     same = [q for q in lv if all(0.72 < a / b < 1.3 for a, b in zip(dims(q[1]), dims(top)))]
     named, used = [], set()
-    rich = lambda L: (sum(bool(r["name"]) for r in L.rooms), sum(o[0] == "window" for o in L.ops))
+    rich = lambda L: (sum(bool(r["name"]) for r in L.rooms), sum(o[0] == "window" for o in L.ops), len(furniture(L)))
     for nums, L in sorted(same, key=lambda q: (q[0] or [99], [-v for v in rich(q[1])])):       # нэг давхрын хэд хэдэн хуудаснаас хамгийн дэлгэрэнгүйг нь
         nums = [n for n in nums if n not in used]
         if nums:
             used.update(nums)
             named.append((nums, L))
-    return (named if named else [([], max((q[1] for q in same), key=rich))]), dr
+    out = named if named else [([], max((q[1] for q in same), key=rich))]
+    for nums, L in out:
+        _borrow(L, [q[1] for q in same if q[1] is not L and (not q[0] or not nums or set(q[0]) & set(nums))])
+    return out, dr
 
 
-def data(levels, floors=None):
+def furniture(L):
+    """Зурагт байгаа тавилга, сантехникийн шугам. Давхаргын нэр нь хэлэхгүй бол тэмдэг, хана, хаалганаас бусад нь."""
+    q = [s for s in L.segs if jarvis_cadroom.FURN_L.search(s[4])]
+    return q or [s for s in L.segs if not jarvis_cadroom.SYMB_L.search(s[4]) and not re.search(r"strs|stair|шат", s[4], re.I)]
+
+
+def _borrow(L, others):
+    """Нэг давхрыг тавилга, шал, тааз гэж олон хуудсанд зурдаг: дутуу тавилга, өрөөний нэрийг ижил ханатай хуудаснаас нь авна."""
+    L.furn, best = furniture(L), len(furniture(L))
+    area = lambda Q: sorted((round(r["area"], 1) for r in Q.rooms), reverse=True)
+    for Q in others:
+        a, b = area(L), area(Q)
+        if len(a) != len(b) or any(abs(x - y) > 0.06 * x + 0.3 for x, y in zip(a, b)):
+            continue
+        dx, dy = L.box[0] - Q.box[0], L.box[1] - Q.box[1]
+        for r in L.rooms:
+            if not r["name"]:
+                i, j = next(iter(r["cells"]))
+                r["name"] = next((q["name"] for q in Q.rooms if (i, j) in q["cells"]), "")
+        f = furniture(Q)
+        if len(f) > best * 1.3 + 8:
+            best, L.furn = len(f), [[s[0] + dx, s[1] + dy, s[2] + dx, s[3] + dy, s[4]] for s in f]
+            L.blocks = [(n, (b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy)) for n, b in Q.blocks]
+
+
+def data(levels, floors=None, use="apartment", style="scandinavian", tavilga=True):
     """web/tower.js-ийн "cad" өгөгдөл. floors: хэрэглэгчийн хэлсэн давхрын тоо, хэлээгүй бол зурагт байгаагаараа."""
     order = sorted(levels, key=lambda q: q[0] or [0])
     seq = [k for k, (nums, _) in enumerate(order) for _ in (nums or [0])]
@@ -828,21 +941,29 @@ def data(levels, floors=None):
         def rect(q):
             a, b = F(q[0], q[1]), F(q[2], q[3])
             return [round(v, 2) for v in (min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))]
+        rms, pal = jarvis_cadroom.build(L, use, style, tavilga, getattr(L, "furn", ()), L.blocks)
         fp = L.foot.load()
         cells = [(x, y) for y in range(L.size[1]) for x in range(L.size[0]) if fp[x, y]]
         lines = []
         for q in sorted(L.segs, key=lambda q: -math.hypot(q[2] - q[0], q[3] - q[1])):
             i, j = int(((q[0] + q[2]) / 2 - L.box[0]) / CELL + 1), int(((q[1] + q[3]) / 2 - L.box[1]) / CELL + 1)
-            if 0 <= i < L.size[0] and 0 <= j < L.size[1] and fp[i, j] and math.hypot(q[2] - q[0], q[3] - q[1]) < 5 and not WALL_L.search(q[4]) and not re.search(r"dim|axis|тэнхлэг|ось|hatch|хэмжээс|text", q[4], re.I):
+            if 0 <= i < L.size[0] and 0 <= j < L.size[1] and fp[i, j] and math.hypot(q[2] - q[0], q[3] - q[1]) < 5 and not WALL_L.search(q[4]) and not DOOR_L.search(q[4]) and not WIN_L.search(q[4]) and not re.search(r"dim|axis|axes|grid|тэнхлэг|ось|hatch|хэмжээс|text|anno|symb|part-type", q[4], re.I):
                 lines.append([round(v, 2) for v in (*F(q[0], q[1]), *F(q[2], q[3]))])
             if len(lines) >= 5000:
                 break
         ops = []
         for o in L.ops:
             out_ = L.outside(o)
-            ops.append([{"window": 1, "door": 2, "pass": 3}[o[0]], *bar(o[1:]), int(bool(out_))])
-        out.append({"walls": [bar(w) + [int(self_out(L, w))] for w in L.walls], "ops": ops, "slab": [rect(q) for q in L.runs(cells)], "edge": [[round(v, 2) for v in (*F(*a), *F(*b))] for a, b in L.edges()], "area": round(L.area, 1),
-                    "rooms": [{"name": r["name"], "area": round(r["area"], 1), "rects": [rect(q) for q in L.runs(r["cells"])]} for r in L.rooms[:80]], "lines": lines})
+            ops.append([{"window": 1, "door": 2, "pass": 3}[o[0]], *bar(o[1:]), int(bool(out_)), [[round(v, 2) for p in q for v in F(*p)] for q in L.leaf(o)]])
+        inner = jarvis_cadroom.export(rms, pal, F, ang, lambda c: [rect(q) for q in L.runs(c)])
+        for r, q in zip(L.rooms, inner):                      # нэргүй өрөөг зориулалтаар нь нэрлэнэ
+            r.setdefault("label", r["name"] or jarvis_cadroom.KIND_MN.get(q["kind"], ""))
+        same = [r["label"] for r in L.rooms]
+        for i, r in enumerate(L.rooms):
+            if not r["name"] and same.count(same[i]) > 1:
+                r["label"] = f"{same[i]} {same[:i + 1].count(same[i])}"
+        out.append({"inner": inner, "walls": [bar(w) + [int(self_out(L, w))] for w in L.walls], "ops": ops, "slab": [rect(q) for q in L.runs(cells)], "edge": [[round(v, 2) for v in (*F(*a), *F(*b))] for a, b in L.edges()], "area": round(L.area, 1),
+                    "rooms": [{"name": r["label"], "area": round(r["area"], 1), "rects": [rect(q) for q in L.runs(r["cells"])]} for r in L.rooms], "lines": lines})
     odd = turn % 2
     w, d = x1 - x0 - 2, y1 - y0 - 2
     mids = []
@@ -851,7 +972,8 @@ def data(levels, floors=None):
     for dd, p in doors:
         if side(dd) == turn:
             mids.append([round((p[0] - c0) * math.cos(ang) - (p[1] - c1) * math.sin(ang), 2), round(-((p[0] - c0) * math.sin(ang) + (p[1] - c1) * math.cos(ang)), 2)])
-    return {"levels": out, "seq": seq, "doors": sorted(mids)}, (d if odd else w), (w if odd else d)
+    p = {k: pal.get(k, pal["wood"]) if isinstance(pal.get(k, pal["wood"]), str) else pal[k][1] for k in ("wood", "wood0", "plaster", "metal", "fabric", "seat", "top", "wall", "ceil")}
+    return {"pal": p, "levels": out, "seq": seq, "doors": sorted(mids)}, (d if odd else w), (w if odd else d)
 
 
 def self_out(L, w):
@@ -867,6 +989,9 @@ OPEN = ["нээлттэй", "neelttei", "neeltei", "одоо", "odoo", "энэ",
 NOT = ["sketchup", "скетчап", "blender", "блендер", "render", "рендер", "зур!", "zur!", "төсөв", "tusuv", "материал", "material"]
 STAND = ["босго", "bosgo", "bosgodog", "босгож", "bosgoj"]
 FILE = re.compile(r"[\"'«“]([^\"'«»“”]+\.(?:dxf|dwg))|([a-z]:[\\/][^\"<>|?*]+?\.(?:dxf|dwg))|([^\s\"'«»]+\.(?:dxf|dwg))", re.I)
+
+
+NO_FURN = re.compile(r"(?:тавилга|tavilga|мебель|mebeli?)\s*-?\s*(?:гүй|гуй|gui|güi)")
 
 
 def file_of(text):
@@ -892,13 +1017,13 @@ def request(c, has, said=None, cad=False):
     b = jarvis_tower.config(c, has, max(4, int(n.group(1)) if n else 4), (40, 20))
     h = jarvis_tower.STOREY.search(c)
     return {"file": f, "floors": min(UPPER, max(1, int(n.group(1)))) if n else None, "storey": b["storey"] if h else 3.0, "use": b["use"],
-            "facade": b["facade"] if b["facade"] == "brick" else "plaster", "wall": b.get("wall"), "accent": b.get("accent")}
+            "facade": b["facade"] if b["facade"] == "brick" else "plaster", "wall": b.get("wall"), "accent": b.get("accent"), "style": jarvis_arch.detect_style(c), "furniture": not NO_FURN.search(c)}
 
 
 def build(path, opt, title):
     """DXF → tower.js-ийн тохиргоо."""
     levels, dr = read(path)
-    cad, w, d = data(levels, opt.get("floors"))
+    cad, w, d = data(levels, opt.get("floors"), opt["use"], opt.get("style", "scandinavian"), opt.get("furniture", True))
     n = len(cad["seq"])
     b = {"w": round(w, 2), "d": round(d, 2), "floors": n, "first": opt["storey"], "storey": opt["storey"], "ents": 1, "use": opt["use"], "facade": opt["facade"], "balcony": False, "shops": False,
          "mod": 1.25, "slab": 0.25, "base": 0.3, "lifts": 1, "cad": cad, "title": f"{title}, {n} давхар" if n > 1 else title, "note": []}
@@ -920,6 +1045,12 @@ def report(b):
         out += f" Нийт {b['floors']} давхар болгож давтлаа."
     if f["named"] < f["rooms"]:
         out += f" {f['rooms'] - f['named']} өрөөний нэр зурагт олдсонгүй."
+    inner = [q for q in b["cad"]["levels"] for q in q["inner"]]
+    furn = [q for q in inner if q["items"]]
+    if furn:
+        n = sum(q["drawn"] for q in furn)
+        out += "\n" + (f"{n} өрөөний тавилгыг зурган дээрх байрлалаар нь тавилаа" + (f", үлдсэн {len(furn) - n} өрөөнд тохирохыг нь өөрөө санал болгож тавилаа." if n < len(furn) else ".") if n else "Зурагт тавилга олдоогүй тул өрөө бүрт тохирохыг нь өөрөө санал болгож тавилаа.")
+        out += " Давхраа сонгоод өрөөн дээр дарвал шал, ханын өнгөлгөө, тавилгын хэмжээ, ханын дэлгээс гарна, \"Дотор нь орж харах\" дарвал дотор нь явж үзнэ."
     return out + (f"\nДавхрын өндрийг {num(b['storey'])} м-ээр авсан. Цонхны өндөр, гадна өнгө нь таамаг. Хэмжээ буруу гарсан бол зургийн нэгжийг (мм, см, м) шалгаарай. "
                   "Өөрчлөх бол жишээ нь: \"ene autocad plang 9 davhar bolgoj 3d bosgo, davhriin undur 3.3, tsagaan\".")
 
