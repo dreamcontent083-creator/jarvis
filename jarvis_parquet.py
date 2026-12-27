@@ -199,10 +199,12 @@ def apply(plan, want, style):
     import jarvis_wallpaint as WP
     old = clean(plan.get(KEY))
     now, v, zones, notes = dict(old.get("rooms") or {}), old.get("v", 0) + 1, want["rooms"], []
-    all_ = [(k, CP._zone(plan, r), r["name"], CP.EL_kind(r["name"])) for li, lv in enumerate(plan["levels"]) for k, r in zip(WP.keys(plan, li), lv["rooms"])]
+    # "Зочны өрөө, гал тогоо" нэг өрөө бол зочны өрөөгөөр нь тооцно
+    zone = lambda r: "living" if re.search("зочны|амралтын", r["name"].lower()) and CP.EL_kind(r["name"]) == "kitchen" else CP._zone(plan, r)
+    all_ = [(k, zone(r), r["name"], CP.EL_kind(r["name"])) for li, lv in enumerate(plan["levels"]) for k, r in zip(WP.keys(plan, li), lv["rooms"])]
     all_ = [q for q in all_ if q[1] != "stairs"]
     if zones and "*" not in zones:
-        there = [q for q in all_ if q[1] in zones or q[1] == "wet" and ("kitchen" if q[3] == "kitchen" else "wet") in zones]
+        there = [q for q in all_ if q[1] in zones or q[3] == "kitchen" and "kitchen" in zones or q[1] == "wet" and ("kitchen" if q[3] == "kitchen" else "wet") in zones]
         if not there:
             return None, ["Нэрлэсэн өрөө энэ зурагт алга."]
         if want["do"] != "set":

@@ -58,6 +58,7 @@ import jarvis_render3d
 import jarvis_web3d
 import jarvis_cad3d
 import jarvis_tower
+import jarvis_health
 import jarvis_styles
 import jarvis_ideas
 import jarvis_rules
@@ -97,7 +98,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "24.8"
+APP_VERSION = "24.9"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -126,6 +127,7 @@ DEFAULT_CONFIG = {
     "wake_quiet_hours": "",
     "update_repo": "dreamcontent083-creator/jarvis",
     "auto_update_check": True,
+    "auto_health_check": True,  # шинэчлэлт бүрийн дараа AutoCAD, Blender хэсгээ өөрөө шалгах эсэх
     "tts_voice": "mn-MN-YesuiNeural",
     "brain_hud_v2": True,  # гол цонхны HUD-ын оронд 3D тархи (тусдаа thread-д зурна); False = дугуй HUD
     "brain_style": "3d",  # "3d" = эргэлддэг цэгэн тархи, "neon" = хажуугаас харсан неон тархи
@@ -279,7 +281,7 @@ ASSISTANT_PROMPT = (
     "Do not use Markdown, lists or emojis in chat replies. "
     "Things JARVIS can do on this PC when the user gives a command (not a question): open Notepad, Calculator, Paint, "
     "File Explorer, Chrome, Blender, AutoCAD, SketchUp, Photoshop; search the web on Google; find and open files and "
-    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. WEB 3D: 'web 3d plan gargaj ug' turns the last drawn plan into ONE HTML file the client opens in any browser, on a phone too, without internet: rotate the building, open each floor, tap rooms for sizes and finishes, and step inside each room in 360 degrees; '360 render hii' or 'zochnii uruug 360 render hii' makes the 360 degree rooms, 'web 3d plan 360gui' skips them and is quick. WHOLE BUILDINGS IN WEB 3D: '9 davhar 15x45 2 ortstoi shavar fasadtai tagttai oron suuts web 3d hii' makes a multi-storey apartment or office building of any floors, size and entrances with a glass, plaster or brick facade, balconies, furnished floor plans and landscaping, ready in seconds without Blender. THE USER'S OWN AUTOCAD PLAN IN 3D: 'ene autocad plang 3d bosgo' raises the drawing open in AutoCAD, 'plan.dwg-g 9 davhar bolgoj 3d bosgo' or 'plan.dxf iig 3d bosgo' raises a file, whoever drew it: walls, windows, doors and room names are read from the drawing, storeys are stacked, and it opens in the browser. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last plan in Blender Cycles: for an office, cafe, restaurant, shop, salon or spa the ROOMS inside in colour with the same materials, lighting and furniture as the drawing ('hurliin uruug render hii' for one room, 'buh uruug render hii' for all), 'haniin delgees render hii' renders every wall straight on in colour, 'gadna talaas render hii' renders the outside. 3D MODEL LIBRARY for renders: real furniture, clocks and plants are downloaded once from free open libraries and kept on this PC; '3d san' lists them, '3d sangaas sandal hai' searches and shows numbered pictures, '3d san 3' picks number 3, '3d san butsaa' resets, '3d sangiin havtas neej' opens the folder for the user's own models. IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). DREAM AI (the user's own design AI on this PC): 'dream asaa' starts it and opens Layout Studio; 'dream shalga' runs its auto checks and lists every check by name; 'dream deer 12x8 restoran layout garga, 8 bar 4 booth 3 shiree' makes a room shell and a restaurant layout draft (SVG + DXF); 'dream studio-d hadgal' saves it to Layout Studio. KIDS COACH: 'huuhdiin tohirgoo' opens the parent settings (grade, school return time, bedtime, study and play minutes); Kiti then plans the child's day, gives homework, checks it and adapts the level; 'huuhdiin tailan' shows today's results. LOOK AT SCREEN: 'delgets har' or 'delgets har ene zurag yu ve' takes ONE screenshot on command and explains it (never watches continuously). SKETCHUP MATERIALS + ENSCAPE: 'sketchup deer material og' gives realistic materials (brick, wood, concrete, glass...) to the user's open SketchUp model after showing the list (backup copy, one Ctrl+Z undoes); 'enscape render hii' starts Enscape if needed and presses its Render Image shortcut; 'vray-eer render hii' renders the open SketchUp model with V-Ray from the current view and saves the picture ('vray-eer 4k render hii', 'vray-eer hurdan render hii'); 'vray-iin san nee', 'enscape material san nee' open the Chaos Cosmos and Enscape libraries so the user picks ready materials and furniture; Blender is the default when no renderer is named; 'sketchup-iin modeliig blender-eer render hii' renders the open SketchUp model in Blender from the current view. SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
+    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. WEB 3D: 'web 3d plan gargaj ug' turns the last drawn plan into ONE HTML file the client opens in any browser, on a phone too, without internet: rotate the building, open each floor, tap rooms for sizes and finishes, and step inside each room in 360 degrees; '360 render hii' or 'zochnii uruug 360 render hii' makes the 360 degree rooms, 'web 3d plan 360gui' skips them and is quick. WHOLE BUILDINGS IN WEB 3D: '9 davhar 15x45 2 ortstoi shavar fasadtai tagttai oron suuts web 3d hii' makes a multi-storey apartment or office building of any floors, size and entrances with a glass, plaster or brick facade, balconies, furnished floor plans and landscaping, ready in seconds without Blender. THE USER'S OWN AUTOCAD PLAN IN 3D: 'ene autocad plang 3d bosgo' raises the drawing open in AutoCAD, 'plan.dwg-g 9 davhar bolgoj 3d bosgo' or 'plan.dxf iig 3d bosgo' raises a file, whoever drew it: walls, windows, doors and room names are read from the drawing, storeys are stacked, and it opens in the browser. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last plan in Blender Cycles: for an office, cafe, restaurant, shop, salon or spa the ROOMS inside in colour with the same materials, lighting and furniture as the drawing ('hurliin uruug render hii' for one room, 'buh uruug render hii' for all), 'haniin delgees render hii' renders every wall straight on in colour, 'gadna talaas render hii' renders the outside. 3D MODEL LIBRARY for renders: real furniture, clocks and plants are downloaded once from free open libraries and kept on this PC; '3d san' lists them, '3d sangaas sandal hai' searches and shows numbered pictures, '3d san 3' picks number 3, '3d san butsaa' resets, '3d sangiin havtas neej' opens the folder for the user's own models. IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). DREAM AI (the user's own design AI on this PC): 'dream asaa' starts it and opens Layout Studio; 'dream shalga' runs its auto checks and lists every check by name; 'dream deer 12x8 restoran layout garga, 8 bar 4 booth 3 shiree' makes a room shell and a restaurant layout draft (SVG + DXF); 'dream studio-d hadgal' saves it to Layout Studio. KIDS COACH: 'huuhdiin tohirgoo' opens the parent settings (grade, school return time, bedtime, study and play minutes); Kiti then plans the child's day, gives homework, checks it and adapts the level; 'huuhdiin tailan' shows today's results. LOOK AT SCREEN: 'delgets har' or 'delgets har ene zurag yu ve' takes ONE screenshot on command and explains it (never watches continuously). SKETCHUP MATERIALS + ENSCAPE: 'sketchup deer material og' gives realistic materials (brick, wood, concrete, glass...) to the user's open SketchUp model after showing the list (backup copy, one Ctrl+Z undoes); 'enscape render hii' starts Enscape if needed and presses its Render Image shortcut; 'vray-eer render hii' renders the open SketchUp model with V-Ray from the current view and saves the picture ('vray-eer 4k render hii', 'vray-eer hurdan render hii'); 'vray-iin san nee', 'enscape material san nee' open the Chaos Cosmos and Enscape libraries so the user picks ready materials and furniture; Blender is the default when no renderer is named; 'sketchup-iin modeliig blender-eer render hii' renders the open SketchUp model in Blender from the current view. SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. SELF CHECK: 'autocad blender shalga' (or 'blender shalga', 'buh zuil bolj bain uu') makes JARVIS run its own AutoCAD and Blender features one by one with real commands and tell what works and what does not, without touching the user's drawings; it also does this by itself after every update; 'shalgaltiin tailan' copies the last report to send to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
     "script. DESIGN IDEAS: the user opens a picture on Pinterest and says 'pinterest har': JARVIS looks at that window once and saves the "
@@ -893,6 +895,7 @@ class JarvisApp:
             self.root.after(1500, self._ensure_voice_loop)
         if CONFIG.get("auto_update_check", True) and CONFIG.get("update_repo"):
             threading.Thread(target=lambda: (time.sleep(10), self.check_update(False)), daemon=True).start()
+        threading.Thread(target=self._health_after_update, daemon=True).start()
         if CONFIG.get("start_minimized", False) and not self.hidden_start:
             self.root.after(800, self.minimize_to_tray)
 
@@ -1130,6 +1133,10 @@ class JarvisApp:
     STATUS_TEXT = {"idle": ("● SYSTEM ONLINE", "#5df2b0"), "listening": ("● LISTENING...", "#ffd166"),
                    "thinking": ("● THINKING...", "#b48cff"), "speaking": ("● SPEAKING", "#5df2b0"),
                    "dictating": ("● DICTATING → WORD", "#ff9f43")}
+
+    def set_status(self, text):
+        """Төлөвийн мөрөнд ажлын явц (зөвхөн цонхны thread-ээс)."""
+        self.status_label.config(text="● " + text[:60], fg="#b48cff")
 
     def set_hud(self, state):
         if self.dictating and state == "idle":
@@ -1729,6 +1736,8 @@ class JarvisApp:
                 self.restart_after_exit = "visible"
         self._closing = True
         self.dictating = False
+        if self._health:
+            jarvis_health.kill(self._health)
         srv = getattr(self, "instance_srv", None)
         if srv is not None:
             try:
@@ -1968,6 +1977,20 @@ class JarvisApp:
         # Горимоос гарах: "gar", "autocad aas gar" (програмыг хаахгүй, JARVIS-ийг хаахгүй)
         if self.EXIT_MODE_RE.match(c):
             self.exit_mode()
+            return
+        # Өөрийн шалгалт: "autocad blender shalga", "blender shalga", "buh zuil bolj bain uu", "shinechleltiin daraa shalgahaa boli"
+        want = jarvis_health.request(self.normalize_slang(self._turn["user"]).lower()) if self.mode == "chat" else None
+        if want and want["do"] == "run":
+            threading.Thread(target=self.health_command, args=(want["parts"],), daemon=True).start()
+            return
+        if want and want["do"] == "report":
+            self.health_report()
+            return
+        if want:
+            CONFIG["auto_health_check"] = want["do"] == "on"
+            save_config()
+            self.reply("За, шинэчлэлт бүрийн дараа AutoCAD, Blender хэсгээ өөрөө шалгана." if want["do"] == "on" else
+                       "За, шинэчлэлтийн дараа өөрөө шалгахаа болилоо. \"autocad blender shalga\" гэвэл хүссэн үедээ шалгуулж болно.")
             return
         # Дизайны дүрэм: reels-ийн линк, "durem nem: ...", "durmuudee haruul", "3-r durmiig ustga". Линкийг үг засахаас өмнөх бичвэрээс авна
         said = self._turn["user"]
@@ -5712,6 +5735,85 @@ class JarvisApp:
             self.reply(f"Хөгжлийн тайлан: {len(entries)} тэмдэглэл байна. Тайланг clipboard-д хууллаа. Claude-д paste "
                        "хийж явуулбал дараагийн хувилбарт засуулж болно.")
 
+    # ---------- Өөрийн шалгалт (jarvis_health) ----------
+    _health = None          # явж байгаа шалгалтын процесс
+    _health_busy = False
+    _health_step = ""
+
+    def _health_after_update(self):
+        """Шинэ хувилбар анх асахад AutoCAD-ийн зураг, Blender-ийн хэсгээ нэг удаа шалгана. Нээлттэй AutoCAD-д хүрэхгүй."""
+        time.sleep(90)
+        while not self._closing:
+            if not CONFIG.get("auto_health_check", True) or jarvis_health.Memory(DATA_DIR).data.get("version") == APP_VERSION:
+                return
+            if time.time() - self.last_cmd_time > 180 and not (self._acad_job or self._rendering or self._both_busy or self._health_busy):
+                self.health_command(["draw", "blender"], auto=True)
+                return
+            time.sleep(30)
+
+    def health_command(self, parts, auto=False):
+        """AutoCAD, Blender хэсгийн бүх боломжийг тусдаа процесст жинхэнэ командаар нь шалгаж, тайлагнана."""
+        if self._health_busy:
+            self.reply(f"Шалгалт явж байна ({self._health_step}). Дуусмагц дүнг хэлнэ.")
+            return
+        if "autocad" in parts and self._acad_job:
+            self.reply(f"AutoCAD дээр ажил явж байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+            return
+        self._health_busy, self._health_step = True, "бэлдэж байна"
+        n = len(jarvis_health.checks(parts))
+        try:
+            if not auto:
+                self.reply(f"{n} зүйлийг нэг бүрчлэн ажиллуулж шалгаж байна. Компьютерээс хамаарч хэдэн минутаас хагас цаг болж магадгүй. Таны план, зураг, тохиргоо өөрчлөгдөхгүй."
+                           + (" Төгсгөлд нь AutoCAD-д тусдаа шинэ зураг нээж туршаад хадгалалгүй хаана: тэр үед AutoCAD-д битгий хүрээрэй, хэлнэ." if "autocad" in parts else ""))
+            told = []
+
+            def step(i, total, part, name):
+                self._health_step = f"{i}/{total}: {name}"
+                self.ui(lambda t=f"Шалгалт {self._health_step}": self.set_status(t))
+                if part == "autocad" and not told:
+                    told.append(1)
+                    self.reply("Одоо AutoCAD дээр туршиж байна. 1-2 минут AutoCAD-д битгий хүрээрэй.")
+            rows, facts, left = jarvis_health.run(parts, DATA_DIR, step, keep=lambda p: setattr(self, "_health", p), stop=lambda: self._closing)
+            if rows is None:
+                return
+            memory = jarvis_health.Memory(DATA_DIR)
+            text, speak, full = jarvis_health.report(rows, facts, left, APP_VERSION, memory.compare(rows))
+            # Гараар нэг хэсгийг нь шалгасан бол шинэчлэлтийн дараах шалгалтыг хийсэнд тооцохгүй
+            memory.save(rows, APP_VERSION if {"draw", "blender"} <= set(parts) else memory.data.get("version"))
+            (DATA_DIR / "health_report.txt").write_text(full, encoding="utf-8")
+            broken = any(r["state"] == "fail" for r in rows)
+
+            def copy():
+                try:
+                    self.root.clipboard_clear()
+                    self.root.clipboard_append(full)
+                except Exception as e:
+                    log(f"clipboard error: {e}")
+            if auto:
+                self.reply(f"v{APP_VERSION} суусны дараа AutoCAD, Blender хэсгээ өөрөө шалгалаа.\n" + text +
+                           ("\n\"shalgaltiin tailan\" гэвэл Claude-д явуулах тайланг хуулж өгнө." if broken else "")
+                           + "\nЖинхэнэ AutoCAD дээр туршуулах бол \"autocad blender shalga\" гэж бичээрэй.", speak=speak)
+            else:
+                self.ui(copy)
+                self.reply(text + ("\nБүтэн тайланг хууллаа. Claude-д paste хийж явуулбал засна." if broken else ""), speak=speak)
+        except Exception as e:
+            log(f"health check error: {e}")
+            self.reply(f"Шалгалтыг ажиллуулж чадсангүй: {e}")
+        finally:
+            self._health, self._health_busy = None, False
+            self.ui(lambda: self.set_hud("idle"))
+
+    def health_report(self):
+        """"shalgaltiin tailan": сүүлийн шалгалтын бүтэн тайланг хуулж өгнө."""
+        path = DATA_DIR / "health_report.txt"
+        if not path.exists():
+            self.reply("Шалгалтын тайлан алга. \"autocad blender shalga\" гэвэл шалгаад гаргана.")
+            return
+        full = path.read_text(encoding="utf-8")
+        self.root.clipboard_clear()
+        self.root.clipboard_append(full)
+        self.reply("Сүүлийн шалгалтын тайланг хууллаа. Claude-д paste хийж явуулаарай.\n" + full[:1500], speak="Тайланг хууллаа.")
+
     # ---------- SketchUp ----------
     SKETCHUP_WORDS = ["sketchup", "sketch up", "скетчап", "скечап", "skechup", "sketchap", "skechap", "sketchupt"]
     HOUSE_WORDS = ["байшин", "baishin", "bayshin", "house", "барилга", "barilga", "building", "орон сууц", "oron suuts",
@@ -5835,7 +5937,7 @@ class JarvisApp:
                 rows = jarvis_acad.diagnose()
                 bad = [r for r in rows if not r[0]]
                 self.reply("AutoCAD шалгалт:\n" + jarvis_acad.diagnose_text(rows) +
-                           ("\nБүх алхам амжилттай." if not bad else f"\nЭхний асуудал: {bad[0][1]}."),
+                           ("\nБүх алхам амжилттай. Зурах, засах, рендер бүгдийг туршуулах бол \"autocad blender shalga\" гэж бичээрэй." if not bad else f"\nЭхний асуудал: {bad[0][1]}."),
                            speak="Бүх алхам амжилттай." if not bad else f"{len(bad)} алхам амжсангүй.")
             elif has(jarvis_acad.DIM_WORDS):
                 self._acad_dims()
@@ -10617,6 +10719,8 @@ Rules:
         check_var = tk.BooleanVar(value=CONFIG.get("check_ai", True))
         ttk.Checkbutton(win, text="Хянагч AI: зургийн хуудсуудыг Google Gemini руу илгээж шалгуулах", variable=check_var).pack(
             anchor="w", padx=18, pady=4)
+        health_var = tk.BooleanVar(value=CONFIG.get("auto_health_check", True))
+        ttk.Checkbutton(win, text="Шинэчлэлт бүрийн дараа AutoCAD, Blender хэсгээ өөрөө шалгах", variable=health_var).pack(anchor="w", padx=18, pady=4)
         tk.Label(win, text="Blender-ийн зам (олдохгүй бол blender.exe-ийн бүтэн зам)", fg="#c6e8f3",
                  bg="#0b2030").pack(anchor="w", padx=18, pady=(10, 5))
         blender_var = tk.StringVar(value=CONFIG.get("blender_path", ""))
@@ -10646,6 +10750,7 @@ Rules:
             CONFIG["confirm_file_send"] = fsend_var.get()
             if check_var.get() != CONFIG.get("check_ai", True):
                 CONFIG["check_ai"] = CONFIG["check_ai_ok"] = check_var.get()
+            CONFIG["auto_health_check"] = health_var.get()
             CONFIG["blender_path"] = blender_var.get().strip().strip('"')
             save_config()
             top.destroy()
@@ -10829,7 +10934,11 @@ if __name__ == "__main__":
         assert jarvis_rules.FIELDS.keys() == jarvis_rules.ROOMS.keys() and jarvis_rules.clean({"use": {"metal": "brass"}})
         assert JarvisApp and jarvis_veneer.WOODS and jarvis_parquet.split("herring/120x600/oak/wood") and set(jarvis_parquet.CYCLE) <= set(jarvis_parquet.WOODS) and all(jarvis_carpet.split(f"50x50/one/one/loop/{c}") for q in jarvis_carpet.POOL.values() for v in q for c in v.split("+")) and SkillAPI and jarvis_files and jarvis_skills and jarvis_venue.WORDS and jarvis_shopsign.brand('"Bella" nertei butik') == "BELLA" and jarvis_shopsign.posters and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_walls.TYPES and set(jarvis_wallpaper.POOL) <= set(jarvis_interior.FINISH) and all(map(jarvis_wallpaper.split, sum(jarvis_wallpaper.POOL.values(), ()))) and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_layout.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_window.TYPES and set(jarvis_sconce.POOL) == set(jarvis_ceiling.POOL) and jarvis_kitchen3d.request("gal togoo 3d", lambda ws: "3d" in ws or "gal togoo" in ws) and all((jarvis_web3d.WEB / n).exists() for n in ("viewer.html", "tower.html", "tower.js", "rooms.js", "land.js", "three.min.js", "onest.css")) and jarvis_tower.request("9 davhar 15x45 oron suuts web 3d", lambda ws: "oron suuts" in ws or "3d" in ws or "web" in ws)["floors"] == 9
         assert JarvisApp._clean_request("ene zasvar hiilgeheer text davhtsaj baina") and not JarvisApp._clean_request("2 davhar baishin zur") and jarvis_cad3d.request("plan.dwg-g 9 davhar bolgoj 3d bosgo", lambda ws: "3d" in ws or "bosgo" in ws)["file"] == "plan.dwg" and jarvis_cad3d.jarvis_cadroom.kind_of("Гал тогоо") == "kitchen"
+        assert jarvis_health.request("autocad blender shalga")["parts"] == list(jarvis_health.PARTS) and not jarvis_health.request("autocad shalga") and jarvis_health.checks(["draw"])
         print("SELFTEST OK", APP_VERSION)
+        sys.exit(0)
+    if "--health" in sys.argv:      # тусдаа процесс: AutoCAD, Blender хэсгийн шалгалт
+        jarvis_health.child(sys.modules["__main__"], sys.argv[sys.argv.index("--health") + 1:])
         sys.exit(0)
     HIDDEN = "--hidden" in sys.argv
     if HIDDEN:

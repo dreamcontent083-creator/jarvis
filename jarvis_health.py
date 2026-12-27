@@ -1,0 +1,726 @@
+"""JARVIS: AutoCAD, Blender-ийн бүх хэсгээ өөрөө шалгана ("autocad blender shalga", шинэчлэлт бүрийн дараа өөрөө).
+
+Шалгалт нь хэрэглэгчийн бичдэг ЖИНХЭНЭ командыг цонхгүй JARVIS-ээр ажиллуулж, гарсан зургийг шалгана. Тусдаа процесс (main.py --health), өөрийн түр
+хавтастай: хэрэглэгчийн план, тохиргоо, зохицол, түүх өөрчлөгдөхгүй. Гурван хэсэгтэй:
+  draw     – AutoCAD-д зурах иж бүрдлүүд. AutoCAD руу хүрэхгүй, зурах үйлдлүүдийг нь шалгана.
+  blender  – Blender-ийг цонхгүй асааж жижиг рендер бүрийг гаргана (JARVIS_CHECK=1).
+  autocad  – AutoCAD-д ТУСДАА шинэ зураг нээж зураад, засаад, PDF, DXF гаргаад, хадгалалгүй хаана. Зөвхөн хэрэглэгч хүссэн үед.
+
+ШИНЭ БОЛОМЖ НЭМЭХДЭЭ шалгалтыг нь хамт нэмнэ: доорх CHECKS-д, эсвэл өөрийн модульд (зэрэгцээ салбартай зөрчилдөхгүй):
+  HEALTH = [("draw", "Зигзаг шал", "autocad deer 9x8 baishin zur, zig zag shaltai", {"plan": "parquet"})]
+Дөрөв дэх нь юу гарах ёстой вэ (EXPECT). Аль ч шалгалтад ороогүй шинэ файлыг uncovered() олж тайланд бичнэ.
+"""
+import copy
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import types
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PARTS = {"draw": "AutoCAD-ийн зургийн иж бүрдэл", "blender": "Blender", "autocad": "Жинхэнэ AutoCAD"}
+STUCK = 15 * 60                  # нэг шалгалт үүнээс удвал гацсан гэж үзнэ, сек
+OK, WARN, FAIL = "ok", "warn", "fail"
+
+# EXPECT (дөрөв дэх талбар):
+#   after    эхлээд ажилласан байх команд: түүний планаас үргэлжилнэ
+#   plan     планд орсон байх түлхүүрүүд          changed  after-ын планаас өөрчлөгдсөн байх түлхүүр
+#   sheets   AutoCAD-ийн хуудасны доод тоо        files    гарах файлын төрлүүд ("png pdf html"); зураг нь хоосон биш байх ёстой
+HOUSE = "autocad deer 1 davhar 12x10 baishin zur, 3 untlagiin oroo"
+OFFICE = "autocad deer 18x8 office interior zur 12 hun"
+BAR = "autocad deer 16x8 bar interior zur 30 suudal"
+SHOP = "autocad deer 12x8 huvtsasnii delguur interior zur"
+CHECKS = [
+    ("draw", "Өрөөний план", "autocad deer 6x4 uruu zur", {"sheets": 1}),
+    ("draw", "1 давхар байшин, бүрэн иж бүрдэл", HOUSE, {"sheets": 15, "plan": "facade light lamps wallart ceilings windows veneer papers paints sconces"}),
+    ("draw", "2 давхар байшин, гараж", "autocad deer 2 davhar 15x11 garajtai baishin zur", {"sheets": 20}),
+    ("draw", "Зөвхөн план", "autocad deer 10x9 baishin zur, zuvhun plan", {"sheets": 1}),
+    ("draw", "Баганатай план", "autocad deer 10x9 baishin zur, zuvhun plan, baganatai 400x400 8d16 hamut d8 200 hamgaalalt 30 B25", {"sheets": 2}),
+    ("draw", "Баганын огтлол, арматур", "autocad bagana zur 400x400 8d16 d8/200 hamgaalalt 30 B25", {"sheets": 1}),
+    ("draw", "Кондо байр", "autocad deer 3 oroo condo zur", {"sheets": 10}),
+    ("draw", "Оффис", OFFICE, {"sheets": 8, "plan": "light ceilings wallart"}),
+    ("draw", "Бар", BAR, {"sheets": 8, "plan": "light ceilings wallart"}),
+    ("draw", "Кофе шоп", "autocad deer 16x8 kofe shop interior zur 35 suudal", {"sheets": 8}),
+    ("draw", "Лаунж", "autocad deer 20x15 launj interior zur", {"sheets": 8}),
+    ("draw", "Ресторан", "autocad deer 18x10 restoran interior zur 40 suudal", {"sheets": 8}),
+    ("draw", "Хувцасны дэлгүүр", SHOP, {"sheets": 8}),
+    ("draw", "Үсчин салон", "autocad deer 12x8 uschnii salon interior zur", {"sheets": 8}),
+    ("draw", "Спа, массаж", "autocad deer 16x10 spa interior zur", {"sheets": 8}),
+    ("draw", "Зигзаг шал", "zochnii oroond hushga shevron shal tavi", {"after": HOUSE, "changed": "parquet", "sheets": 15}),
+    ("draw", "Хивсэнцэр", "50x50 saaral droj devs", {"after": OFFICE, "changed": "carpets", "sheets": 8}),
+    ("draw", "Ханын обой", "untlagiin oroond tsetsegtei oboi naa", {"after": HOUSE, "changed": "papers", "sheets": 15}),
+    ("draw", "Ханын загвар", "untlagiin oroonii haniig numan bolgo", {"after": HOUSE, "changed": "wallart", "sheets": 15}),
+    ("draw", "Таазны загвар", "zochnii oroonii taaziig kesson bolgo", {"after": HOUSE, "changed": "ceilings", "sheets": 15}),
+    ("draw", "Ханын гэрэл", "untlagiin haniin gerliig oor bolgo", {"after": HOUSE, "changed": "sconces", "sheets": 15}),
+    ("draw", "Модон өнгөлгөө", "modon haniig tsaivar bolgo", {"after": HOUSE, "changed": "veneer", "sheets": 15}),
+    ("draw", "Цонхны загвар", "tsonhnuudiig har metall ramtai bolgo", {"after": HOUSE, "changed": "windows", "sheets": 15}),
+    ("draw", "Фасад", "fasadiig toosgon bolgo", {"after": HOUSE, "changed": "facade", "sheets": 15}),
+    ("draw", "Ил бетон тааз, хана", "beton taaz hanatai offis 18x10 zur", {"sheets": 8}),
+    ("draw", "Каталогийн зургууд", ["hanii zagvar haruul", "haniin gerliin zagvar haruul", "oboinii songolt haruul", "drojiin songolt haruul", "zig zag shalnii songolt haruul",
+                                      "veneer-iin ongo haruul", "gerliin san haruul", "tsonhnii zagvar haruul"], {"after": HOUSE, "files": "png", "count": 6}),
+    ("draw", "Өнгөт танилцуулгын план", "ongotoi plan gargaa", {"after": HOUSE, "files": "png"}),
+    ("draw", "Гал тогооны хэмжээст 3D зураг", "gal togoog hemjeest 3d zurag zur", {"after": HOUSE, "files": "pdf"}),
+    ("draw", "Өнгө, материалын зохицол", "gal togoog travertin, tsars mod, mat shargal lak, huren gantig, hurel shil zohitsoloor hii", {"after": HOUSE, "keep": True}),
+    ("draw", "Олон давхар барилгын 3D", "9 davhar 15x45 shavar fasadtai tagttai oron suuts web 3d hii", {"files": "html"}),
+    ("draw", "AutoCAD план → 3D", "@cad3d", {"after": HOUSE}),
+    ("blender", "Blender асах, видео карт", "@blender", {}),
+    ("blender", "Энгийн дүрс, рендер", "blender deer ulaan kub render hii", {"files": "png"}),
+    ("blender", "Айлын өрөөний рендер", "zochnii oroonii render hii turgen", {"after": HOUSE, "files": "png"}),
+    ("blender", "Гал тогооны рендер", "gal togoonii render hii turgen", {"after": HOUSE, "files": "png"}),
+    ("blender", "Ханын дэлгээсийн рендер", "zochnii oroonii haniin delgees render hii turgen", {"after": HOUSE, "files": "png"}),
+    ("blender", "Гадна талын рендер", "gadna talaas render hii", {"after": HOUSE, "files": "png"}),
+    ("blender", "Оффисын рендер", "ajliin talbai render hii turgen", {"after": OFFICE, "files": "png"}),
+    ("blender", "Барын рендер", "bariin render hii turgen", {"after": BAR, "files": "png"}),
+    ("blender", "Дэлгүүрийн рендер", "zaaliin render hii turgen", {"after": SHOP, "files": "png"}),
+    ("blender", "Дэлгүүрийн гэрэлт хаяг", "gadna talaas render hii turgen", {"after": SHOP, "files": "png"}),
+    ("blender", "Хөтчөөр үздэг 3D план", "web 3d plan gargaj ug", {"after": HOUSE, "files": "html"}),
+    ("blender", "Өрөөний 360° зураг", "zochnii oroonii 360 render hii turgen", {"after": HOUSE, "files": "html"}),
+    ("autocad", "Холбогдох, тусдаа шинэ зураг нээх", "@acad_open", {}),
+    ("autocad", "Зурах, хуудас, DWG хадгалах", "@acad_draw", {}),
+    ("autocad", "Зурсан планаа буцааж таних", "@acad_info", {}),
+    ("autocad", "Зурсан дээрээ засах", "@acad_edit", {}),
+    ("autocad", "PDF гаргах", "@acad_pdf", {}),
+    ("autocad", "Нээлттэй зургийг 3D болгох", "@acad_3d", {}),
+]
+# Шалгалтын жагсаалтыг зохиох үед (v24.9) байсан файлууд. Үүнээс хойш нэмэгдсэн файл өөрийн HEALTH-гүй бол uncovered() тайланд гаргана.
+KNOWN = set("""acad acadpro arch brain cad3d cadroom cafe carpet catalog ceiling check code condo cost delta detail dream dxf elev facade fileops files finish fronts
+    furnish games gold harmony health hint house housepic ideas image interior keys kidplan kitchen kitchen3d lamps lang layout light mep models norms
+    office officeedit paint palette palettewin parquet plan planner planview render3d rules sconce screen screens shop shopsign sketchup skills story
+    struct styles su3d sumat system tales tower trend tts update veneer venue wallpaint wallpaper walls web3d window""".split())
+KNOWN_3D = set("""bake_body bake_garments bake_goods bake_posters bake_soft jarvis_archviz jarvis_bpy_helpers jarvis_bridge jarvis_garment jarvis_interior3d
+    jarvis_models3d jarvis_shop3d jarvis_shopsign3d jarvis_soft jarvis_web3d""".split())
+
+
+class Skip(Exception):
+    """Энэ компьютерт шалгах боломжгүй (жишээ нь программ суугаагүй)."""
+
+
+class Bad(Exception):
+    pass
+
+
+# ---------- Цонхгүй JARVIS ----------
+class _Any:
+    """tk цонхны орлуулагч: ямар ч дуудлагыг хүлээж аваад юу ч хийхгүй."""
+
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return _Any()
+
+    def __call__(self, *a, **k):
+        return _Any()
+
+    def __bool__(self):
+        return False
+
+
+class _Now:
+    """threading.Thread-ийн орлуулагч: ажлыг шууд, дарааллаар нь хийнэ."""
+
+    def __init__(self, target=None, args=(), kwargs=None, daemon=None, name=None):
+        self.job = (target, args, kwargs or {})
+
+    def start(self):
+        f, a, k = self.job
+        if f:
+            f(*a, **k)
+
+    def join(self, *a):
+        pass
+
+
+ERROR = re.compile(r"\b[A-Z]\w*(?:Error|Exception)\b|failed|Traceback")
+# Интернэт, татаагүй 3D загвартай холбоотой мөр: JARVIS өөрөө нөөц замаар үргэлжилдэг, эвдрэл биш
+NET = re.compile(r"URLError|HTTPError|ConnectionError|[Tt]imeout|timed out|^catalog:|^3d library \w+:|^sheet:")
+
+
+def app(M, tmp):
+    """Жинхэнэ JarvisApp, гэхдээ цонх, дуу, AI, интернэтгүй, өөрийн түр хавтастай. M = main модуль. Зөвхөн тусдаа процесст дуудна: main-ийг өөрчилнө."""
+    import threading
+    tmp = Path(tmp)
+    real, conf = M.DATA_DIR, dict(M.CONFIG)
+    data = tmp / "data"
+    data.mkdir(parents=True, exist_ok=True)
+    M.DATA_DIR, M.JarvisApp.SAVED_PLAN, M.JarvisApp.BLENDER_INBOX = data, data / "last_plan.json", tmp / "inbox"
+    M.LOG_FILE = data / "jarvis.log"
+    M.save_config = lambda: None
+    M.CONFIG.clear()
+    M.CONFIG.update(M.DEFAULT_CONFIG, speak_replies=False, wake_word_enabled=False, auto_update_check=False, check_ai=False, brain_hud_v2=False,
+                    start_minimized=False, **{k: v for k, v in conf.items() if k.endswith("_path")})
+    Path.home = classmethod(lambda cls: tmp)                       # Pictures\JARVIS, Documents\JARVIS руу хуудас, рендер үлдээхгүй
+    now = types.ModuleType("threading")
+    now.__dict__.update(threading.__dict__)
+    now.Thread = type("Never", (_Now,), {"start": lambda s: None})
+    M.threading = now
+    opened, logs = [], []
+    M.log = lambda m: logs.append(str(m))
+    os.startfile = lambda p, *a: opened.append(str(p))
+    M.webbrowser.open = lambda *a, **k: True
+    M.jarvis_system.focus_program = lambda *a, **k: False
+    M.jarvis_system.is_running = lambda *a, **k: False             # draw, blender хэсэг нээлттэй программд хүрэхгүй
+    live = M.jarvis_acad.connect
+
+    def off(start=True):
+        raise M.jarvis_acad.AcadError("шалгалтын үед AutoCAD руу холбогдохгүй")
+    M.jarvis_acad.connect = off
+
+    def offline(*a, **k):
+        raise M.jarvis_catalog.CatalogError("шалгалтын үед сайт уншихгүй")
+    M.jarvis_catalog.Web.get = offline
+    if os.name == "nt":
+        M.jarvis_screen.Screen = lambda *a: None
+
+    class Headless(M.JarvisApp):
+        def __init__(self):
+            self.said, self.gaps, self.opened, self.logs, self.res, self.connect, self.draws = [], [], opened, logs, None, live, False
+            super().__init__(_Any(), hidden=True)
+
+        def _library(self):                                        # компьютерт татсан 3D загваруудаар; шинээр татахгүй
+            lib = M.jarvis_models.Library(real / "3d_library", M.log)
+            lib.save = lambda: None
+
+            def fetch(k):
+                p = lib.have(k)
+                if not p:
+                    raise FileNotFoundError("татаагүй")
+                return p
+            lib.fetch = fetch
+            return lib
+
+        def _acad_run(self, res, what, edit=None):
+            self.res = res
+            return super()._acad_run(res, what, edit) if self.draws else True
+
+        def _acad_dxf_fallback(self, res, out_dir, what, error, checks):
+            raise Bad(f"AutoCAD зурсангүй: {error}")
+
+    quiet = {n: (lambda self, *a, **k: None) for n in ("_build_ui", "_poll_ui_queue", "ui", "_speak", "set_hud", "_wire_brain", "brain_flash", "set_status")}
+    for n, f in quiet.items():
+        setattr(Headless, n, f)
+    Headless._append = lambda self, t: self.said.append(str(t))
+    Headless._ai_attempts = lambda self, mongolian=False: []
+    Headless.ask_yes_no = lambda self, *a: True
+    Headless.plan_review = lambda self, *a, **k: ("draw", None)
+    Headless.note_gap = lambda self, kind, detail, request="": self.gaps.append(f"{kind}: {detail}")
+    a = Headless()
+    now.Thread = _Now
+    return a
+
+
+def _picture(path):
+    """Зураг хоосон (нэг өнгө, хар, цагаан) эсвэл материал нь алга (ягаан) бол шалтгаан, үгүй бол ''."""
+    from PIL import Image, ImageStat
+    with Image.open(path) as im:
+        im = im.convert("RGB")
+        im.thumbnail((240, 240))
+        st = ImageStat.Stat(im.convert("L"))
+        data = im.tobytes()
+    if st.stddev[0] < 3:
+        return "зураг хоосон, нэг өнгөтэй"
+    if not 4 < st.mean[0] < 252:
+        return "зураг бараг бүхэлдээ " + ("хар" if st.mean[0] < 100 else "цагаан")
+    n = len(data) // 3
+    pink = sum(data[i] > 220 and data[i + 1] < 60 and data[i + 2] > 220 for i in range(0, n * 3, 3))
+    return "зарим материалын зураг олдсонгүй (ягаан өнгөтэй)" if pink > n * 0.02 else ""
+
+
+def _hide(text):
+    """Тайланд хэрэглэгчийн нэртэй зам, түлхүүр оруулахгүй."""
+    text = re.sub(r"(?i)([a-z]:[\\/]+users[\\/]+|/home/|/Users/)[^\\/\s\"']+", r"\1~", str(text))
+    return re.sub(r"\b(?:AIza|nvapi-|sk-|ghp_)[\w\-]{8,}", "***", text)
+
+
+class Box:
+    """Нэг процессын шалгалтууд: цонхгүй JARVIS, түүний суурь планууд, Blender, AutoCAD-ийн холбоо."""
+
+    def __init__(self, M, tmp):
+        self.M, self.tmp, self.app, self.base = M, Path(tmp), app(M, tmp), {}
+        self.facts = {}                 # тайлангийн толгойд: AutoCAD, Blender-ийн хувилбар, видео карт
+        self.cad = self.doc = self.back = None
+
+    # ----- команд -----
+    def say(self, cmd):
+        """Командыг хэрэглэгч бичсэн мэт ажиллуулна. Дотор нь баригдсан алдааг ч Bad болгож гаргана."""
+        import random
+        a = self.app
+        for x in (a.said, a.gaps, a.opened, a.logs):
+            x.clear()
+        a.res, a.mode, a._acad_job, a._rendering = None, "chat", None, False
+        random.seed(cmd)                # хэв маяг, загвар нь санамсаргүй: дахин шалгахад ижил байх ёстой
+        a._handle_command(cmd)
+        bad = list(a.gaps) + [x for x in a.logs if ERROR.search(x) and not NET.search(x)]
+        if bad:
+            raise Bad(bad[0][-500:])
+
+    def start(self, cmd):
+        """after: суурь планыг нэг л удаа зуруулж, дараагийн шалгалт бүрд хуулбарыг нь өгнө."""
+        a = self.app
+        a.last_app = None
+        if cmd not in self.base:
+            a._last_plan = None
+            self.say(cmd)
+            if not a._last_plan:
+                raise Bad(f"суурь план гарсангүй ({cmd})")
+            self.base[cmd] = a._last_plan
+        a._last_plan = copy.deepcopy(self.base[cmd])
+        a.last_app = "autocad"
+
+    def command(self, cmds, want):
+        a = self.app
+        a._last_plan = a.last_app = None
+        a._plan_variants = []
+        if want.get("after"):
+            self.start(want["after"])
+        before = copy.deepcopy((a._last_plan or {}).get("plan") or {})
+        files = []
+        for cmd in [cmds] if isinstance(cmds, str) else cmds:
+            since = time.time() - 2
+            self.say(cmd)
+            files += a.opened or [str(p) for d in ("Pictures", "data") for p in (self.tmp / d).rglob("*.*") if p.stat().st_mtime > since and p.suffix in (".png", ".pdf", ".html")]
+        plan = (a._last_plan or {}).get("plan") or {}
+        if want.get("sheets") or want.get("plan") or want.get("changed"):
+            if not a.res:
+                raise Bad("зураг гарсангүй. " + " / ".join(a.said[-2:])[-300:])
+            n = len(a.res["sheets"])
+            if n < want.get("sheets", 1):
+                raise Bad(f"{n} хуудас гарлаа, дор хаяж {want['sheets']} байх ёстой")
+            empty = [sh["name"] for sh in a.res["sheets"] if not sh.get("ops") and not sh.get("paper")]
+            if empty:
+                raise Bad("хоосон хуудас: " + ", ".join(empty[:4]))
+            gone = [k for k in want.get("plan", "").split() if not plan.get(k)]
+            if gone:
+                raise Bad("планд ороогүй: " + ", ".join(gone))
+            k = want.get("changed")
+            if k and json.dumps(plan.get(k), sort_keys=True) == json.dumps(before.get(k), sort_keys=True):
+                raise Bad(f"команд ажилласан ч планд өөрчлөлт ороогүй ({k})")
+            if self.M.jarvis_dxf.write(a.res, str(self.tmp / "t.dxf")) is None and (self.tmp / "t.dxf").stat().st_size < 1000:
+                raise Bad("DXF файл хоосон")
+            # Зургийн хянагч (jarvis_check): зураг гарсан ч нормын, тулгалтын зөрчил байвал анхааруулна
+            wrong = [f"{c[1]}: {c[2]}" for c in a.res["checks"] if c[0] == "fail"]
+            if wrong:
+                return WARN, f"{n} хуудас гарсан, хянагч: " + "; ".join(wrong[:2])
+            return OK, f"{n} хуудас"
+        if want.get("files"):
+            kinds = ["." + k for k in want["files"].split()]
+            got = [f for f in dict.fromkeys(files) if Path(f).suffix.lower() in kinds and Path(f).is_file()]
+            if len(got) < want.get("count", 1):
+                raise Bad(f"файл гарсангүй ({len(got)}/{want.get('count', 1)}). " + " / ".join(a.said[-2:])[-300:])
+            for f in got:
+                if Path(f).stat().st_size < 2000:
+                    raise Bad(f"{Path(f).name} файл хоосон")
+                why = _picture(f) if f.lower().endswith(".png") else ""
+                if why:
+                    raise Bad(f"{Path(f).name}: {why}")
+            return OK, f"{len(got)} файл"
+        text = " / ".join(a.said)
+        if re.search(r"ойлгосонгүй|чадсангүй|амжилтгүй", text):
+            raise Bad(text[-300:])
+        return OK, ""
+
+    # ----- Blender -----
+    def need_blender(self):
+        exe = self.app._find_program("blender")
+        if not exe:
+            raise Skip("Blender олдсонгүй. Суулгасан бол Тохиргоонд blender.exe-ийн замыг оруулна")
+        return exe
+
+    def blender(self, want):
+        exe = self.need_blender()
+        code = ("import sys, bpy; sys.path.insert(0, %r); import jarvis_interior3d, jarvis_archviz, jarvis_web3d; "
+                "print('JARVIS_HEALTH', bpy.app.version_string, jarvis_interior3d.device(), "
+                "';'.join(x.name for x in getattr(getattr(bpy.context.preferences.addons.get('cycles'), 'preferences', None), 'devices', []) if x.use), sep='|')" % str(HERE / "blender"))
+        p = subprocess.run([exe, "-b", "--factory-startup", "--python-exit-code", "1", "--python-expr", code], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        m = re.search(r"JARVIS_HEALTH\|(.*?)\|(.*?)\|(.*)", p.stdout or "")
+        if not m:
+            raise Bad("Blender цонхгүй асахгүй байна: " + ((p.stderr or p.stdout or "").strip()[-400:] or f"код {p.returncode}"))
+        ver, dev, names = m.groups()
+        self.facts["Blender"] = f"{ver}, {names or dev}"
+        if dev != "GPU":
+            return WARN, f"Blender {ver}. Видео картыг ашиглаж чадахгүй байгаа тул рендер процессороор, удаан явна"
+        return OK, f"{ver}, {names}"
+
+    # ----- AutoCAD план → 3D (AutoCAD-гүй) -----
+    def cad3d(self, want):
+        self.start(want["after"])
+        if not self.app.res or len(self.app.res["sheets"]) < 2:
+            self.say(want["after"])
+        dxf = self.tmp / "plan.dxf"
+        self.M.jarvis_dxf.write(self.app.res, str(dxf))
+        return self._raise(dxf)
+
+    def _raise(self, dxf):
+        C = self.M.jarvis_cad3d
+        want = C.request("plan.dxf-iig 3d bosgo", lambda ws: self.app._has("plan.dxf-iig 3d bosgo", ws))
+        b = C.build(str(dxf), want, "shalgalt")
+        out = self.tmp / "cad3d.html"
+        C.pack(b, out)
+        if out.stat().st_size < 100000:
+            raise Bad("3D файл дутуу гарлаа")
+        return OK, C.report(b)[:160]
+
+    # ----- Жинхэнэ AutoCAD: зөвхөн өөрийн нээсэн зурагт -----
+    def _mine(self):
+        if self.doc is None:
+            raise Skip("AutoCAD-д туршилтын зураг нээгдээгүй")
+        return self.doc
+
+    def acad_open(self, want):
+        A = self.M.jarvis_acad
+        if A.lt_only():
+            raise Skip("зөвхөн AutoCAD LT суусан, LT-г гаднаас удирдах боломжгүй")
+        try:
+            app_, started = self.app.connect(start=bool(A.installs()["full"]))
+        except A.AcadError:
+            if A.installs()["full"]:
+                raise
+            raise Skip("бүтэн AutoCAD олдсонгүй. Өөр хавтаст суусан бол AutoCAD-аа нээгээд дахин шалгуулна уу")
+        self.cad = app_
+        self.facts["AutoCAD"] = str(A.get(app_, "Version"))
+        docs = A.get(app_, "Documents")
+        n = int(A.get(docs, "Count"))
+        names = {str(A.get(A.call(docs, "Item", i), "Name")) for i in range(n)}
+        if n:
+            self.back = A.get(app_, "ActiveDocument")
+        make, box = A.new_document, self
+
+        def fresh(app=None):
+            """Туршилтын зураг. Шинээр нээгдсэн нь баттай биш бол хэрэглэгчийн зурагт хүрэхгүйн тулд зогсоно."""
+            if box.doc is not None:
+                return box.doc
+            doc = make(app_)
+            if int(A.get(docs, "Count")) <= n or str(A.get(doc, "Name")) in names:
+                raise Bad("шинэ зураг нээгдсэнгүй, таны зурагт хүрэхгүйн тулд зогслоо")
+            box.doc = doc
+            return doc
+        fresh()
+        A.new_document = fresh
+        A.connect = lambda start=True: (app_, False)
+        return OK, f"AutoCAD {self.facts['AutoCAD']}" + (", JARVIS асаасан" if started else "")
+
+    def _few(self, plan):
+        """Хуудас, загвар нь цөөхөн иж бүрдэл: AutoCAD-ийг удаан эзлэхгүй."""
+        res = self.M.jarvis_acadpro.build(plan, project="JARVIS шалгалт", elevations=True)
+        res["sheets"] = res["sheets"][:3]
+        res["model"] = [o for sh in res["sheets"] for o in sh["ops"]]
+        return res
+
+    def _draw(self, plan, edit=None):
+        a, A = self.app, self.M.jarvis_acad
+        for x in (a.said, a.logs, a.gaps):
+            x.clear()
+        res = self._few(plan)
+        a.draws = True
+        try:
+            done = a._acad_run(res, "шалгалтын зураг", edit=edit)
+        finally:
+            a.draws = False
+        bad = [c for c in res["checks"] if c[0] != "pass" and c[1] in ("Төлөвлөсөн хуудас бүгд AutoCAD-д үүссэн", "Төлөвлөсөн объект бүр AutoCAD-д зурагдсан", "Хуудас бүр хүрээ, штамп, зурагтай")]
+        if not done:
+            raise Bad(" / ".join(a.said[-2:])[-400:])
+        if bad:
+            raise Bad("; ".join(f"{c[1]}: {c[2]}" for c in bad) + (f". {A.ISSUES[0][:200]}" if A.ISSUES else ""))
+        if not a._last_plan.get("dwg") or not os.path.exists(a._last_plan["dwg"]):
+            raise Bad("DWG хадгалагдсангүй. " + " / ".join(t for t in "\n".join(a.said).split("\n") if "⚠️" in t)[:300])
+        norms = a._acad_checks(res)      # хянагчийн мөрүүд: draw хэсэгт шалгадаг
+        minor = [t.strip() for t in "\n".join(a.said).replace(norms, "").split("\n") if "⚠️" in t]
+        return (WARN, minor[0][:250]) if minor else (OK, f"{len(res['sheets'])} хуудас, {len(res['model'])} объект")
+
+    def acad_draw(self, want):
+        self._mine()
+        plan = self.M.jarvis_plan.normalize(self.M.jarvis_plan.default_plan(1, 9, 8))
+        self.app._last_plan = {"plan": plan, "command": "shalgalt", "time": time.time()}
+        return self._draw(plan)
+
+    def acad_info(self, want):
+        info = self.M.jarvis_acad.load_plan_info(self._mine())
+        if not info or not info.get("plan"):
+            raise Bad("зурсан планаа зургаас нь буцааж уншиж чадсангүй")
+        return OK, ""
+
+    def acad_edit(self, want):
+        self._mine()
+        last = self.app._last_plan
+        if not (last or {}).get("dwg"):
+            raise Skip("өмнөх зураг хадгалагдаагүй тул засварыг шалгаагүй")
+        plan = copy.deepcopy(last["plan"])
+        plan["levels"][0]["rooms"][0]["name"] = "Шалгалтын өрөө"
+        self.app._last_plan = dict(last, plan=plan)
+        return self._draw(plan, edit=dict(last, direct=True))
+
+    def acad_pdf(self, want):
+        A = self.M.jarvis_acad
+        doc = self._mine()
+        names = A.layout_names(doc)[:1]
+        if not names:
+            raise Skip("хуудас үүсээгүй тул шалгаагүй")
+        files, errs = A.export_pdfs(self.cad, doc, str(self.tmp / "pdf"), names)
+        if errs or not files or not os.path.exists(files[0]) or os.path.getsize(files[0]) < 1000:
+            raise Bad(errs[0] if errs else "PDF файл гарсангүй")
+        return OK, ""
+
+    def acad_3d(self, want):
+        return self._raise(self.M.jarvis_acad.export_dxf(self.cad, self._mine(), str(self.tmp / "open.dxf")))
+
+    def close(self):
+        """Туршилтын зургийг хадгалалгүй хааж, хэрэглэгчийн байсан зургийг урд нь гаргана. Хааж чадаагүй бол тайлбар."""
+        A, left = self.M.jarvis_acad, ""
+        if self.doc is not None:
+            try:
+                A.wait_idle(self.cad, 20)
+                A.call(self.doc, "Close", False)
+            except Exception as e:
+                left = f"Туршилтын зургийг хааж чадсангүй ({str(e)[:100]}). AutoCAD дээр хадгалалгүй хаагаарай."
+            self.doc = None
+        if self.back is not None:
+            try:
+                A.call(self.back, "Activate")
+            except Exception:
+                pass
+        return left
+
+
+# ---------- Жагсаалт ----------
+def extra():
+    """Модулиудын өөрийн HEALTH жагсаалт: импортлохгүйгээр эх кодоос нь уншина. ([шалгалт], {HEALTH-тэй модулиуд})."""
+    import ast
+    rows, have = [], set()
+    for p in sorted(HERE.glob("jarvis_*.py")):
+        if p.name == Path(__file__).name:
+            continue
+        text = p.read_text(encoding="utf-8")
+        if not re.search(r"^HEALTH = ", text, re.M):
+            continue
+        try:
+            for node in ast.parse(text).body:
+                if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "HEALTH":
+                    rows += [tuple(r) for r in ast.literal_eval(node.value)]
+                    have.add(p.stem[7:])
+        except (SyntaxError, ValueError):
+            pass                        # uncovered() энэ файлыг шалгалтгүй гэж гаргана
+    return rows, have
+
+
+def checks(parts):
+    rows = CHECKS + extra()[0]
+    only = os.environ.get("JARVIS_HEALTH_ONLY")
+    return [r for part in PARTS if part in parts for r in rows if r[0] == part and (not only or re.search(only, r[1]))]
+
+
+def uncovered():
+    """Энэ жагсаалтаас хойш нэмэгдсэн, шалгалтгүй файлууд."""
+    have = extra()[1]
+    return [f"jarvis_{p.stem[7:]}.py" for p in sorted(HERE.glob("jarvis_*.py")) if p.stem[7:] not in KNOWN | have] + \
+           [f"blender/{p.name}" for p in sorted((HERE / "blender").glob("*.py")) if p.stem not in KNOWN_3D and p.stem.replace("jarvis_", "") not in have]
+
+
+# ---------- Тусдаа процесс: main.py --health <хэсгүүд> <гаралт.jsonl> [эхлэх дугаар] ----------
+def child(M, argv):
+    parts, out, first = argv[0].split(","), Path(argv[1]), int(argv[2]) if len(argv) > 2 else 0
+    os.environ["JARVIS_CHECK"] = "1"                 # blender/*.py: жижиг хэмжээ, цөөн түүвэр
+    tmp = tempfile.mkdtemp(prefix="jarvis_health_")
+
+    def put(**row):
+        with open(out, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    box = None
+    try:
+        box = Box(M, tmp)
+        for i, (part, name, cmd, want) in enumerate(checks(parts)):
+            if i < first:
+                continue
+            put(at=i)
+            t = time.time()
+            try:
+                if part == "blender" and cmd != "@blender":
+                    box.need_blender()
+                state, note = getattr(box, cmd[1:])(want) if isinstance(cmd, str) and cmd.startswith("@") else box.command(cmd, want)
+            except Skip as e:
+                state, note = "skip", str(e)
+            except Exception as e:
+                state, note = FAIL, str(e) if isinstance(e, (Bad, M.jarvis_acad.AcadError, M.jarvis_cad3d.CadError)) else f"{type(e).__name__}: {e} ({_where(e)})"
+            put(i=i, part=part, name=name, state=state, note=_hide(note)[:600], sec=round(time.time() - t, 1), cmd=cmd if isinstance(cmd, str) else cmd[0], facts=box.facts)
+    finally:
+        left = box.close() if box else ""
+        put(end=True, left=_hide(left))
+        os.chdir(HERE)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _where(e):
+    import traceback
+    tb = [f for f in traceback.extract_tb(e.__traceback__) if Path(f.filename).name != Path(__file__).name] or traceback.extract_tb(e.__traceback__)
+    return f"{Path(tb[-1].filename).name}:{tb[-1].lineno}"
+
+
+# ---------- JARVIS-ийн талаас ----------
+def kill(p):
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True, creationflags=0x08000000)
+    else:
+        p.kill()
+
+
+def run(parts, folder, step=lambda i, n, part, name: None, keep=lambda p: None, stop=lambda: False):
+    """Шалгалтыг тусдаа процесст явуулна: унасан, гацсан шалгалтыг алдаа гэж тэмдэглээд дараагийнхаас нь үргэлжлүүлнэ. ([мөр], баримт, үлдэгдлийн тайлбар)."""
+    todo = checks(parts)
+    out = Path(folder) / "health.jsonl"
+    out.unlink(missing_ok=True)
+    frozen = getattr(sys, "frozen", False)
+    first, rows, facts, left = 0, {}, {}, ""
+    while first < len(todo):
+        flags = 0x08000000 | 0x4000 if os.name == "nt" else 0      # цонхгүй, BELOW_NORMAL: таны ажлыг удаашруулахгүй
+        cmd = [sys.executable] + ([] if frozen else [str(HERE / "main.py")]) + ["--health", ",".join(parts), str(out), str(first)]
+        err = Path(folder) / "health_err.log"
+        with open(err, "wb") as f:
+            p = subprocess.Popen(cmd, cwd=str(HERE), stdout=f, stderr=f, stdin=subprocess.DEVNULL, creationflags=flags,
+                                 env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+        keep(p)
+        hung, at, moved, size = False, first, time.time(), out.stat().st_size if out.exists() else 0
+        while True:
+            alive = p.poll() is None
+            now = out.stat().st_size if out.exists() else 0
+            if now != size or not alive:
+                size, moved = now, time.time()
+                for line in out.read_text(encoding="utf-8", errors="replace").splitlines() if out.exists() else ():
+                    try:
+                        r = json.loads(line)
+                    except ValueError:
+                        continue
+                    if "at" in r:
+                        at = max(at, r["at"])
+                    elif "i" in r:
+                        rows[r["i"]] = r
+                        facts.update(r.pop("facts", {}))
+                    else:
+                        left = r.get("left") or left
+                step(min(at + 1, len(todo)), len(todo), *todo[min(at, len(todo) - 1)][:2])
+            if not alive:
+                break
+            if stop():
+                kill(p)
+                return None, facts, left
+            if time.time() - moved > STUCK:
+                hung = True
+                kill(p)
+                p.wait()
+                break
+            time.sleep(0.5)
+        keep(None)
+        if len(rows) >= len(todo):
+            break
+        # Процесс дундаа унасан эсвэл гацсан: тэр шалгалт нь алдаа
+        part, name, c, _ = todo[at]
+        why = "гацсан, 15 минут хүлээгээд зогсоолоо" if hung else f"JARVIS-ийн шалгалтын процесс унасан (код {p.returncode}): " + _hide(err.read_text(encoding="utf-8", errors="replace").strip()[-400:])
+        rows[at] = {"i": at, "part": part, "name": name, "state": FAIL, "note": why, "sec": 0, "cmd": c if isinstance(c, str) else c[0]}
+        first = at + 1
+        if part == "autocad":           # холбоо тасарсан: туршилтын зураг нээлттэй үлдсэн байж магадгүй
+            left = "Туршилтын зураг (JARVIS шалгалт) AutoCAD-д нээлттэй үлдсэн бол хадгалалгүй хаагаарай."
+            break
+    return [rows[i] for i in sorted(rows)], facts, left
+
+
+class Memory:
+    """data/health.json: өмнөх дүн. Шинэ, эвдэрсэн, зассан шалгалтыг үүгээр ялгана."""
+
+    def __init__(self, folder):
+        self.file = Path(folder) / "health.json"
+        try:
+            d = json.loads(self.file.read_text(encoding="utf-8"))
+            self.data = d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            self.data = {}
+
+    def compare(self, rows):
+        old = self.data.get("rows") or {}
+        known = {r["name"] for r in rows if r["name"] in old}
+        return {"new": [r["name"] for r in rows if r["name"] not in old] if known else [],
+                "broken": [r["name"] for r in rows if r["state"] == FAIL and (old.get(r["name"]) or {}).get("state") in (OK, WARN)],
+                "fixed": [r["name"] for r in rows if r["state"] in (OK, WARN) and (old.get(r["name"]) or {}).get("state") == FAIL]}
+
+    def save(self, rows, version):
+        old = dict(self.data.get("rows") or {})
+        old.update({r["name"]: {"state": r["state"], "version": version} for r in rows if r["state"] != "skip"})
+        self.data = {"version": version, "rows": old}
+        tmp = self.file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(self.file)
+
+
+MARK = {OK: "✅", WARN: "⚠️", FAIL: "❌", "skip": "➖"}
+
+
+def report(rows, facts, left, version, diff):
+    """(чатад гарах дүн, дуугаар хэлэх, хуулж явуулах бүтэн тайлан)."""
+    did = [r for r in rows if r["state"] != "skip"]
+    bad, warn, skip = ([r for r in rows if r["state"] == s] for s in (FAIL, WARN, "skip"))
+    head = f"Шалгалт дууслаа: {len(did)} зүйлээс {len(did) - len(bad)} нь ажиллаж байна" + (f", {len(bad)} нь ажиллахгүй байна." if bad else ".")
+    lines = [head]
+    for part, title in PARTS.items():
+        here = [r for r in rows if r["part"] == part]
+        if here:
+            done = [r for r in here if r["state"] != "skip"]
+            lines.append(f"{'❌' if any(r['state'] == FAIL for r in here) else '✅' if done else '➖'} {title}: " + (f"{sum(r['state'] != FAIL for r in done)}/{len(done)}" if done else "шалгаагүй"))
+    tag = lambda r: " (өмнө нь ажиллаж байсан)" if r["name"] in diff["broken"] else " (шинэ)" if r["name"] in diff["new"] else ""
+    if bad:
+        lines.append("Ажиллахгүй байгаа нь:")
+        lines += [f"• {r['name']}{tag(r)}: {r['note'].strip().splitlines()[-1][:220]}" for r in bad[:10]]      # Blender-ийн traceback-ийн сүүлийн мөр нь шалтгаан
+    if warn:
+        lines.append("Ажилласан ч анхаарах зүйлтэй:")
+        lines += [f"• {r['name']}: {r['note'][:220]}" for r in warn[:6]]
+    if skip:
+        lines.append("Шалгаагүй: " + "; ".join(f"{n} ({', '.join(r['name'] for r in skip if r['note'] == n)})" for n in dict.fromkeys(r["note"] for r in skip)))
+    if diff["new"]:
+        lines.append("Шинээр нэмэгдсэн, анх удаа шалгасан: " + ", ".join(diff["new"][:12]) + ".")
+    if diff["fixed"]:
+        lines.append("Өмнө ажиллахгүй байгаад зассан: " + ", ".join(diff["fixed"][:12]) + ".")
+    if left:
+        lines.append("⚠️ " + left)
+    miss = uncovered()
+    full = [f"# JARVIS AutoCAD, Blender шалгалт v{version}, {time.strftime('%Y-%m-%d %H:%M')}",
+            f"{platform.system()} {platform.release()}, Python {platform.python_version()}" + "".join(f", {k} {v}" for k, v in facts.items()), ""] + lines + ["", "Бүгд:"]
+    full += [f"{MARK[r['state']]} [{r['part']}] {r['name']} ({r['sec']} сек){': ' + r['note'] if r['note'] else ''}" + (f"  команд: {r['cmd']}" if r["state"] in (FAIL, WARN) else "") for r in rows]
+    if miss:
+        full += ["", "Шалгалтгүй шинэ файл (HEALTH нэмэх): " + ", ".join(miss)]
+    speak = f"Шалгалт дууслаа. {len(bad)} зүйл ажиллахгүй байна." if bad else "Шалгалт дууслаа. Бүгд ажиллаж байна."
+    return "\n".join(lines), speak, "\n".join(full)
+
+
+# ---------- Хүсэлт ----------
+_ASK = re.compile(r"(?<!\w)(?:шалга|shalga|shalgaj|тест|test|турш|tursh)\w*")
+_OFF = re.compile(r"(?<!\w)(?:болиул|boliul|унтраа|untraa|битгий|bitgii|зогсоо|zogsoo|боль|boli)\w*")
+_ON = re.compile(r"(?<!\w)(?:(?:асаа|asaa)\w*|(?:бай|bai)(?!\w))")
+_SELF = re.compile(r"(?<!\w)(?:өөрийгөө|ооройгоо|ooriigoo|uuriiguu|oorigoo|jarvis|жарвис|бүх зүйл|бух зуйл|buh zuil|buh yum|бүгдийг|bugdiig|bukh zuil)\w*")
+_WORK = re.compile(r"(?<!\w)(?:бүх|бух|buh|bukh|bvh)\s+(?:зүйл|зуйл|zuil|zuyl|zvil|юм|yum)\w*\s+.*(?:болж|ажилла|bolj|ajilla)\w*.*(?:уу|үү|uu|vv)(?!\w)")
+_UPDATE = re.compile(r"(?<!\w)(?:шинэчлэлт|shinechlelt)\w*")
+_THING = re.compile(r"зураг|зургаа|зургийг|zurag|zurga|zurgiig|план|plan|өрөө|oroo|uruu|хаалга|haalg|цонх|tsonh|рендер|render|файл|fail|file|код|kod|dream|дрим|алт|alt|үнэ|une|\d|\"|хар!|excel|word|pdf|project|төсөл|tusul|tosol|gsn|гэсэн|gesen|хавтас|havtas|folder", re.I)
+
+
+def request(c):
+    """"autocad blender shalga", "blender shalga", "jarvis ooriigoo shalga", "buh zuil bolj bain uu" → {"do": "run", "parts": [...]};
+    "shineclelt buriin daraa shalgahaa boli" → {"do": "off"}; биш бол None. "autocad shalga" нь холболтын шалгалт хэвээр (main)."""
+    c = c.strip().rstrip("?!. ")
+    ask = _ASK.search(c)
+    if len(c.split()) <= 4 and re.search(r"(?:шалгалт|shalgalt)\w*\s+(?:тайлан|tailan)", c):
+        return {"do": "report"}
+    if ask and _UPDATE.search(c) and (_OFF.search(c) or _ON.search(c)):
+        return {"do": "off" if _OFF.search(c) else "on"}
+    if len(c.split()) > 7 or _THING.search(c):
+        return None
+    cad, bl = re.search(r"autocad|автокад|autokad|автоcad", c), re.search(r"blender|блендер|blendr", c)
+    if (cad and bl) and (ask or _WORK.search(c) or re.search(r"(?:бол|ажилла|bol|ajilla)\w*\s+(?:байна|bain|bn)\w*", c)):
+        return {"do": "run", "parts": list(PARTS)}
+    if bl and ask and len(c.split()) <= 4:
+        return {"do": "run", "parts": ["blender"]}
+    if cad and ask and re.search(r"бүх|бух|buh|bukh|бүгд|bugd|бүрэн|buren", c):
+        return {"do": "run", "parts": ["draw", "autocad"]}
+    if _WORK.search(c) or ask and _SELF.search(c) and len(c.split()) <= 5:
+        return {"do": "run", "parts": list(PARTS)}
+    return None

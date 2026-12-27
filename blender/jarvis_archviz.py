@@ -635,6 +635,8 @@ def setup_render(quality, P, res=None):
     except TypeError:
         pass
     w, h = res or ((1920, 1080) if final else (960, 540))
+    if os.environ.get("JARVIS_CHECK"):      # jarvis_health-ийн шалгалт
+        cy.samples, w, h = 8, w * 384 // max(w, h), h * 384 // max(w, h)
     sc.render.resolution_x, sc.render.resolution_y = w, h
     sc.render.resolution_percentage = 100
     try:
