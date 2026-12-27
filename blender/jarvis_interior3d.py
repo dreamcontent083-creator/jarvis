@@ -2508,7 +2508,7 @@ def bed(T, L, D, room):
     soft("fabric:" + acc, T, (L / 2, 0.48, 0.65), (0.46, 0.14, 0.3), 0, 0.5)
 
 
-def wardrobe(T, L, D, w):
+def wardrobe(T, L, D, w, whole=False):
     """Айлын хувцасны шүүгээ, h=2100 (зурагтай ижил): модон хүрээ, цайвар нүүр, нарийн босоо металл бариул, тал бүртээ нэг модон хаалга."""
     n, line = max(2, round(L / 0.5)), metal()
     box("plastic:1B1A19", 0.02, 0, 0, L - 0.02, D - 0.05, 0.08, T)
@@ -2518,13 +2518,13 @@ def wardrobe(T, L, D, w):
     box("plastic:211F1E", 0.018, 0, 0.08, L - 0.018, D - 0.024, 2.082, T)
     a0, q = 0.02, (L - 0.04) / n
     for i in range(n):
-        front(T, w if i == (n - 1 if n % 2 else n // 2) and n > 2 else "satin:" + P["linen"], a0 + q * i, a0 + q * (i + 1), D - 0.002, 0.083, 2.08)
+        front(T, w if whole or i == (n - 1 if n % 2 else n // 2) and n > 2 else "satin:" + P["linen"], a0 + q * i, a0 + q * (i + 1), D - 0.002, 0.083, 2.08)
         h = a0 + q * (i + 1) - 0.045 if i % 2 == 0 else a0 + q * i + 0.045
         path(line, [(h, D - 0.002, 0.85), (h, D + 0.026, 0.85), (h, D + 0.026, 1.45), (h, D - 0.002, 1.45)], 0.006, T)
 
 
-def shelf(T, L, D):
-    w, n = wood(), max(1, round(L / 0.6))
+def shelf(T, L, D, w=None):
+    w, n = w or wood(), max(1, round(L / 0.6))
     box("plastic:2A2A2A", 0.02, 0, 0, L - 0.02, D - 0.04, 0.1, T)
     cabinet(T, 0, L, 0, D, 0.1, 0.8, n, w)
     for u in [0.0] + [L * k / n - 0.009 for k in range(1, n)] + [L - 0.018]:
@@ -2745,7 +2745,7 @@ def item(it, room):
     k, b, L, D = it["name"], it["box"], it["L"], it["D"]
     T = frame(it["side"], b)
     V = lambda u, v, z: T(u, v + it.get("back", 0.0), z)      # дэлгэц: ханын загварын гадаргуу дээр
-    m, w = metal(), wood()
+    m, w = metal(), it.get("skin") or wood()               # skin: дэлгүүрээс сонгосон тавилгын хавтан
     if k == "frontbar":
         return front_bar(it, room)
     if k in ("cafetable",):
@@ -2891,14 +2891,14 @@ def item(it, room):
             box("steel", 0.003, D - 0.048, a, L - 0.003, D, e, T, 0.008)
         path(m, [(0.05, D, 0.8), (0.05, D + 0.035, 0.8), (0.05, D + 0.035, 1.15), (0.05, D, 1.15)], 0.009, T)
     elif k == "shelf":
-        shelf(T, L, D)
+        shelf(T, L, D, w)
     elif k == "rack":
         box("plastic:141416", 0, 0, 0, L, D, 2.0, T, 0.004)
         for i in range(9):
             box("plastic:26282B", 0.05, D, 0.15 + 0.2 * i, L - 0.05, D + 0.006, 0.31 + 0.2 * i, T, 0.002)
     elif k == "wardrobe":
         if "linen" in P:
-            wardrobe(T, L, D, w)
+            wardrobe(T, L, D, w, bool(it.get("skin")))
         else:
             cabinet(T, 0, L, 0, D, 0.08, 2.1, max(2, round(L / 0.5)), w)
             box("plastic:2A2A2A", 0.02, 0, 0, L - 0.02, D - 0.05, 0.08, T)

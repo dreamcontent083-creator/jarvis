@@ -26,6 +26,7 @@ import jarvis_lang
 import jarvis_gold
 import jarvis_screen
 import jarvis_fileops
+import jarvis_fronts
 import jarvis_paint
 import jarvis_officeedit
 import jarvis_image
@@ -94,7 +95,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "24.4"
+APP_VERSION = "24.6"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -289,6 +290,10 @@ ASSISTANT_PROMPT = (
     "working drawings and wall elevations in AutoCAD, then raises the same plan in 3D in SketchUp step by step; 'ene planaa sketchup deer bosgo' raises the drawn plan only. "
     "KITCHEN DRAWING: 'gal togoonii hemjeest 3d zurag zur' makes a dimensioned 3D drawing (PDF) of the kitchen in the drawn plan with every cabinet's size; "
     "'delgees 4 gal togoog hemjeest 3d zur' picks the wall by its elevation number. "
+    "MATERIAL SHOPS: JARVIS itself reads the public pages of the saved Mongolian shop sites (" + ", ".join(jarvis_catalog.SITES) + ") and lists real boards, "
+    "paint, stone, flooring and office furniture with name, code, price, size and link: 'egger havtan hai' searches all of them, '2-iig songo' puts an item into the "
+    "drawing, 'materialiin delguuruudiig haruul' lists the shops, and a site address followed by 'sait nem' adds one. It does not download product pictures and does not "
+    "read Facebook or Instagram. You do not see the results yourself, so never invent an item or a price: give the command. "
     "Everything in this list is a real ability of this program: never say JARVIS cannot do it; when a request looks like one of them, even "
     "misspelled, tell the user the exact command to type. "
     "If the user asks whether you can do something, explain how to phrase the command." + NO_LIVE_DATA_RULE
@@ -1977,6 +1982,11 @@ class JarvisApp:
         tower = jarvis_tower.request(c, lambda ws: self._has(c, ws)) if self.mode == "chat" and not self._is_capability_question(c) else None
         if tower:
             threading.Thread(target=self.tower_command, args=(tower,), daemon=True).start()
+            return
+        # "b2b-f.mn ene sitnaas havtan tatan avch baigaa yu": чат загвар дэлгүүрийн боломжийг мэдэхгүй тул хариуг нь эндээс өгнө
+        ask = jarvis_catalog.question(c, lambda ws: self._has(c, ws)) if self.mode == "chat" else None
+        if ask:
+            self.reply(self._catalog().answer(ask), raw=True)
             return
         # Facebook, Instagram дэлгүүрийн зар оруулах: бичвэрт нь "үнэ", "цонх" гэх мэт үг байдаг тул бусад тушаалаас өмнө
         want = None if self.mode != "chat" or self._is_capability_question(c) else jarvis_catalog.social_request(c, lambda ws: self._has(c, ws))
@@ -6693,7 +6703,7 @@ class JarvisApp:
             self._use_products(plan, self._picked)
             self._picked = {}
         if "accent" in plan and not self._has(c, ["сайтгүй", "saitgui"]):
-            self._auto_products(plan, jarvis_arch.style_of(plan, command), named=bool(req and req["add"]))
+            self._auto_products(plan, jarvis_arch.style_of(plan, command), named=bool(req and req["add"]), new=new)
         if new and "accent" in plan and "papers" not in plan and plan.get("purpose", "house") in jarvis_harmony.HOME:      # унтлагын өрөө: орны ард хавтан, бусад хана обойтой
             got = jarvis_wallpaper.named(c, lambda ws: self._has(c, ws))
             if got != "no":
@@ -6744,13 +6754,14 @@ class JarvisApp:
             self._shops = jarvis_catalog.Catalog(DATA_DIR)
         return self._shops
 
-    def _auto_products(self, plan, style, named=False):
+    def _auto_products(self, plan, style, named=False, new=False):
         """Хадгалсан дэлгүүрүүдээс бодит материалыг асуухгүйгээр сонгож планд өгнө. Сайт унасан ч зураг зогсохгүй."""
         # named: хэрэглэгч материалаа нэрлэсэн бол өөр онцлох материал нэмэхгүй, зөвхөн будаг, шал
-        # wallart: онцлох ханыг загварууд (jarvis_walls) эзэлнэ, хавтанг өөрөө нэмэхгүй
+        # wallart: онцлох ханыг загварууд (jarvis_walls) эзэлнэ; хавтан (jarvis_fronts) шинэ зурагт загвар оноогоогүй өрөөний хананд л орно
         kinds = ([] if named or plan.get("wallart") else ["board", "stone"]) + ([] if style in jarvis_styles.CONCRETE else ["paint"]) + (["floor"] if plan.get("purpose") == "office" or jarvis_house.is_full(plan) else [])
         kinds = [k for k in kinds if k not in (plan.get("products") or {}) and not (k == "stone" and "marble" in (plan.get("accent") or []))]
         if not kinds:
+            self._auto_fronts(plan, style)
             self._auto_paint(plan, style)
             return
         self.reply("Дэлгүүрүүдийн сайтаас материал сонгож байна (эхний удаад 1-2 минут)...", speak="")
@@ -6758,8 +6769,9 @@ class JarvisApp:
             got, errors = self._catalog().auto(kinds, style)
             self._use_products(plan, got, auto=True)
             self._fit_products(plan)
+            more = self._auto_fronts(plan, style, wall=new and not named and style not in jarvis_styles.CONCRETE)
             self._auto_paint(plan, style)
-            more = self._auto_furniture(plan)
+            more += self._auto_furniture(plan)
             errors = list(dict.fromkeys(errors + more))
             for e in errors:
                 log(f"catalog: {e}")
@@ -6768,6 +6780,23 @@ class JarvisApp:
         except Exception as e:
             log(f"auto products: {type(e).__name__}: {e}")
             self.reply(f"⚠️ Сайтаас материал сонгож чадсангүй ({type(e).__name__}). Ерөнхий нэрээр зурна.", speak="")
+
+    def _auto_fronts(self, plan, style, wall=False, only=None):
+        """Гал тогоо, тавилгын нүүрэнд b2b-f.mn-ийн бодит хавтан: зохиосон өнгөтэй нь хамгийн ойрыг. wall: загваргүй үлдсэн өрөөний нэг хананд тавилгын хавтангаа давтана."""
+        try:
+            if plan.get("purpose") in jarvis_harmony.HOME:
+                plan["tones"] = jarvis_harmony.Store(DATA_DIR).get(plan) or plan.get("tones") or {}
+            got, errors = jarvis_fronts.fill(self._catalog(), plan, style, self._plan_walls(plan), only)
+            if got:
+                plan["products"] = {**(plan.get("products") or {}), **got}
+            cab = (plan.get("products") or {}).get("cab")
+            if wall and plan.get("wallart") and cab and "board" not in plan["products"]:
+                self._use_products(plan, {"board": dict(cab, goal="")}, auto=True)
+                self._fit_products(plan)
+            return errors
+        except Exception as e:                     # хавтан олдоогүй ч зураг зогсохгүй
+            log(f"fronts: {type(e).__name__}: {e}")
+            return ["гал тогоо, тавилгын хавтан сонгож чадсангүй, ерөнхий өнгөөр зурлаа"]
 
     def _auto_paint(self, plan, style):
         """Ханын будгийн өнгө: байшин, өрөө бүрд өөр, тавилгатайгаа зохицсон (jarvis_wallpaint). Өмнө сонгосон бол хэвээр."""
@@ -6867,8 +6896,15 @@ class JarvisApp:
         finally:
             self.ui(lambda: self.set_hud("idle"))
 
-    SWAP_HINT = ("Солих бол: \"өөр хавтан санал болго\", \"өөр сандал санал болго\", \"будгийг Noroo болго\", \"будгийн өнгийг саарал болго\".\n"
+    SWAP_HINT = ("Солих бол: \"гал тогооны хавтанг өөр болго\", \"тавилгын хавтан харуул\", \"өөр хавтан санал болго\", \"өөр сандал санал болго\", \"будгийг Noroo болго\", \"будгийн өнгийг саарал болго\".\n"
                  "Үнэ, үлдэгдэл, өнгө найруулах эсэхийг захиалахын өмнө дэлгүүрээс нь лавлаарай.")
+
+    NO_FRONTS = "Энэ хавтанг тавих гал тогоо, тавилга одоогийн зурагт алга. Эхлээд байшин, оффисын зургаа зуруулаарай."
+
+    @staticmethod
+    def _toned(plan):
+        """Планыг өнгөний хадгалсан сонголттой нь."""
+        return dict(plan, tones=jarvis_harmony.Store(DATA_DIR).get(plan) or plan.get("tones") or {}) if plan.get("purpose") in jarvis_harmony.HOME else plan
 
     def material_command(self, command, want):
         """Дэлгүүрийн холбоос нэмэх, хасах; материал хайх; сонгосныг зурагт оруулах, солих."""
@@ -6890,7 +6926,8 @@ class JarvisApp:
                 self.ui(lambda: self.set_hud("thinking"))
                 last = self._last_plan or {}
                 want = dict(want, kind=jarvis_furnish.resolve(want["kind"], last.get("plan")))
-                res = shops.search(want, style=jarvis_arch.style_of(last.get("plan"), last.get("command", "")))
+                style = jarvis_arch.style_of(last.get("plan"), last.get("command", ""))
+                res = jarvis_fronts.choices(shops, last.get("plan"), style, want["role"], want) if want.get("role") else shops.search(want, style=style)
                 if last.get("plan") and jarvis_furnish.drawn(last["plan"]) and want["kind"] in CT.FURN:
                     sl = jarvis_interior.plan_slots(last["plan"])
                     if want["kind"] in sl:           # өрөөнд нь багтахыг жагсаалтын эхэнд
@@ -6912,7 +6949,11 @@ class JarvisApp:
                 if not 1 <= want["n"] <= len(self._materials):
                     self.reply(f"Жагсаалтад 1-ээс {len(self._materials)} хүртэл дугаар байна.")
                     return
-                row, err = shops.detail(self._materials[want["n"] - 1])
+                row = self._materials[want["n"] - 1]
+                if row["kind"] in jarvis_fronts.ROLES and (not found or row["kind"] not in jarvis_fronts.needs(found["plan"], self._plan_walls(found["plan"]))):
+                    self.reply(self.NO_FRONTS)
+                    return
+                row, err = jarvis_fronts.own(shops, row, row["kind"], self._toned(found["plan"])) if row["kind"] in jarvis_fronts.ROLES else shops.detail(row)
                 if row["kind"] == "paint":
                     keep = "" if want["color"] or not found else jarvis_wallpaint.main_color(found["plan"])       # өнгөө хэлээгүй бол зургийн өнгө хэвээр
                     row["color"] = keep or (shops.color(style, code=want["color"])[0] if row["brand"] == "Samhwa" or want["color"] else "")
@@ -6925,7 +6966,17 @@ class JarvisApp:
                 got, errors = CT.clean({row["kind"]: row}), [err] if err else []
             else:
                 now = ((found or {}).get("plan", {}).get("products") or {}).get("paint")
-                if want["kind"] in CT.FURN or want["kind"] == "furn":
+                if want.get("role"):
+                    if not found or want["role"] not in jarvis_fronts.needs(found["plan"], self._plan_walls(found["plan"])):
+                        self.reply(self.NO_FRONTS)
+                        return
+                    self.reply("Хавтанг b2b-f.mn-ээс сонгож байна...", speak="")
+                    plan = self._toned(found["plan"])
+                    res = jarvis_fronts.choices(shops, plan, style, want["role"], want)
+                    errors = res["errors"] + (["ийм өнгөтэй хавтан олдсонгүй, ойролцоог авлаа"] if res["loose"] else [])
+                    row, err = jarvis_fronts.own(shops, res["rows"][0], want["role"], plan) if res["rows"] else (None, "")
+                    got, errors = CT.clean({want["role"]: row}) if row else {}, errors + ([err] if err else [])
+                elif want["kind"] in CT.FURN or want["kind"] == "furn":
                     if not found or not jarvis_furnish.drawn(found["plan"]):
                         self.reply("Тавилга сонгох оффис, кофе шоп, рестораны зураг алга. Эхлээд зургаа зуруулаарай.")
                         return
@@ -6949,11 +7000,11 @@ class JarvisApp:
                 self.reply("Сонголоо, гэхдээ одоо зурсан зураг алга. Дараагийн оффис, кофе шоп, рестораны зурагт орно:\n" +
                            "\n".join(CT.report({"products": got})), raw=True)
                 return
-            only = all(k in CT.FURN for k in got)
+            only = all(k in CT.FURN or k in jarvis_fronts.ROLES for k in got)
             if self.acad_finish_edit(command, products=got, swap=only) and only:
                 plan = self._last_plan["plan"]
                 now = {k: r for k, r in CT.clean(plan.get("products")).items() if k in got}
-                self.reply("Сонгосон тавилга:\n" + "\n".join(CT.report({"products": now})), speak="Тавилгыг сонголоо.", raw=True)
+                self.reply(("Сонгосон хавтан:\n" if any(k in jarvis_fronts.ROLES for k in got) else "Сонгосон тавилга:\n") + "\n".join(CT.report({"products": now})), speak="Сонголоо.", raw=True)
                 self._tell_cost(plan)
         except CT.CatalogError as e:
             self.reply(str(e))
@@ -7000,7 +7051,7 @@ class JarvisApp:
         row = tk.Frame(win, bg="#0b2030")
         row.pack(fill="x", padx=16, pady=10)
         auto = "Өөрөө таних"
-        kinds = {auto: None, **{CT.KIND_MN[k]: k for k in CT.CODE}}
+        kinds = {auto: None, **{CT.KIND_MN[k]: k for k in CT.CODE if k not in jarvis_fronts.ROLES}}
         var = tk.StringVar(value=auto)
         tk.Label(row, text="Төрөл:", fg="#c6e8f3", bg="#0b2030").pack(side="left")
         ttk.Combobox(row, textvariable=var, values=list(kinds), state="readonly", width=24).pack(side="left", padx=8)
@@ -7636,6 +7687,12 @@ class JarvisApp:
                 plan["accent"] = ["artstone" if v == "stone" else v for v in plan.get("accent") or []]
         elif req["auto"]:
             self._auto_products(plan, style)
+        if plan.get("purpose") in F.HOME and (plan.get("products") or {}).get("front"):
+            plan["tones"] = jarvis_harmony.Store(DATA_DIR).get(plan) or plan.get("tones") or {}
+        old_fronts = [k for k in jarvis_fronts.stale(plan) if not (isinstance(products, dict) and k in products)]
+        if old_fronts:                                      # гал тогоо, модны өнгө солигдсон: хавтанг дагуулж дахин сонгоно
+            plan["products"] = {k: v for k, v in plan["products"].items() if k not in old_fronts}
+            self._auto_fronts(plan, style, only=old_fronts)
         lost = self._fit_products(plan) if plan.get("products") else []
         walls = self._plan_walls(plan)
         picked = [t for t in walls if t.get("mat")]
@@ -10619,6 +10676,7 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
         assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
+        assert jarvis_catalog.question("b2b-f.mn ene sitnaas havtan tatan avch baigaa yu", lambda ws: "havtan" in ws)["site"] == "b2b-f.mn" and jarvis_fronts.ROLES
         assert jarvis_rules.FIELDS.keys() == jarvis_rules.ROOMS.keys() and jarvis_rules.clean({"use": {"metal": "brass"}})
         assert JarvisApp and jarvis_veneer.WOODS and jarvis_parquet.split("herring/120x600/oak/wood") and set(jarvis_parquet.CYCLE) <= set(jarvis_parquet.WOODS) and all(jarvis_carpet.split(f"50x50/one/one/loop/{c}") for q in jarvis_carpet.POOL.values() for v in q for c in v.split("+")) and SkillAPI and jarvis_files and jarvis_skills and jarvis_venue.WORDS and jarvis_shopsign.brand('"Bella" nertei butik') == "BELLA" and jarvis_shopsign.posters and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_walls.TYPES and set(jarvis_wallpaper.POOL) <= set(jarvis_interior.FINISH) and all(map(jarvis_wallpaper.split, sum(jarvis_wallpaper.POOL.values(), ()))) and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_layout.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_window.TYPES and set(jarvis_sconce.POOL) == set(jarvis_ceiling.POOL) and jarvis_kitchen3d.request("gal togoo 3d", lambda ws: "3d" in ws or "gal togoo" in ws) and all((jarvis_web3d.WEB / n).exists() for n in ("viewer.html", "tower.html", "tower.js", "land.js", "three.min.js", "onest.css")) and jarvis_tower.request("9 davhar 15x45 oron suuts web 3d", lambda ws: "oron suuts" in ws or "3d" in ws or "web" in ws)["floors"] == 9
         assert JarvisApp._clean_request("ene zasvar hiilgeheer text davhtsaj baina") and not JarvisApp._clean_request("2 davhar baishin zur") and jarvis_cad3d.request("plan.dwg-g 9 davhar bolgoj 3d bosgo", lambda ws: "3d" in ws or "bosgo" in ws)["file"] == "plan.dwg"

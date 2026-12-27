@@ -8,7 +8,9 @@ import re
 from datetime import date
 
 import jarvis_acadpro as PR
+import jarvis_catalog as CT
 import jarvis_elev as EL
+import jarvis_fronts as FR
 import jarvis_house as H
 import jarvis_kitchen as KT
 import jarvis_light as LT
@@ -592,6 +594,8 @@ def _page_3d(k, M, V, rows, sc, x0):
     end = PR._table(B, x, y, "Шүүгээний жагсаалт, мм", cols, rows, row_mm=5.6)
     notes = [f"Тавцан h={KT.BASE_H}, цоколь h=100, дээд шүүгээ h={KT.WALL_Z}-аас.", f"Сорогчны гүн {HOOD_D}. Өндөрт хөл, цоколь, тавцан орсон.",
              "Хэмжээ нь тавилгын гадна хэмжээ, завсар ороогүй.", "Захиалахын өмнө газар дээр нь хэмжиж баталгаажуулна."]
+    if k.get("board"):
+        notes += k["board"]
     if k["apart"]:
         notes.append("Хөргөгч өөр хананд байгаа тул энд ороогүй.")
     for i, s in enumerate(notes):
@@ -625,6 +629,9 @@ def build(plan, kitchens, project="Гал тогоо", author="JARVIS"):
     """AutoCAD, DXF, урьдчилсан зурагт адил хэрэглэх иж бүрдэл: гал тогоо бүрт 2 хуудас. sheet['faces']: PNG, PDF-ийн өнгө."""
     info = {"project": project, "date": date.today().strftime("%Y.%m.%d"), "author": author}
     sheets, chk, x0, tight = [], [], 0.0, []
+    real = CT.clean(plan.get("products")).get("front")
+    if real and "front" not in FR.stale(plan):               # дэлгүүрээс сонгосон нүүрний хавтан
+        kitchens = [dict(k, board=[f"Нүүр {CT.CODE['front']}: {CT.label('front', real, 46)}", f"{CT._site(real['url'])}, {CT.money(real).replace('₮', ' төг')}"]) for k in kitchens]
     for k in kitchens:
         M = model(k)
         V = best_view(M)

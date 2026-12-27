@@ -270,6 +270,9 @@ def base(pal, plan):
     kit = kitchen(dict(pal, wood=pal.get("wood0", pal["wood"]), wall=pal.get("wall0", pal["wall"]), **own), area, KT.seed(plan), get("kitchen"))
     if pal.get("wood0") == kit["wood"]:                   # байшингийн модтой гал тогоо: сонгосон veneer-ийн өнгөөр
         kit["wood"] = pal["wood"]
+    if (plan.get("products") or {}).get("front"):         # дэлгүүрээс сонгосон бодит хавтан
+        import jarvis_fronts
+        kit = jarvis_fronts.kit(plan, kit)
     return kit, kit["front"] if lch(kit["front"])[1] > 0.025 else None, get
 
 

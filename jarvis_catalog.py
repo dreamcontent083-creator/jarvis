@@ -60,6 +60,8 @@ KIND_MN = {"paint": "будаг", "board": "хавтан", "tile": "плита",
 CODE = {"paint": "ХӨ-1", "tile": "ХӨ-2", "board": "ХӨ-11", "floor": "Ш-1", "stone": "ХӨ-5"}         # зургийн жагсаалтын тэмдэг
 FURN = {"desk": "ажлын ширээ", "chair": "ажлын, хурлын сандал", "mtable": "хурлын ширээ", "boss": "захирлын ширээ", "sofa": "буйдан", "dchair": "зоогийн сандал"}
 KIND_MN.update(FURN)
+KIND_MN.update(front="гал тогооны нүүрний хавтан", cab="тавилгын нүүрний хавтан")      # хавтангаас сонгоно (jarvis_fronts)
+CODE.update(front="ТХ-1", cab="ТХ-2")
 CODE.update({k: f"Т-{i + 1}" for i, k in enumerate(FURN)})
 
 BRANDS = {"Samhwa": ["samhwa", "самхва", "самхуа", "samhva"], "Noroo": ["noroo", "нороо", "нооро", "nooroo", "нүүрү"],
@@ -77,6 +79,8 @@ KIND_WORDS.update({     # дараалал чухал: "хурлын ширээ"
     "dchair": [f"{a} {b}" for a in ("зоогийн", "zoogiin", "гал тогооны", "gal togoonii", "рестораны", "restoranii", "кафены") for b in ("сандал", "sandal")],
     "chair": ["сандал", "sandal", "сандл", "sandl"], "desk": ["ширээ", "shiree", "shire!", "shireeg"],
     "furn": ["тавилга", "tavilga", "tawilga", "тавилг", "tavilg"]})
+EXAMPLE = {"paint": "samhwa budag", "board": "egger havtan", "stone": "uyan chuluu", "tile": "plita", "floor": "parket", "mtable": "hurliin shiree",
+           "boss": "zahirliin shiree", "sofa": "buidan", "dchair": "zoogiin sandal", "chair": "sandal", "desk": "shiree", "furn": "sandal"}
 KIND_ORDER = ("paint", "stone", "tile", "floor", "board", "mtable", "boss", "sofa", "dchair", "chair", "desk", "furn")
 KIND_MN["furn"] = "тавилга"
 MATERIAL = ["материал", "material", "matearial"]
@@ -168,6 +172,42 @@ def social_request(c, has):
     return {"do": "goods", "site": link[0] if link else None, "url": link[1] if link else None}
 
 
+TAKE = ["тат", "tat", "унш", "unsh", "авч", "avch", "авах", "avah", "авдаг", "avdag", "авна", "avna", "авъя", "холбо", "holbo", "ороод", "orood", "ордог", "ordog", "орж", "orj",
+        "ашигла", "ashigla", "хэрэглэ", "heregle", "мэд", "med", "чад", "chad", "болох", "boloh", "болно", "bolno"]
+ASKS = re.compile(r"(?:\?|(?<!\w)(?:уу|үү|юу|юү|вэ|бэ|uu|vv|yu|yuu|ve|we|be|bnuu|bnu|bgau|bgauu))[\s.!?]*$")
+FROM_SHOP = ["дэлгүүрээс", "дэлгүүрүүдээс", "delguurees", "delguuruudees", "delguurvvdees", "delgvvrees"]
+
+
+KITCHEN_WORDS = ["гал тогоо", "gal togoo", "galtogoo", "кухн", "kuhn", "kitchen"]
+CASE_WORDS = ["тавилг", "tavilg", "tawilg", "шүүгээ", "shuugee", "shvvgee", "шкаф", "shkaf", "гардероб", "garderob"]
+OTHERWISE = ["ханын", "ханан", "hanan", "haniin", "hanii", "шал!", "шалны", "shal", "тааз", "taaz", "тавцан", "tavtsan"]
+
+
+def front_role(c, has):
+    """Хавтангийн хүсэлт гал тогоо, тавилгын нүүрийнх үү: 'front' | 'cab' | None. "gal togoonii havtang oor bolgo"."""
+    if not has(KIND_WORDS["board"] + ["нүүр", "nuur"]) or has(OTHERWISE):
+        return None
+    return "front" if has(KITCHEN_WORDS) else "cab" if has(CASE_WORDS) else None
+
+
+def question(c, has):
+    """Дэлгүүрээс материал авч чадах эсэхийг асуусан өгүүлбэр: {'site', 'kind'} эсвэл None. "b2b-f.mn ene sitnaas havtan tatan avch baigaa yu".
+    Хайх тушаал ("b2b-f.mn-ees havtan hai") асуулт биш."""
+    c = c.strip()
+    how = has(["хэрхэн", "herhen", "яаж", "yaaj", "yaj!"])
+    if not ASKS.search(c) and not how or has(FIND) and not how and not ASKS.search(c.rstrip(" ?!.")):       # "... havtan hai?" бол хайх тушаал
+        return None
+    link = link_in(c)
+    site = link[0] if link else next((s for s in SITES if re.search(rf"(?<![\w.-]){re.escape(s.rsplit('.', 1)[0])}(?![\w.])", c)), None)
+    kind = next((k for k in KIND_ORDER if has(KIND_WORDS[k])), None) or next((BRAND_KIND.get(b) for b, words in BRANDS.items() if has(words)), None)
+    goods = kind or has(MATERIAL + ["бараа", "baraa", "үнэ", "une!", "vne!", "uniig", "каталог", "katalog", "catalog"])
+    if site:
+        return {"site": site, "kind": kind} if goods else None
+    if not goods or has(["зураг", "zurag", "zurgiig", "зургийг", "файл", "fail", "file"]) or not has(TAKE + FIND):
+        return None
+    return {"site": None, "kind": kind} if has(SITE_WORDS + FROM_SHOP) else None
+
+
 def request(c, has, listed=0):
     """Хүсэлт: {'do': 'search'|'pick'|'use'|'clear'|'add'|'remove'|'links', ...} эсвэл None. listed: сүүлд харуулсан жагсаалтын урт.
     use: JARVIS өөрөө хамгийн тохирохыг сонгож зурна ("budgiig Noroo bolgo")."""
@@ -189,10 +229,18 @@ def request(c, has, listed=0):
         return {"do": "links"}
     if has(CLEAR) and has(["сонгосон", "songoson", "сонголт", "songolt"]) and (kind or has(MATERIAL + ["бараа", "baraa"])):
         return {"do": "clear", "kind": kind}
+    role = front_role(c, has)
+    if role and not size and not (kind == "paint"):
+        want = {"kind": "board", "role": role, "brand": brand, "site": link[0] if link else None, "url": None,
+                "colors": [k for k, (words, _) in COLORS.items() if has(words) and not (k == "модон" and has(["модон тавилг", "modon tavilg"]))], "codes": re.findall(r"\b[uhwf]\d{3,4}\b", c), "color": ""}
+        if has(FIND + SHOW) or has(OTHER) and has(["санал", "sanal"]):
+            return dict(want, do="search")
+        if has(OTHER + PICK + ["соль", "soli"]) and not has(CLEAR):
+            return dict(want, do="use")
     out = {"kind": kind, "brand": brand, "site": link[0] if link else None, "url": link[1] if link and link[0] not in SITES else None,
            "colors": [k for k, (words, _) in COLORS.items() if has(words)], "codes": re.findall(r"\b[uhwf]\d{3,4}\b", c), "color": color_code(c)}
     named = any(has(w) for w in BRANDS.values())
-    if has(FIND) or (has(OTHER) and has(["санал", "sanal"])):
+    if has(FIND) or (link and has(["тат", "tat"])) or (has(OTHER) and has(["санал", "sanal"])):
         if (kind in FURN and not has(["зураг", "zurag", "файл", "fail", "file", "видео", "video", "youtube", "google"])) or named or ((kind or has(MATERIAL)) and (link or has(SITE_WORDS + MATERIAL + OTHER))):
             return dict(out, do="search")
         return None
@@ -872,6 +920,31 @@ class Catalog:
         self._write("suppliers.json", self.links_data)
         return True
 
+    def answer(self, ask):
+        """question()-ий хариу: тухайн дэлгүүрээс юу уншдаг, сүүлд хэзээ уншсан, яаж хайлгах."""
+        site, kind = ask["site"], ask["kind"]
+        saved = {r["site"]: r for r in self.links()}
+        if site and is_social(site):
+            return f"Үгүй, {site.split('/')[0]}-ийг автоматаар уншдаггүй: дүрмээрээ хориглодог. Зарынх нь бичвэрийг хуулаад 🏬 цонхны \"Бараа нэмэх\" товчоор оруулбал бусад дэлгүүрийн бараатай адил хайж, сонгоно."
+        if site and site not in saved:
+            return f"{site} одоогоор миний жагсаалтад алга. \"https://{site} sait nem\" гэж бичвэл нэмээд, эндээс материал уншиж болох эсэхийг шууд шалгаад хэлнэ."
+        if site in IDLE:
+            return f"Үгүй, {site}-ээс материал хайдаггүй ({saved[site]['note']})."
+        if not site:
+            names = ", ".join(s for s in saved if s in SITES)
+            return f"Тийм, хадгалсан дэлгүүрүүдийнхээ сайтаас материалын нэр, код, үнэ, хэмжээ, холбоосыг уншиж чадна: {names}. Ингэж бичээрэй: \"{EXAMPLE.get(kind, 'egger havtan')} hai\"."
+        sells = list(SITES.get(site, {}))
+        names = ", ".join(KIND_MN[k] for k in sells)
+        if kind and kind != "furn" and sells and kind not in sells:
+            return f"{site}-ээс {KIND_MN[kind]} уншдаггүй, эндээс зөвхөн {names} уншдаг. Бусад дэлгүүрээс хайлгах бол: \"{EXAMPLE[kind]} hai\"."
+        kind = kind if kind in KIND_WORDS and kind != "furn" else sells[0] if sells else None
+        with self.lock:
+            read = [self.cache[u] for u, _ in self._sources(site, saved[site]["url"], kind) if (self.cache.get(u) or {}).get("rows")]
+        n = sum(r.get("kind") == kind if kind else bool(r.get("kind")) for x in read for r in x["rows"])
+        last = f" Сүүлд {time.strftime('%Y-%m-%d', time.localtime(max(x.get('time', 0) for x in read)))}-нд {n} бараа уншсан." if n else " Одоогоор уншсан бараа хадгалагдаагүй байна."
+        return f"Тийм, {site}-ээс {KIND_MN[kind] if kind else 'материал'} уншиж чадна: нэр, код, үнэ, хэмжээ, холбоосыг нь авдаг, зургийг нь татдаггүй.{last} " \
+            f"Одоо хайлгах бол ингэж бичээрэй: \"{site}-ees {re.sub('^(?:egger|samhwa) ', '', EXAMPLE.get(kind, 'material'))} hai\"."
+
     # ----- унших -----
     def _sources(self, site, url, kind):
         """[(каталогийн хуудас, төрөл)]"""
@@ -1173,7 +1246,7 @@ def text(res, req):
     return "\n".join(out)
 
 
-KEEP = {"name": 90, "brand": 20, "code": 40, "size": 30, "group": 30, "unit": 6, "url": 300, "date": 10, "color": 50, "own": 1, "note": 50}
+KEEP = {"name": 90, "brand": 20, "code": 40, "size": 30, "group": 30, "unit": 6, "url": 300, "date": 10, "color": 50, "own": 1, "note": 50, "goal": 60}
 
 
 def clean(products):
