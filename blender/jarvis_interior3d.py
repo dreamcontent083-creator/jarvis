@@ -182,10 +182,10 @@ def make(name):
     kind, _, arg = name.partition(":")
     N = Nodes(name)
     c = rgb(arg) if len(arg) == 6 and kind != "image" else (0.8, 0.8, 0.8)
-    if kind == "wood":
+    if kind in ("wood", "parquet"):
         col, g = grain(N, c)
         return N.out(N.var(col), 0.45, 0, g, 0.0006)
-    if kind == "woodtile":                                # модон хээтэй керамогранит
+    if kind == "zigtile":                                # модон хээтэй керамогранит
         col, g = grain(N, c)
         return N.out(N.var(col), 0.3, 0, g, 0.0002)
     if kind == "paint":
@@ -818,7 +818,7 @@ def parquet(room):
         k = 0.0006 / max(0.02, min(math.dist((mx, my), p) for p in pts))      # банз хоорондын нарийн заадас
         a = math.radians(turn)
         ca, sa, o = math.cos(a), math.sin(a), rnd.random() * 9
-        poly(("wood:" if q["mat"] == "wood" else "woodtile:") + q["hex"], [(x + (mx - x) * k, y + (my - y) * k, 0.001) for x, y in pts], [(x * ca + y * sa + o, -x * sa + y * ca + o) for x, y in pts], rnd.uniform(0.82, 1.12))
+        poly(("parquet:" if q["mat"] == "wood" else "zigtile:") + q["hex"], [(x + (mx - x) * k, y + (my - y) * k, 0.001) for x, y in pts], [(x * ca + y * sa + o, -x * sa + y * ca + o) for x, y in pts], rnd.uniform(0.82, 1.12))
 
 
 def floors(room):

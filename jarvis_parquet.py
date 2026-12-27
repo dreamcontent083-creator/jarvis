@@ -141,7 +141,7 @@ def lay(value, rect, hole=None, scale=1.0):
         raw = [([(x - mid, y) for x, y in p], t) for p, t in raw]
     parts, out = R3._solids(X0, Y0, X1, Y1, [hole] if hole else []), []
     for pts, turn in raw:
-        pts = [(cx + y, cy + x) if flip else (cx + x, cy + y) for x, y in pts]
+        pts = [(cx + y, cy + x) if flip else (cx + x, cy + y) for x, y in (pts[::-1] if flip else pts)]      # цагийн зүүний эсрэг
         turn = (90 - turn if flip else turn) % 180
         for r in parts:
             p = clip(pts, r)

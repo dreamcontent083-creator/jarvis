@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="mn"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title><!--TITLE--></title>
+<style>/*FONT*/</style>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f3f1,#1b1e20);--panel:light-dark(#ffffff,#25292b);--ink:light-dark(#1d2224,#f1f2f0);--soft:light-dark(#5b6467,#a9b2b3);--line:light-dark(#dcdfde,#3b4143);--acc:light-dark(#17695f,#6fc9ba);--on:light-dark(#ffffff,#10201d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Onest,"Segoe UI",Roboto,Arial,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0;text-align:start}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#app{position:fixed;inset:0}
+#view{position:absolute;inset:0;touch-action:none;cursor:grab}
+#view:active{cursor:grabbing}
+#view canvas{display:block}
+#labels{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.lb{position:absolute;left:0;top:0;white-space:nowrap;font-size:13px;line-height:1.25;font-weight:600;text-align:center;padding:4px 9px;border-radius:8px;background:color-mix(in srgb,var(--panel) 90%,transparent);will-change:transform}
+.lb small{display:block;font-size:13px;font-weight:400;color:var(--soft)}
+.lb.on{background:var(--acc);color:var(--on)}.lb.on small{color:inherit}
+.lb.dim{background:none;color:var(--ink);font-weight:700;font-size:15px;text-shadow:0 0 4px var(--bg),0 0 4px var(--bg),0 0 8px var(--bg)}
+header{position:absolute;left:24px;top:20px;pointer-events:none;max-width:min(420px,calc(100vw - 32px))}
+h1{margin:0;font-size:32px;line-height:1.08;font-weight:700;letter-spacing:-.01em;text-wrap:balance}
+header p{margin:8px 0 0;max-width:300px;color:var(--ink)}
+header h1,header p{text-shadow:0 0 6px var(--bg),0 0 14px var(--bg)}
+#lev{position:absolute;left:24px;bottom:24px;display:grid;gap:4px;width:196px}
+#lev button{display:grid;grid-template-columns:1fr auto;align-items:center;min-height:48px;padding:0 14px;background:var(--panel);border-radius:4px;font-weight:600}
+#lev button:first-child{border-radius:26px 26px 4px 4px;padding-left:22px}
+#lev button:last-child{border-radius:4px 4px 10px 10px}
+#lev span{color:var(--soft);font-weight:400;font-size:14px}
+#lev [aria-pressed=true]{background:var(--acc);color:var(--on)}#lev [aria-pressed=true] span{color:inherit}
+#tools{position:absolute;left:236px;bottom:24px;display:flex;gap:6px}
+#tools button{min-height:44px;padding:0 14px;border-radius:10px;background:var(--panel);font-size:15px}
+#tools [aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--acc);color:var(--acc);font-weight:600}
+#panel{position:absolute;right:16px;top:16px;bottom:16px;width:372px;background:var(--panel);border-radius:16px;overflow:hidden auto;overscroll-behavior:contain}
+#panel .in{padding:20px 22px 24px}
+h2{margin:0;font-size:24px;line-height:1.15;font-weight:700;text-wrap:balance}
+h3{margin:22px 0 6px;font-size:15px;font-weight:600;color:var(--soft)}
+.sub{margin:6px 0 0;color:var(--soft)}
+.list{margin:14px -10px 0;display:grid}
+.list button{display:grid;grid-template-columns:44px 1fr auto;gap:8px;align-items:center;min-height:46px;padding:6px 10px;border-radius:8px}
+.list button:hover,.list button.hot{background:color-mix(in srgb,var(--acc) 13%,transparent)}
+.list .n,.list .a{color:var(--soft);font-size:14px;font-variant-numeric:tabular-nums}
+.pic{display:block;width:100%;position:relative;cursor:zoom-in}
+.pic img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
+.pic span{position:absolute;right:10px;bottom:10px;background:#1d2224d9;color:#fff;font-size:13px;padding:5px 10px;border-radius:7px}
+.big{display:flex;gap:26px;margin:14px 0 0}
+.big div{font-size:26px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.big small{display:block;font-size:13px;font-weight:400;color:var(--soft);margin-top:3px}
+.row{display:grid;grid-template-columns:28px 1fr;gap:12px;padding:8px 0;align-items:start}
+.row i{width:28px;height:28px;border-radius:6px;border:1px solid var(--line)}
+.row small{display:block;color:var(--soft);font-size:13px}
+.it{display:grid;grid-template-columns:1fr auto;gap:12px;padding:7px 0;border-top:1px solid var(--line)}
+.it:first-of-type{border:0}
+.it span{color:var(--soft);font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.nav{display:grid;grid-template-columns:44px 1fr 44px;gap:6px;margin-top:22px}
+.nav button{min-height:44px;text-align:center;border-radius:10px;background:var(--bg);font-weight:600}
+.nav.one{grid-template-columns:1fr;margin-top:16px}.nav .main{background:var(--acc);color:var(--on)}
+.fine{margin:24px 0 0;font-size:13px;color:var(--soft)}.fine a{color:inherit}
+#wait{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(280px,70vw);text-align:center;color:var(--soft)}
+#wait b{display:block;height:4px;border-radius:2px;background:var(--line);margin-top:12px;overflow:hidden}#wait b::after{content:"";display:block;height:100%;width:var(--p,4%);background:var(--acc);transition:width .3s}
+.pic i{position:absolute;inset:0;display:grid;place-items:center;font-style:normal}
+.pic i b{background:var(--acc);color:var(--on);padding:10px 18px;border-radius:10px;font-weight:600}
+#pano{position:absolute;inset:0;pointer-events:none}
+#pano button{pointer-events:auto}
+.hs{position:absolute;left:0;top:0;min-height:44px;padding:8px 14px 8px 12px;border-radius:22px;background:#141718c7;color:#fff;font-weight:600;font-size:15px;white-space:nowrap;display:flex;align-items:center;gap:8px;will-change:transform}
+.hs::before{content:"";width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px #ffffff40}
+.hs:hover{background:var(--acc);color:var(--on)}
+#ptop{position:absolute;left:16px;top:16px;display:flex;gap:8px;align-items:stretch;max-width:calc(100% - 32px)}
+#ptop button,#ptop div{background:#141718c7;color:#fff;border-radius:10px;padding:8px 16px;min-height:48px;display:flex;align-items:center}
+#ptop button{font-weight:600}#ptop div{display:block;line-height:1.25}#ptop small{display:block;font-size:13px;opacity:.8}
+#pmap{position:absolute;right:16px;bottom:16px;background:#141718c7;border-radius:12px;padding:10px;width:min(230px,42vw);pointer-events:auto}
+#pmap svg{display:block;width:100%;height:auto;overflow:visible}
+#pmap rect{fill:#ffffff1f;stroke:#ffffffb0;stroke-width:.07}
+#pmap .go{cursor:pointer;fill:#ffffff4d}#pmap .go:hover{fill:#ffffff8c}#pmap .cur{fill:var(--acc)}
+#pmap nav{display:flex;gap:4px;margin-bottom:8px;overflow-x:auto}#pmap nav button{flex:1;min-height:36px;color:#fff;font-size:13px;text-align:center;border-radius:7px;background:#ffffff1f;padding:0 6px;white-space:nowrap}#pmap nav [aria-pressed=true]{background:#fff;color:#141718;font-weight:600}
+#fade{position:absolute;inset:0;background:#141718;opacity:0;transition:opacity .18s;pointer-events:none}#fade.on{opacity:1}
+#app.in360>#panel,#app.in360>#lev,#app.in360>#tools,#app.in360>header,#app.in360>#labels{display:none}
+@media(max-width:860px){
+ header{left:16px;top:14px}h1{font-size:24px}header p{font-size:14px;margin-top:4px}
+ #panel{left:0;right:0;top:auto;bottom:0;width:auto;height:44%;border-radius:16px 16px 0 0}
+ #lev{left:12px;right:0;bottom:calc(44% + 10px);width:auto;display:flex;overflow-x:auto;gap:6px;scrollbar-width:none}
+ #lev button,#lev button:first-child,#lev button:last-child{display:block;flex:1 0 auto;text-align:center;padding:0 12px;border-radius:10px;font-size:14px;min-height:44px}#lev span{display:none}
+ #tools{left:auto;right:12px;bottom:calc(44% + 62px);flex-direction:column;align-items:end}
+ #tools button{font-size:14px;padding:0 12px}
+ .lb{padding:2px 6px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<div id="app">
+ <div id="view" role="application" aria-label="3D загвар. Чирж эргүүлнэ, өрөөг жагсаалтаас сонгож болно."></div>
+ <div id="labels" aria-hidden="true"></div>
+ <header><h1><!--TITLE--></h1><p id="hint">Чирж эргүүлнэ. Давхар дээр дарж дотор нь орно.</p></header>
+ <div id="tools" hidden><button id="tdim" aria-pressed="false">Хэмжээ</button><button id="tcut" aria-pressed="false">Бүтэн хана</button></div>
+ <nav id="lev" aria-label="Давхар"></nav>
+ <aside id="panel" aria-live="polite"><div class="in"><p>Ачаалж байна…</p></div></aside>
+  <div id="pano" hidden><div id="spots"></div><div id="ptop"><button id="pback">← 3D план</button><div id="pname"></div></div><div id="pmap"></div></div>
+ <div id="fade"></div>
+ <div id="wait">3D загварыг нээж байна<b></b></div>
+</div>
+<!--ASSETS-->
+<script>/*THREE*/</script>
+<script>
+/*LAND*/
+{
+const D=/*DATA*/,N=D.levels.length,FIRST=D.ext?-1:0;
+const $=s=>document.querySelector(s),T=THREE,BASE=D.base,mm=v=>v.toFixed(2).replace('.',','),n1=v=>v.toFixed(1).replace('.',',');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const src=id=>'data:image/jpeg;base64,'+$('#'+id).textContent.trim();
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const base0=l=>BASE+l*D.storey+.02;
+const names=D.levels.map((_,i)=>N>1?i+1+'-р давхар':'План');
+const gross=D.w*D.d;
+let yard,level=FIRST,room=null,hot=null,cut=true,dims=false,ready=false;
+
+/* ---------- 3D ---------- */
+let R;
+try{R=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'})}catch(e){}
+const scene=new T.Scene(),cam=new T.PerspectiveCamera(36,1,.1,600);
+let ctl,dirty=2,tweens=[];
+const need=(n=2)=>{dirty=Math.max(dirty,n)};
+const P=(x,y,z=0)=>new T.Vector3(x-D.w/2,z,D.d/2-y);          // планы координат → 3D
+const house=new T.Group();house.position.set(-D.w/2,0,D.d/2);scene.add(house);
+const G={};                                                  // base e0 e1 roof L0 L1
+const cutU={value:0},planes=[new T.Plane(new T.Vector3(0,-1,0),1e3)];
+const sun=new T.DirectionalLight(0xfff1dd,2.6),amb=new T.HemisphereLight(0xffffff,0xd8d2c8,.9);
+const ground=new T.Mesh(new T.CircleGeometry(Math.max(D.w,D.d)*5,64),new T.ShadowMaterial({opacity:.2}));
+ground.rotation.x=-Math.PI/2;ground.position.y=.002;ground.receiveShadow=true;
+
+function canvasTex(w,h,wm,hm,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);
+ const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(1/wm,1/hm);t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t}
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const hex=(c,k=1)=>{const v=[0,2,4].map(i=>Math.min(255,parseInt(c.slice(i,i+2),16)*k));return`rgb(${v.map(Math.round)})`};
+function streaks(g,x,y,w,h,k,n){g.save();g.beginPath();g.rect(x,y,w,h);g.clip();for(let i=0;i<n;i++){const yy=y+rnd()*h,a=rnd()*k;g.strokeStyle=rnd()<.6?`rgba(70,38,12,${a})`:`rgba(255,240,215,${a})`;g.lineWidth=.6+rnd()*1.8;g.beginPath();g.moveTo(x,yy);g.bezierCurveTo(x+w*.3,yy+rnd()*8-4,x+w*.6,yy+rnd()*8-4,x+w,yy+rnd()*5-2);g.stroke()}g.restore()}
+const texes={
+ plank:c=>canvasTex(1024,614,2.44,1.44,(g,w,h)=>{const rh=h/8,bw=w/2;for(let r=0;r<8;r++)for(let i=-1;i<3;i++){const x=i*bw+(r*.37%1)*bw;seed=100+r*31+((i+2)%2)*17;g.fillStyle=hex(c,.9+rnd()*.2);g.fillRect(x,r*rh,bw,rh);streaks(g,x,r*rh,bw,rh,.16,26);g.fillStyle='rgba(50,28,10,.5)';g.fillRect(x,r*rh,1.5,rh);g.fillRect(x,r*rh,bw,1.5)}}),
+ wood:c=>canvasTex(512,512,1.4,1.4,(g,w,h)=>{seed=9;g.fillStyle=hex(c);g.fillRect(0,0,w,h);streaks(g,0,0,w,h,.15,170)}),
+ tile:(c,tw=.6,th=.3)=>canvasTex(512,512,tw*2,th*2,(g,w,h)=>{for(let i=0;i<4;i++){g.fillStyle=hex(c,.97+(i%3)*.025);g.fillRect(i%2*w/2,(i>>1)*h/2,w/2,h/2)}g.strokeStyle=hex(c,.72);g.lineWidth=2.5;g.strokeRect(0,0,w/2,h/2);g.strokeRect(w/2,h/2,w/2,h/2);g.strokeRect(0,0,w,h)}),
+ marble:(c,v)=>canvasTex(1024,1024,2.4,2.4,(g,w,h)=>{seed=21;g.fillStyle=hex(c,1.06);g.fillRect(0,0,w,h);for(let i=0;i<26;i++){let x=rnd()*w,y=rnd()*h,a=rnd()*.8+.3;g.strokeStyle=hex(v);g.globalAlpha=.1+rnd()*.35;g.lineWidth=.5+rnd()*2.4;g.beginPath();g.moveTo(x,y);for(let k=0;k<14;k++){a+=rnd()*.9-.45;x+=Math.cos(a)*34;y+=Math.sin(a)*34;g.lineTo(x,y)}g.stroke()}g.globalAlpha=1})
+};
+const mats=new Map();
+const PROP={parquet:[.5,0],zigtile:[.35,0],panel:[.6,0],molding:[.9,0],carpet:[1,0],cement:[.9,0],brick:[.95,0],herringbone:[.55,0],marblefloor:[.25,0],marble:[.25,0],leather:[.6,0],mosaic:[.35,0],stone:[.9,0],artstone:[.95,0],bamboo:[.6,0],moss:[1,0],paint:[.9,0],plaster:[.9,0],plank:[.55,0],slabfloor:[.25,0],slab:[.25,0],tile:[.35,0],bigtile:[.35,0],wood:[.6,0],metal:[.35,.8],steel:[.35,.9],powder:[.5,.2],satin:[.45,0],matt:[.7,0],gloss:[.15,0],ceramic:[.15,0],mirror:[.05,1],plastic:[.5,0]};
+const lin=a=>new T.Color(a[0],a[1],a[2]);
+function material(e,ao,map){                                 // JARVIS-ийн материалын нэр → вэбийн материал
+ const nm=e.m.replace(/\.\d{3}$/,''),kind=e.k,key=nm+kind+e.g[0]+(ao?ao.id:'')+(map?map.id:'');
+ if(mats.has(key))return mats.get(key);
+ let m;const [k,arg='']=nm.split(':'),ext=e.g!=='in';
+ if(kind==='glass'&&ext)m=new T.MeshStandardMaterial({color:0x3f5259,roughness:.06,metalness:.55,envMapIntensity:1.6});
+ else if(kind==='glass'){m=new T.MeshStandardMaterial(k==='sheer'?{color:0xefe9de,transparent:true,opacity:.6,side:T.DoubleSide,roughness:1}:{color:0xb9d2d8,transparent:true,opacity:.28,roughness:.04,metalness:.1,depthWrite:false})}
+ else if(map)m=new T.MeshStandardMaterial({map,roughness:.8});
+ else if(ext)m=new T.MeshStandardMaterial({color:lin(e.c),roughness:Math.max(.5,e.r),metalness:Math.min(.3,e.e)});
+ else{
+  const [r,me]=PROP[k]||[.9,0];m=new T.MeshStandardMaterial({color:lin(e.c),roughness:r,metalness:me});
+  const c=arg.slice(0,6),ok=/^[0-9A-Fa-f]{6}$/.test(c);let t=null;
+  if(ok){if(k==='plank'||k==='wood')t=texes[k](c);else if(k==='panel'||k==='bamboo'||k==='parquet'||k==='zigtile')t=texes.wood(c);else if(k==='tile')t=texes.tile(c,.6,.3);else if(k==='bigtile')t=texes.tile(c,.6,.6);
+   else if(/^(slab|slabfloor|marble|marblefloor)$/.test(k))t=texes.marble(c,arg.split('_')[1]||'8C857B');else if(k==='brick')t=texes.tile(c,.25,.075)}
+  if(t){m.map=t;m.color.set(0xffffff)}
+  if(k==='glow'||k==='shell')m.color.set(0xfff0d8);if(k==='image'||k==='display')m.color.set(0x15191b);
+  if(k==='steel')m.color.set(0xb9bcbd);if(k==='mirror')m.color.set(0xdfe8ea)
+ }
+ m.shadowSide=T.FrontSide;if(kind!=='glass')m.vertexColors=true;
+ if(ao){m.aoMap=ao;m.aoMapIntensity=1.05}
+ if(!ext){m.clippingPlanes=planes;m.clipShadows=true;
+  if(kind!=='glass'){m.side=T.DoubleSide;
+  if(nm==='paint:E9E6DF'||/^(wood|satin|matt|gloss|powder)/.test(nm))m.onBeforeCompile=s=>{s.uniforms.uCut=cutU;s.fragmentShader='uniform float uCut;\n'+s.fragmentShader.replace('#include <dithering_fragment>','#include <dithering_fragment>\nif(uCut>.5&&!gl_FrontFacing)gl_FragColor=vec4(.2,.24,.25,1.);')}}}
+ mats.set(key,m);return m}
+
+const unzip=async id=>{const b=atob($('#'+id).textContent.trim()),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);
+ return new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()};
+const image=id=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=src(id)});
+const decode=url=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=url});
+async function load(id){                                     // .j3d: толгойн урт, JSON, массивууд (blender/jarvis_web3d.py)
+ const [buf,im]=await Promise.all([unzip('m'+id),id==='EXT'||!$('#ao'+id)?null:image('ao'+id)]);
+ const ao=im&&new T.Texture(im);if(ao){ao.channel=1;ao.generateMipmaps=false;ao.minFilter=T.LinearFilter;ao.needsUpdate=true}
+ const hl=new DataView(buf).getUint32(0,true),H=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,4,hl))),at=4+hl;
+ const maps=await Promise.all(H.images.map(async([o,n])=>{const u=URL.createObjectURL(new Blob([new Uint8Array(buf,at+o,n)],{type:'image/jpeg'})),i=await decode(u);URL.revokeObjectURL(u);
+  const t=new T.Texture(i);t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;t.needsUpdate=true;return t}));
+ for(const e of H.meshes){
+  const g=new T.BufferGeometry(),n=e.n,q=new Uint16Array(buf,at+e.p,n*4),P3=new Float32Array(n*3),uv=new Float32Array(n*2),qu=new Uint16Array(buf,at+e.u,n*2);
+  for(let i=0;i<n;i++){const x=e.pl[0]+q[i*4]*e.pk[0],y=e.pl[1]+q[i*4+1]*e.pk[1],z=e.pl[2]+q[i*4+2]*e.pk[2];P3[i*3]=x;P3[i*3+1]=z;P3[i*3+2]=-y;uv[i*2]=e.ul[0]+qu[i*2]*e.uk[0];uv[i*2+1]=e.ul[1]+qu[i*2+1]*e.uk[1]}
+  const nq=new Int8Array(buf,at+e.no,n*4),n3=new Int8Array(n*4);for(let i=0;i<n;i++){n3[i*4]=nq[i*4];n3[i*4+1]=nq[i*4+2];n3[i*4+2]=-nq[i*4+1]}
+  g.setAttribute('position',new T.BufferAttribute(P3,3));g.setAttribute('normal',new T.BufferAttribute(n3,4,true));g.setAttribute('uv',new T.BufferAttribute(uv,2));
+  g.setAttribute('color',new T.BufferAttribute(new Uint8Array(buf,at+e.a,n*4),4,true));
+  if(e.l!==undefined)g.setAttribute('uv1',new T.BufferAttribute(new Uint16Array(buf,at+e.l,n*2),2,true));
+  g.setIndex(new T.BufferAttribute(e.w?new Uint32Array(buf,at+e.i,e.ni):new Uint16Array(buf,at+e.i,e.ni),1));
+  const glass=e.k==='glass',ext=id==='EXT',o=new T.Mesh(g,material(e,e.k==='shell'?ao:null,e.t===undefined?null:maps[e.t])),name=ext?e.g:id;
+  o.castShadow=!glass||ext;o.receiveShadow=!glass;
+  (G[name]||(G[name]=new T.Group(),house.add(G[name]),G[name].visible=false,G[name])).add(o)}
+ if(id!=='EXT'&&G[id])G[id].position.y=base0(+id.slice(1))}
+
+/* сонгосон өрөөний тэмдэглэгээ */
+const mark=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({color:0x17a08e,transparent:true,opacity:.05,depthWrite:false}));
+mark.rotation.x=-Math.PI/2;mark.visible=false;mark.renderOrder=3;scene.add(mark);
+const edge=new T.LineSegments(new T.EdgesGeometry(new T.PlaneGeometry(1,1)),new T.LineBasicMaterial({color:0x0e6f62}));mark.add(edge);
+const dimG=new T.Group();scene.add(dimG);
+
+const ease=t=>t<.5?4*t*t*t:1-(-2*t+2)**3/2;
+function tween(ms,f,end){if(calm)ms=1;tweens.push({t0:performance.now(),ms,f,end});need()}
+const size=()=>{const v=$('#view');return[v.clientWidth,v.clientHeight]};
+const wide=()=>innerWidth>860;
+function frameOff(){                                         // самбараар халхлагдаагүй хэсгийн голд төвлөрүүлнэ
+ const[w,h]=size();if(wide())cam.setViewOffset(w,h,194,-22,w,h);else cam.setViewOffset(w,h,0,h*.2,w,h);cam.updateProjectionMatrix()}
+function fit(w,h){const[a,b]=size(),fw=wide()?(a-400)/a:1,fh=wide()?.76:.44;const t=Math.tan(cam.fov*Math.PI/360);
+ return Math.max(w/2/(t*(a/b)*fw),h/2/(t*fh))}
+function goal(){
+ if(level<0){const hh=N*D.storey+BASE,d=fit((D.w+D.d)*.8+4.5,hh+6);return{t:new T.Vector3(0,hh*.46,0),p:new T.Vector3(.62,.36,1).normalize().multiplyScalar(d+(D.w+D.d)*.18)}}
+ const y=BASE+level*D.storey;
+ if(room){const[x0,y0,x1,y1]=room.rect,c=P((x0+x1)/2,(y0+y1)/2,y+.5),d=fit(Math.max(x1-x0,y1-y0)*1.35+1.4,Math.max(x1-x0,y1-y0)*1.1+1.6);
+  return{t:c,p:new T.Vector3(.12,1.9,1).normalize().multiplyScalar(Math.max(d,6.5)+1.5)}}
+ return{t:new T.Vector3(0,y+.4,.2),p:new T.Vector3(.1,1.75,1).normalize().multiplyScalar(fit(D.w+2.6,D.d+2.6)+3)}}
+let flight=null;
+function fly(ms=900){const g=goal(),t0=ctl.target.clone(),s0=new T.Spherical().setFromVector3(cam.position.clone().sub(t0)),s1=new T.Spherical().setFromVector3(g.p);
+ let dt=s1.theta-s0.theta;dt=Math.atan2(Math.sin(dt),Math.cos(dt));if(flight)flight.dead=1;const me=flight={};
+ tween(ms,k=>{if(me.dead)return;const s=new T.Spherical(s0.radius+(s1.radius-s0.radius)*k,s0.phi+(s1.phi-s0.phi)*k,s0.theta+dt*k);
+  ctl.target.lerpVectors(t0,g.t,k);cam.position.setFromSpherical(s).add(ctl.target);cam.lookAt(ctl.target)})}
+const lift={};
+const want=k=>k==='base'?D.ext:k==='roof'?level<0:k[0]==='e'?level<0||+k.slice(1)<level:+k.slice(1)===level;
+function show(ms=900){                                       // дээд давхрууд өргөгдөж алга болно
+ for(const k in G){const g=G[k],on=want(k),i=k==='roof'?N:k==='base'?-1:+k.slice(1),base=k[0]==='L'?base0(i):0,from=lift[k]||0,to=on?0:i>(level<0?N:level)?1:0;
+  if(!on&&!g.visible||from===to&&(on||!to)){lift[k]=to;g.visible=on;g.position.y=base;continue}
+  g.visible=true;tween(ms,q=>{lift[k]=from+(to-from)*q;g.position.y=base+lift[k]*(N*D.storey+7);R.shadowMap.needsUpdate=true},()=>{g.visible=want(k);if(!g.visible)g.position.y=base;R.shadowMap.needsUpdate=true;need()})}
+ if(yard)yard.tall.visible=level<0;R.shadowMap.needsUpdate=true}
+function setCut(){const y=BASE+Math.max(level,0)*D.storey;planes[0].constant=cut&&level>=0?y+1.5:1e3;cutU.value=cut&&level>=0?1:0;R.shadowMap.needsUpdate=true;need()}
+
+function place(r){if(!r||level<0){mark.visible=false;return}const[x0,y0,x1,y1]=r.rect;mark.visible=true;mark.scale.set(x1-x0,y1-y0,1);mark.position.copy(P((x0+x1)/2,(y0+y1)/2,BASE+level*D.storey+(r.stairs&&level?-.9:.05)))}
+
+/* ---------- шошго ---------- */
+let tags=[];
+function labels(){
+ const box=$('#labels');box.textContent='';tags=[];dimG.clear();
+ const add=(html,pos,cls='',r=null)=>{const e=document.createElement('div');e.className='lb '+cls;e.innerHTML=html;box.append(e);tags.push({e,pos,r});return e};
+ if(level<0){if(hot!==null&&typeof hot==='number'){const l=D.levels[hot];add(`${names[hot]}<small>цэвэр ${n1(l.area)} м²</small>`,new T.Vector3(D.w*.38,BASE+hot*D.storey+1.6,D.d/2),'on')}return}
+ const y=BASE+level*D.storey;
+ for(const r of D.levels[level].rooms){const[x0,y0,x1,y1]=r.rect,sel=r===room||r===hot,small=r.area<8;
+  if(!sel&&(room&&!dims||!wide()&&small&&!dims))continue;
+  add(esc(r.name)+`<small>${dims?mm(x1-x0)+' × '+mm(y1-y0)+' м':n1(r.area)+' м²'}</small>`,P((x0+x1)/2,(y0+y1)/2,y+(cut?.9:1.1)),sel?'on':'',r)}
+ if(dims){const m=new T.LineBasicMaterial({color:0x17a08e}),L=(a,b)=>{const g=new T.BufferGeometry().setFromPoints([a,b]);dimG.add(new T.Line(g,m))},o=.75,z=y+.02,k=.18;
+  L(P(0,-o,z),P(D.w,-o,z));L(P(0,-o-k,z),P(0,-o+k,z));L(P(D.w,-o-k,z),P(D.w,-o+k,z));
+  L(P(-o,0,z),P(-o,D.d,z));L(P(-o-k,0,z),P(-o+k,0,z));L(P(-o-k,D.d,z),P(-o+k,D.d,z));
+  add(mm(D.w)+' м',P(D.w/2,-o-.45,z),'dim');add(mm(D.d)+' м',P(-o-.6,D.d/2,z),'dim')}}
+const v=new T.Vector3();
+function layout(){const[w,h]=size(),used=[];
+ for(const t of [...tags].sort((a,b)=>(b.r===room)-(a.r===room)||(b.r?.area||99)-(a.r?.area||99))){v.copy(t.pos).project(cam);const x=(v.x+1)/2*w,y=(1-v.y)/2*h,bw=(t.w??=t.e.offsetWidth)/2+2,bh=(t.h??=t.e.offsetHeight)/2+1;
+  const hit=t.r&&used.some(u=>Math.abs(u[0]-x)<u[2]+bw&&Math.abs(u[1]-y)<u[3]+bh);
+  t.e.style.visibility=v.z>1||hit?'hidden':'visible';if(!hit)used.push([x,y,bw,bh]);
+  t.e.style.transform=`translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`}}
+
+/* ---------- сонголт ---------- */
+const ray=new T.Raycaster(),pt=new T.Vector2();
+function pick(ev){const b=$('#view').getBoundingClientRect();pt.set((ev.clientX-b.left)/b.width*2-1,1-(ev.clientY-b.top)/b.height*2);ray.setFromCamera(pt,cam);
+ const near=k=>{const g=G[k];if(!g||!g.visible)return null;return ray.intersectObject(g,true).find(h=>h.point.y<=planes[0].constant)||null};
+ if(level<0){const hs=Object.keys(G).filter(k=>k[0]==='e'||k==='roof').map(k=>[k,near(k)]).filter(h=>h[1]).sort((a,b)=>a[1].distance-b[1].distance);return hs.length?(hs[0][0]==='roof'?N-1:+hs[0][0].slice(1)):null}
+ const h=near('L'+level);if(!h)return null;const x=h.point.x+D.w/2,y=D.d/2-h.point.z;let best=null,bd=.45;
+ for(const r of D.levels[level].rooms){const[a,c,e,f]=r.rect,d=Math.hypot(Math.max(a-x,0,x-e),Math.max(c-y,0,y-f));if(d<bd){bd=d;best=r}}return best}
+function setHot(h){if(h===hot)return;hot=h;$('#view').style.cursor=h!==null?'pointer':'';
+ if(level<0)for(const k in G)if(k[0]==='e')G[k].traverse(o=>{if(o.isMesh){o.userData.m??=o.material;const on=h===+k.slice(1);if(on&&!o.userData.h){o.userData.h=o.material.clone();o.userData.h.emissive.set(0x17a08e);o.userData.h.emissiveIntensity=.22}o.material=on?o.userData.h:o.userData.m}});
+ else{place(h||room);document.querySelectorAll('.list button').forEach(b=>b.classList.toggle('hot',h&&+b.dataset.r===h.i))}
+ labels();need()}
+function go(l,r=null){const changed=l!==level;setHot(null);level=l;room=r;if(changed)show();setCut();place(r);labels();panel();bar();if(R&&ready)fly()}
+
+/* ---------- самбар ---------- */
+function bar(){
+ $('#lev').innerHTML=[...(D.ext?[[-1,'Гадна тал','']]:[]),...D.levels.map((l,i)=>[i,names[i],n1(l.area)+' м²']).reverse()].map(([l,t,a])=>`<button data-l="${l}" aria-pressed="${l===level}">${t}<span>${a}</span></button>`).join('');
+ $('#lev').hidden=!D.ext&&N<2;$('#tools').hidden=level<0;$('header').hidden=!!room;$('#hint').textContent=level<0?'Чирж эргүүлнэ. Давхар дээр дарж дотор нь орно.':'Өрөө дээр дарж хэмжээ, материалыг нь үзнэ.'}
+const credit=`<p class="fine">JARVIS-ийн зурсан эскиз план. Цэвэр талбайг ханын дотор талаар бодсон.${D.credits.length?' Тавилгын зарим 3D загвар, хялбаршуулсан: '+D.credits.map(esc).join('; ')+'.':''}</p>`;
+const list=l=>`<div class="list">${D.levels[l].rooms.map(r=>`<button data-l="${l}" data-r="${r.i}"><span class="n">${r.num}</span>${esc(r.name)}<span class="a">${n1(r.area)} м²</span></button>`).join('')}</div>`;
+const firstPano=()=>{for(const l of level<0?D.levels.keys():[level])for(const r of [...D.levels[l].rooms].sort((a,b)=>b.area-a.area))if(r.pano)return l+'_'+r.i;return null};
+const enter=()=>{const f=firstPano();return f?`<div class="nav one"><button data-in="${f}" class="main">360° дотор нь орох</button></div>`:''};
+function panel(){const p=$('#panel');let h;
+ if(room){const r=room,[x0,y0,x1,y1]=r.rect,row=(t,c,w)=>`<div class="row"><i style="background:${c}"></i><div><small>${t}</small>${esc(w)}</div></div>`;
+  h=(r.pano?`<button class="pic" data-in="${level}_${r.i}"><img src="${src('p'+level+'_'+r.i)}" alt=""><i><b>360° дотор нь орох</b></i></button>`:'')+`<div class="in"><h2>${esc(r.name)}</h2><p class="sub">${names[level]}, № ${r.num}</p>
+  <div class="big"><div>${n1(r.area)} м²<small>цэвэр талбай</small></div><div>${mm(x1-x0)} × ${mm(y1-y0)} м<small>дотор хэмжээ</small></div></div>
+  <h3>Өнгөлгөө</h3>${r.floor?row('Шал',r.floor[1],r.floor[0]):''}${row('Хана',r.wall[1],r.wall[0])}${r.stairs?'':row('Тааз','#F6F5F2','Гипсэн тааз, цэвэр өндөр '+mm(D.ceil)+' м')}${r.tone?`<p class="sub">Өнгөний хослол: ${esc(r.tone)}</p>`:''}
+  ${r.items.length?`<h3>Тавилга, тоноглол (мм)</h3>${r.items.map(i=>`<div class="it"><div>${esc(i[0])}</div><span>${esc(i[1].replace('x',' × '))}${i[2]>1?', '+i[2]+' ш':''}</span></div>`).join('')}`:''}
+  <div class="nav"><button data-step="-1" aria-label="Өмнөх өрөө">‹</button><button data-l="${level}">Давхрыг бүтнээр</button><button data-step="1" aria-label="Дараагийн өрөө">›</button></div></div>`}
+ else if(level>=0)h=`<div class="in"><h2>${names[level]}</h2><p class="sub">${D.levels[level].rooms.length} өрөө, цэвэр талбай ${n1(D.levels[level].area)} м²</p>${enter()}${list(level)}${credit}</div>`;
+ else{h=`<div class="in"><h2>Барилгын үзүүлэлт</h2><div class="big"><div>${n1(N*gross).replace(',0','')} м²<small>нийт${N>1?', '+N+' давхар':''}</small></div><div>${n1(D.levels.reduce((a,l)=>a+l.area,0))} м²<small>цэвэр талбай</small></div></div><p class="sub">Гадна хэмжээ ${mm(D.w)} × ${mm(D.d)} м, давхрын өндөр ${mm(D.storey)} м, гадна хана ${Math.round(D.wall*1000)} мм.${D.beds?' '+D.beds+' унтлагын өрөөтэй.':''}</p>${enter()}${D.levels.map((_,i)=>`<h3>${names[i]}</h3>${list(i)}`).reverse().join('')}${credit}</div>`}
+ p.innerHTML=h;p.scrollTop=0}
+const find=(l,i)=>D.levels[l].rooms.find(r=>r.i===i);
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.in)return walk(...d.in.split('_').map(Number));
+ if(d.step){const a=D.levels[level].rooms;return go(level,a[(a.indexOf(room)+ +d.step+a.length)%a.length])}
+ if(d.l!==undefined)go(+d.l,d.r!==undefined?find(+d.l,+d.r):null)});
+$('#panel').addEventListener('pointerover',e=>{const b=e.target.closest('.list button');if(b&&level>=0&&e.pointerType==='mouse')setHot(find(level,+b.dataset.r))});
+$('#panel').addEventListener('pointerleave',()=>level>=0&&setHot(null));
+$('#tdim').onclick=e=>{dims=!dims;e.currentTarget.setAttribute('aria-pressed',dims);labels();need()};
+$('#tcut').onclick=e=>{cut=!cut;e.currentTarget.setAttribute('aria-pressed',!cut);setCut();labels()};
+
+addEventListener('keydown',e=>{if(e.key==='Escape'){if(at)leave();else if(level>=0&&(room||D.ext))go(room?level:-1)}
+ if(at&&/^Arrow/.test(e.key)){const k={ArrowLeft:[-.12,0],ArrowRight:[.12,0],ArrowUp:[0,.1],ArrowDown:[0,-.1]}[e.key];look.yaw+=k[0];look.pitch=lim(look.pitch+k[1]);need();e.preventDefault()}});
+
+/* ---------- 360° дотор тал ---------- */
+let at=null;const look={yaw:0,pitch:0,fov:75},lim=v=>Math.max(-1.45,Math.min(1.45,v)),pcam=new T.PerspectiveCamera(75,1,.1,50),pscene=new T.Scene();
+const ball=new T.Mesh(new T.SphereGeometry(10,48,32),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{map:{value:null}},vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:'uniform sampler2D map;varying vec3 d;void main(){vec3 n=normalize(d);gl_FragColor=texture2D(map,vec2(.5+atan(n.x,-n.z)/6.2831853,.5+asin(clamp(n.y,-1.,1.))/3.14159265));\n#include <colorspace_fragment>\n}'}));
+pscene.add(ball);
+async function sphere(id){let im=await image(id);const top=R.capabilities.maxTextureSize;
+ if(im.width>top){const c=document.createElement('canvas');c.width=top;c.height=top/2;c.getContext('2d').drawImage(im,0,0,top,top/2);im=c}
+ const t=new T.Texture(im);t.colorSpace=T.SRGBColorSpace;t.generateMipmaps=false;t.minFilter=t.magFilter=T.LinearFilter;t.wrapS=T.RepeatWrapping;t.needsUpdate=true;return t}
+let spots=[],busy=false;
+const bearing=(a,x,y)=>Math.atan2(x-a.pos[0],y-a.pos[1]);      // хойд зүгээс цагийн зүүний дагуу
+async function walk(l,i,yaw){
+ const r=find(l,i);if(!r?.pano||!R||busy)return;busy=true;$('#fade').classList.add('on');
+ try{const [t]=await Promise.all([sphere('p'+l+'_'+i),new Promise(f=>setTimeout(f,calm?0:190))]);
+  ball.material.uniforms.map.value?.dispose();ball.material.uniforms.map.value=t;
+  at={l,r};look.yaw=yaw??Math.PI/2-r.pano.yaw;look.pitch=-.06;look.fov=innerWidth<innerHeight?88:74;
+  $('#app').classList.add('in360');$('#pano').hidden=false;$('#pname').innerHTML=esc(r.name)+`<small>${N>1?names[l]+', ':''}${n1(r.area)} м²</small>`;
+  const box=$('#spots');box.textContent='';spots=r.pano.to.map(([tl,ti,x,y])=>{const q=find(tl,ti),e=document.createElement('button');e.className='hs';e.textContent=(tl!==l?(tl>l?'↑ ':'↓ ')+names[tl]+': ':'')+q.name;
+   e.onclick=()=>walk(tl,ti,tl===l?bearing(r.pano,x,y):undefined);box.append(e);return{e,p:new T.Vector3(x-r.pano.pos[0],-.35,r.pano.pos[1]-y)}});
+  map(l);$('#pback').focus({preventScroll:true});need(3)}
+ finally{busy=false;$('#fade').classList.remove('on')}}
+function leave(){if(!at)return;const{l,r}=at;at=null;$('#app').classList.remove('in360');$('#pano').hidden=true;if(level===l){room=r;place(r);labels();panel();bar();fly(1)}else go(l,r);need(3)}
+$('#pback').onclick=leave;
+function map(l){$('#pmap').innerHTML=(N>1?`<nav>${D.levels.map((q,i)=>q.rooms.some(r=>r.pano)?`<button data-m="${i}" aria-pressed="${i===l}">${names[i]}</button>`:'').join('')}</nav>`:'')+`<svg viewBox="0 0 ${D.w} ${D.d}" role="group" aria-label="Өрөөнүүдийн байрлал">${D.levels[l].rooms.map(r=>{const[a,b,c,d]=r.rect;return`<rect x="${a}" y="${D.d-d}" width="${c-a}" height="${d-b}" ${r.pano?`class="${at.l===l&&at.r===r?'cur':'go'}" data-r="${r.i}"`:''}><title>${esc(r.name)}</title></rect>`}).join('')}${at.l===l?`<g id="cone" transform="translate(${at.r.pano.pos[0]} ${D.d-at.r.pano.pos[1]})"><path fill="#ffffff80" d=""/><circle r="${Math.max(D.w,D.d)*.02}" fill="#fff"/></g>`:''}</svg>`;$('#pmap').dataset.l=l}
+$('#pmap').addEventListener('click',e=>{const b=e.target.closest('[data-m]'),q=e.target.closest('rect.go');if(b)map(+b.dataset.m);else if(q)walk(+$('#pmap').dataset.l,+q.dataset.r)});
+function inside(){                                           // нэг кадр
+ const[w,h]=size();pcam.aspect=w/h;pcam.fov=look.fov;pcam.updateProjectionMatrix();const c=Math.cos(look.pitch);pcam.lookAt(Math.sin(look.yaw)*c,Math.sin(look.pitch),-Math.cos(look.yaw)*c);pcam.updateMatrixWorld();R.render(pscene,pcam);
+ const used=[];for(const s of spots){v.copy(s.p).project(pcam);let x=(v.x+1)/2*w,y=(1-v.y)/2*h;const on=v.z<1&&x>-20&&x<w+20&&y>60&&y<h;s.e.style.visibility=on?'visible':'hidden';if(!on)continue;
+  const bw=s.e.offsetWidth/2;while(used.some(u=>Math.abs(u[0]-x)<u[1]+bw&&Math.abs(u[2]-y)<48))y-=50;used.push([x,bw,y]);s.e.style.transform=`translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`}
+ const p=$('#cone path');if(p){const a=Math.atan(Math.tan(look.fov*Math.PI/360)*w/h),k=Math.max(D.w,D.d)*.17,q=t=>`${(Math.sin(look.yaw+t)*k).toFixed(2)} ${(-Math.cos(look.yaw+t)*k).toFixed(2)}`;p.setAttribute('d',`M0 0L${q(-Math.min(a,.9))}L${q(Math.min(a,.9))}Z`)}}
+{const el=$('#view'),pts=new Map();let gap=0;                // чирэх, чимхэх, хүрд
+ el.addEventListener('pointerdown',e=>{if(!at)return;e.stopPropagation();pts.set(e.pointerId,[e.clientX,e.clientY]);el.setPointerCapture(e.pointerId);gap=0},true);
+ el.addEventListener('pointermove',e=>{const o=pts.get(e.pointerId);if(!at||!o)return;e.stopPropagation();const k=look.fov*Math.PI/180/size()[1];
+  if(pts.size===1){look.yaw-=(e.clientX-o[0])*k;look.pitch=lim(look.pitch+(e.clientY-o[1])*k)}
+  pts.set(e.pointerId,[e.clientX,e.clientY]);if(pts.size===2){const[a,b]=[...pts.values()],g=Math.hypot(a[0]-b[0],a[1]-b[1]);if(gap)look.fov=Math.max(35,Math.min(100,look.fov*gap/g));gap=g}need()},true);
+ for(const n of['pointerup','pointercancel'])el.addEventListener(n,e=>{if(pts.delete(e.pointerId)){e.stopPropagation();gap=0}},true);
+ el.addEventListener('wheel',e=>{if(!at)return;e.stopPropagation();e.preventDefault();look.fov=Math.max(35,Math.min(100,look.fov*(1+Math.sign(e.deltaY)*.07)));need()},{capture:true,passive:false})}
+
+/* ---------- эхлүүлэх ---------- */
+bar();panel();
+function theme(){const c=getComputedStyle(document.body).backgroundColor;scene.background=new T.Color(c);need()}
+async function start(){
+ if(!R||typeof DecompressionStream==='undefined'){$('#wait').textContent='Энэ хөтөч 3D загварыг харуулж чадахгүй байна. Өрөөний жагсаалт, хэмжээ самбарт бий.';$('#wait').style.width='min(320px,80vw)';return}
+  $('#view').append(R.domElement);R.setPixelRatio(Math.min(devicePixelRatio,2));R.toneMapping=T.NeutralToneMapping;R.toneMappingExposure=1;R.localClippingEnabled=true;
+ R.shadowMap.enabled=true;R.shadowMap.type=T.PCFShadowMap;R.shadowMap.autoUpdate=false;
+ const pm=new T.PMREMGenerator(R);scene.environment=pm.fromScene(new T.RoomEnvironment(),.04).texture;scene.environmentIntensity=.42;
+ const S0=D.ext?Math.max(D.w+15,D.d+18,N*D.storey+14)/19:Math.max(D.w,D.d)/12+.15;if(D.ext){yard=land(T,{kind:'house',w:D.w,d:D.d,doors:D.doors});scene.add(yard.all);ground.visible=false}sun.position.set(-9*S0,17*S0,12*S0);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-13*S0,right:13*S0,top:13*S0,bottom:-13*S0,near:1,far:48*S0});sun.shadow.bias=-.0012;sun.shadow.normalBias=.05;sun.shadow.radius=3;
+ scene.add(sun,amb,ground);theme();
+ ctl=new T.OrbitControls(cam,R.domElement);Object.assign(ctl,{enableDamping:!calm,dampingFactor:.09,minDistance:4,maxDistance:Math.max(60,(D.w+D.d)*4),maxPolarAngle:1.5,zoomToCursor:false});
+ ctl.addEventListener('change',()=>need());ctl.addEventListener('start',()=>{if(flight)flight.dead=1});
+ const resize=()=>{const[w,h]=size();R.setSize(w,h);cam.aspect=w/h;frameOff();tags.forEach(t=>t.w=t.h=undefined);need()};
+ resize();new ResizeObserver(()=>{resize();if(ready){const g=goal();ctl.target.copy(g.t);cam.position.copy(g.p).add(g.t);ctl.update()}}).observe($('#view'));
+ const bump=p=>$('#wait b').style.setProperty('--p',p);
+ const g=goal();ctl.target.copy(g.t);cam.position.copy(g.p).add(g.t);ctl.update();
+ const ids=[...(D.ext?['EXT']:[]),...D.levels.map((_,i)=>'L'+i)];
+ for(const[i,id]of ids.entries()){await load(id);bump((i+1)/ids.length*100+'%');show(1);setCut();if(!i){ready=true;place(null);requestAnimationFrame(loop)}need()}
+ $('#wait').hidden=true;
+ let down=null,hover=null;const el=R.domElement;
+ el.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]});
+ el.addEventListener('pointerup',e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<7){const h=pick(e);if(h!==null)level<0?go(h):go(level,h)}down=null});
+ el.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'&&!e.buttons&&!hover)hover=requestAnimationFrame(()=>{hover=null;if(!tweens.length)setHot(pick(e))})});
+ el.addEventListener('pointerleave',()=>setHot(null));
+ matchMedia('(prefers-color-scheme:dark)').addEventListener('change',theme);const mo=new MutationObserver(theme);mo.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+ window.__app={go,D,find,walk,leave,look}}
+function frame(){if(at)return inside();R.render(scene,cam);layout()}
+function loop(now){requestAnimationFrame(loop);if(document.hidden)return;
+ for(const t of [...tweens]){const k=Math.min(1,Math.max(0,(performance.now()-t.t0)/t.ms));t.f(ease(k));if(k===1){tweens.splice(tweens.indexOf(t),1);t.end?.()}need()}
+ ctl.update();if(dirty>0){dirty--;frame()}}
+start().catch(e=>{console.error(e);$('#wait').textContent='3D загварыг нээж чадсангүй. Хуудсыг дахин ачаална уу.'})
+}
+</script></body></html>
