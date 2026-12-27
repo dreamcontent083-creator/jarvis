@@ -1,10 +1,10 @@
-JARVIS AI - Ultimate Desktop v24.7 (Windows 10/11)
+JARVIS AI - Ultimate Desktop v24.8 (Windows 10/11)
 
 СУУЛГАХ (run_jarvis.bat дутуу сангуудыг өөрөө суулгадаг болсон):
 1. Python 3.9+ (3.11 эсвэл 3.12 хамгийн тохиромжтой) суулгасан байх. install.bat байгаа Python-ийг өөрөө олно.
 2. ZIP файлыг задлана (хуучин хувилбарын хавтсыг устгах эсвэл нэрийг нь өөрчлөх).
 3. install.bat дээр давхар дарна (шинэ сангууд нэмэгдсэн тул заавал дахин ажиллуулна).
-4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v24.7" гэж гарна.
+4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v24.8" гэж гарна.
 5. ⚙ Тохиргоо хэсэгт Gemini түлхүүрээ оруулна (монгол хэлэнд хамгийн сайн, үнэгүй):
    https://aistudio.google.com/apikey → Google бүртгэлээр нэвтрэх → "Create API key" → AIza... түлхүүрийг хуулна.
    NVIDIA түлхүүр (nvapi-...) нөөц болж ажиллана: Gemini хариулахгүй бол NVIDIA руу автоматаар шилжинэ.
@@ -232,7 +232,7 @@ AutoCAD (v17.0, бүтэн AutoCAD 2022+; LT-г гаднаас удирдах б
   зурагт төрөлд нь тохирох хэв маягууд ээлжилнэ (v22.4). Өөрийг хүсвэл нэрлэнэ: "retro zagvartai bolgo". "bariin hev mayag haruul" - зарчим, эх сурвалжтай нь.
   БАР, ЛАУНЖ: "16x8 bar interior zur 30 suudal", "18x10 lounge interior zur". Байрлал нь рестораны схемтэй, өнгө, гэрэл нь өөр.
   ТАНИЛЦУУЛГЫН ПЛАН: "ongotoi plan gargaa" - сүүлийн зургийг өнгөтөөр, "har tsagaan plan gargaa" - хар ханатай. Pictures\JARVIS\plan-д.
-- ӨӨРИЙН ӨНГӨ, МАТЕРИАЛЫН ЗОХИЦОЛ (v24.7): нэмэлт сонголт, хэлээгүй бол JARVIS урьдын адил өөрөө зохионо. Гурван аргаар оруулна:
+- ӨӨРИЙН ӨНГӨ, МАТЕРИАЛЫН ЗОХИЦОЛ (v24.8): нэмэлт сонголт, хэлээгүй бол JARVIS урьдын адил өөрөө зохионо. Гурван аргаар оруулна:
   1) үгээр: "gal togoog travertin, tsars mod, mat shargal lak, huren gantig, hurel shil zohitsoloor hii". Хэсгийг нь ч зааж болно ("tsagaan lak nuur,
      har gantig tavtsan"), яг өнгийг кодоор нь ("#B8A08D lak"). 2) цонхоор: "ongonii zohitsol oruul". 3) хуулсан зургаар: зураг дээр "Copy image" дараад
      "gal togoog iim ongonii zohitsol garga" гэхэд цонхонд гарна, хэсгээ сонгоод зураг дээр дарж өнгийг нь авна ("Материалыг таниул" товч Gemini ашиглана).
