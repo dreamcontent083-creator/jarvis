@@ -940,6 +940,9 @@ def _dim_text_slots(B, segs, hi=None):
                         u = n
                         break
                     out[k] = was
+        a, b = segs[i]
+        if clash(i, u) > 1e-6 and b - a >= width[i] and clash(i, (a + b) / 2) <= 1e-6:      # сул зай алга: өөрийн хэсэгтээ яг багтана
+            u = (a + b) / 2
         out[i] = u
     return out
 
@@ -966,6 +969,13 @@ def _room_label(B, rect, num, name, area, avoid=()):
         else:
             continue
         break
+    else:                                       # нарийн коридор: хаалганы нээгдэх талбайд орж болно, бичиг дээр давхрахгүй
+        for size in (sizes[-1], 2.7):
+            q = B.h(size)
+            free = [c for c in cands if not any(_overlap((c[0] - q, c[1] - q, c[0] + q, c[1] + q), b) for b in B.boxes)]
+            if free:
+                pos, r, w, hh = free[0], q, 2 * q, 2 * q
+                break
     cx, cy = pos
     B.boxes.append((cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2))
     B.circle("A-ANNO-TEXT", (cx, cy), r)
@@ -1435,6 +1445,9 @@ def checks(plan, floors):
             elif cnt.get(k, 0) > 2 and not (plan.get("purpose", "house") in jarvis_plan.ACCESS_PURPOSES and jarvis_plan.pass_cost(r["name"]) < 2):
                 bad.append(f"{i + 1}-р давхрын {r['name']} {cnt[k]} хаалгатай")
     add(not bad, "Өрөө бүр нэг хаалгатай, бүх өрөөнд орж болно", "; ".join(bad[:4]) or "тийм")
+    if plan.get("purpose") in jarvis_plan.PUBLIC_PURPOSES and any(len(lv["rooms"]) > 1 for lv in plan["levels"]):
+        hard = jarvis_plan.access_problems(plan)
+        add(not hard, "Орох хаалганаас өрөө бүрд хүрэх зам бий", "; ".join(hard[:3]) or "тийм")
     if plan.get("purpose", "house") in jarvis_plan.ACCESS_PURPOSES and any(len(lv["rooms"]) > 1 for lv in plan["levels"]):
         hard, soft = jarvis_plan.access_problems(plan), jarvis_plan.access_problems(plan, soft=True)
         add(not soft, "Орох хаалганаас өрөө бүр, шатанд хувийн өрөөгөөр дамжихгүй хүрнэ", "; ".join((hard or soft)[:3]) or "тийм", warn=not hard)

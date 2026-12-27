@@ -44,6 +44,14 @@ def start_plan(w, d, kind, n=0):
     return SH.shop_plan(w, d, kind, n) if kind in SH.MN else JC.food_plan(w, d, kind, n)
 
 
+def choices(w, d, kind, n=0):
+    """[(план, оноо)]: зочны заалтай газарт хэд хэдэн өөр байрлал (jarvis_layout), дэлгүүр, салонд шалгаж сонгосон нэг."""
+    if kind in JC.MN:
+        return JC.food_choices(w, d, kind, n)
+    p = SH.shop_plan(w, d, kind, n)
+    return [(p, None)] if p else []
+
+
 def extra(kind):
     """Стандарт бүрдлээс гадуурх шаардлагын үгс."""
     return of(kind).EXTRA_WORDS

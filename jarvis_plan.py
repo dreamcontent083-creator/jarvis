@@ -62,7 +62,10 @@ Rules:
   women / 30 men; more than 25 people: "(эм)" at least 3.3 x 2.2 m). Corridors at least 1.35 m wide. "storey" 3.3 (3.0 m clear). Toilets
   open to a corridor, not to the open space. More than 15 people: a second outside "door" (width 1.0) from the open space,
   far from the main entrance. Every small room at least 1.8 m wide.
-- Coffee shop / restaurant (кофе шоп, кафе, ресторан, хоолны газар): purpose "cafe" or "restaurant", occupants = customer SEATS the
+- ACCESS in public places (cafe, restaurant, bar, lounge, shop, office): the guest entrance on the street opens straight into the customer hall / reception, or
+  into an "Үүдний танхим" that shares a wall >= 1.5 m with that hall. Guests reach the toilets from the hall through a short corridor, never through the entrance
+  hall only, the kitchen, storage or technical room. Staff have their own outside door to the storage/kitchen side. Technical room 4-10 m2, never more than 6% of the floor.
+- Coffee shop / restaurant / bar / lounge (кофе шоп, кафе, ресторан, хоолны газар, бар, лаунж): purpose "cafe", "restaurant", "bar" or "lounge", occupants = customer SEATS the
   client gives, usually floors 1, roof flat, "storey" 3.3. One big rectangular customer hall named exactly "Зочны заал" with the
   main entrance (street side) and most windows; at least 1.6 m2 per seat in a cafe, 1.8 m2 in a restaurant (Mongolian norm BNbD
   31-03-22 5.11) plus a 2.4 m deep service bar. "Гал тогоо" (kitchen) MUST share a wall of at least 3 m with the hall: the bar is
@@ -147,7 +150,7 @@ def normalize(plan):
         p["mine"] = list(dict.fromkeys(mine))[:20]
     if plan.get("furn"):                       # рендерийн тавилгын иж бүрдлийн дугаар (jarvis_models.SETS); хуучин зурагт байхгүй
         p["furn"] = int(_num(plan["furn"], 0, 0, 999))
-    for k in ("decor", "light", "deskled", "barseat", "isle"):               # ханын чимэглэл, давхаргат гэрэлтүүлэг; isle: том гал тогооны арал (байхгүй бол хуучин зураг, өмнөх дүрмээр)
+    for k in ("decor", "light", "deskled", "barseat", "isle", "zones"):               # ханын чимэглэл, давхаргат гэрэлтүүлэг; isle: том гал тогооны арал (байхгүй бол хуучин зураг, өмнөх дүрмээр)
         if isinstance(plan.get(k), bool):
             p[k] = plan[k]
     if isinstance(plan.get("facade"), dict):    # гадна талын хэв маяг, өнгө (jarvis_facade)
@@ -242,6 +245,9 @@ def normalize(plan):
               if isinstance(x, dict) and isinstance(x.get("rooms"), list) and len(x["rooms"]) == 2 and all(str(q)[:30] in names for q in x["rooms"])]
         if ps:                                  # арк, задгай холболт: хоёр өрөөний нэрээр
             out[-1]["passes"] = ps[:6]
+        ds = [[str(q)[:30] for q in x] for x in lv.get("doors") or [] if isinstance(x, (list, tuple)) and len(x) == 2 and all(str(q)[:30] in names for q in x)]
+        if ds:                                  # төлөвлөгчийн заасан дотор хаалга (jarvis_layout): хоёр өрөөний нэрээр
+            out[-1]["doors"] = ds[:40]
     p["levels"] = out
     return p
 
@@ -496,7 +502,7 @@ def _entry_room(level, w, d):
             for i, r in enumerate(level["rooms"]):
                 if any(s == o["side"] and a <= o["pos"] + o["width"] / 2 <= b for s, a, b in _outer_sides(r, w, d)):
                     found.append(i)
-    return min(found, key=lambda i: pass_cost(level["rooms"][i]["name"])) if found else None
+    return min(found, key=lambda i: pass_cost(level["rooms"][i]["name"]) + ("ажилтн" in _f(level["rooms"][i]["name"]))) if found else None
 
 
 _LINKS = {}
@@ -507,7 +513,7 @@ def door_links(level, w, d, door=0.9):
     хиллэдэг бол түүн рүү, үгүй бол аль хэдийн холбогдсон хөрш рүү (модон бүтэц). Коридор, танхим, шат
     хоорондоо холбогдоно; хоорондоо хиллээгүй бол хамгийн тохиромжтой өрөөгөөр (зочны, гал тогоо ...) дамжуулж холбоно.
     Ингэснээр унтлагын өрөө хооронд хаалга гарахгүй, орох хаалганаас тасарсан хэсэг үлдэхгүй."""
-    key = repr((level["rooms"], level.get("openings"), level.get("passes"), w, d, door))       # нэг планыг олон газраас асуудаг тул хариуг санана
+    key = repr((level["rooms"], level.get("openings"), level.get("passes"), level.get("doors"), w, d, door))       # нэг планыг олон газраас асуудаг тул хариуг санана
     if key not in _LINKS:
         if len(_LINKS) > 2000:
             _LINKS.clear()
@@ -561,7 +567,16 @@ def _door_links(level, w, d, door):
     circ = [i for i in range(n) if is_circulation(rooms[i]["name"])]
     links, done = [], set()
     opened = {(i, j) for i, j, _ in open_links(level)}
-    if circ:
+    for a, b in level.get("doors") or []:       # төлөвлөгч хаалга бүрийг заасан: зочин, ажилтны зам холилдохгүй
+        for i, j in ((i, j) for i in range(n) for j in range(n) if i != j and rooms[i]["name"] == a and rooms[j]["name"] == b):
+            if (i, j) in shared and not {(i, j), (j, i)} & {q[:2] for q in links}:
+                i, j = min(i, j), max(i, j)
+                links.append((i, j, gap(i, j)))
+                done |= {i, j}
+                break
+    if done:                                    # заагаагүй үлдсэн өрөөг (засварын дараа) доор ердийн дүрмээр холбоно
+        pass
+    elif circ:
         group = {i: {i} for i in circ}      # холбогдсон хэсгүүд
 
         def join(i, j):
@@ -1045,6 +1060,7 @@ def _outer_sides(r, W, D):
 
 # ---------- Орох хаалганаас бүх өрөөнд хүрэх зам ----------
 ACCESS_PURPOSES = ("house", "apartment", "dormitory")
+PUBLIC_PURPOSES = ("office", "cafe", "restaurant", "bar", "lounge", *SHOPS)     # зочин, ажилтны зам: зөвхөн хүрэх замгүй, хувийн өрөөгөөр дамжсаныг алдаа гэнэ
 HALL_W = 1.3        # шинэ коридорын тэнхлэг хоорондын өргөн (цэвэр ~1.2 м)
 
 
@@ -1084,7 +1100,7 @@ def _level_access(lv, w, d, ground=True):
             continue
         k = _kind(r["name"])
         for q in via[i]:
-            name, cost, kq = rooms[q]["name"], pass_cost(rooms[q]["name"]), _kind(rooms[q]["name"])
+            name, cost, kq = rooms[q]["name"], 1 if "хулээн авах" in _f(rooms[q]["name"]) else pass_cost(rooms[q]["name"]), _kind(rooms[q]["name"])
             if cost < 2 or ("гараж" in _f(name) and k == "aux") or (kq == "bed" and k in ("wet", "aux")) or (cost == 2 and k == "aux"):
                 continue
             out.append((1 if cost == 2 else 2, i, f"{r['name']} руу зөвхөн {name}-өөр дамжин орно"))
@@ -1094,7 +1110,7 @@ def _level_access(lv, w, d, ground=True):
 
 def access_problems(plan, soft=False):
     """Айл, байрны планд орох хаалга/шатнаас өрөө бүрд хүрэх замын асуудлууд (текст). soft: гал тогоогоор дамжихыг ч оруулна."""
-    if plan.get("purpose", "house") not in ACCESS_PURPOSES:
+    if plan.get("purpose", "house") not in ACCESS_PURPOSES + PUBLIC_PURPOSES:
         return []
     many = len(plan["levels"]) > 1
     return [(f"{li + 1}-р давхарт " if many else "") + text for li, lv in enumerate(plan["levels"])
@@ -1386,9 +1402,10 @@ def repair(plan, access=False):
             if over > 0.05:
                 left.append(f"{li}-р давхарт өрөөнүүд {over:.1f} м² давхцсан")
     # 2б) Орох хаалга, шатнаас өрөө бүрд хувийн өрөөгөөр дамжихгүй хүрэх
-    if p.get("purpose", "house") in ACCESS_PURPOSES:
+    public = p.get("purpose") in PUBLIC_PURPOSES
+    if p.get("purpose", "house") in ACCESS_PURPOSES or public:
         for li, lv in enumerate(p["levels"], start=1):
-            if access and _level_access(lv, W, D, li == 1):
+            if access and any(hard == 2 or not public for hard, *_ in _level_access(lv, W, D, li == 1)):
                 got = _fix_access(lv, W, D, li == 1)
                 if got:
                     p["levels"][li - 1] = got[0]

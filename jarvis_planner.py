@@ -850,14 +850,15 @@ def default_beds(W, D, floors, garage=0):
     return max(2, min(5, round(area / 70))) if floors > 1 else max(1, min(4, round(area / 40)))
 
 
-def report(items, pick=0):
+def report(items, pick=0, criteria=None, foot=None):
     """Сонгосон (pick) хувилбарын оноо, шалтгаан, бусадтай нь харьцуулалт."""
     if not items:
         return ""
-    names = {k: n for k, n, _ in CRITERIA}
+    criteria = criteria or CRITERIA
+    names = {k: n for k, n, _ in criteria}
     q = items[pick][1]
     lines = [f"Төлөвлөлтийн оноо: {q['total']:.0f}/100" + (f" ({len(items)} өөр хувилбараас {pick + 1}-р нь)" if len(items) > 1 else "")]
-    for k, n, _ in CRITERIA:
+    for k, n, _ in criteria:
         if k in q["parts"]:
             lines.append(f"  {n}: {q['parts'][k] * 100:.0f}% ({q['facts'][k]})")
     for i, (_, other) in enumerate(items):
@@ -870,7 +871,7 @@ def report(items, pick=0):
                      "; ".join((["сул нь " + ", ".join(less)] if less else []) + (["давуу нь " + more[0]] if more else []) or ["оноо бараг ижил, өрөөний байрлал өөр"]))
     if len(items) > 1:
         lines.append("Өөр хувилбарыг авах бол \"2-r huvilbar\" гэж бичнэ.")
-    lines.append("Оноо нь JARVIS-ийн дүрмээр бодсон харьцуулалт, архитекторын дүгнэлт биш. Дүрмийн эх сурвалж: \"tolovloltiin durem haruul\".")
+    lines.append(foot or "Оноо нь JARVIS-ийн дүрмээр бодсон харьцуулалт, архитекторын дүгнэлт биш. Дүрмийн эх сурвалж: \"tolovloltiin durem haruul\".")
     return "\n".join(lines)
 
 
