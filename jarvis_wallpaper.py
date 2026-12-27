@@ -182,12 +182,12 @@ def rolls(walls, ceil):
         for n in sorted({n for _, n in q["rows"]}, reverse=True):      # 1 м-ээс нарийн захын хэсгүүдийг нэг зурвасаас хувааж авна
             cuts += [n] * _pack([w for w, m in q["rows"] if m == n], ROLL_W)
         mural = TYPES[split(q["value"])[0]]["g"] == "mural"
-        out[tag] = {"value": q["value"], "m2": q["m2"], "strips": len(cuts), "len": max(cuts, default=0), "rolls": None if mural else _pack(cuts, ROLL_L)}
+        out[tag] = {"value": q["value"], "m2": q["m2"], "strips": len(cuts), "len": max(cuts, default=0), "short": sum(n < max(cuts) for n in cuts), "rolls": None if mural else _pack(cuts, ROLL_L)}
     return out
 
 
 def _need(q):
-    return f"{q['m2']:.1f} м², ханын хэмжээгээр захиална" if q["rolls"] is None else f"{q['m2']:.1f} м², {q['strips']} зурвас, хамгийн урт нь {q['len'] / 1000:.2f} м: {q['rolls']} рулон"
+    return f"{q['m2']:.1f} м², ханын хэмжээгээр захиална" if q["rolls"] is None else f"{q['m2']:.1f} м², {q['strips'] - q['short']} бүтэн зурвас ({q['len'] / 1000:.2f} м)" + (f", {q['short']} богино зурвас (хаалга, цонхны дээд доод)" if q["short"] else "") + f": {q['rolls']} рулон"
 
 
 def rows(plan, walls, ceil):
