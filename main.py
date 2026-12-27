@@ -11,6 +11,7 @@ import urllib.request
 import urllib.error
 import math
 import random
+import tempfile
 import threading
 import queue
 import glob
@@ -54,6 +55,7 @@ import jarvis_lamps
 import jarvis_sconce
 import jarvis_render3d
 import jarvis_web3d
+import jarvis_cad3d
 import jarvis_tower
 import jarvis_styles
 import jarvis_ideas
@@ -271,7 +273,7 @@ ASSISTANT_PROMPT = (
     "Do not use Markdown, lists or emojis in chat replies. "
     "Things JARVIS can do on this PC when the user gives a command (not a question): open Notepad, Calculator, Paint, "
     "File Explorer, Chrome, Blender, AutoCAD, SketchUp, Photoshop; search the web on Google; find and open files and "
-    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. WEB 3D: 'web 3d plan gargaj ug' turns the last drawn plan into ONE HTML file the client opens in any browser, on a phone too, without internet: rotate the building, open each floor, tap rooms for sizes and finishes, and step inside each room in 360 degrees; '360 render hii' or 'zochnii uruug 360 render hii' makes the 360 degree rooms, 'web 3d plan 360gui' skips them and is quick. WHOLE BUILDINGS IN WEB 3D: '9 davhar 15x45 2 ortstoi shavar fasadtai tagttai oron suuts web 3d hii' makes a multi-storey apartment or office building of any floors, size and entrances with a glass, plaster or brick facade, balconies, furnished floor plans and landscaping, ready in seconds without Blender. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last plan in Blender Cycles: for an office, cafe, restaurant, shop, salon or spa the ROOMS inside in colour with the same materials, lighting and furniture as the drawing ('hurliin uruug render hii' for one room, 'buh uruug render hii' for all), 'haniin delgees render hii' renders every wall straight on in colour, 'gadna talaas render hii' renders the outside. 3D MODEL LIBRARY for renders: real furniture, clocks and plants are downloaded once from free open libraries and kept on this PC; '3d san' lists them, '3d sangaas sandal hai' searches and shows numbered pictures, '3d san 3' picks number 3, '3d san butsaa' resets, '3d sangiin havtas neej' opens the folder for the user's own models. IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). DREAM AI (the user's own design AI on this PC): 'dream asaa' starts it and opens Layout Studio; 'dream shalga' runs its auto checks and lists every check by name; 'dream deer 12x8 restoran layout garga, 8 bar 4 booth 3 shiree' makes a room shell and a restaurant layout draft (SVG + DXF); 'dream studio-d hadgal' saves it to Layout Studio. KIDS COACH: 'huuhdiin tohirgoo' opens the parent settings (grade, school return time, bedtime, study and play minutes); Kiti then plans the child's day, gives homework, checks it and adapts the level; 'huuhdiin tailan' shows today's results. LOOK AT SCREEN: 'delgets har' or 'delgets har ene zurag yu ve' takes ONE screenshot on command and explains it (never watches continuously). SKETCHUP MATERIALS + ENSCAPE: 'sketchup deer material og' gives realistic materials (brick, wood, concrete, glass...) to the user's open SketchUp model after showing the list (backup copy, one Ctrl+Z undoes); 'enscape render hii' starts Enscape if needed and presses its Render Image shortcut; 'vray-eer render hii' renders the open SketchUp model with V-Ray from the current view and saves the picture ('vray-eer 4k render hii', 'vray-eer hurdan render hii'); 'vray-iin san nee', 'enscape material san nee' open the Chaos Cosmos and Enscape libraries so the user picks ready materials and furniture; Blender is the default when no renderer is named; 'sketchup-iin modeliig blender-eer render hii' renders the open SketchUp model in Blender from the current view. SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
+    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. WEB 3D: 'web 3d plan gargaj ug' turns the last drawn plan into ONE HTML file the client opens in any browser, on a phone too, without internet: rotate the building, open each floor, tap rooms for sizes and finishes, and step inside each room in 360 degrees; '360 render hii' or 'zochnii uruug 360 render hii' makes the 360 degree rooms, 'web 3d plan 360gui' skips them and is quick. WHOLE BUILDINGS IN WEB 3D: '9 davhar 15x45 2 ortstoi shavar fasadtai tagttai oron suuts web 3d hii' makes a multi-storey apartment or office building of any floors, size and entrances with a glass, plaster or brick facade, balconies, furnished floor plans and landscaping, ready in seconds without Blender. THE USER'S OWN AUTOCAD PLAN IN 3D: 'ene autocad plang 3d bosgo' raises the drawing open in AutoCAD, 'plan.dwg-g 9 davhar bolgoj 3d bosgo' or 'plan.dxf iig 3d bosgo' raises a file, whoever drew it: walls, windows, doors and room names are read from the drawing, storeys are stacked, and it opens in the browser. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last plan in Blender Cycles: for an office, cafe, restaurant, shop, salon or spa the ROOMS inside in colour with the same materials, lighting and furniture as the drawing ('hurliin uruug render hii' for one room, 'buh uruug render hii' for all), 'haniin delgees render hii' renders every wall straight on in colour, 'gadna talaas render hii' renders the outside. 3D MODEL LIBRARY for renders: real furniture, clocks and plants are downloaded once from free open libraries and kept on this PC; '3d san' lists them, '3d sangaas sandal hai' searches and shows numbered pictures, '3d san 3' picks number 3, '3d san butsaa' resets, '3d sangiin havtas neej' opens the folder for the user's own models. IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). DREAM AI (the user's own design AI on this PC): 'dream asaa' starts it and opens Layout Studio; 'dream shalga' runs its auto checks and lists every check by name; 'dream deer 12x8 restoran layout garga, 8 bar 4 booth 3 shiree' makes a room shell and a restaurant layout draft (SVG + DXF); 'dream studio-d hadgal' saves it to Layout Studio. KIDS COACH: 'huuhdiin tohirgoo' opens the parent settings (grade, school return time, bedtime, study and play minutes); Kiti then plans the child's day, gives homework, checks it and adapts the level; 'huuhdiin tailan' shows today's results. LOOK AT SCREEN: 'delgets har' or 'delgets har ene zurag yu ve' takes ONE screenshot on command and explains it (never watches continuously). SKETCHUP MATERIALS + ENSCAPE: 'sketchup deer material og' gives realistic materials (brick, wood, concrete, glass...) to the user's open SketchUp model after showing the list (backup copy, one Ctrl+Z undoes); 'enscape render hii' starts Enscape if needed and presses its Render Image shortcut; 'vray-eer render hii' renders the open SketchUp model with V-Ray from the current view and saves the picture ('vray-eer 4k render hii', 'vray-eer hurdan render hii'); 'vray-iin san nee', 'enscape material san nee' open the Chaos Cosmos and Enscape libraries so the user picks ready materials and furniture; Blender is the default when no renderer is named; 'sketchup-iin modeliig blender-eer render hii' renders the open SketchUp model in Blender from the current view. SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
     "script. DESIGN IDEAS: the user opens a picture on Pinterest and says 'pinterest har': JARVIS looks at that window once and saves the "
@@ -1959,6 +1961,12 @@ class JarvisApp:
         want = None if self.mode != "chat" or self._is_capability_question(c) and not jarvis_rules.link_of(said) else jarvis_rules.request(said, lambda ws: self._has(said.lower(), ws))
         if want and not (want["do"] == "reel" and jarvis_catalog.social_request(c, lambda ws: self._has(c, ws))):
             threading.Thread(target=self.rule_command, args=(want,), daemon=True).start()
+            return
+        # Хэрэглэгчийн өөрийн AutoCAD план → 3D: "ene autocad plang 3d bosgo", "plan.dwg-g 9 davhar bolgoj 3d bosgo"
+        near = str(self.last_found or "").lower().endswith((".dwg", ".dxf")) or self.last_app == "autocad" and not self._last_plan
+        cad = jarvis_cad3d.request(c, lambda ws: self._has(c, ws), said, near) if self.mode == "chat" and not self._is_capability_question(c) else None
+        if cad:
+            threading.Thread(target=self.cad3d_command, args=(cad, self._has(c, self.THIS_WORDS)), daemon=True).start()
             return
         # Олон давхар барилгын 3D загвар: "9 davhar 15x45 shavar fasadtai tagttai oron suuts web 3d"
         tower = jarvis_tower.request(c, lambda ws: self._has(c, ws)) if self.mode == "chat" and not self._is_capability_question(c) else None
@@ -4651,6 +4659,66 @@ class JarvisApp:
                    ("\nТайлбар: " + "; ".join(b["note"]) + "." if b["note"] else "") +
                    f"\nӨрөөний хуваалт, баганыг загвараар байрлуулсан эскиз. Захиалагчдаа файлаар нь явуулж болно:\n{path}\n"
                    "Өөрчлөх бол шинээр хэлээрэй: давхар, хэмжээ, орц, фасад (шилэн, шавар, тоосго), тагттай эсвэл тагтгүй, өнгө.", speak="Барилгын 3D загвар бэлэн боллоо.")
+
+    def _cad3d_dxf(self, want, this, tmp):
+        """Босгох зургийг DXF болгож бэлдэнэ: (dxf зам, нэр). Файл нэрлээгүй бол сүүлд олсон эсвэл AutoCAD-д нээлттэй зураг."""
+        last = str(self.last_found or "")
+        path = None
+        if want["file"]:
+            path, others = self._find_one(want["file"], want_dir=False)
+            if not path or not path.lower().endswith((".dxf", ".dwg")):
+                raise jarvis_cad3d.CadError(f"\"{want['file']}\" файлыг олсонгүй. Нэрийг нь шалгах эсвэл бүтэн замаар нь бичээрэй, эсвэл зургаа AutoCAD дээр нээгээд \"ene autocad plang 3d bosgo\" гэж хэлээрэй.")
+        elif this and last.lower().endswith((".dxf", ".dwg")) and os.path.exists(last):
+            path = last
+        if path and path.lower().endswith(".dxf"):
+            return path, Path(path).stem
+        try:
+            app, _ = jarvis_acad.connect(start=bool(path))
+        except jarvis_acad.AcadError as e:
+            if path:
+                raise jarvis_cad3d.CadError(f"DWG файлыг уншихад AutoCAD хэрэгтэй: {e} AutoCAD дээр Save As → DXF гэж хадгалбал шууд уншина.")
+            raise jarvis_cad3d.CadError("Аль зургийг босгох вэ? Планаа AutoCAD дээр нээгээд дахин хэлээрэй, эсвэл файлын нэрийг хэлээрэй, жишээ нь \"plan.dwg-g 3d bosgo\".")
+        doc = jarvis_acad.find_document(app, path) if path else jarvis_acad.active_document(app)
+        mine = doc is None                                # өөрөө нээсэн зургаа хадгалалгүй хаана
+        if mine:
+            doc = jarvis_acad.open_file(app, path, readonly=True)
+        try:
+            name = Path(path or str(jarvis_acad.get(doc, "Name"))).stem
+            return jarvis_acad.export_dxf(app, doc, Path(tmp) / "plan.dxf"), name
+        finally:
+            if mine:
+                try:
+                    jarvis_acad.call(doc, "Close", False)
+                except Exception as e:
+                    log(f"cad3d close: {e}")
+
+    def cad3d_command(self, want, this=False):
+        """Хэн ч зурсан AutoCAD планыг (DWG, DXF, нээлттэй зураг) таниж, давхарлаж босгоод хөтчөөр нээнэ (jarvis_cad3d)."""
+        if self.persona == "kiti":
+            self.reply("Үүнийг томчууд хийдэг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно.")
+            return
+        self.reply("AutoCAD планыг уншиж, 3D болгож босгож байна. Зураг тань өөрчлөгдөхгүй.")
+        try:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+                dxf, name = self._cad3d_dxf(want, this, tmp)
+                b = jarvis_cad3d.build(dxf, want, name)
+            out_dir = Path.home() / "Pictures" / "JARVIS" / "web3d" / f"{datetime.now():%Y%m%d_%H%M%S}"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            path = out_dir / (re.sub(r"[^\w\-. ]", "_", name)[:60] + "_3d.html")
+            jarvis_cad3d.pack(b, path)
+        except (jarvis_cad3d.CadError, jarvis_acad.AcadError) as e:
+            self.reply(str(e))
+            return
+        except Exception as e:
+            log(f"cad3d: {e!r}")
+            self.reply(f"Планыг 3D болгож чадсангүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
+            return
+        self.last_found = str(path)
+        try:
+            os.startfile(str(path))
+        except Exception as e:
+            log(f"open cad3d: {e}")
+        self.reply(f"Бэлэн, хөтчөөр нээлээ: {b['title']}. " + jarvis_cad3d.report(b) + f"\n{path}", speak="Таны планыг 3D болгож босголоо.")
 
     def web3d_command(self, command, want):
         """Зурсан барилгыг захиалагчид өгөх нэг HTML файл болгоно: эргүүлж үздэг 3D план, өрөө бүрийн 360° зураг (jarvis_web3d)."""
@@ -10338,7 +10406,7 @@ if __name__ == "__main__":
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
         assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
         assert jarvis_rules.FIELDS.keys() == jarvis_rules.ROOMS.keys() and jarvis_rules.clean({"use": {"metal": "brass"}})
-        assert JarvisApp and jarvis_veneer.WOODS and SkillAPI and jarvis_files and jarvis_skills and jarvis_venue.WORDS and jarvis_shopsign.brand('"Bella" nertei butik') == "BELLA" and jarvis_shopsign.posters and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_walls.TYPES and set(jarvis_wallpaper.POOL) <= set(jarvis_interior.FINISH) and all(map(jarvis_wallpaper.split, sum(jarvis_wallpaper.POOL.values(), ()))) and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_window.TYPES and set(jarvis_sconce.POOL) == set(jarvis_ceiling.POOL) and jarvis_kitchen3d.request("gal togoo 3d", lambda ws: "3d" in ws or "gal togoo" in ws) and all((jarvis_web3d.WEB / n).exists() for n in ("viewer.html", "tower.html", "tower.js", "land.js", "three.min.js", "onest.css")) and jarvis_tower.request("9 davhar 15x45 oron suuts web 3d", lambda ws: "oron suuts" in ws or "3d" in ws or "web" in ws)["floors"] == 9
+        assert JarvisApp and jarvis_veneer.WOODS and SkillAPI and jarvis_files and jarvis_skills and jarvis_venue.WORDS and jarvis_shopsign.brand('"Bella" nertei butik') == "BELLA" and jarvis_shopsign.posters and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_walls.TYPES and set(jarvis_wallpaper.POOL) <= set(jarvis_interior.FINISH) and all(map(jarvis_wallpaper.split, sum(jarvis_wallpaper.POOL.values(), ()))) and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_window.TYPES and set(jarvis_sconce.POOL) == set(jarvis_ceiling.POOL) and jarvis_kitchen3d.request("gal togoo 3d", lambda ws: "3d" in ws or "gal togoo" in ws) and all((jarvis_web3d.WEB / n).exists() for n in ("viewer.html", "tower.html", "tower.js", "land.js", "three.min.js", "onest.css")) and jarvis_tower.request("9 davhar 15x45 oron suuts web 3d", lambda ws: "oron suuts" in ws or "3d" in ws or "web" in ws)["floors"] == 9 and jarvis_cad3d.request("plan.dwg-g 9 davhar bolgoj 3d bosgo", lambda ws: "3d" in ws or "bosgo" in ws)["file"] == "plan.dwg"
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     HIDDEN = "--hidden" in sys.argv
