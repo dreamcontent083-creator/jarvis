@@ -766,7 +766,8 @@ def ceiling_rows(plan, rooms):
     if not used:
         return [("ГТ", "Гипсэн тааз, хана дагуу 150 мм далд ховил")]
     return [(CL.CODE[k], CL.TYPES[k]["name"] + (f", +{CL.RISE} мм" if k in ("tray", "soft", "ring", "island", "coffer") else f", +{CL.DEEP} мм" if k in CL.RAW else "")) for k in CL.TYPES if k in used] + \
-        ([("", "Ажлын талбай: дуу шингээх нүхтэй гипс, үзлэгийн нүхтэй")] if any(r.get("ctype") and r["zone"] == "open" for r in rooms) else []) + \
+        ([("", "Ажлын талбай: дуу шингээх нүхтэй гипс, үзлэгийн нүхтэй")] if any(r.get("ctype") and r["ctype"] not in CL.RAW and r["zone"] == "open" for r in rooms) else []) + \
+        ([("", "Ажлын талбай: ил бетон цуурайтна, дуу шингээгч нэмнэ")] if any(r.get("ctype") in CL.RAW and r["zone"] == "open" for r in rooms) else []) + \
         ([("", "Хоолой, тавиурын байрлал жишиг, инженер батална"), ("", "Т-11, Т-12 өрөөний ханыг хучилт хүртэл өнгөлнө")] if used & set(CL.RAW) else []) + \
         ([("ГТ", "Тэгш гипсэн тааз")] if any(not r.get("ctype") and gypsum(plan, r["zone"]) for r in rooms) else [])
 
