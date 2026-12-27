@@ -140,6 +140,9 @@ def normalize(plan):
         p["accent"] = [str(a)[:30] for a in plan["accent"]][:20]
     if plan.get("style"):                      # дараа нь сольсон хэв маяг (jarvis_arch.STYLES-ийн түлхүүр)
         p["style"] = str(plan["style"])[:30]
+    mine = [str(k)[:20] for k in plan.get("mine") or [] if isinstance(k, str)] if isinstance(plan.get("mine"), (list, tuple)) else []
+    if mine:                                   # хэрэглэгч өөрөө сонгосон зүйлс ("style", барааны төрөл): рендерт солихгүй
+        p["mine"] = list(dict.fromkeys(mine))[:20]
     if plan.get("furn"):                       # рендерийн тавилгын иж бүрдлийн дугаар (jarvis_models.SETS); хуучин зурагт байхгүй
         p["furn"] = int(_num(plan["furn"], 0, 0, 999))
     for k in ("decor", "light", "deskled", "barseat", "isle"):               # ханын чимэглэл, давхаргат гэрэлтүүлэг; isle: том гал тогооны арал (байхгүй бол хуучин зураг, өмнөх дүрмээр)

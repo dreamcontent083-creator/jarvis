@@ -274,6 +274,7 @@ def apply(plan, ideas, whole=False):
             plan["tones"] = HM.clean({**base, **t})
         if same and (whole or kind != "house" or not t):
             plan["style"] = style_key(r["id"])
+            plan["mine"] = [*(plan.get("mine") or []), "style"]
         (used if same else unfit).append(r["id"])
     return used, unfit
 

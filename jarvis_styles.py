@@ -62,16 +62,16 @@ LIBRARY["spa"] = ([("Терракот, элсэн шаргал, байгалий
 # Хэв маяг нэрлээгүй ШИНЭ зурагт төрөл бүрийн өөрийн үндсэн өнгө аяс
 BY_TYPE = {"house": "scandinavian", "apartment": "scandinavian", "office": "green_office", "bar": "speakeasy", "lounge": "velvet_lounge", "cafe": "earthy_cafe", "restaurant": "trend_2026",
            "boutique": "beige_boutique", "petshop": "scandinavian", "cosmetics": "blush_beauty", "salon": "olive_salon", "beauty": "blush_beauty", "massage": "japandi", "spa": "clay_spa"}
-# Айлын ШИНЭ зурагт хэв маяг нэрлээгүй бол эндээс ээлжилнэ. Бараан, задгай таазтай (лофт, тех) болон ардын уламжлалт маягийг зөвхөн нэрлэхэд авна
-HOME_POOL = ["japandi", "mid_century", "warm_minimal", "organic_modern", "scandinavian", "trend_2026", "modern_classic", "luxury_modern"]
+# Айлын ШИНЭ зурагт хэв маяг нэрлээгүй бол эндээс ээлжилнэ. Бараан, задгай таазтай (лофт, тех) болон ардын уламжлалт, Скандинав маягийг зөвхөн нэрлэхэд авна
+HOME_POOL = ["japandi", "mid_century", "warm_minimal", "organic_modern", "trend_2026", "modern_classic", "luxury_modern"]
 POOLS = {   # бусад төрлийн шинэ зурагт ээлжлэх нь: тухайн газрын уур амьсгалд тохирох маягууд
-    "office": ["green_office", "warm_minimal", "soft_loft", "japandi", "mid_century", "scandinavian", "organic_modern", "trend_2026", "luxury_modern"],
+    "office": ["green_office", "warm_minimal", "soft_loft", "japandi", "mid_century", "organic_modern", "trend_2026", "luxury_modern"],
     "bar": ["speakeasy", "neo_bar", "soft_loft", "velvet_lounge", "luxury_modern", "mid_century"],
     "lounge": ["velvet_lounge", "organic_modern", "luxury_modern", "trend_2026", "speakeasy", "mid_century"],
-    "cafe": ["earthy_cafe", "japandi", "soft_loft", "scandinavian", "mid_century", "organic_modern", "green_office", "trend_2026"],
+    "cafe": ["earthy_cafe", "japandi", "soft_loft", "mid_century", "organic_modern", "green_office", "trend_2026"],
     "restaurant": ["trend_2026", "earthy_cafe", "modern_classic", "soft_loft", "organic_modern", "luxury_modern", "japandi"],
     "boutique": ["beige_boutique", "warm_minimal", "luxury_modern", "organic_modern", "trend_2026", "soft_loft"],
-    "petshop": ["scandinavian", "green_office", "japandi", "beige_boutique", "mid_century"],
+    "petshop": ["green_office", "japandi", "beige_boutique", "mid_century"],
     "cosmetics": ["blush_beauty", "beige_boutique", "luxury_modern", "warm_minimal", "modern_classic"],
     "salon": ["olive_salon", "beige_boutique", "soft_loft", "mid_century", "blush_beauty", "luxury_modern"],
     "beauty": ["blush_beauty", "olive_salon", "beige_boutique", "organic_modern", "modern_classic"],
@@ -478,6 +478,36 @@ class Rotation:
         except OSError:
             pass
         return used.count(key)
+
+
+# ---------- Рендерийн хэв маяг ----------
+RENDER = "trend_2026"
+OWN_LOOK = ("bar", "lounge", "cafe", "restaurant", "boutique", "petshop", "cosmetics", "salon", "beauty", "massage", "spa")    # уур амьсгал нь төрлөөсөө хамаардаг газрууд
+
+
+def for_render(plan, asked=None, first=""):
+    """Рендерт хэрэглэх (план, хэв маяг). asked: рендерийн командад нэрлэсэн нь. Нэрлээгүй бол хэрэглэгчийн өөрийнх нь сонгосон хэв маяг, үгүй бол
+    2026 оных; бар, салон зэрэг газар өөрийн төрлийн маягаа хадгална. Скандинав зөвхөн нэрлэхэд гарна. Өгсөн планыг өөрчлөхгүй."""
+    import jarvis_trend
+    old, mine = AR.style_of(plan, first), plan.get("mine") or []
+    chosen = "style" in mine or old.startswith("my_") or jarvis_trend.named_style(first) == old
+    keep = chosen or plan.get("purpose") in OWN_LOOK and old != AR.DEFAULT_STYLE
+    new = asked or (old if keep else RENDER)
+    if new == old:
+        return plan, old
+    import jarvis_finish
+    import jarvis_lamps
+    out = dict(plan, style=new)
+    auto = jarvis_finish.AUTO
+    if plan.get("accent") and set(plan["accent"]) == set(auto.get(old, auto[AR.DEFAULT_STYLE])):      # зөвхөн JARVIS-ийн өөрөө сонгосныг солино
+        out["accent"] = list(auto.get(new, auto[RENDER]))
+    if plan.get("lamps") and plan["lamps"] == jarvis_lamps.clean(jarvis_lamps.choose(old)):
+        out["lamps"] = jarvis_lamps.choose(new)
+    if plan.get("products"):                                 # дэлгүүрээс JARVIS сонгосон будаг, шал, хавтан өмнөх маягийн өнгөтэй
+        out["products"] = {k: v for k, v in plan["products"].items() if k in mine or k not in ("paint", "floor", "board", "stone")}
+    if "paint" not in mine:
+        out.pop("paints", None)
+    return out, new
 
 
 # ---------- Танилцуулгын план ----------
