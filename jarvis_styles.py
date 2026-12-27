@@ -501,8 +501,8 @@ def for_render(plan, asked=None, first=""):
     auto = jarvis_finish.AUTO
     if plan.get("accent") and set(plan["accent"]) == set(auto.get(old, auto[AR.DEFAULT_STYLE])):      # зөвхөн JARVIS-ийн өөрөө сонгосныг солино
         out["accent"] = list(auto.get(new, auto[RENDER]))
-    if plan.get("lamps") and plan["lamps"] == jarvis_lamps.clean(jarvis_lamps.choose(old)):
-        out["lamps"] = jarvis_lamps.choose(new)
+    if plan.get("lamps") and jarvis_lamps.is_auto(plan, old):
+        out["lamps"] = jarvis_lamps.choose(new, plan)
     if plan.get("products"):                                 # дэлгүүрээс JARVIS сонгосон будаг, шал, хавтан өмнөх маягийн өнгөтэй
         out["products"] = {k: v for k, v in plan["products"].items() if k in mine or k not in ("paint", "floor", "board", "stone")}
     if "paint" not in mine:

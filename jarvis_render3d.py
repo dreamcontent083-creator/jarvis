@@ -313,6 +313,8 @@ def scene(plan, li=0, style="scandinavian", evening=False):
                 for it in out["items"]:
                     if it["room"] == idx and it["side"] == t["side"] and it["name"] in ("tv", "screen"):
                         it["back"] = m(t["wall"]["design"]["back"])
+    turn = [LP.shades(plan, style, k) for k in range(len(LP.SHADES))]      # абажур: өрөө бүрт ээлжилнэ, ижил хэлбэр давхардахгүй
+    out["shades"] = {k: list(LP.scene(list(dict.fromkeys(q[k] for q in turn))).values()) for k in LP.SHADE_KINDS}
     n = {"chair": 2, "stool": 2}                     # эхний хэдэн утга нь мм координат
     out["things"] = [[t[0]] + [m(v) for v in t[1:1 + n.get(t[0], 4)]] + list(t[1 + n.get(t[0], 4):]) for t in B.things]
     _kits(plan, out, walls)

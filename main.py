@@ -4475,6 +4475,7 @@ class JarvisApp:
         R = jarvis_render3d
         plan = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]))[0]
         plan["tones"] = jarvis_harmony.Store(DATA_DIR).get(plan)       # айлын өрөөний өнгийн сонголт
+        plan["shades"] = jarvis_lamps.Store(DATA_DIR).get(plan)       # сонгосон абажур
         drawn = jarvis_arch.style_of(plan, last.get("command") or "")
         plan, style = jarvis_styles.for_render(plan, self._render_style(c), last.get("command") or "")
         evening = evening or style in jarvis_styles.EVENING and not has(["өдөр", "udur", "odor", "өдрийн", "udriin", "odriin"])
@@ -4577,6 +4578,9 @@ class JarvisApp:
         sc["dress"] = not walls                          # ханын дэлгээст зурагт байхгүй ургамал, хөшиг тавихгүй
         try:
             lib = self._library()
+            for slot, kind in (("tlamp", "table"), ("flamp", "floor")):      # "3d san"-гаас өөрөө сонгосон, эсвэл өөрийн файл нь түрүүлнэ
+                if lib.mine(slot) or lib.data["pick"].get(slot):
+                    (sc.get("shades") or {}).pop(kind, None)
             sc["models"] = lib.prepare(jarvis_models.slots_for(sc), sc["style"], lambda n: self.reply(
                 f"Нээлттэй 3D сангаас {n} загвар татаж байна. Компьютер дээр тань хадгалагдах тул дараагийн удаа татахгүй."), sc.get("furn") or 0)
             text = lib.credits(sc["models"])
@@ -6277,7 +6281,7 @@ class JarvisApp:
                 else:
                     self.reply(why + " Өөр загвараар зурна.", speak="", raw=True)
         if "accent" in plan and "wallart" not in plan:           # ханын загвар зураг бүрт өөр; "numan hanatai" гэж нэрлэж болно
-            plan["wallart"] = {"v": random.randrange(1000), "rooms": {}}
+            plan["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 1}
             if req:
                 plan["wallart"].update(first=[v.split(":")[0] for v in req["add"]], no=list(req["remove"]))
             got = jarvis_walls.named(rest, lambda ws: self._has(rest, ws))      # rest: "гуулин ханын гэрэлтэй" нь ханын загвар биш
@@ -6721,10 +6725,15 @@ class JarvisApp:
 
     def lamp_command(self, command, want):
         """Гэрлийн санг зурагтай нь харуулах, эсвэл сонгосон гэрлийг зурагт өлгөх."""
+        if want["do"] == "shade":
+            self.shade_command(want)
+            return
         if want["do"] != "show":
             self.acad_finish_edit(command, lamps=want)
             return
         plan = (self._last_plan or {}).get("plan")
+        if plan:
+            plan = dict(plan, shades=jarvis_lamps.Store(DATA_DIR).get(plan))
         text = jarvis_lamps.listing(plan, jarvis_light.lamp_places(plan) if plan and plan.get("light") else ())
         try:
             folder = Path.home() / "Pictures" / "JARVIS" / "lamps"
@@ -6738,8 +6747,21 @@ class JarvisApp:
             log(f"lamp picture: {type(e).__name__}: {e}")
             text += "\n⚠️ Зургийг нь нээж чадсангүй, жагсаалтаас сонгоорой."
         self._lamps_at, self._ceil_at, self._windows_at, self._sconce_at, self._walls_at = time.time(), 0, 0, 0, 0
-        self.reply("Гэрлийн сан:\n" + text + "\nСонгох: \"2-r gerliig bar deer tavi\", \"zochnii uruund tsaasan denluu ulguj ug\". Заалд: \"zamtai gerel tavi\".",
+        self.reply("Гэрлийн сан:\n" + text + "\nСонгох: \"2-r gerliig bar deer tavi\", \"zochnii uruund tsaasan denluu ulguj ug\". Заалд: \"zamtai gerel tavi\". Рендерийн абажур: \"shalnii abajur 35-r songo\", \"ornii hajuugiin abajuriig huniastai bolgo\".",
                    raw=True, speak="Гэрлийн сангаа гаргалаа. Дугаараар нь сонгоорой.")
+
+    def shade_command(self, want):
+        """Ширээний, шалны абажур сонгох. Зөвхөн рендерт ордог тул AutoCAD зургийг дахин зурахгүй."""
+        v = jarvis_lamps.SHADES[want["key"]]
+        last = self._last_plan or self._plan_from_open_drawing()
+        if not last:
+            self.reply("Эхлээд зургаа нээгээрэй эсвэл шинээр зуруулаарай, дараа нь абажур сонгоно.")
+            return
+        plan = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]))[0]
+        store = jarvis_lamps.Store(DATA_DIR)
+        store.put(plan, dict(store.get(plan), **{v["kind"]: want["key"]}))
+        self.reply(f"{jarvis_lamps.SHADE_KINDS[v['kind']].capitalize()} абажур: {v['name']}. Дараагийн рендерт ийм гарна: \"oroin render hii\". "
+                   + ("Шалны абажур буйдангийн хажууд зай байвал орно." if v["kind"] == "floor" else "Ширээний абажур орны хажуугийн шүүгээн дээр тавигдана."))
 
     def sconce_command(self, command, want):
         """Ханын гэрлийн санг зурагтай нь харуулах, эсвэл сонгосныг зурагт оруулах."""
@@ -6970,15 +6992,15 @@ class JarvisApp:
         plan = F.apply(old, req, style)
         if restyle:
             plan["style"], plan["furn"], plan["mine"] = restyle, self.style_turn.add(restyle), ["style"]
-            plan["lamps"] = jarvis_lamps.choose(restyle)
+            plan["lamps"] = jarvis_lamps.choose(restyle, plan)
             plan["ceilings"] = {"v": random.randrange(1000), "rooms": {}, "open": True}
             plan["sconces"] = {"v": random.randrange(1000), "rooms": {}}
-            plan["wallart"] = {"v": random.randrange(1000), "rooms": {}}
+            plan["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 1}
             plan.pop("products", None)
             plan.pop("paints", None)
             plan.pop("bare", None)
         if lamps:
-            base = dict(plan.get("lamps") or {}) if plan.get("light") else jarvis_lamps.choose(style)
+            base = dict(plan.get("lamps") or {}) if plan.get("light") else jarvis_lamps.choose(style, plan)
             got, hung, why = jarvis_lamps.assign(base, lamps, jarvis_light.lamp_places(plan), jarvis_cafe.is_food(plan))
             if why:
                 self.reply(why + " Зураг өөрчлөгдөөгүй.", raw=True)
@@ -6987,7 +7009,7 @@ class JarvisApp:
         if ceiling:
             if not plan.get("light"):
                 plan["light"] = True
-                plan.setdefault("lamps", jarvis_lamps.choose(style))
+                plan.setdefault("lamps", jarvis_lamps.choose(style, plan))
             base = plan if plan.get("ceilings") else dict(plan, ceilings={"v": 0, "rooms": {}})
             if ceiling["do"] == "next" or "open" in ceiling["rooms"]:      # оффисын ажлын талбайн 600x600 хавтан ч загвартай тааз болно
                 base = dict(base, ceilings=dict(base["ceilings"], open=True))
@@ -7004,7 +7026,7 @@ class JarvisApp:
         if sconces:
             if not plan.get("light"):
                 plan["light"] = True
-                plan.setdefault("lamps", jarvis_lamps.choose(style))
+                plan.setdefault("lamps", jarvis_lamps.choose(style, plan))
             probe = plan if plan.get("sconces") else dict(plan, sconces={"v": random.randrange(1000), "rooms": {}})
             got, why = jarvis_sconce.assign(probe, sconces, [(q[2], q[3]) for q in jarvis_light.sconce_rooms(probe)])
             if why:

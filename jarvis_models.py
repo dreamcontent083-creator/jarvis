@@ -414,7 +414,7 @@ def slots_for(sc):
     if sc.get("dress"):                                               # өрөөг амьд болгох ургамал, хивс (дэлгээсэд тавихгүй)
         out += ["tree", "pot", "plant"]
         if names & {"couch", "sofa_set"}:
-            out += ["rug", "flamp"]
+            out += ["rug"] + ([] if (sc.get("shades") or {}).get("floor") else ["flamp"])
         if food:
             out += ["mug", "cakes"]
     if things & {"desk", "meeting"} or names & {"front_desk", "desk"}:

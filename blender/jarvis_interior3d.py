@@ -27,13 +27,13 @@ GROUP = {"ШЛ": "Г1", "СЗ": "Г1", "ШГ": "Г1", "ГЛ": "Г1", "ЦГ-1": "
 # Чийдэнгийн өнгө (шугаман RGB): бодит хар биеийн өнгөнөөс зөөлөн, арай шаргал. WHITE тэнцвэртэй зурагт 2700K шаргал, 3000K дулаан цагаан, 4000K цагаан харагдана.
 KELVIN = {2200: (1.0, 0.47, 0.08), 2700: (1.0, 0.58, 0.165), 3000: (1.0, 0.64, 0.27), 3500: (1.0, 0.69, 0.39), 4000: (1.0, 0.75, 0.53)}
 WHITE = 4700                                              # камерын цагааны тэнцвэр, K: KELVIN-тэй хамт тааруулсан, нэгийг нь дангаар бүү өөрчил
-GLOW = 4.0                                                # чийдэнгийн гадаргуугийн зураг дээрх дээд тод: хэтэрвэл өнгө нь цагаан болж түлэгдэнэ (өрөөг lamp() гэрэлтүүлнэ)
+GLOW = 2.6                                                # чийдэнгийн гадаргуугийн зураг дээрх дээд тод: хэтэрвэл өнгө нь цагаан болж түлэгдэнэ (өрөөг lamp() гэрэлтүүлнэ)
 TEMP = {"ШЛ": 3000, "СЗ": 3000, "ШГ": 4000, "ГЛ": 4000, "ЦГ-1": 3000, "ЦГ-2": 3000, "ХГ": 2700, "ОГ": 3000, "ТГ": 3000, "УГ": 2700, "ХБ": 2700}
 
 S = {}                          # сцен
 P = {}                          # өнгө
 MATS = {}
-GLOWS = []                      # [(зангилааны strength, үндсэн хүч)]: чийдэнгийн гадаргуу
+GLOWS = []                      # [(зангилааны strength, үндсэн хүч, зураг дээрх дээд тод)]: чийдэн, абажурын гадаргуу
 TUNE = []                       # [(зангилааны strength, зургийн дундаж тод, хүссэн тод)]: камерын тодоос хамаарч тааруулах дэлгэц, цонхны цаад тал
 WOOD_TURN = math.pi / 2              # модны зургийн судлыг U чиглэлд эргүүлэх өнцөг
 GEO = {}                        # (материал, ирмэгийн радиус, гөлгөр) → оройнууд ...
@@ -337,8 +337,8 @@ def make(name):
     if kind == "glow":                                    # гэрлийн харагдах гадаргуу: glow:<K>:<хүч>
         k, _, e = arg.partition("-")
         em = N.n("Emission", Strength=float(e))
-        GLOWS.append((em.inputs[1], float(e)))
-        em.inputs[0].default_value = (*(v ** 1.3 for v in KELVIN[int(k)]), 1)
+        GLOWS.append((em.inputs[1], float(e), GLOW))
+        em.inputs[0].default_value = (*(v ** (1.6 if int(k) < 3500 else 1.0) for v in KELVIN[int(k)]), 1)
         N.l(em.outputs[0], N.t.nodes.get("Material Output").inputs[0])
         return N.m
     if kind == "image":                                   # дэлгэц: S["screens"]-ийн зураг
@@ -369,6 +369,7 @@ def make(name):
         lw, mr, em = N.n("LayerWeight", Blend=0.45), N.n("MapRange"), N.n("Emission")
         for i, v in ((1, 0.0), (2, 1.0), (3, float(e)), (4, float(e) * 0.45)):
             mr.inputs[i].default_value = v
+        GLOWS.extend([(mr.inputs[3], float(e), 2.8), (mr.inputs[4], float(e) * 0.45, 1.5)])      # абажурын өнгө түлэгдэхгүй
         em.inputs[0].default_value = (*(a * b for a, b in zip(rgb(col), KELVIN[int(k)])), 1)
         N.l(lw.outputs["Facing"], mr.inputs[0])
         N.l(mr.outputs[0], em.inputs[1])
@@ -1055,6 +1056,17 @@ def wall_design(d, T, w):
         L = math.hypot(u1 - u0, z1 - z0)
         r = 0.004
         a, q = (u0, z0), (u1, z1)
+        if not du and not dz:                              # хананд шигтгэсэн, гадаргуутай тэгш шугам: өрөө рүү гэрэлтэнэ
+            box(f"glow:2700-{9 * max(0.05, g):.2f}", u0 - 0.009, v - 0.002, z0, u1 + 0.009, v, z1, T)
+            if g > 0.01:
+                from mathutils import Matrix, Vector
+                c = Vector(T((u0 + u1) / 2, v + 0.012, (z0 + z1) / 2))
+                z = (Vector(T(u0, v, z0)) - Vector(T(u0, v + 1, z0))).normalized()
+                x = (Vector(T(u1, v, z1)) - Vector(T(u0, v, z0))).normalized()
+                o = lamp("AREA", tuple(c), 420 * L * g * LM, 2700, shape="RECTANGLE", size=L, size_y=0.016)
+                o.matrix_world = Matrix.Translation(c) @ Matrix((x, z.cross(x), z)).transposed().to_4x4()
+                o.visible_glossy = False
+            continue
         tube(f"glow:2700-{9 * max(0.05, g):.2f}", T(a[0], v, a[1]), T(q[0], v, q[1]), r, 6)
         if g > 0.01:                                       # хана руу налуу, загвараас гадагш туссан туяа
             from mathutils import Matrix, Vector
@@ -1189,8 +1201,57 @@ def lamp(kind, loc, power, temp, **k):
     return o
 
 
-LAMP_MATS = {"dark": "powder:1E1E20", "brass": "metal:B48A4A", "wood": "wood:A9794A", "rattan": "wood:C49A62", "white": "powder:F2EFE8", "glass": "glass"}
-SHELLS = {"opal": ("FFF6E6", 5.0), "paper": ("FFEFD0", 3.2), "fabric": ("F3DFC0", 2.4)}
+LAMP_MATS = {"dark": "powder:1E1E20", "brass": "metal:B48A4A", "wood": "wood:A9794A", "rattan": "wood:C49A62", "white": "powder:F2EFE8", "glass": "glass",
+             "clay": "satin:B5694A", "marble": "slab:ECE8E0_8F877B", "chrome": "metal:C9CACC", "ink": "powder:1B1A19", "gold": "metal:C99A45"}
+SHELLS = {"opal": ("FFF6E6", 5.0), "paper": ("FFEFD0", 3.2), "fabric": ("F3DFC0", 2.4), "linen": ("F4E6CE", 2.4), "terra": ("D9824F", 2.2), "olive": ("A8A35E", 2.0), "amber": ("F0A048", 2.6),
+          "alab": ("F6E2C2", 3.2), "pearl": ("FBF1DF", 3.0), "jade": ("9CC79A", 2.4)}
+
+
+def pleated(material, prof, c, T, fold):
+    """Хуниастай, долгиот ирмэгтэй эргэлтийн бие: радиус нь тойрог дагуу n удаа долгиолно, далайц нь доод ирмэгээс дээд рүү шилжинэ."""
+    waves, a, b = fold
+    n, z0, z1 = max(48, waves * 6), prof[0][1], prof[-1][1]
+    if len(prof) < 5:                                     # богино дүрсийг нягтруулна: далайц нь жигд шилжинэ
+        prof = [(p[0] + (q[0] - p[0]) * k / 4, p[1] + (q[1] - p[1]) * k / 4) for p, q in zip(prof, prof[1:]) for k in range(4)] + [prof[-1]]
+    g = _bin(material, 0.0, True)
+    k = len(g["v"])
+    for r, z in prof:
+        e = a + (b - a) * (z - z0) / ((z1 - z0) or 1)
+        for i in range(n):
+            t = 2 * math.pi * i / n
+            q = r * (1 + e * math.cos(waves * t))
+            g["v"].append(T(c[0] + q * math.cos(t), c[1] + q * math.sin(t), z))
+    for j in range(len(prof) - 1):
+        for i in range(n):
+            p, q = k + j * n + i, k + j * n + (i + 1) % n
+            g["f"].append((p, q, q + n, p + n))
+            g["uv"] += [(i / n, prof[j][1]), ((i + 1) / n, prof[j][1]), ((i + 1) / n, prof[j + 1][1]), (i / n, prof[j + 1][1])]
+            g["c"].append(1.0)
+
+
+def lamp_mats(k, glow):
+    return dict(LAMP_MATS, glow=f"glow:{k}-{11 * glow:.2f}", bulb=f"glow:{k}-{16 * glow:.2f}", **{n: f"shell:{c}_{k}_{e * glow:.2f}" for n, (c, e) in SHELLS.items()})
+
+
+def library_shade(kind, T, u, v, z, room, flip=1):
+    """Ширээний, шалны абажур (jarvis_lamps.SHADES): S["shades"][kind]-ээс өрөөгөөр ээлжилнэ. Байхгүй бол False. flip: нуман иш тонгойх тал."""
+    rows = (S.get("shades") or {}).get(kind)
+    if not rows:
+        return False
+    q = rows[room["idx"] % len(rows)]
+    k = min(room.get("kelvin") or 2700, 2700) if (room.get("kelvin") or 0) <= 3200 else room["kelvin"]
+    mats = lamp_mats(k, 0.9 if S["evening"] else 0.6)
+    at = lambda a, b, h: T(u + a * flip, v + b, z + h)
+    for p in q["parts"]:
+        if p[0] == "turn":
+            turned(mats[p[3]], [(max(r, 0.0005), h) for r, h in p[2]], p[1], at, 48, cap=p[4])
+        elif p[0] == "pleat":
+            pleated(mats[p[3]], p[2], p[1], at, p[4])
+        else:
+            tube(mats[p[4]], at(*p[1]), at(*p[2]), p[3], 12)
+    W = (7.0 if S["evening"] else 3.5) * q["lm"] / 900
+    lamp("POINT", at(q["reach"], 0, q["at"]), W, k, shadow_soft_size=0.06)
+    return True
 
 
 def library_lamps(room):
@@ -1202,7 +1263,7 @@ def library_lamps(room):
         ceil = base + up                                  # шаталсан таазны өндөр хэсэгт
         z += up if v["flush"] else 0.0
         k, W = v["k"], v["lm"] * g * LM
-        mats = dict(LAMP_MATS, glow=f"glow:{k}-{11 * glow:.2f}", bulb=f"glow:{k}-{16 * glow:.2f}", **{n: f"shell:{c}_{k}_{e * glow:.2f}" for n, (c, e) in SHELLS.items()})
+        mats = lamp_mats(k, glow)
         at = lambda u, w, h, x=x, y=y, z=z, ceil=ceil: (x + u, y + w, min(z + h, ceil))
         bulbs = []
         for p in v["parts"]:
@@ -1211,6 +1272,8 @@ def library_lamps(room):
                 turned(mats[m], [(max(r, 0.0005), h) for r, h in prof], (u, w), at, 56 if v["d"] > 0.3 else 36, cap=closed)
                 if m == "bulb":
                     bulbs.append((u, w, sum(h for _, h in prof) / len(prof)))
+            elif p[0] == "pleat":
+                pleated(mats[p[3]], p[2], p[1], at, p[4])
             else:
                 a, b, r, m = p[1:]
                 top = ceil - z
@@ -1234,7 +1297,7 @@ def library_lamps(room):
         elif v["flush"]:
             lamp("AREA", (x, y, z - 0.004), W, k, shape="DISK", size=v["d"])
         else:
-            h = bulbs[0][2] if bulbs else min(v["top"], max([q[1] for p in v["parts"] if p[0] == "turn" for q in p[2]])) * 0.45
+            h = bulbs[0][2] if bulbs else min(v["top"], max([q[1] for p in v["parts"] if p[0] != "rod" for q in p[2]])) * 0.45
             lamp("POINT", (x, y, z + h), W, k, shadow_soft_size=min(0.12, v["d"] * 0.3))
 
 
@@ -1243,7 +1306,7 @@ def library_sconce(T, v, c, z0):
     from mathutils import Vector
     g = S["groups"]["Г4"] / 100.0
     glow, k, W = max(0.05, g), v["k"], v["lm"] * g * LM
-    mats = dict(LAMP_MATS, metal=metal(), glow=f"glow:{k}-{11 * glow:.2f}", bulb=f"glow:{k}-{16 * glow:.2f}", **{n: f"shell:{col}_{k}_{e * glow:.2f}" for n, (col, e) in SHELLS.items()})
+    mats = dict(lamp_mats(k, glow), metal=metal())
     at = lambda u, w, h: T(c + u, max(w, 0.002), z0 + h)      # хананд орсон тал нь хананы гадаргууд хавтгайрна
     for p in v["parts"]:
         if p[0] == "box":
@@ -2117,9 +2180,9 @@ def island(T, L, kit, D=1.3):
 
 
 # ---------------------------------------------------------------- унтлага
-def table_lamp(T, u, v, z, kelvin):
+def table_lamp(T, u, v, z, kelvin, room):
     """Орны хажуугийн чийдэн: керамик суурь, даавуун бүрхүүл."""
-    if M.put("tlamp", T, (u, v, z), (0, 1), k=0.8):
+    if library_shade("table", T, u, v, z, room) or M.put("tlamp", T, (u, v, z), (0, 1), k=0.8):
         return
     turned("satin:" + P["accent"], [(0.045, z), (0.07, z + 0.05), (0.06, z + 0.12), (0.018, z + 0.17), (0.012, z + 0.21)], (u, v), T, 36)
     turned(f"shell:F6E8D0_{kelvin}_{2.4 if S['evening'] else 1.6}", [(0.125, z + 0.2), (0.1, z + 0.37)], (u, v), T, 44, cap=False)
@@ -2674,7 +2737,7 @@ def item(it, room):
     elif k == "nightstand":
         cabinet(T, 0, L, 0, D, 0.08, 0.5, 1, w)
         if S.get("dress") and "linen" in P:
-            table_lamp(T, L / 2, D * 0.45, 0.5, room.get("kelvin") or 2700)
+            table_lamp(T, L / 2, D * 0.45, 0.5, room.get("kelvin") or 2700, room)
     elif k == "bench":
         box(w, 0, 0, 0.42, L, D, 0.46, T, 0.004, along="u")
         box(w, 0.02, 0.02, 0.18, L - 0.02, D - 0.02, 0.2, T, 0.002, along="u")
@@ -2792,8 +2855,8 @@ def tune(ev, pretty):
     """Дэлгэц, цонхны цаад тал, чийдэнгийн гадаргууг камерын тодод тааруулна; гэрлийн зөөлөн туяа."""
     for sock, avg, want in TUNE:
         sock.default_value = want / avg / 2 ** ev
-    for sock, e in GLOWS:
-        sock.default_value = min(e, GLOW / 2 ** ev)
+    for sock, e, cap in GLOWS:
+        sock.default_value = min(e, cap / 2 ** ev)
     g = GLARE.get("node")
     bpy.context.scene.render.use_compositing = bool(pretty and g)
     if g:
@@ -2961,7 +3024,7 @@ def expose(tmp, fixed=None):
     sc.view_settings.exposure = max(-8.0, min(8.0, ev))
     try:                                                  # цагааны тэнцвэр: 4000K цагаан, 2700-3000K шаргал үлдэнэ
         sc.view_settings.use_white_balance = True
-        sc.view_settings.white_balance_temperature = WHITE
+        sc.view_settings.white_balance_temperature = WHITE - (350 if S["evening"] and S["purpose"] != "office" else 0)      # оройд нүд дулаан гэрэлд дасдаг
     except AttributeError:
         pass
     return ev
@@ -3041,6 +3104,9 @@ def dress(room):
         for u in (-0.32, L + 0.32):
             x, y, _ = T(u, 0.32, 0)
             if free(x, y, 0.2):
+                if library_shade("floor", T, u, 0.32, 0, room, 1 if u < 0 else -1):
+                    taken.append((x - 0.25, y - 0.25, x + 0.25, y + 0.25))
+                    break
                 got = M.put("flamp", T, (u, 0.32, 0), (0.4 if u < 0 else -0.4, 1))
                 if got:
                     lamp("POINT", T(u, 0.34, got[2] - 0.14), 5.0 if S["evening"] else 2.5, 2700, shadow_soft_size=0.12)

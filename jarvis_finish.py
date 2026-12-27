@@ -167,7 +167,7 @@ def apply(plan, req, style="scandinavian"):
     acc = merge(plan.get("accent"), req)
     if req["auto"]:
         import random
-        new["wallart"] = {"v": random.randrange(1000), "rooms": {}}              # "haniig goyo bolgo": ханын загварууд ч шинэчлэгдэнэ
+        new["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 1}              # "haniig goyo bolgo": ханын загварууд ч шинэчлэгдэнэ
         auto = AUTO.get(style, AUTO["scandinavian"])
         acc = clean(auto + acc if req.get("lux") else acc + auto)
     if acc or plan.get("accent") is not None:
@@ -183,7 +183,7 @@ def apply(plan, req, style="scandinavian"):
             new[k] = req[k]
     if req["light"] and ("lamps" not in plan or req.get("lux")):            # "gereltuulgiig luxury bolgo": унжсан гэрлийг ч тэр хэв маягаар
         import jarvis_lamps
-        new["lamps"] = jarvis_lamps.choose(style)
+        new["lamps"] = jarvis_lamps.choose(style, plan)
     led = req.get("deskled")
     if plan.get("purpose") == "office":
         if led is not None or req["light"] and "deskled" not in plan:
@@ -207,7 +207,7 @@ def defaults(plan, style="scandinavian", req=None):
         plan["deskled"] = req.get("deskled") is not False
     if plan["light"] and "lamps" not in plan:                           # унжсан гэрлийн төрөл хэв маягаар (jarvis_lamps)
         import jarvis_lamps
-        plan["lamps"] = jarvis_lamps.choose(style)
+        plan["lamps"] = jarvis_lamps.choose(style, plan)
     return plan
 
 
