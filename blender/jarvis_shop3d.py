@@ -73,7 +73,9 @@ def hang(T, a, b, v, z, long, tones=None, room=0.5):
 
 
 def fold(T, u, v, z, n=4, w=0.3, d=0.26):
-    """Эвхсэн хувцасны овоо."""
+    """Эвхсэн хувцасны овоо: футболк, цамц, сүлжмэл эсвэл жинсэн өмд. Урд тал нь +v."""
+    if W.stack(T, u, v, z, n, w, d):
+        return
     c = rnd.choice(CLOTH)
     for i in range(n):
         q = rnd.uniform(-0.006, 0.006)
@@ -117,7 +119,10 @@ def shoes(T, u, v, z):
             G["path"](upper, [(u + s + 0.041 * math.cos(math.pi * i / 10), v + 0.012, z + heel + 0.049 * abs(math.sin(math.pi * i / 10)) ** 0.85) for i in range(11)], 0.0035, T)
 
 
-def bag(T, u, v, z, w=0.27, h=0.2):
+def bag(T, u, v, z, w=0.27, h=0.2, room=0.3):
+    """Гар цүнх: тагтай ажлын, зөөлөн том, мөрний богино, гинжтэй."""
+    if W.handbag(T, u, v, z, room):
+        return
     c = "leather:" + rnd.choice(("7A5238", "2B2624", "C7AF90", "9A8B78"))
     G["F"].pad(c, u - w / 2, v - 0.055, z, u + w / 2, v + 0.055, z + h, T, 0.02, 0.006)
     G["path"](c, [(u - w * 0.28, v, z + h - 0.01), (u - w * 0.2, v, z + h + 0.09), (u + w * 0.2, v, z + h + 0.09), (u + w * 0.28, v, z + h - 0.01)], 0.006, T)
@@ -259,7 +264,7 @@ def table(T, L, D, H, kind):
             if u < L - 0.15:
                 fold(T, u, D * 0.3, H, 3 + i % 2)
                 fold(T, u, D * 0.72, H, 2 + (i + 1) % 3)
-        bag(T, L - 0.2, D * 0.5, H)
+        bag(T, L - 0.2, D * 0.5, H, room=0.6)
         for k in range(3):
             fold(T, 0.28 + 0.37 * k, D / 2, 0.262, 5)
     elif kind == "petshop":
@@ -809,7 +814,7 @@ def item(it, room, T, L, D):
         rail(T, L, D, H)
     elif k == "litshelf":
         if kind == "boutique":
-            fill = lambda a, b, z, h: ([fold(T, u, D * 0.5, z, 3) for u in (a + 0.17, b - 0.17)] if rnd.random() < 0.6 else [bag(T, u, D * 0.5, z) for u in (a + 0.2, b - 0.2)])
+            fill = lambda a, b, z, h: ([fold(T, u, D * 0.5, z, 3) for u in (a + 0.17, b - 0.17)] if rnd.random() < 0.6 else [bag(T, u, D * 0.5, z, room=h - 0.02) for u in (a + 0.2, b - 0.2)])
         else:
             fill = lambda a, b, z, h: bottles(T, a, b, D * 0.6, z, 1.15)
         case(T, L, D, H, (0.45, 0.8, 1.15, 1.5, 1.85), w, fill, 0.45)
@@ -824,7 +829,7 @@ def item(it, room, T, L, D):
                 if kind in ("massage", "spa") and r < 0.6:
                     towels(T, u, D * 0.5, z, 3, 0.3, 0.24)
                 elif kind == "boutique" and r < 0.6:
-                    bag(T, u, D * 0.5, z)
+                    bag(T, u, D * 0.5, z, room=h - 0.02)
                 elif r < 0.8:
                     bottles(T, u - 0.2, u + 0.2, D * 0.55, z, 1.1)
                 else:

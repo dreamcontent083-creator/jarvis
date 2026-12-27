@@ -174,6 +174,55 @@ def dressed(T, u, v, body, kind=None):
             place(T, name, u, v, FLOOR, 0.0, cloth, "satin:" + ("2A2624" if col > "6" else "CFC6B8"))
 
 
+# эвхсэн хувцас: нэр -> (даавуу, өнгөнүүд, товч эсвэл шошго, утас)
+STACK = {"f_tee": ("jersey", ("F3F1ED", "2A2A2C", "B9B2A6", "56604F", "D8C8B6", "8FA1B3"), "satin:EDE8DF", None), "f_shirt": ("cotton", ("F2F0EB", "C9D3DE", "D8CDBD", "3C4350", "E3D3C8"), "satin:D9D2C6", None),
+         "f_knit": ("knit", ("E8DFD0", "C5AC8C", "8A6B52", "3B3A3B", "A7A59C", "6E7566"), "satin:D9D2C6", None), "f_jean": ("denim", ("3F5068", "2E3B4E", "6E86A3"), "leather:8A5A36", "satin:B9783A")}
+# цүнх: (арьс, утас ба дотор)
+HIDE = (("8A5230", "D9BE98"), ("23201F", "4A4542"), ("C7AF90", "EFE4D2"), ("E4D9C8", "BBA98F"), ("5E2A2A", "9A6A5C"), ("5B5F4A", "B9B79C"), ("A9683C", "E3C9A4"))
+_bag = []
+
+
+def deal(names):
+    """Нэг загвар дараалан давтагдахгүйгээр тараана."""
+    if not _bag or not set(_bag) <= set(names):
+        _bag[:] = rnd.sample(names, len(names))
+    return _bag.pop()
+
+
+def stack(T, u, v, z, n, w=0.3, d=0.26):
+    """n ширхэг эвхсэн хувцсыг давхарлана: нэг загвар, нэгээс хоёр өнгө. Нийт өндөр нь ойролцоогоор n * 32 мм."""
+    if not ready() or "f_tee.v" not in _data:
+        return False
+    name = rnd.choice(tuple(STACK))
+    cl, colors, button, thread = STACK[name]
+    q = _data[name + ".v"]
+    a, b = rnd.sample(colors, 2)
+    k = min(1.0, w / 0.27, (d + 0.05) / 0.31)
+    step = float(np.percentile(q[:, 2], 80)) / 2e4 * 0.97
+    m = max(2, int(round(n * 0.032 / step)))
+    cut = rnd.randint(1, m)
+    for i in range(m):
+        place(T, name, u + rnd.uniform(-0.004, 0.004), v + rnd.uniform(-0.004, 0.004), z + i * step, rnd.uniform(-0.025, 0.025), cl + ":" + (a if i < cut else b), button, (k * rnd.choice((1, 1, -1)) if name != "f_shirt" else k, k, 1), 0.0, thread)
+    return True
+
+
+def handbag(T, u, v, z, room=0.42):
+    """Гар цүнх: урд тал нь +v. room: дээш гарах зай."""
+    if not ready() or "g_satchel.v" not in _data:
+        return False
+    if room < 0.15:                                       # хэт намхан тавиур: хоосон үлдээнэ
+        return True
+    name = deal([n for n in ("g_satchel", "g_tote", "g_baguette", "g_chain") if height3(n) * 0.88 < room] or ["g_chain"])
+    k = min(1.0, room / height3(name))                    # намхан тавиурт жаахан жижиг хэмжээтэй нь
+    skin, thread = rnd.choice(HIDE)
+    place(T, name, u, v, z, rnd.uniform(-0.16, 0.16), "leather:" + skin, "metal:" + rnd.choice(("C9A35E", "C9A35E", "C8C6C2")), (k, k, k), 0.0, "satin:" + thread)
+    return True
+
+
+def height3(name):
+    return float(_data[name + ".v"][:, 2].max()) / 2e4
+
+
 def folded(T, u, v, bar, cloth, half, turn, wood):
     """Өлгүүрийн хөндлөвч дээр хоёр нугалсан өмд."""
     c, s = math.cos(turn), math.sin(turn)
