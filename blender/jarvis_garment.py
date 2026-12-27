@@ -14,10 +14,10 @@ G, _data, _mesh = {}, None, {}
 rnd = random.Random(23)
 # төрөл: (даавууны сонголт, өнгөнүүд, өлгүүрийн хагас өргөн, уналт)
 KINDS = {
-    "shirt": (("cotton",), ("F2F0EB", "E6EAEE", "C9D3DE", "D8CDBD", "2C2D31", "8FA1B3"), 0.168, 0.036), "shirt2": (("cotton", "denim"), ("EFEBE3", "6F8296", "B9A78F", "7A7F6B", "D9C7BC"), 0.168, 0.036),
-    "blouse": (("silk",), ("EFE6DA", "D9BFB2", "C7A98F", "33302F", "B8BFB3", "F4F1EC"), 0.168, 0.036), "tee": (("jersey",), ("F3F1ED", "2A2A2C", "B9B2A6", "8C8478", "56604F", "D8C8B6"), 0.168, 0.036),
-    "knit": (("knit",), ("E8DFD0", "C5AC8C", "8A6B52", "3B3A3B", "A7A59C", "6E7566"), 0.168, 0.036), "blazer": (("wool",), ("2E2F34", "8B7760", "C8B79F", "5B5A58", "3C4350"), 0.172, 0.031),
-    "coat": (("wool",), ("B99A74", "2B2A2C", "D6C8B2", "6D6A66", "7C5A41"), 0.175, 0.031), "dress": (("silk", "cotton"), ("2A282A", "C9A791", "E9DFD0", "7C8472", "8E4A3E", "D9C9BC"), 0.125, 0.018),
+    "shirt": (("cotton",), ("F2F0EB", "E6EAEE", "C9D3DE", "D8CDBD", "2C2D31", "8FA1B3"), 0.105, 0.026), "shirt2": (("cotton", "denim"), ("EFEBE3", "6F8296", "B9A78F", "7A7F6B", "D9C7BC"), 0.105, 0.026),
+    "blouse": (("silk",), ("EFE6DA", "D9BFB2", "C7A98F", "33302F", "B8BFB3", "F4F1EC"), 0.105, 0.026), "tee": (("jersey",), ("F3F1ED", "2A2A2C", "B9B2A6", "8C8478", "56604F", "D8C8B6"), 0.105, 0.026),
+    "knit": (("knit",), ("E8DFD0", "C5AC8C", "8A6B52", "3B3A3B", "A7A59C", "6E7566"), 0.105, 0.026), "blazer": (("wool",), ("2E2F34", "8B7760", "C8B79F", "5B5A58", "3C4350"), 0.105, 0.022),
+    "coat": (("wool",), ("B99A74", "2B2A2C", "D6C8B2", "6D6A66", "7C5A41"), 0.105, 0.022), "dress": (("silk", "cotton"), ("2A282A", "C9A791", "E9DFD0", "7C8472", "8E4A3E", "D9C9BC"), 0.138, 0.018),
     "trousers": (("wool", "cotton", "denim"), ("2D2E32", "BFAE95", "6A665F", "4A5A6E", "E3DACB"), 0.17, 0.0), "skirt": (("silk", "wool"), ("3A3738", "C3A58B", "D9CDBB", "707864"), 0.15, 0.0)}
 SHORT = ("shirt", "blouse", "blazer", "tee", "knit", "shirt2", "trousers", "blazer", "skirt")
 LONG = ("coat", "dress", "coat", "dress", "trousers")
@@ -102,20 +102,39 @@ def place(T, name, u, v, z, turn=0.0, cloth=None, button="satin:3A3430", k=(1, 1
     bpy.context.scene.collection.objects.link(ob)
 
 
-def hanger(T, u, v, bar, z, half, drop, turn, wood):
+def shoulder(name, half, n=6, r=0.0075):
+    """Өлгүүрийн муруй: мөрний даавууны доод талаар, хувцсыг нэвт гарахгүй. [(0..1, z)] төвөөс үзүүр хүртэл."""
+    v = _data[name + ".v"] / 2e4
+    top = v[(v[:, 2] > -0.1) & (np.abs(v[:, 1]) < 0.02)]
+
+    def under(x):
+        z = []
+        for s in (-1, 1):                                 # хоёр мөрний намхан нь
+            q = top[np.abs(top[:, 0] - s * x) < 0.009]
+            if len(q):
+                z.append(q[:, 2].min())
+        return max(-0.045, (min(z) if z else -0.03) - r - 0.005)
+    x0 = 0.118 if name == "dress" else 0.095                             # захын дотор талд мөр байхгүй: шулуун үргэлжлүүлнэ
+    a, b = under(x0), under(half)
+    rise = max(0.0, (a - b) / max(half - x0, 0.01))
+    return [(i / n, under(half * i / n) if half * i / n >= x0 else a + min(0.012, rise * (x0 - half * i / n))) for i in range(n + 1)]
+
+
+def hanger(T, u, v, bar, z, half, drop, turn, wood, name=None):
     """Өлгүүр: мөрний муруй мод (эсвэл хар нимгэн), ган дэгээ. bar: саваан төв, z: хүзүүний төв."""
     c, s = math.cos(turn), math.sin(turn)
     at = lambda a, b=0.0: (u - c * a + s * b, v + s * a + c * b)
     pts = [(-1 + i / 6) for i in range(13)]
-    arm = [(*at(a * half), z - 0.012 - drop * abs(a) ** 1.3) for a in pts]
+    fit = shoulder(name, half) if name and drop else None
+    arm = [(*at(a * half), z + (fit[abs(i - 6)][1] if fit else 0.016 if not drop else -0.012 - drop * abs(a) ** 1.3)) for i, a in enumerate(pts)]
     G["path"](wood, arm, 0.007 if wood != "steel" else 0.0028, T)
     r = 0.0165
-    hook = [(*at(0), z - 0.012), (*at(0), bar - 0.03)] + [(*at(0, -r * math.sin(t) * 1.0), bar + 0.0 + -r * math.cos(t)) for t in (0.0, 0.7, 1.4, 2.1, 2.8, 3.5, 4.1)]
+    hook = [(*at(0), arm[6][2]), (*at(0), bar - 0.03)] + [(*at(0, -r * math.sin(t) * 1.0), bar + 0.0 + -r * math.cos(t)) for t in (0.0, 0.7, 1.4, 2.1, 2.8, 3.5, 4.1)]
     G["path"]("steel", hook, 0.0017, T)
     if drop == 0.0:                                       # өмд, юбка: хавчаар
         for a in (-0.76, 0.76):
             q = at(a * half)
-            G["path"]("steel", [(*q, z - 0.012), (*q, z - 0.055)], 0.006, T)
+            G["path"]("steel", [(*q, z + 0.016), (*q, z - 0.045)], 0.006, T)
 
 
 def hang(T, a, b, v, bar, long, tones=None, room=0.5):
@@ -144,7 +163,7 @@ def hang(T, a, b, v, bar, long, tones=None, room=0.5):
                 folded(T, u, v, bar, cl + ":" + col, half, turn, wood)
             else:
                 place(T, name, u, v, z, turn, cl + ":" + col, "satin:" + ("2A2624" if col > "6" else "CFC6B8"), (w, 0.8 * th / 0.06, kz), rnd.uniform(-0.012, 0.012))
-                hanger(T, u, v, bar, z, half * w, drop, turn, wood)
+                hanger(T, u, v, bar, z, half * w, drop, turn, wood, name)
             u += th * rnd.uniform(0.95, 1.3)
         u += rnd.uniform(0.01, 0.05)
     return True
@@ -176,8 +195,8 @@ def dressed(T, u, v, body, kind=None):
         cl, col = kinds[0], rnd.choice(colors)
         if name == "w_trousers":
             cl, col = rnd.choice((("wool", "2D2E32"), ("cotton", "C9BBA4"), ("denim", "3F5068"), ("wool", "6A665F")))
-        place(T, name, u, v, NECK if name != "w_trousers" else WAIST, 0.0, cl + ":" + col, "satin:" + ("2A2624" if col > "6" else "CFC6B8"),
-              below=(0.55 if fit[0] == "w_coat" else 0.86) - WAIST if name == "w_trousers" else None)
+        place(T, name, u, v, NECK if name != "w_trousers" else WAIST, 0.0, cl + ":" + col, "satin:" + ("2A2624" if col > "6" else "CFC6B8"), (0.96, 0.93, 1) if name == "w_trousers" else (1, 1, 1),
+              below={"w_coat": 0.55, "w_knit": 0.91, "w_shirt": 0.845}.get(fit[0], 0.83) - WAIST if name == "w_trousers" else None)
 
 
 def folded(T, u, v, bar, cloth, half, turn, wood):
