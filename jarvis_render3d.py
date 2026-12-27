@@ -14,6 +14,7 @@ import jarvis_catalog as CT
 import jarvis_elev as EL
 import jarvis_finish as FN
 import jarvis_walls as WD
+import jarvis_fronts as FR
 import jarvis_harmony as HM
 import jarvis_interior as JI
 import jarvis_kitchen as KT
@@ -131,7 +132,7 @@ def shop(plan, pal):
     for kind, mat, base in (("board", "panel", pal["wood"]), ("stone", "stone", "B9AE9C")):
         r = have.get(kind) or {}
         name = r.get("name", "").lower()
-        out[mat] = {"c": tone(kind, name, base), "wood": kind == "board" and not re.search(r"travertin|marble|stone|concrete|гантиг|чулуу|цагаан|white|саарал|gr[ea]y|[^a-z]u\d{3}", " " + name), "size": [v / 1000 for v in CT.dims(plan, kind) or ()]}
+        out[mat] = {"c": r["color"][1:] if kind == "board" and HM.HEX.fullmatch(r.get("color", "")[1:]) else tone(kind, name, base), "wood": kind == "board" and not re.search(r"travertin|marble|stone|concrete|гантиг|чулуу|цагаан|white|саарал|gr[ea]y|[^a-z]u\d{3}", " " + name), "size": [v / 1000 for v in CT.dims(plan, kind) or ()]}
     return pal, out
 
 
@@ -336,6 +337,10 @@ def scene(plan, li=0, style="scandinavian", evening=False):
     n = {"chair": 2, "stool": 2}                     # эхний хэдэн утга нь мм координат
     out["things"] = [[t[0]] + [m(v) for v in t[1:1 + n.get(t[0], 4)]] + list(t[1 + n.get(t[0], 4):]) for t in B.things]
     _kits(plan, out, walls)
+    skin = FR.skin(plan)                             # тавилгын нүүрэнд дэлгүүрээс сонгосон хавтан
+    for it in out["items"] if skin else ():
+        if FR.role(plan, "_" + it["name"]) == "cab":
+            it["skin"] = skin
     out["tones"] = HM.compose(out, plan)
     if out["shop"]:                                  # нэрийн гэрэлт үсэг, гудамжны хаяг
         out["sign"] = SG.scene(plan, out)

@@ -9,6 +9,7 @@ from datetime import date
 import jarvis_acadpro as PR
 import jarvis_catalog as CT
 import jarvis_finish as FN
+import jarvis_fronts as FR
 import jarvis_walls as WD
 import jarvis_kitchen as KT
 import jarvis_light as LT
@@ -501,6 +502,7 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
         if (mat or w.get("paper")) and len(D.ops) > k:
             q = PR._bbox(D.ops[k:])
             solid.append((q[0] - x, q[1] - y, q[2] - x, q[3] - y))
+    FR.draw(S, w)
     if wet:
         for a, b in jarvis_plan._subtract(0, L, [(p, q) for _, p, q in w["open"]]):
             S.line("I-FLOR-PATT", (a, TILE_Z), (b, TILE_Z))
@@ -574,6 +576,7 @@ def quantities(w, wet, ceil, mat=None, paint="ХӨ-1"):
             out[paint] = whole - part
     elif paint != "ХӨ-1" and "ХӨ-1" in out:                       # өөр өнгийн будагтай өрөө (jarvis_wallpaint)
         out[paint] = out.pop("ХӨ-1")
+    out.update(FR.area(w))                                        # дэлгүүрийн хавтан сонгосон тавилгын нүүр
     return {k: v / 1e6 for k, v in out.items() if v > 1000}
 
 
@@ -637,6 +640,7 @@ def collect(plan, furniture_fn=None):
                             "wall": w, "dev": [(u, z, t) for q, u, z, t in dev if q == s], "wet": wet, "tag": tag, "paint": paint})
     FN.choose(plan, out)
     FN.hang(plan, out, ceiling_z(plan))
+    FR.mark(plan, out, ceiling_z(plan))
     return out
 
 
@@ -743,13 +747,13 @@ def _legend(D, x, y, finish, plan, shown, ceil):
 
 def finish_names(finish, walls=(), plan=None):
     """{код: нэр}. Хэрэглэгч бодит бараа сонгосон бол (plan["products"]) ерөнхий нэрийн оронд тэр нь."""
-    real = CT.labels(plan or {})
+    real = {**CT.labels(plan or {}), **FR.names(plan)}
     if "ХӨ-2" in real:
         real["ХӨ-2"] = f"{real['ХӨ-2']}, h={TILE_Z} мм"
     if FN.NV.wood_hex(plan or {}) and (finish or "").startswith("Бараан модон хавтан"):      # модон ханатай хэв маяг: сонгосон veneer-ийн нэрээр
         finish = f"Модон хавтан, {FN.NV.WOODS[FN.NV.clean(plan['veneer'])['wood']][0]}" + finish[len("Бараан модон хавтан"):]
     out = {**{"ХӨ-1": finish or "Будаг, цайвар өнгө", **WP.labels(plan or {}), **(PP.labels(plan) if plan else {}), "ХӨ-2": f"Керамик хавтан h={TILE_Z} мм, дээш нь чийгэнд тэсвэртэй будаг",
-            "ХӨ-3": "Шилэн хаалт, 10 мм хатууруулсан шил"}, **FN.names(walls, plan), "ПЛ-1": "Плинтус h=80 мм"}
+            "ХӨ-3": "Шилэн хаалт, 10 мм хатууруулсан шил"}, **FN.names(walls, plan), "ПЛ-1": "Плинтус h=80 мм", **{c: "" for c in FR.CODE.values() if c in real}}
     return {k: real.get(k, v) for k, v in out.items()}
 
 

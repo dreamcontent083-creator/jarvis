@@ -9,6 +9,7 @@ import re
 import jarvis_acadpro
 import jarvis_catalog as CT
 import jarvis_elev
+import jarvis_fronts
 import jarvis_furnish
 import jarvis_house
 import jarvis_interior
@@ -176,6 +177,10 @@ def cheaper(shops, plan, products, need, style, kind=None, limit=None):
                 rows, err, _ = shops.rows({k})
                 got, more = jarvis_furnish.options(shops, plan, k, rows, jarvis_interior.plan_slots(plan), products[k]["price"], 3)
                 found, err = [(False, line(k, r, x["area"])["sum"], r) for r in got], err + more
+            elif k in jarvis_fronts.ROLES:
+                got, err = jarvis_fronts.cheaper(shops, products[k], k, plan)
+                found = [(False, line(k, r, x["area"])["sum"], r) for r in got]
+                found = sorted((o for o in found if o[1] is not None and o[1] < x["sum"]), key=lambda o: (o[1], o[2]["name"]))
             else:
                 found, err = options(shops, k, x["area"], style, x["sum"])
             errors += err
@@ -228,6 +233,8 @@ def text(plan, need):
         s += "\nДэлгүүрээс бараа сонгоогүй тул ороогүй: " + ", ".join(rest) + "."
     if (have.get("paint") or {}).get("cover") and "paint" in rows and rows["paint"]["unit"] == "сав":
         s += f"\nБудаг: дэлгүүрийн бичсэнээр 1 сав {have['paint']['cover']} м²-аас хүрнэ, хэдэн үе гэдгийг бичээгүй."
+    if any(k in rows for k in jarvis_fronts.ROLES):
+        s += "\nТХ хавтанг дэлгээсэнд харагдах нүүрний талбайгаар бодсон: тавилгын их бие, арал, ирмэгийн наалт ороогүй."
     return s + "\nХаягдал, цавуу, туслах материал, хүргэлт, ажлын хөлс, " + ("бусад тавилга" if any(k in CT.FURN for k in rows) else "тавилга") + ", гэрэлтүүлэг ороогүй."
 
 
