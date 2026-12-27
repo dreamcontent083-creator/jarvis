@@ -71,6 +71,11 @@ def split(value):
     return (k, c if c in COLORS else TYPES[k]["c"]) if k in TYPES else None
 
 
+def mural(value):
+    """Бүтэн ханын зураг эсэх: дээр нь жаазтай зураг өлгөхгүй."""
+    return bool(split(value)) and TYPES[split(value)[0]]["g"] == "mural"
+
+
 def clean(p):
     rooms = p.get("rooms") if isinstance(p, dict) else None
     if not isinstance(rooms, dict):

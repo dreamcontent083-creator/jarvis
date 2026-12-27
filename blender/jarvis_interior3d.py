@@ -964,10 +964,10 @@ def finish(room, w):
             r += [(a, 0.08, b, min(2.48, top))] + ([(a, 2.48, b, top)] if top > 2.48 else [])
         tiles("marble:EAE5DB", r, 0.014, 0.002, 0.0008, 0.03, "u")
     elif m == "bamboo":
-        flat("metal:" + P["metal"], 0, top)
-        off = (L % 1.22) / 2
-        us = [0.0] + [off + 1.22 * k for k in range(int(L / 1.22) + 2) if 0.001 < off + 1.22 * k < L - 0.001] + [L]
-        tiles("bamboo:C9A468", [(a, 0.08, b, top) for a, b in zip(us, us[1:])], 0.012, 0.012, 0.001, 0.06, "z")
+        g = w["sheets"]                                   # jarvis_veneer.layout: дэлгээстэй ижил хуваалт, металл залгаас
+        flat("paint:3A3631", 0, top)
+        tiles(g["m"], g["panels"], 0.012, 0.0, 0.0006, 0.04, g["along"])
+        tiles("metal:" + g["trim"], g["strips"], 0.0135, 0.0, 0.0008, 0.0)
     elif m == "slat":
         flat("fabric:26241F", 0, top)
         tiles("wood:" + P["wood"], [(0.02 + 0.08 * k, 0.08, 0.06 + 0.08 * k, top) for k in range(int((L - 0.04) / 0.08) + 1)], 0.024, 0.0, 0.002, 0.12, "z", 0.009)

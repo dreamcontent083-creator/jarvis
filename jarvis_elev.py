@@ -437,7 +437,7 @@ def _item(D, name, a, b, face, w, ceil):
         pl(b - 80, 0, b - 40, 710)
 
 
-def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=(), dims=None, hung=()):
+def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=(), dims=None, hung=(), plan=None):
     """Нэг ханын дэлгээс: (x, y) = шалны зүүн доод цэг. mat: онцлох ханын материал, art: чимэглэл (jarvis_finish),
     lamps: хананд тусах гэрэл (jarvis_light.on_wall), hung: өрөөнд унжсан гэрлүүд (jarvis_light.hung_on)."""
     S = D.sub(x, y)
@@ -522,7 +522,7 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
     if mat or w.get("paper"):
         solid += [(u - 70, z - 70, u + 70, z + 70) for u, z, _ in dev] + [(h(0.7), ceil - h(4.4), h(2.3 + 1.5 * len(tag)), ceil - h(0.8))]
     if mat:
-        FN.pattern(S, mat, L, ceil, solid, D.sc, dims, w.get("design"))
+        FN.pattern(S, mat, L, ceil, solid, D.sc, dims, w.get("design"), plan)
     if w.get("paper") and (not mat or w.get("design")):   # обой: хээ, рулоны заадас; загвартай хананд хажуугийн үлдсэн хэсэгт
         PP.draw(S, w["paper"], L, ceil, solid + [(a, 0, b, ceil) for a, b in list(w["glass"]) + (WD.spans(w["design"]) if mat else [])], D.sc)
     S.text(T_, tag, (h(1.5), ceil - h(2.6)), 2.0, "l")
@@ -651,6 +651,7 @@ def sheets(plan, furniture_fn=None, finish=None, x0=0.0):
     pitch = ceil / sc + BELOW + ABOVE
     per = max(1, int((vh - STRIP) // pitch))
     pages, rows, cur, used = [], [], [], 0.0
+    sheet = lambda t: ". " + FN.NV.note(plan, t["wall"]["L"], ceil, t["zone"]) if t.get("mat") == "bamboo" else ""      # хулсан хавтан: гадаргуу, хуваалт, залгаас
 
     def flush(page=False):
         nonlocal rows, cur, used
@@ -661,7 +662,7 @@ def sheets(plan, furniture_fn=None, finish=None, x0=0.0):
             pages.append(rows)
             rows = []
     for i, t in enumerate(walls):
-        need = LEFT + max(t["wall"]["L"] / sc + RIGHT, len(t["room"]) * 1.5 + 8)
+        need = LEFT + max(t["wall"]["L"] / sc + RIGHT, len(t["room"] + sheet(t)) * 1.5 + 8)
         if i and walls[i - 1]["level"] != t["level"]:
             flush(True)
         elif cur and used + need > vw - 2:
@@ -675,9 +676,9 @@ def sheets(plan, furniture_fn=None, finish=None, x0=0.0):
         for i, row in enumerate(rows):
             floor = (vh - ABOVE - i * pitch) * sc - ceil
             for u, t in row:
-                draw_wall(D, t["wall"], t["dev"], (f"Дэлгээс {t['n']:02d}", f"{t['room']} ({SIDE_MN[t['side']]})"), t["tag"], t["wet"],
+                draw_wall(D, t["wall"], t["dev"], (f"Дэлгээс {t['n']:02d}", f"{t['room']} ({SIDE_MN[t['side']]})" + sheet(t)), t["tag"], t["wet"],
                           ceil, x0 + (u + LEFT) * sc, floor, t.get("mat"), t.get("art", ()), LT.on_wall(plan, t, ceil),
-                          CT.dims(plan, {"panel": "board", "stone": "stone"}.get(t.get("mat"), "")), LT.hung_on(plan, rooms, t, ceil))
+                          CT.dims(plan, {"panel": "board", "stone": "stone"}.get(t.get("mat"), "")), LT.hung_on(plan, rooms, t, ceil), plan)
         shown = [t for row in rows for _, t in row]
         _key_plan(D, x0 + 4 * sc, (STRIP - 6) * sc, plan, shown)
         _legend(D, x0 + 128 * sc, (STRIP - 9) * sc, finish or "Будаг, цайвар өнгө", plan, shown, ceil)
@@ -745,8 +746,10 @@ def finish_names(finish, walls=(), plan=None):
     real = CT.labels(plan or {})
     if "ХӨ-2" in real:
         real["ХӨ-2"] = f"{real['ХӨ-2']}, h={TILE_Z} мм"
+    if FN.NV.wood_hex(plan or {}) and (finish or "").startswith("Бараан модон хавтан"):      # модон ханатай хэв маяг: сонгосон veneer-ийн нэрээр
+        finish = f"Модон хавтан, {FN.NV.WOODS[FN.NV.clean(plan['veneer'])['wood']][0]}" + finish[len("Бараан модон хавтан"):]
     out = {**{"ХӨ-1": finish or "Будаг, цайвар өнгө", **WP.labels(plan or {}), **(PP.labels(plan) if plan else {}), "ХӨ-2": f"Керамик хавтан h={TILE_Z} мм, дээш нь чийгэнд тэсвэртэй будаг",
-            "ХӨ-3": "Шилэн хаалт, 10 мм хатууруулсан шил"}, **FN.names(walls), "ПЛ-1": "Плинтус h=80 мм"}
+            "ХӨ-3": "Шилэн хаалт, 10 мм хатууруулсан шил"}, **FN.names(walls, plan), "ПЛ-1": "Плинтус h=80 мм"}
     return {k: real.get(k, v) for k, v in out.items()}
 
 
