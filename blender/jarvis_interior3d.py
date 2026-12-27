@@ -185,6 +185,9 @@ def make(name):
     if kind == "wood":
         col, g = grain(N, c)
         return N.out(N.var(col), 0.45, 0, g, 0.0006)
+    if kind == "woodtile":                                # модон хээтэй керамогранит
+        col, g = grain(N, c)
+        return N.out(N.var(col), 0.3, 0, g, 0.0002)
     if kind == "paint":
         g = N.noise(N.uv(), 260, 2)
         return N.out(c, 0.75, 0, g, 0.0003)
@@ -806,10 +809,25 @@ def carpet(room):
         poly(mats[c], [(*v, 0.001) for v in p], [(v[1] + a, v[0] + b) if turn else (v[0] + a, v[1] + b) for v in p], (0.94 if turn and not q["roll"] else 1.0) * (1 if q["roll"] else rnd.uniform(0.97, 1.03)))
 
 
+def parquet(room):
+    """Зигзаг шал (jarvis_parquet.scene): банз бүр өөрийн судлын чиг, өнгөний зөрүүтэй."""
+    q, r = room["parquet"], room["rect"]
+    floor_rect(floor_mat(P["wet"]) if q["hole"] else "paint:" + tone_of(q["hex"], 0.32), r)
+    for pts, turn in q["planks"]:
+        mx, my = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
+        k = 0.0006 / max(0.02, min(math.dist((mx, my), p) for p in pts))      # банз хоорондын нарийн заадас
+        a = math.radians(turn)
+        ca, sa, o = math.cos(a), math.sin(a), rnd.random() * 9
+        poly(("wood:" if q["mat"] == "wood" else "woodtile:") + q["hex"], [(x + (mx - x) * k, y + (my - y) * k, 0.001) for x, y in pts], [(x * ca + y * sa + o, -x * sa + y * ca + o) for x, y in pts], rnd.uniform(0.82, 1.12))
+
+
 def floors(room):
     r = room["rect"]
     if room.get("carpet"):
         carpet(room)
+        return
+    if room.get("parquet"):
+        parquet(room)
         return
     spec = P["wet"] if room["wet"] else P["floor"]
     if room.get("kit") and spec[0] == "tile":             # айлын гал тогоо: ижил өнгийн, өнгөлсөн гантиг хээтэй том хавтан
