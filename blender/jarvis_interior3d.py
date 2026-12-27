@@ -311,6 +311,8 @@ def make(name):
         return N.out(c, 0.48, 0.1)
     if kind in ("fabric", "linen", "velvet", "boucle"):
         return cloth(N, kind, c)
+    if kind in WEAR:
+        return wear(N, kind, c)
     if kind == "leather":                                 # арьс: нарийн хагарал, элэгдсэн, гялалзсан хэсэг
         uv = N.uv()
         v = N.n("TexVoronoi", feature="DISTANCE_TO_EDGE", Scale=330.0)
@@ -355,8 +357,8 @@ def make(name):
         N.l(N.n("UVMap", uv_map="UV").outputs[0], im.inputs[0])
         if arg == "keys":
             return N.out(im.outputs[0], 0.4, 0.3)
-        N.l(im.outputs[0], em.inputs[0])
-        TUNE.append((em.inputs[1], 1.0, 0.55 if S["evening"] else 0.8))
+        N.l(N.mix(im.outputs[0], (1.0, 0.87, 0.72), 1.0, "MULTIPLY") if arg.startswith("poster") else im.outputs[0], em.inputs[0])      # камерын цагааны тэнцвэрт хөхрөхгүй
+        TUNE.append((em.inputs[1], 1.0, 1.05 if arg.startswith("poster") else 0.55 if S["evening"] else 0.8))      # зурагт гэрэлт хайрцаг илүү тод
         gl, mx = N.n("BsdfGlossy", Roughness=0.12), N.n("MixShader")
         mx.inputs[0].default_value = 0.04
         N.l(em.outputs[0], mx.inputs[1])
@@ -388,6 +390,33 @@ def make(name):
         N.b.inputs["Emission Strength"].default_value = 0.15 if S["evening"] else 0.7
         return N.out((0.01, 0.01, 0.012), 0.12)
     return N.out(c, 0.5)
+
+
+WEAR = {"cotton": (0.12, 0.86, 0.15), "jersey": (0.2, 0.92, 0.1), "silk": (0.5, 0.36, 0.45), "wool": (0.45, 0.95, 0.08), "knit": (0.5, 0.97, 0.06), "denim": (0.15, 0.9, 0.12)}
+
+
+def wear(N, kind, c):
+    """Хувцасны даавуу: нарийн нэхээс (2 м-ээс харагдахгүй), зөөлөн үрчлээ, ирмэгийн сэвсгэр гялбаа."""
+    uv, b = N.uv(), N.b.inputs
+    sheen, rough, spec = WEAR[kind]
+    if "Sheen Weight" in b:
+        b["Sheen Weight"].default_value, b["Sheen Roughness"].default_value = sheen, 0.45
+        if "Sheen Tint" in b:
+            b["Sheen Tint"].default_value = (*(min(1.0, v * 1.4 + 0.1) for v in c), 1)
+    soft = N.mix(N.noise(uv, 9, 4, 1.0), N.noise(uv, 34, 3, 0.6), 0.25)      # өмссөн, угаасан даавууны үрчлээ
+    big = N.ramp(N.noise(uv, 4, 3, 0.5), (0.3, 0.0), (0.7, 1.0))
+    col = N.mix(shade(c, 0.95), shade(c, 1.04), big)
+    if kind == "knit":                                    # 4 мм-ийн босоо гогцоо
+        rib, row = N.n("TexWave", Scale=78.0, Distortion=0.4, bands_direction="X"), N.n("TexWave", Scale=120.0, Distortion=1.2, bands_direction="Y")
+        for q in (rib, row):
+            N.l(uv, q.inputs["Vector"])
+        h = N.mix(rib.outputs["Fac"], row.outputs["Fac"], 0.35)
+        return N.out(N.var(N.mix(N.mix(shade(c, 0.66), shade(c, 0.95), h), col, 0.35)), rough, 0, h, 0.0022, spec)
+    if kind in ("wool", "denim"):
+        spot = N.noise(N.uv(1, 1) if kind == "wool" else N.uv(3, 0.6), 520, 3)
+        col = N.mix(shade(c, 0.78 if kind == "wool" else 0.7), shade(c, 1.18 if kind == "wool" else 1.35), N.ramp(spot, (0.3, 0.0), (0.7, 1.0)))
+        col = N.mix(col, N.mix((0.88, 0.88, 0.88), (1.05, 1.05, 1.05), big), 1.0, "MULTIPLY")
+    return N.out(N.var(col), rough, 0, soft, {"silk": 0.006, "wool": 0.005}.get(kind, 0.01), spec)
 
 
 def cloth(N, kind, c):
@@ -3127,7 +3156,7 @@ def camera(v):
     o = bpy.data.objects.new("Камер", d)
     o.location = v["pos"]
     o.rotation_euler = (math.radians(90) + v.get("pitch", 0.0), 0, v["yaw"] - math.pi / 2)       # түвшин: босоо шугам шулуун
-    d.shift_y = 0.0 if v.get("ortho") or v.get("focus") else -0.04
+    d.shift_y = 0.0 if v.get("ortho") or v.get("focus") else 0.04 if v.get("street") else -0.04
     if v.get("focus"):                                    # ойрын зураг: ард тал нь зөөлөн бүдгэрнэ
         d.dof.use_dof, d.dof.focus_distance, d.dof.aperture_fstop = True, v["focus"], v.get("fstop", 1.6)
     bpy.context.scene.collection.objects.link(o)
@@ -3250,6 +3279,8 @@ def build(scene):
         item(it, by[it["room"]])
     enter()
     things()
+    if any(v.get("street") for v in S["views"]):          # дэлгүүрийн нүүр, гэрэлт хаяг
+        SHOP.SIGN.street()
     world()
     flush()
 
@@ -3272,11 +3303,15 @@ def main(argv):
             evs.append(expose(os.path.splitext(v["out"])[0] + "_t.exr"))
         same[room] = sorted(evs)[len(evs) // 2]
     for i, v in enumerate(S["views"]):
+        if v.get("street"):
+            SHOP.SIGN.dusk(True)
         camera(v)
         ev = expose(os.path.splitext(v["out"])[0] + "_t.exr", fixed=same.get(v["room"]))
         tune(bpy.context.scene.view_settings.exposure, not v.get("ortho"))
         print(f"JARVIS_ROOM_START {i} exposure={ev:.2f}", flush=True)
         shoot(v["out"])
+        if v.get("street"):
+            SHOP.SIGN.dusk(False)
         if os.path.exists(v["out"]):
             print(f"JARVIS_ROOM_DONE {i} {v['out']}", flush=True)
 

@@ -55,6 +55,7 @@ import jarvis_sconce
 import jarvis_render3d
 import jarvis_styles
 import jarvis_ideas
+import jarvis_rules
 import jarvis_housepic
 import jarvis_hint
 import jarvis_models
@@ -63,6 +64,7 @@ import jarvis_planview
 import jarvis_interior
 import jarvis_cafe
 import jarvis_shop
+import jarvis_shopsign
 import jarvis_venue
 import jarvis_check
 import jarvis_dxf
@@ -85,7 +87,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "23.10.1"
+APP_VERSION = "23.12.1"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -817,6 +819,8 @@ class JarvisApp:
         self.style_turn, self._auto_style = jarvis_styles.Rotation(DATA_DIR), None      # айлын шинэ зураг бүрд өөр хэв маяг
         self.house_looks = jarvis_housepic.Looks(DATA_DIR)  # зургаас авсан байшингийн хэв шинж, дугаартай
         self._house_look = None                             # яг одоо зурж буй байшинд хэрэглэх хэв шинж
+        self.rules = jarvis_rules.Rules(DATA_DIR)           # reels, хэрэглэгчийн үгнээс гаргасан, зөвшөөрсөн дизайны дүрэм
+        self._reel = None                                   # нээлттэй "Reels-ээс сурах" цонх
         self.ideas = jarvis_ideas.Ideas(DATA_DIR)           # зургаас авсан, дугаартай дизайны санаа
         self._ceil_room = None  # хувилбарыг нь сүүлд харуулсан өрөөний бүс
         self._papers_at = 0     # обойны каталогоо сүүлд харуулсан цаг: "5-r oboig songo"
@@ -1947,6 +1951,12 @@ class JarvisApp:
         # Горимоос гарах: "gar", "autocad aas gar" (програмыг хаахгүй, JARVIS-ийг хаахгүй)
         if self.EXIT_MODE_RE.match(c):
             self.exit_mode()
+            return
+        # Дизайны дүрэм: reels-ийн линк, "durem nem: ...", "durmuudee haruul", "3-r durmiig ustga". Линкийг үг засахаас өмнөх бичвэрээс авна
+        said = self._turn["user"]
+        want = None if self.mode != "chat" or self._is_capability_question(c) and not jarvis_rules.link_of(said) else jarvis_rules.request(said, lambda ws: self._has(said.lower(), ws))
+        if want and not (want["do"] == "reel" and jarvis_catalog.social_request(c, lambda ws: self._has(c, ws))):
+            threading.Thread(target=self.rule_command, args=(want,), daemon=True).start()
             return
         # Facebook, Instagram дэлгүүрийн зар оруулах: бичвэрт нь "үнэ", "цонх" гэх мэт үг байдаг тул бусад тушаалаас өмнө
         want = None if self.mode != "chat" or self._is_capability_question(c) else jarvis_catalog.social_request(c, lambda ws: self._has(c, ws))
@@ -4372,7 +4382,11 @@ class JarvisApp:
         False: дотор рендер биш, барилгын гадна талыг рендерлэнэ."""
         R = jarvis_render3d
         walls = has(jarvis_elev.WORDS + ["хана!", "ханын", "ханаа", "ханануу", "hana!", "haniin", "hanaa", "hananuu"])
-        if has(R.OUTSIDE):
+        now = (self._render_plan() or {}).get("plan") if has(R.OUTSIDE + jarvis_shopsign.WORDS) else None
+        # дэлгүүр, салоны нүүр: гэрэлт хаягтай гудамжны зураг (өвлийн зураг, шинэ хэмжээтэй барилга бол хуучнаараа)
+        front = jarvis_shop.is_shop(now) and now.get("floors", 1) == 1 and not re.search(r"\d+\s*[*xх]\s*\d+", c) and \
+            not has(["өвөл", "uvul", "ovol", "winter", "цас", "tsas", "snow"])
+        if has(R.OUTSIDE) and not front:
             if not re.search(r"\d+\s*[*xх]\s*\d+", c) and ((self._render_plan() or {}).get("plan") or {}).get("blind"):
                 self.reply("Энэ зураг олон айлын байрны нэг айлынх тул барилгын гадна тал байхгүй. Дотор талыг нь \"render hii\" эсвэл өрөөг нь нэрлэж рендерлүүлээрэй.")
                 return True
@@ -4384,7 +4398,7 @@ class JarvisApp:
                        "гэвэл яг тэр зургийн материал, гэрэл, тавилгаар рендерлэнэ.")
             return True
         last = self._render_plan()
-        if not last or not (walls or R.is_inside(last["plan"], c, has)):
+        if not last or not (walls or front or R.is_inside(last["plan"], c, has)):
             if not last and (walls or has(R.WORDS)):
                 self.reply("Рендерлэх JARVIS-ийн зураг алга. Эхлээд план зуруулаад дараа нь \"render hii\" гэж хэлээрэй.")
                 return True
@@ -4506,6 +4520,11 @@ class JarvisApp:
         plan = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]))[0]
         plan["tones"] = jarvis_harmony.Store(DATA_DIR).get(plan)       # айлын өрөөний өнгийн сонголт
         plan["shades"] = jarvis_lamps.Store(DATA_DIR).get(plan)       # сонгосон абажур
+        shop, sign = jarvis_shop.is_shop(plan), not walls and has(R.OUTSIDE + jarvis_shopsign.WORDS)
+        if shop:                                         # гэрэлт хаяг дээрх нэр: одоо хэлсэн, эс бол зураг зуруулахад хэлсэн
+            plan["brand"] = jarvis_shopsign.brand(c) or plan.get("brand") or jarvis_shopsign.brand(last.get("command"))
+            if last.get("plan") is not None:
+                last["plan"]["brand"] = plan["brand"]    # дараагийн рендерт ч мөн
         drawn = jarvis_arch.style_of(plan, last.get("command") or "")
         plan, style = jarvis_styles.for_render(plan, self._render_style(c), last.get("command") or "")
         evening = evening or style in jarvis_styles.EVENING and not has(["өдөр", "udur", "odor", "өдрийн", "udriin", "odriin"])
@@ -4519,7 +4538,7 @@ class JarvisApp:
                 break
             sc = R.scene(plan, li, style, evening)
             sc["mood"] = jarvis_styles.mood(plan, evening)       # оффис, байшин, бар, лаунж, кофе шоп бүр өөр мэдрэмжтэй
-            sc["views"] = (R.elevations if walls else R.views)(sc, kinds, everything, left)
+            sc["views"] = [jarvis_shopsign.street_view(sc)] if shop and sign and jarvis_shopsign.street_view(sc) else (R.elevations if walls else R.views)(sc, kinds, everything, left)
             if sc["views"]:
                 jobs.append(sc)
                 if not everything:
@@ -6363,6 +6382,8 @@ class JarvisApp:
 
     def _office_finish(self, command, plan, new=True):
         """Шинэ интерьерийн зурагт ханын материал, чимэглэл, гэрэлтүүлгийг өгнө: нэрлэсэн бол тэр нь, үгүй бол хэв маягаар нь."""
+        ruled = new and self.rules.items and "accent" not in plan and not self._has(command.lower(), jarvis_rules.OFF)       # хадгалсан дүрмээ зөвхөн шинэ зурагт
+        used = []
         c = re.sub(r"\d+\s*[*xх]\s*\d+", " ", command.lower())
         picked = [r for r in map(self.ideas.get, jarvis_ideas.named(command.lower())) if r]
         if picked and "accent" not in plan:                      # "12x10 baishin zur, 5-r gal togootoi"
@@ -6403,6 +6424,8 @@ class JarvisApp:
                     plan["ceilings"] = new
                 else:
                     self.reply(why + " Өөр загвараар зурна.", speak="", raw=True)
+        if ruled and "accent" in plan:
+            used = jarvis_rules.wood(plan, self.rules.items)
         if "accent" in plan and "wallart" not in plan:           # ханын загвар зураг бүрт өөр; "numan hanatai" гэж нэрлэж болно
             plan["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 1}
             style = jarvis_arch.style_of(plan, command)          # модны өнгө, хулсан хавтангийн гадаргуу, залгаас зураг бүрт өөр
@@ -6427,6 +6450,11 @@ class JarvisApp:
                     plan["wallart"] = new
                 else:
                     self.reply(why + " Өөр загвараар зурна.", speak="", raw=True)
+        if ruled:
+            used += self._apply_rules(plan, jarvis_arch.style_of(plan, command), c, rest)
+            used = jarvis_rules.merge(used)
+            if used:
+                self.reply("Таны дүрмээс энэ зурагт хэрэглэсэн:\n" + "\n".join(jarvis_rules.line(r) for r in used) + "\nХэрэглэхгүй бол командандаа \"duremgui\" гэж нэмээрэй.", speak="", raw=True)
         if self._picked and "accent" in plan:           # түрүүлж сонгосон бодит бараа
             self._use_products(plan, self._picked)
             self._picked = {}
@@ -7509,6 +7537,224 @@ class JarvisApp:
         finally:
             self.ui(lambda: self.set_hud("idle"))
 
+    # ---------- Дизайны дүрэм (jarvis_rules) ----------
+    def rule_command(self, want):
+        """Reels үзэж эсвэл хэлсэн үгнээс дүрэм гаргах, жагсаах, хасах. Зөвшөөрөлгүйгээр юу ч хадгалахгүй."""
+        try:
+            {"reel": self._rule_reel, "say": self._rule_say, "list": self._rule_list, "forget": self._rule_forget}[want["do"]](want)
+        except Exception as e:
+            log(f"rule {want['do']}: {type(e).__name__}: {e}")
+            self.reply(f"Дүрмийн ажил болсонгүй: {type(e).__name__}: {e}")
+        finally:
+            self.ui(lambda: self.set_hud("idle"))
+
+    def _rule_ready(self, reel):
+        if not any(a[0] == "gemini" for a in self._ai_attempts(False)):
+            self.reply("Дүрэм гаргахад Gemini түлхүүр хэрэгтэй. Тохиргоонд оруулаарай.")
+            return False
+        if reel and not CONFIG.get("reel_look_ok"):
+            if not self.ask_yes_no("JARVIS - reels-ээс сурах", "Линкийг хөтөч дээр тань нээнэ. Видеог та өөрөө тоглуулж, таалагдсан кадр дээрээ зогсоогоод \"Энэ кадрыг ав\" товчийг дарна.\n\n"
+                                   "Дарсан БҮРТ тэр цонхны хуудсыг НЭГ удаа зураг авч, эцэст нь Google Gemini руу илгээж дүрэм гаргуулна. Хуудсан дээр харагдаж байгаа сэтгэгдэл, чат ч зурагт орно, "
+                                   "тиймээс хувийн зүйлээ хаагаарай.\n\nВидеог татахгүй, өөрөө зураг авахгүй, кадрыг хадгалахгүй.\n\nЗөвшөөрөх үү? (Дахин асуухгүй.)"):
+                self.reply("За, reels-ийг үзсэнгүй.")
+                return False
+            CONFIG["reel_look_ok"] = True
+            save_config()
+        return True
+
+    def _rule_reel(self, want):
+        if sys.platform != "win32":
+            self.reply("Дэлгэц харах нь зөвхөн Windows дээр ажиллана.")
+            return
+        if self._reel:
+            self.reply("Өмнөх видеоны \"Reels-ээс сурах\" цонх нээлттэй байна. Тэрийг дуусгаад эсвэл болиод дахин илгээгээрэй.")
+            return
+        if not self._rule_ready(True):
+            return
+        self._reel = {"url": want["url"], "site": jarvis_rules.site_of(want["url"]), "shots": [], "busy": False}
+        webbrowser.open(want["url"])
+        self.reply(f"{self._reel['site']}-ийн видеог хөтөч дээр нээлээ. Тоглуулаад, таалагдсан газраа зогсоогоод \"Энэ кадрыг ав\" товчийг дараарай. "
+                   f"{jarvis_rules.FRAMES} хүртэл кадр авч болно, өөр өөр өнцгөөс 3-5 байхад хангалттай.", raw=True, speak="Видеог нээлээ. Таалагдсан кадраа сонгоорой.")
+        self.ui(self._reel_panel)
+
+    def _reel_panel(self):
+        """Дэлгэцийн буланд байх жижиг цонх: кадр авах, дүрэм гаргах, болих."""
+        s = self._reel
+        try:
+            win = s["win"] = tk.Toplevel(self.root)
+            win.title("Reels-ээс сурах")
+            win.configure(bg="#04101a")
+            win.attributes("-topmost", True)
+            win.resizable(False, False)
+            s["text"] = tk.StringVar(value="Видеогоо зогсоогоод кадраа аваарай.")
+            tk.Label(win, textvariable=s["text"], bg="#04101a", fg="#c6e8f3", justify="left", wraplength=300, font=("Segoe UI", 10)).pack(anchor="w", padx=12, pady=(10, 6))
+            row = tk.Frame(win, bg="#04101a")
+            row.pack(fill="x", padx=12, pady=(0, 10))
+            work = lambda fn: threading.Thread(target=fn, daemon=True).start()
+            ttk.Button(row, text="Энэ кадрыг ав", command=lambda: work(self._reel_shot)).pack(side="left")
+            ttk.Button(row, text="Дүрэм гарга", command=lambda: work(self._reel_done)).pack(side="left", padx=6)
+            ttk.Button(row, text="Болих", command=self._reel_cancel).pack(side="left")
+            win.protocol("WM_DELETE_WINDOW", self._reel_cancel)
+            win.update_idletasks()
+            win.geometry(f"+{win.winfo_screenwidth() - win.winfo_reqwidth() - 30}+{win.winfo_screenheight() - win.winfo_reqheight() - 110}")
+            self.root.iconify()                              # JARVIS-ийн цонх видеог халхлахгүй
+        except Exception as e:
+            log(f"reel panel: {e}")
+            self._reel_close()
+            self.reply("Кадр авах цонхыг нээж чадсангүй. Видеоны дэлгэцийн зургийг хуулаад \"huulsan zurgaas sanaa av\" гэж болно.", raw=True)
+
+    def _reel_close(self):
+        s, self._reel = self._reel, None
+
+        def close():
+            if s and s.get("win"):
+                s["win"].destroy()
+                s["text"] = None                             # tk хувьсагчийг үндсэн thread дээр чөлөөлнө
+            self.root.deiconify()
+        self.ui(close)
+        return s
+
+    def _reel_cancel(self):
+        if self._reel and self._reel["busy"]:
+            return
+        self._reel_close()
+        self.reply("За, болилоо. Юу ч хадгалаагүй.")
+
+    def _reel_shot(self):
+        """Товч нэг дарахад нэг кадр."""
+        s = self._reel
+        if not s or s["busy"]:
+            return
+        s["busy"], say = True, lambda t: self.ui(lambda: s["text"].set(t))
+        try:
+            if len(s["shots"]) >= jarvis_rules.FRAMES:
+                say(f"{jarvis_rules.FRAMES} кадр болсон. \"Дүрэм гарга\" дээр дараарай.")
+                return
+            hidden = threading.Event()
+            self.ui(lambda: (s["win"].withdraw(), hidden.set()))
+            hidden.wait(3)
+            try:
+                img, why = self._idea_window(True, s["site"], s)
+            finally:
+                self.ui(s["win"].deiconify)
+            if img is None:
+                say({"private": "Тэр цонх нууц үг, банкны цонх шиг тул зураг аваагүй.", "covered": "Хөтчийн цонх өөр цонхны ард байна. Урд нь гаргаад дахин дараарай.",
+                     "declined": "Кадр аваагүй. Видеотой табаа урд нь гаргаад дахин дараарай."}.get(why, "Видеотой хөтчийн цонх олдсонгүй. Нээгээд дахин дараарай."))
+                return
+            import io
+            buf = io.BytesIO()
+            img.save(buf, "PNG")
+            s["shots"].append(jarvis_styles.shrink(buf.getvalue(), 1200))
+            say(f"{len(s['shots'])} кадр авлаа ({jarvis_rules.FRAMES} хүртэл). Үргэлжлүүлээд дараагийн кадраа, эсвэл \"Дүрэм гарга\" дээр дараарай.")
+        except Exception as e:
+            log(f"reel shot: {type(e).__name__}: {e}")
+            say(f"Кадр авч чадсангүй ({type(e).__name__}). Дахин дараарай.")
+        finally:
+            s["busy"] = False
+
+    def _reel_done(self):
+        s = self._reel
+        if not s or s["busy"]:
+            return
+        if not s["shots"]:
+            self.ui(lambda: s["text"].set("Эхлээд дор хаяж нэг кадр аваарай."))
+            return
+        self._reel_close()
+        try:
+            self.reply(f"{len(s['shots'])} кадраас дизайны дүрэм гаргаж байна...")
+            self.ui(lambda: self.set_hud("thinking"))
+            self._rule_offer(*jarvis_rules.watch(s["shots"], self._check_look), s["site"], s["url"], "Кадруудаас дүрэм болгох дотор засал таньж чадсангүй. Өрөө тод харагдаж байгаа кадрууд сонгоорой.")
+        except Exception as e:
+            log(f"reel rules: {type(e).__name__}: {e}")
+            self.reply(f"Дүрэм гаргаж чадсангүй: {e}. Юу ч хадгалаагүй.")
+        finally:
+            self.ui(lambda: self.set_hud("idle"))
+
+    def _rule_say(self, want):
+        if not self._rule_ready(False):
+            return
+        self.ui(lambda: self.set_hud("thinking"))
+        self._rule_offer(*jarvis_rules.said(want["text"], self._check_look), "таны үг", "", "Үүнийг зурагт хэрэглэх дүрэм болгож чадсангүй. Би мод, металл, чулуу, өнгө, гал тогооны арал, ханын болон таазны загварын дүрэм ойлгоно. "
+                         "Жишээ нь: \"durem nem: hushga modtoi bol har bish, guulin metall hosluul\".")
+
+    def _rule_offer(self, rules, notes, src, link, none):
+        """Санал болгосон дүрмүүдийг харуулж, хэрэглэгчийн сонгосныг хадгална."""
+        R = jarvis_rules
+        tips = "\nЗурагт өөрөө хэрэглэж чадахгүй ч анхаарах зөвлөмж:\n" + "\n".join("• " + n for n in notes) if notes else ""
+        if not rules:
+            self.reply(none + tips, raw=True)
+            return
+        new = self.rules.fresh(rules)
+        if not new:
+            self.reply("Эдгээр дүрэм санд аль хэдийн байна:\n" + "\n".join("• " + R.describe(r) for r in rules) + tips, raw=True)
+            return
+        picked = self._pick_rules([R.describe(r) for r in new])
+        added = self.rules.add([new[i] for i in picked], src, link)
+        if not added:
+            self.reply(("Дүрмийн сан дүүрсэн, хэрэггүйг нь устгаарай." if picked else "За, дүрэм хадгалсангүй.") + tips, raw=True)
+            return
+        self.reply(f"{len(added)} дүрэм хадгаллаа, шинэ зураг бүрт хэрэглэнэ:\n" + "\n".join(R.line(r) for r in added) + "\n" + R.HINT + tips, raw=True, speak=f"{len(added)} дүрэм хадгаллаа.")
+
+    def _pick_rules(self, lines):
+        """Чагттай жагсаалт: зөвшөөрсөн мөрүүдийн дугаар. Цонхыг хаавал юу ч сонгоогүй."""
+        done, out = threading.Event(), []
+
+        def show():
+            try:
+                win = tk.Toplevel(self.root)
+                win.title("JARVIS - дүрэм зөвшөөрөх")
+                win.configure(bg="#04101a")
+                tk.Label(win, text="Эдгээр дүрмийг шинэ зураг бүрт хэрэглэх үү? Хэрэггүйнхээ чагтыг аваарай.", bg="#04101a", fg="#c6e8f3", font=("Segoe UI", 11)).pack(anchor="w", padx=14, pady=(12, 6))
+                marks = []
+                for t in lines:
+                    v = tk.BooleanVar(win, value=True)
+                    marks.append(v)
+                    tk.Checkbutton(win, text=t, variable=v, bg="#04101a", fg="#d7f6ff", selectcolor="#0b2030", activebackground="#04101a", activeforeground="#d7f6ff", justify="left",
+                                   anchor="w", wraplength=640, font=("Segoe UI", 10)).pack(anchor="w", fill="x", padx=14, pady=3)
+                row = tk.Frame(win, bg="#04101a")
+                row.pack(fill="x", padx=14, pady=12)
+
+                def close(ok):
+                    out.extend(i for i, v in enumerate(marks) if ok and v.get())
+                    win.destroy()
+                    done.set()
+                ttk.Button(row, text="Хадгалах", command=lambda: close(True)).pack(side="right", padx=6)
+                ttk.Button(row, text="Болих", command=lambda: close(False)).pack(side="right")
+                win.protocol("WM_DELETE_WINDOW", lambda: close(False))
+                win.lift()
+                win.focus_force()
+            except Exception as e:
+                log(f"pick rules: {e}")
+                done.set()
+        self.ui(show)
+        done.wait()
+        return out
+
+    def _rule_list(self, want):
+        R, items = jarvis_rules, self.rules.items
+        if not items:
+            self.reply("Дизайны дүрэм хадгалаагүй байна. Reels-ийн линкээ \"durem gargaj sur\" гэдэгтэй хамт илгээх, эсвэл \"durem nem: hushga modtoi bol guulin metall hosluul\" гэж бичээрэй.", raw=True)
+            return
+        self.reply("Хадгалсан дизайны дүрмүүд:\n" + "\n".join(R.line(r) + (f" ({r['src']})" if r["src"] else "") for r in items) + "\n" + R.HINT, raw=True, speak=f"{len(items)} дүрэм байна.")
+
+    def _rule_forget(self, want):
+        if want["all"] and not want["ids"] and self.rules.items and not self.ask_yes_no("JARVIS - дүрэм устгах", f"Хадгалсан {len(self.rules.items)} дүрмийг бүгдийг устгах уу?"):
+            self.reply("За, дүрмүүд хэвээр.")
+            return
+        gone = self.rules.forget(want["ids"], want["all"] and not want["ids"])
+        self.reply((", ".join(map(str, gone)) + "-р дүрмийг хаслаа. Зурсан зургууд өөрчлөгдөхгүй.") if gone else "Ийм дугаартай дүрэм алга. \"durmuudee haruul\" гэж дугаарыг нь хараарай.", raw=True)
+
+    def _apply_rules(self, plan, style, c, rest):
+        """Хадгалсан дүрмүүдийг шинэ планд: металл, гал тогоо, өрөөний өнгө, онцлох хана, тааз. Энэ командад нэрлэсэн зүйл давуу. Хэрэглэсэн дүрмүүд."""
+        R, rules = jarvis_rules, self.rules.items
+        pal = jarvis_render3d.PALETTE.get(style, jarvis_render3d.PALETTE["scandinavian"])
+        asked = jarvis_harmony.request(c, lambda ws: self._has(c, ws), new=True) if R.kind_of(plan) == "house" else None
+        used = R.tones(plan, rules, pal, asked)
+        if plan.get("wallart") or plan.get("ceilings"):
+            named = [k for k, hit in (("wallart", jarvis_walls.named(rest, lambda ws: self._has(rest, ws))), ("ceiling", jarvis_ceiling.named(c, lambda ws: self._has(c, ws)))) if hit]
+            used += R.shapes(plan, rules, self._plan_walls(plan), jarvis_elev.ceiling_z(plan), jarvis_light.design(plan), named)
+        return used
+
     # ---------- Үзүүлсэн байшингийн хэв шинж ----------
     LOOK_HINT = "Дараа нь хэрэглэх: \"iim hev mayagtai 15x10 baishin zur\", эсвэл зурсан планд: \"ene hev mayagiig minii pland oruul\"."
     LOOK_NONE = ("Хадгалсан байшингийн хэв шинж алга. Pinterest дээр таалагдсан байшингийнхаа зургийг дарж томруулаад \"pinterest deerh zurag shig baishin zur\" "
@@ -7706,8 +7952,9 @@ class JarvisApp:
 
     IDEA_COPY = "Эсвэл зураг дээрээ баруун товч дараад \"Copy image\" гэж сонгоод \"{say}\" гэж бичээрэй."
 
-    def _idea_window(self, pinterest):
+    def _idea_window(self, pinterest, site="Pinterest", keep=None):
         """Pinterest цонхны (эсвэл сүүлд ашигласан цонхны) агуулгын зураг: хөтчийн таб, хаягийн мөргүй. (зураг | None, шалтгаан)
+        site: гарчигт нь хайх сайт (reels: Facebook, Instagram). keep: олсон цонхыг дараагийн кадрт санах dict.
         Томруулсан зургийн табын гарчигт "Pinterest" гэдэг үг байхгүй нь бий: тэгвэл сүүлд ашигласан хөтчийн цонхыг гарчгаар нь асууж харна."""
         if self.screen is None:
             self.screen = jarvis_screen.Screen(self)
@@ -7718,7 +7965,8 @@ class JarvisApp:
             if not pinterest:
                 return b.target_window(), [], False
             wins = [h for h in b.zorder(60) if b._pid(h) != b.my_pid]
-            h = next((h for h in wins if re.search(jarvis_ideas.PIN + "|pinimg", b.title(h).lower())), None)
+            words = jarvis_ideas.PIN + "|pinimg" if site == "Pinterest" else re.escape(site.lower())
+            h = next((h for h in wins if h == (keep or {}).get("hwnd")), None) or next((h for h in wins if re.search(words, b.title(h).lower()) and (site == "Pinterest" or b.exe_name(h) in jarvis_screen.BROWSERS)), None)
             web = [] if h else [(w, b.title(w)) for w in wins if b.exe_name(w) in jarvis_screen.BROWSERS]
             open_ = [q for q in web if not jarvis_screen.SENSITIVE.search(q[1])]
             return h, open_[:3], len(open_) < len(web)
@@ -7742,16 +7990,18 @@ class JarvisApp:
 
         h, ask, private = self.screen.call(find)
         if not h and ask:
-            log(f"idea window: no pinterest title, {len(ask)} browser windows")
+            log(f"idea window: no {site} title, {len(ask)} browser windows")
             for w, title in ask:
-                if self.ask_yes_no("JARVIS - аль цонхыг харах вэ", "Гарчигтаа \"Pinterest\" гэсэн цонх олдсонгүй. Нээлттэй хөтчийн цонх:\n\n"
-                                   f"\"{title[:120]}\"\n\nТаны зураг энэ цонхонд, одоо харагдаж байгаа таб дээр байна уу?\n\n\"Yes\" гэвэл зөвхөн энэ цонхыг НЭГ удаа харна."):
+                if self.ask_yes_no("JARVIS - аль цонхыг харах вэ", f"Гарчигтаа \"{site}\" гэсэн цонх олдсонгүй. Нээлттэй хөтчийн цонх:\n\n"
+                                   f"\"{title[:120]}\"\n\nТаны {'зураг' if site == 'Pinterest' else 'видео'} энэ цонхонд, одоо харагдаж байгаа таб дээр байна уу?\n\n\"Yes\" гэвэл зөвхөн энэ цонхыг НЭГ удаа харна."):
                     h = w
                     break
             if not h:
                 return None, "declined"
         if not h:
             return None, "private" if private else "none"
+        if keep is not None:
+            keep["hwnd"] = h
         was = {}
 
         def hide():
@@ -8297,6 +8547,8 @@ class JarvisApp:
         if plan is None:
             return None
         self._force_structure(command, plan)
+        if kind in jarvis_shop.MN and jarvis_shopsign.brand(command):       # гэрэлт хаяг дээрх нэр
+            plan["brand"] = jarvis_shopsign.brand(command)
         if self._has(c, jarvis_venue.extra(kind)):
             if not has_ai:
                 self.reply("Нэмэлт шаардлагыг тусгахад AI түлхүүр хэрэгтэй, стандарт бүрдлээр эхэллээ.")
@@ -10039,7 +10291,8 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
         assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
-        assert JarvisApp and jarvis_veneer.WOODS and SkillAPI and jarvis_files and jarvis_skills and jarvis_venue.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_walls.TYPES and set(jarvis_wallpaper.POOL) <= set(jarvis_interior.FINISH) and all(map(jarvis_wallpaper.split, sum(jarvis_wallpaper.POOL.values(), ()))) and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_window.TYPES and set(jarvis_sconce.POOL) == set(jarvis_ceiling.POOL) and jarvis_kitchen3d.request("gal togoo 3d", lambda ws: "3d" in ws or "gal togoo" in ws)
+        assert jarvis_rules.FIELDS.keys() == jarvis_rules.ROOMS.keys() and jarvis_rules.clean({"use": {"metal": "brass"}})
+        assert JarvisApp and jarvis_veneer.WOODS and SkillAPI and jarvis_files and jarvis_skills and jarvis_venue.WORDS and jarvis_shopsign.brand('"Bella" nertei butik') == "BELLA" and jarvis_shopsign.posters and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_walls.TYPES and set(jarvis_wallpaper.POOL) <= set(jarvis_interior.FINISH) and all(map(jarvis_wallpaper.split, sum(jarvis_wallpaper.POOL.values(), ()))) and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_window.TYPES and set(jarvis_sconce.POOL) == set(jarvis_ceiling.POOL) and jarvis_kitchen3d.request("gal togoo 3d", lambda ws: "3d" in ws or "gal togoo" in ws)
         assert JarvisApp._clean_request("ene zasvar hiilgeheer text davhtsaj baina") and not JarvisApp._clean_request("2 davhar baishin zur")
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)

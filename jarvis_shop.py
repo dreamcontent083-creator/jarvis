@@ -116,6 +116,7 @@ EQUIP = {
     "deskback": ("Кассын ард тавиур", 1800, 400, 2300, 0, 40, 0, 0, 0),
     "cashdesk": ("Касс, үйлчилгээний тавцан", 1800, 650, 1050, 0, 0, 0, 0, 0),
     "recdesk": ("Хүлээн авах тавцан", 1800, 650, 1050, 0, 40, 0, 0, 0),
+    "lightbox": ("Гэрэлт зурагт хайрцаг (LED)", 1000, 120, 2300, 0, 90, 0, 0, 0),
     "till": ("Касс (POS)", 400, 400, 400, 860, 150, 0, 0, 0),
     "waitsofa": ("Хүлээлгийн буйдан", 1800, 800, 800, 0, 0, 0, 0, 0),
     "pouf": ("Зөөлөн суудал", 1100, 500, 430, 0, 0, 0, 0, 0),
@@ -144,14 +145,14 @@ EQUIP = {
     "laundry": ("Алчуур угаагч", 600, 600, 850, 0, 2200, 1, 0, 50),
 }
 TALL = {"_" + k for k, v in EQUIP.items() if v[3] + v[4] > 1300 and k not in ("mannequin", "saunaheater", "freerail", "gondola", "testbar", "climazone")}
-SOCKET_Z = {k: 2150 for k in ("rail", "litshelf", "deskback", "aquarium", "cages")}
+SOCKET_Z = {k: 2150 for k in ("rail", "litshelf", "deskback", "aquarium", "cages", "lightbox")}
 SOCKET_Z.update(station=1100, podium=300, saunaheater=300, massbed=300, facialbed=300, nail=300, pedi=300, jacuzzi=300, recdesk=300, petdryer=300, laundry=500)
 OWN = frozenset(EQUIP)                     # энэ модулийн нэмсэн түлхүүрүүд
 JC.EQUIP.update(EQUIP)
 JC.TALL.update(TALL)
 JC.FIXTURES.update({"_" + k: (v[0], v[8], bool(v[7]), 0 if k in ("showercab", "jacuzzi", "washunit", "pedi") else 450, 900 if k in ("showercab", "groomtub") else 550)
                     for k, v in EQUIP.items() if v[6]})
-SIZED = {k for k, v in EQUIP.items() if not (v[5] or v[6]) or k in ("rail", "litshelf", "podium", "glasscase", "testbar", "fitting", "fitting_a", "deskback", "recdesk", "spacab", "cages")}
+SIZED = {k for k, v in EQUIP.items() if not (v[5] or v[6]) or k in ("rail", "litshelf", "lightbox", "podium", "glasscase", "testbar", "fitting", "fitting_a", "deskback", "recdesk", "spacab", "cages")}
 
 DESK_W, STAFF, STATION, WASH = 650, 950, 1400, 900       # тавцангийн гүн, ажилтны зай, үсчний ажлын байрны алхам, угаалгын суудлын алхам
 BACK = DT.LOW_W                                          # тавцангийн намхан хэсэг (ADA 904.4.1)
@@ -468,6 +469,7 @@ def _retail(B, rect):
                 if n <= 0:
                     break
     wall = {"boutique": "rail", "petshop": "petshelf", "cosmetics": "litshelf"}[kind]
+    _posters(B, rect, rear + [back], wall)
     for s in rear + [back]:
         lo = 0.0
         while True:                                         # тасралтгүй хэсгүүд
@@ -481,6 +483,49 @@ def _retail(B, rect):
         _islands(B, rect, ("pouf",), 1, 850)
     B.display = getattr(B, "display", 0) + sum(L * (2 if k in ("_freerail", "_gondola", "_testbar") else 1) for k, b, L, _ in B.items
                                                if k in ("_rail", "_litshelf", "_petshelf", "_freerail", "_shoptable", "_gondola", "_glasscase", "_testbar", "_aquarium", "_cages") and PR._overlap(b, rect)) / 1000
+
+
+def _runs(B, rect, side, D, clear, step=50):
+    """Хананд D гүнтэй өндөр тавилга тавьж болох тасралтгүй хэсгүүд: [(эхлэл, төгсгөл)]."""
+    loc, out, a = Loc(rect, side), [], None
+    if loc.P < D + clear:
+        return out
+    n = int(loc.Q // step)
+    for i in range(n + 1):
+        q = i * step
+        ok = i < n and _free(B, loc.box(0, q, D, q + step), True, loc.box(D, q, D + clear, q + step))
+        if ok and a is None:
+            a = q
+        elif not ok and a is not None:
+            out.append((a, q))
+            a = None
+    return out
+
+
+def _posters(B, rect, sides, wall, most=2):
+    """Гэрэлт зурагт хайрцаг: урт ханын тавиурын голд, тавиурын тоог аль болох багасгахгүй байрлана."""
+    L, D = EQUIP[wall][1:3]
+    for s in sides:
+        runs = [(b - a, a, b) for a, b in _runs(B, rect, s, D, 900)]
+        if not runs or most <= 0:
+            continue
+        run, a, b = max(runs)
+        n = int(run // L)
+        w = min(1000, run - (n - 1) * L if run - n * L < 700 else run - n * L)
+        left = n if run - n * L >= 700 else n - 1           # хайрцагны хажууд үлдэх тавиур
+        if left < 2:
+            continue
+        q = a + L * (left // 2)
+        loc = Loc(rect, s)
+        if _free(B, loc.box(0, q, EQUIP["lightbox"][2], q + w), True, loc.box(D, q + 20, D + 900, q + w - 20)):
+            _add(B, "lightbox", loc, 0, q, w)
+            B.use.append(loc.box(EQUIP["lightbox"][2], q + 10, 900, q + w - 10))
+            most -= 1
+
+
+def _poster(B, rect, sides, L=900):
+    """Салон, спагийн хүлээн авах хэсэгт нэг гэрэлт хайрцаг (зай гарвал)."""
+    return any(_along(B, rect, s, "lightbox", 1, L=x, clear=800) for x in (L, 700) for s in sides)
 
 
 def _wait(B, rect, side, n=1):
@@ -558,6 +603,7 @@ def _salon(B, rect):
         if _along(B, rect, s, "litshelf", 2 if area > 40 else 1, clear=800):
             break
     _nails(B, rect, [side] + rear, 1 if area > 45 else 0)
+    _poster(B, rect, rear + [back])
 
 
 def _nails(B, rect, sides, n):
@@ -608,6 +654,7 @@ def _beauty(B, rect):
     for s in rear + [back]:
         if _along(B, rect, s, "litshelf", 3 if area > 40 else 2, clear=800):
             break
+    _poster(B, rect, rear + [back])
     _islands(B, rect, ("pouf",), 2, 900)
 
 
@@ -622,6 +669,7 @@ def _reception(B, rect):
     for s in ("left", "right", "back", "front"):
         if s != side and _along(B, rect, s, "litshelf", 2 if area > 18 else 1, clear=800):
             break
+    _poster(B, rect, [s for s in ("back", "left", "right") if s != side])
 
 
 def _treat(B, rect, facial):
@@ -1063,7 +1111,7 @@ def reach(B, rect):
         todo += [q for q in ((p[0] + 1, p[1]), (p[0] - 1, p[1]), (p[0], p[1] + 1), (p[0], p[1] - 1)) if q in ok and q not in seen]
     pts = [(x0 + i * st, y0 + j * st) for i, j in seen]
     gap = lambda b: min((max(b[0] - x, 0, x - b[2]) + max(b[1] - y, 0, y - b[3]) for x, y in pts), default=9e9)
-    skip = ("_station", "_deskback", "_till", "_mannequin", "_podium", "_vestibule", "_steril")
+    skip = ("_lightbox", "_station", "_deskback", "_till", "_mannequin", "_podium", "_vestibule", "_steril")
     lost = [EQUIP[n[1:]][0] for n, b, *_ in B.items if n[1:] in EQUIP and n not in skip and PR._overlap(b, rect) and gap(b) > 700]
     doors = [d for d in B.doorz if d not in B.winz and PR._overlap(d, rect) and not PR._overlap(d, z)]
     return lost, sum(gap(d) > 500 for d in doors)
@@ -1187,6 +1235,10 @@ def elev_item(D, name, a, b, face, w, ceil):
         if key in ("litshelf", "deskback"):                   # доод тал хаалттай
             ln(((a + b) / 2, 100), ((a + b) / 2, zs[0]))
             ln((a, 100), (b, 100))
+    elif key == "lightbox":
+        pl(a + 20, 20, b - 20, top - 20)
+        pl(a + 50, 50, b - 50, top - 50)
+        ln((a + 50, 50), (b - 50, top - 50))
     elif key == "podium":
         pl(a, 0, b, H)
     elif key in ("aquarium", "cages"):
@@ -1509,6 +1561,7 @@ def su_shapes(soft, wood, white, dark):
         "petshelf": case(2200, (450, 850, 1250, 1650)) + goods((80, 475, 875, 1275), 280),
         "deskback": case(2300, (900, 1300, 1700)) + goods((925, 1325), 220),
         "podium": [(0, 0, 1, 1, 0, 150, white)],
+        "lightbox": [(20, 0, -20, -6, 20, 2280, dark), (50, -6, -50, 1, 50, 2250, white)],
         "mannequin": [(0.1, 0.1, 0.9, 0.9, 150, 165, dark), (0.36, 0.42, 0.48, 0.58, 165, 950, dark), (0.52, 0.42, 0.64, 0.58, 165, 950, dark), (0.26, 0.34, 0.74, 0.66, 950, 1560, soft),
                       (0.45, 0.45, 0.55, 0.55, 1560, 1650, dark), (0.36, 0.36, 0.64, 0.64, 1650, 1900, dark)],
         "freerail": [(0, 0.45, 25, 0.55, 0, 1400, dark), (-25, 0.45, 1, 0.55, 0, 1400, dark), (0, 0.1, 25, 0.9, 0, 25, dark), (-25, 0.1, 1, 0.9, 0, 25, dark),
