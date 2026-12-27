@@ -537,6 +537,8 @@ def present(plan, path, style, mode="color", li=0, px=6):
     for r in sc["rooms"]:
         b = [v * 1000 for v in r["rect"]]
         rect(b, _tint(P["wet" if r["wet"] else "floor"][1], 0.55) if color else (255, 255, 255))
+        for x0, y0, x1, y1, _, c in (r.get("carpet") or {}).get("tiles", ()) if color else ():      # хивсэнцэр: хавтан бүр өөрийн өнгөөр
+            rect([v * 1000 for v in (x0, y0, x1, y1)], _tint(r["carpet"]["hex"][c], 0.6))
     soft = ("sofa", "couch", "bed", "banquette", "booth", "chair", "stool")
     seat, busy = _tint(P["seat"], 0.75), []
     for t in sc["things"]:                             # сандал [төв x, y], ширээ [x0, y0, x1, y1] метрээр
