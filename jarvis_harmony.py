@@ -34,6 +34,9 @@ STONES = {
     "quartz": ("цагаан кварц", "EEECE7", "E2DFD8", "n"), "slate": ("бараан саарал чулуу", "4B4D4F", "5C5F61", "n"), "nero": ("цагаан судалтай хар гантиг", "232324", "A79F92", "n"),
     "concrete": ("цайвар бетон", "A5A29C", "96938D", "n"), "emperador": ("бор гантиг", "5B4638", "B79A78", "w"),
 }
+# Зөвхөн хэрэглэгч нэрлэхэд (jarvis_palette): JARVIS өөрөө сонгохгүй
+MORE_STONES = {"crema": ("шаргал гантиг", "D9C6A9", "B08F68", "w"), "verde": ("ногоон гантиг", "34483E", "9DB0A2", "c"), "onyx": ("оникс", "D8B98A", "A56F3C", "w"),
+               "limestone": ("шохойн чулуу", "CFC4B0", "BDB09A", "w"), "terrazzo": ("террацо", "DAD5CC", "9C8F80", "n")}
 METALS = {"brass": ("гууль", "B08D4F", "w"), "bronze": ("хүрэл", "7D5E40", "w"), "copper": ("зэс", "B26B49", "w"), "black": ("хар төмөр", "222224", "n"), "steel": ("ган", "A4A7AA", "c")}
 WOODS = {"oak": ("царс", "BC9566", "w"), "walnut": ("хушга", "6B4A33", "w"), "ash": ("цайвар үнс мод", "CDB995", "n"), "smoked": ("утсан царс", "4F3B2C", "w")}
 KELVIN = {"warm": 2700, None: 3000, "cool": 3500}
@@ -43,8 +46,30 @@ HEX = re.compile(r"[0-9A-Fa-f]{6}")
 # plan["tones"]["kitchen"]-д яг нэрлэж болох утгууд
 KEYS = {"top": STONES, "splash": STONES, "metal": METALS, "wood": WOODS, "skin": ("satin", "gloss", "matt"), "island": ("round", "square")}
 # Даавууны боломжит өнгөний өнцөг: (өнцөг, нэр)
+GLASSES = ("bronze", "smoke", "clear")
+EXACT = re.compile(r"([a-z_]+):([0-9A-F]{6})(?:_([0-9A-F]{6}))?")      # хэрэглэгчийн зохицол: "oak:9A6B43", "emperador:3E2E25_A58A6B"
 HUES = {"warm": ((28, "шавар улаан"), (48, "улбар"), (72, "гич шар"), (88, "элсэн шар"), (12, "бүдэг ягаан"), (110, "чидун")),
         "cool": ((150, "бүдэг ногоон"), (185, "ногоон хөх"), (225, "тэнгэрийн хөх"), (250, "бүдэг хөх"), (285, "бүдэг нил"))}
+
+
+def exact(k, v):
+    """Хэрэглэгчийн яг өгсөн материал → KEYS-ийн хүснэгтийн мөр (нэр, өнгө, [судал,] аяс), үгүй бол None."""
+    m = EXACT.fullmatch(v) if isinstance(v, str) else None
+    if not m or k not in ("top", "splash", "metal", "wood"):
+        return None
+    key, h, vein = m.groups()
+    if k in ("top", "splash"):
+        row = {**STONES, **MORE_STONES}.get(key)
+        return (row[0], h, vein, tone(h), key) if row and vein else None
+    if k == "metal":
+        return (METALS[key][0], h, tone(h)) if key in METALS else None
+    import jarvis_veneer as NV
+    return (NV.WOODS[key][0], h, tone(h)) if key in NV.WOODS else None
+
+
+def _slab(row):
+    """Чулууны (өнгө, судал[, "t"]): "t" бол травертины давхаргатай хээ."""
+    return (*row[1:3], "t") if len(row) > 4 and row[4] == "travertine" else row[1:3]
 
 
 # ---------- Өнгөний огторгуй ----------
@@ -154,9 +179,10 @@ def kitchen(pal, area, seed, want=None):
     """Гал тогооны бүрэн өнгөлгөө. want-д нэрлэсэн хэсэг (front, top, splash, metal, wood, skin) тогтмол, үлдсэнийг зохионо. pal: хэв маягийн өнгө (jarvis_render3d.PALETTE), want: {'front': бүлэг, 'temp': .., 'v': хэд дэх хувилбар}."""
     want = want or {}
     rnd = random.Random(seed)
+    own = {k: exact(k, want.get(k)) for k in ("top", "splash", "metal", "wood")}       # хэрэглэгчийн зохицол
     ask = want.get("front")
     if ask and HEX.fullmatch(ask):                        # яг энэ өнгө (зургаас авсан санаа)
-        fronts = {ask: (_named(ask), ask, tone(ask), "satin", "")}
+        fronts = {ask: (_named(ask) if want.get("skin") != "wood" else own["wood"][0] if own["wood"] and own["wood"][1] == ask else "модон", ask, tone(ask), "satin", "")}
     elif ask in FRONTS and ask not in GROUPS:
         fronts = {ask: FRONTS[ask]}
     else:
@@ -165,9 +191,8 @@ def kitchen(pal, area, seed, want=None):
     house = ("байшингийн мод", pal["wood"], tone(pal["wood"]))
     woods = {"house": house, **WOODS}
     metals = {"house": ("байшингийн металл", pal["metal"], tone(pal["metal"])), **METALS}
-    stones = {want["top"]: STONES[want["top"]]} if want.get("top") else STONES
-    metals = {want["metal"]: METALS[want["metal"]]} if want.get("metal") else metals
-    woods = {want["wood"]: WOODS[want["wood"]]} if want.get("wood") else woods
+    pick = lambda k, table, free: {want[k].split(":")[0]: own[k] or table[want[k]]} if want.get(k) else free
+    stones, metals, woods = pick("top", STONES, STONES), pick("metal", METALS, metals), pick("wood", WOODS, woods)
     rules = want.get("rules") or ()
     fam = {"wood": {k: k if k != "house" else pal.get("wood_kind", _near(v[1], WOODS)) for k, v in woods.items()}, "metal": {k: k if k != "house" else _near(v[1], METALS) for k, v in metals.items()}} if rules else {}
     big = 1.5 if area > 14 else 1.0                       # том гал тогоо илүү тансаг: цайвар дулаан нүүр, гантиг, алтлаг металл
@@ -176,7 +201,7 @@ def kitchen(pal, area, seed, want=None):
     for fk, (_, fh, ft, _, _) in fronts.items():
         L, C, H = lch(fh)
         fh = fh if fk == ask else hexa(L + rnd.uniform(-0.025, 0.025), C * rnd.uniform(0.85, 1.2), H + rnd.uniform(-7, 7))      # байшин бүрт өөрийн аяс
-        for tk, (_, th, _, tt) in stones.items():
+        for tk, (_, th, _, tt, *_) in stones.items():
             for mk, (_, mh, mt) in metals.items():
                 for wk, (_, wh, wt) in woods.items():
                     if want.get("temp") and _undertone(want["temp"][0], tt, mt) < 1:
@@ -197,16 +222,21 @@ def kitchen(pal, area, seed, want=None):
     rows = good + [r for r in rows if r not in good]
     _, fk, fh, tk, mk, wk, why = rows[int(want.get("v", 0)) % len(rows)]
     name, _, ft, skin, _ = fronts[fk]
+    if any(own.values()) and fk == ask and want.get("skin") != "wood" and HEX.fullmatch(fk):
+        import jarvis_palette
+        name = jarvis_palette.color(fk)
     dark = lch(fh)[0] < 0.42
     temp = want.get("temp") or ("cool" if ft == "c" else "warm" if ft == "w" else None)
     # ар хавтан: ихэвчлэн тавцантайгаа ижил чулуу; бараан тавцан, бараан нүүртэй бол цайвар
-    splash = tk if not (dark and lch(STONES[tk][1])[0] < 0.42) else ("calacatta" if ft != "c" else "carrara")
+    splash = tk if own["splash"] or not (dark and lch(stones[tk][1])[0] < 0.42) else ("calacatta" if ft != "c" else "carrara")
     ban = {v for r in rules if all({"front": fk, "top": tk}.get(k) == v for k, v in r.get("if", {}).items()) for v in r.get("no", {}).get("splash", ())}
     if splash in ban:
         splash = next((k for k in (tk, "calacatta", "carrara", "quartz", "travertine", "concrete") if k not in ban), splash)
     splash = want.get("splash") or splash
-    return {"key": fk, "front": fh, "skin": want.get("skin") or skin, "island": want.get("island", "round"), "top": STONES[tk][1:3], "splash": STONES[splash][1:3], "metal": metals[mk][1], "wood": woods[wk][1], "temp": temp, "kelvin": KELVIN[want["temp"]] if want.get("temp") else 2700,
-            "text": f"{name} нүүр, {STONES[tk][0]} тавцан" + ("" if splash == tk else f", {STONES[splash][0]} ар хавтан") + f", {metals[mk][0]}, {woods[wk][0]}", "why": why}
+    back = own["splash"] or stones.get(splash) or STONES[splash]
+    same = splash == tk or own["splash"] and own["splash"] == own["top"]
+    return {"key": fk, "front": fh, "skin": want.get("skin") or skin, "island": want.get("island", "round"), "top": _slab(stones[tk]), "splash": _slab(back), "glass": want.get("glass", "").partition(":")[2] or None, "metal": metals[mk][1], "wood": woods[wk][1], "temp": temp, "kelvin": KELVIN[want["temp"]] if want.get("temp") else 2700,
+            "text": f"{name} нүүр, {stones[tk][0]} тавцан" + ("" if same else f", {back[0]} ар хавтан") + f", {metals[mk][0]}, {woods[wk][0]}", "why": why}
 
 
 # ---------- Бусад өрөө ----------
@@ -245,11 +275,43 @@ def textiles(pal, temp, seed, anchor=None, v=0, fix=None):
         L, C, H = lch(fix["main"])
         out["seat"], out["curtain"] = hexa(max(0.25, L - 0.18), C, H), hexa(0.80 if light else 0.5, min(C, 0.03), H)
     if fix and ("main" in fix or "accent" in fix):
-        out["text"] = f"{_named(out['fabric'])} гол өнгө, {_named(out['accent'])} өргөлт"
+        say = _named
+        if fix.get("cloth"):                              # хэрэглэгчийн зохицол: өнгийг нь энгийн үгээр
+            import jarvis_palette
+            say = jarvis_palette.color
+        out["text"] = f"{say(out['fabric'])} гол өнгө, {say(out['accent'])} өргөлт"
     if temp:                                              # аясыг нь нэрлэсэн үед хана ч дагана
         out["wall"] = ["plaster" if pal["wall"][0] == "plaster" else "paint", hexa(0.89, 0.026, min(84, max(64, h))) if t == "warm" else hexa(0.885, 0.014, h)]
     if (fix or {}).get("wall"):
         out["wall"] = ["plaster" if pal["wall"][0] == "plaster" else "paint", fix["wall"]]
+    return out
+
+
+def mats(w):
+    """Хэрэглэгчийн зохицлын мод, металл, чулуу, арьс → өрөөний өнгө (blender P). Зохицол өгөөгүй бол {}."""
+    out = {k: exact(k, w.get(k))[1] for k in ("wood", "metal") if exact(k, w.get(k))}
+    top, back = exact("top", w.get("top")), exact("splash", w.get("splash"))
+    if top:
+        out["top"], out["marble"] = top[1], list(_slab(top))
+    if back or top:
+        out["stone"] = list(_slab(back or top))
+    if w.get("cloth") and w.get("main"):
+        out["chair"] = w["main"]
+    if w.get("cloth") == "leather":
+        out["cloth"] = "leather"
+    return out
+
+
+def _cloths(pal, w):
+    """Оффис, бар, дэлгүүрт: буйдан, сандал, хана, өргөлт өнгө."""
+    out = {}
+    if w.get("main"):
+        L, C, H = lch(w["main"])
+        out.update(fabric=w["main"], seat=hexa(max(0.25, L - 0.18), C, H))
+    if w.get("accent"):
+        out["accent"] = w["accent"]
+    if w.get("wall"):
+        out["wall"] = ["plaster" if pal["wall"][0] == "plaster" else "paint", w["wall"]]
     return out
 
 
@@ -279,6 +341,10 @@ def base(pal, plan):
 def compose(sc, plan):
     """Сценийн өрөө бүрд room["pal"] (өнгө), room["kelvin"], гал тогоонд room["kit"] өгнө. Зөвхөн айлд; оффис, кофе шоп хэвээр. Тайлбар: [мөр]."""
     if plan.get("purpose") not in HOME:
+        w = clean(plan.get("tones")).get("all")           # оффис, бар, дэлгүүр: зөвхөн хэрэглэгчийн өгсөн зохицол, бүх өрөөнд
+        if w and mats(w):
+            for r in sc["rooms"]:
+                r["pal"] = {**r.get("pal", {}), **mats(w), **_cloths(sc["palette"], w)}
         return []
     pal, sd, lines = sc["palette"], KT.seed(plan), []
     kit, anchor, get = base(pal, plan)
@@ -294,12 +360,19 @@ def compose(sc, plan):
             r["kit"] = kit
             tx = textiles(pal, get("kitchen").get("temp"), sd, anchor)
             r["pal"] = {**house, "metal": kit["metal"], "wood": kit["wood"], "top": kit["top"][0], **{k: tx[k] for k in ("fabric", "seat", "accent", "linen", "curtain")}}
+            w = get("kitchen")
+            if w.get("main"):
+                r["pal"].update({k: textiles(pal, w.get("temp"), sd, anchor, 0, {k: w[k] for k in ("main", "accent") if k in w})[k] for k in ("fabric", "seat", "accent", "curtain")})
+            r["pal"].update({k: v for k, v in mats(w).items() if k not in ("top", "wood", "metal")})
+            if w.get("wall") and mats(w):
+                r["pal"]["wall"] = ["plaster" if pal["wall"][0] == "plaster" else "paint", w["wall"]]
             r["kelvin"] = KELVIN[get("kitchen").get("temp")]             # шүүгээний далд LED нь kit["kelvin"]
             lines.append(f"{r['name']}: {kit['text']}")
         elif z in TEXTILE:
             w = get(z)
             tx = textiles(pal, w.get("temp"), sd + 101 * r["idx"], anchor, w.get("v", 0), w)
             r["pal"] = {**house, **{k: tx[k] for k in ("fabric", "seat", "accent", "linen", "curtain", "wall") if k in tx}}
+            r["pal"].update(mats(w))
             r["kelvin"] = KELVIN[w.get("temp")] if w.get("temp") else 2700 if z == "bedroom" else 3000
             if z in ("bedroom", "living") and (z, tx["text"]) not in said:
                 said.add((z, tx["text"]))
@@ -336,7 +409,13 @@ def clean(t):
             q = {}
             if w.get("front") in GROUPS or w.get("front") in FRONTS or HEX.fullmatch(str(w.get("front") or "")):
                 q["front"] = w["front"]
-            q.update({k: w[k] for k, ok in KEYS.items() if isinstance(w.get(k), str) and w[k] in ok})
+            q.update({k: w[k] for k, ok in KEYS.items() if isinstance(w.get(k), str) and (w[k] in ok or exact(k, w[k]))})
+            if w.get("skin") == "wood" and HEX.fullmatch(str(q.get("front") or "")):
+                q["skin"] = "wood"
+            if w.get("cloth") in ("fabric", "leather"):
+                q["cloth"] = w["cloth"]
+            if isinstance(w.get("glass"), str) and EXACT.fullmatch(w["glass"]) and w["glass"].split(":")[0] in GLASSES:
+                q["glass"] = w["glass"]
             q.update({k: w[k].upper() for k in ("main", "accent", "wall") if HEX.fullmatch(str(w.get(k) or ""))})
             if w.get("temp") in ("warm", "cool"):
                 q["temp"] = w["temp"]
@@ -402,6 +481,8 @@ def merge(old, want):
     for z, w in want.items():
         q = dict(out.get(z, {}))
         if "v" in w:
+            if any(exact(k, q.get(k)) for k in ("top", "splash", "metal", "wood")) or q.get("cloth"):      # "өөр" гэвэл хэрэглэгчийн зохицлоос гарч өөрөө зохионо
+                q = {k: v for k, v in q.items() if k in ("island", "rules")}
             q["v"] = q.get("v", 0) + 1
         else:
             q.update(w)

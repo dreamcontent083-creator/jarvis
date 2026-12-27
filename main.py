@@ -79,6 +79,8 @@ import jarvis_code
 import jarvis_sketchup
 import jarvis_plan
 import jarvis_harmony
+import jarvis_palette
+import jarvis_palettewin
 import jarvis_wallpaint
 import jarvis_kitchen3d
 import jarvis_veneer
@@ -95,7 +97,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "24.7"
+APP_VERSION = "24.8"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -833,6 +835,7 @@ class JarvisApp:
         self._house_look = None                             # яг одоо зурж буй байшинд хэрэглэх хэв шинж
         self.rules = jarvis_rules.Rules(DATA_DIR)           # reels, хэрэглэгчийн үгнээс гаргасан, зөвшөөрсөн дизайны дүрэм
         self._reel = None                                   # нээлттэй "Reels-ээс сурах" цонх
+        self.palettes = jarvis_palette.Palettes(DATA_DIR)      # хэрэглэгчийн өөрийн өнгө, материалын зохицол
         self.ideas = jarvis_ideas.Ideas(DATA_DIR)           # зургаас авсан, дугаартай дизайны санаа
         self._ceil_room = None  # хувилбарыг нь сүүлд харуулсан өрөөний бүс
         self._papers_at = 0     # обойны каталогоо сүүлд харуулсан цаг: "5-r oboig songo"
@@ -1992,6 +1995,14 @@ class JarvisApp:
         want = None if self.mode != "chat" or self._is_capability_question(c) else jarvis_catalog.social_request(c, lambda ws: self._has(c, ws))
         if want:
             threading.Thread(target=self.goods_command, args=(command, want), daemon=True).start()
+            return
+        # Хэрэглэгчийн өөрийн өнгө, материалын зохицол: "gal togoog travertin, tsars mod, mat shargal lak, huren gantig zohitsoloor hii", "gal togoog iim ongonii zohitsol garga", "2-r zohitsoloor"
+        want = None if self.mode != "chat" or self._is_capability_question(c) or self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + jarvis_dream.WORDS) else jarvis_palette.request(c)
+        if want:
+            if want["do"] in ("use", "off", "pic", "open") and self._acad_job:
+                self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.palette_command, args=(command, want), daemon=True).start()
             return
         # Нэг тушаалаар хоёр программд: "autocad deer 2 davhar 12x9 baishin ajliin zurag, haniin delgees zuraad sketchup deer 3d bosgo"
         kind = self.both_request(c) if self.mode == "chat" else None
@@ -4560,6 +4571,135 @@ class JarvisApp:
         if now:
             self.arch_render(command)
 
+    PALETTE_HELP = ("Материалуудаа бичиж болно: \"gal togoog travertin, tsars mod, mat shargal lak, huren gantig, hurel shil zohitsoloor hii\". "
+                    "Цонхоор бол \"ongonii zohitsol oruul\", хуулсан зургаар бол \"gal togoog iim ongonii zohitsol garga\".")
+
+    @staticmethod
+    def _palette_zone(plan, room):
+        """Зохицол хэрэглэх өрөө: нэрлэсэн нь, үгүй бол бүх өрөө. Оффис, бар, дэлгүүрт үргэлж бүх өрөөнд."""
+        return room if room and plan.get("purpose", "house") in jarvis_harmony.HOME else "all"
+
+    def _palette_put(self, plan, r, room):
+        store = jarvis_harmony.Store(DATA_DIR)
+        plan["tones"] = jarvis_palette.apply(store.get(plan), r["parts"], self._palette_zone(plan, room))
+        store.put(plan, plan["tones"])
+
+    @staticmethod
+    def _clip_picture():
+        from PIL import Image, ImageGrab
+        try:
+            got = ImageGrab.grabclipboard()
+            if isinstance(got, list):
+                got = next((Image.open(p) for p in got if str(p).lower().endswith(jarvis_styles.EXT)), None)
+            return got.convert("RGB") if got is not None else None
+        except Exception as e:
+            log(f"palette clipboard: {e!r}")
+            return None
+
+    def palette_command(self, command, want):
+        """Хэрэглэгчийн өөрийн өнгө, материалын зохицол: хэрэглэх, цонхоор оруулах, жагсаах, устгах, болих."""
+        P, rooms = jarvis_palette, jarvis_harmony.ROOM_MN
+        try:
+            if want["do"] == "list":
+                if not self.palettes.items:
+                    self.reply("Хадгалсан зохицол алга. " + self.PALETTE_HELP, raw=True)
+                    return
+                path = P.board(self.palettes.items[-12:], str(DATA_DIR / "palettes.png"))
+                self.last_found = path
+                try:
+                    os.startfile(path)
+                except Exception as e:
+                    log(f"open palettes: {e}")
+                n = self.palettes.items[-1]["id"]
+                self.reply("Таны зохицлууд:\n" + "\n".join(P.line(r) for r in self.palettes.items) + f"\nХэрэглэх: \"gal togoog {n}-r zohitsoloor hii\". Устгах: \"{n}-r zohitsoliig ustga\".", raw=True,
+                           speak=f"{len(self.palettes.items)} зохицол байна.")
+            elif want["do"] == "forget":
+                gone = self.palettes.forget(want["ids"])
+                self.reply(", ".join(map(str, gone)) + "-р зохицлыг устгалаа. Өмнө нь хэрэглэсэн зураг хэвээр." if gone else "Ийм дугаартай зохицол алга.")
+            elif want["do"] == "off":
+                last = self._render_plan()
+                if not last:
+                    self.reply("Зохицлыг нь болих зураг алга.")
+                    return
+                plan, store = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]))[0], jarvis_harmony.Store(DATA_DIR)
+                last["plan"]["tones"] = P.without(store.get(plan), want["room"])
+                store.put(plan, last["plan"]["tones"])
+                self.reply(f"{rooms[want['room'] or 'all'].capitalize()}ны зохицлыг болилоо. Өнгийг JARVIS урьдын адил өөрөө зохионо." if want["room"] else "Зохицлыг болилоо. Өнгийг JARVIS урьдын адил өөрөө зохионо.")
+            elif want["do"] == "use":
+                r = self.palettes.get(want["ids"][0]) if want["ids"] else self.palettes.add(want["parts"])
+                if not r:
+                    self.reply(f"{want['ids'][0]}-р зохицол алга. \"zohitsluudaa haruul\" гэж дугаарыг нь хараарай.", raw=True)
+                    return
+                self._palette_use(command, r, want["room"])
+            else:
+                self._palette_window(command, want)
+        except Exception as e:
+            log(f"palette: {e!r}")
+            self.reply(f"Зохицлыг хэрэглэж чадсангүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
+
+    def _palette_window(self, command, want):
+        """Оруулах цонхыг нээнэ. Хуулсан зураг байвал цонхонд шууд гарна; Gemini руу зөвхөн товч дарахад илгээнэ."""
+        last = self._render_plan()
+        home = ((last or {}).get("plan") or {}).get("purpose", "house") in jarvis_harmony.HOME
+        pic = self._clip_picture() if want["do"] == "pic" else None
+
+        def look(im, cb):
+            def work():
+                parts, why = {}, ""
+                try:
+                    if self._idea_ready():
+                        import io
+                        buf = io.BytesIO()
+                        im.save(buf, "PNG")
+                        parts = jarvis_palette.read(buf.getvalue(), self._check_look)
+                    else:
+                        why = "Зургийг илгээгээгүй. Хэсгээ сонгоод зураг дээр дарж өнгийг нь авч болно."
+                except Exception as e:
+                    log(f"palette look: {e!r}")
+                    why = "Зургийг уншуулж чадсангүй. Хэсгээ сонгоод зураг дээр дарж өнгийг нь авч болно."
+                self.ui(lambda: cb(parts, why))
+            threading.Thread(target=work, daemon=True).start()
+
+        def done(parts, name, room, use):
+            r = self.palettes.add(parts, name)
+            if use:
+                threading.Thread(target=self.palette_command, args=(command, dict(want, do="use", ids=[r["id"]], room=room)), daemon=True).start()
+            else:
+                self.reply(f"Хадгаллаа: {jarvis_palette.line(r)}.\nХэрэглэх: \"gal togoog {r['id']}-r zohitsoloor hii\".", raw=True, speak="Зохицлыг хадгаллаа.")
+        ai = look if any(a[0] == "gemini" for a in self._ai_attempts(False)) else None
+        self.ui(lambda: jarvis_palettewin.Window(self.root, done, self._clip_picture, ai, want["parts"], want["room"], pic, home=home, plan=bool(last)))
+        self.reply("Зохицол оруулах цонхыг нээлээ. " + ("Хуулсан зургийг чинь тавьсан: " + ("\"Материалыг таниул\" дарах, эсвэл " if ai else "") + "хэсгээ сонгоод зураг дээр дарж өнгийг нь авна." if pic else
+                   "Хуулсан зураг олдсонгүй, материалаа жагсаалтаас сонгоорой." if want["do"] == "pic" else "Материалаа жагсаалтаас сонгоорой."), raw=True, speak="Цонхыг нээлээ.")
+
+    def _palette_use(self, command, r, room):
+        P, now = jarvis_palette, self._has(command.lower(), self.RENDER_WORDS)
+        last = self._render_plan()
+        if not last or not last.get("plan"):
+            self.reply(f"{r['id']}-р дугаараар хадгаллаа: {r['name']}. Хэрэглэх зураг алга, шинэ зурагт ингэж бичээрэй: \"autocad deer 12x10 baishin zur, gal togoo n {r['id']}-r zohitsoloor\".", raw=True)
+            return
+        plan = jarvis_plan.repair(jarvis_plan.normalize(json.loads(json.dumps(last["plan"]))))[0]
+        store, home, zone = jarvis_harmony.Store(DATA_DIR), plan.get("purpose") in jarvis_harmony.HOME, self._palette_zone(plan, room)
+        plan["tones"] = P.apply(store.get(plan), r["parts"], zone)
+        look, style = jarvis_styles.for_render(plan, None, last.get("command") or "")
+        lines, found = [], not home or zone == "all"
+        for li in range(len(plan["levels"]) if home else 0):
+            sc = jarvis_render3d.scene(look, li, style, False)
+            names = {q["name"] for q in sc["rooms"] if zone in ("all", q["zone"]) or q.get("kit") and zone == "kitchen"}
+            found = found or bool(names)
+            lines += [t for t in sc["tones"] if t.split(":")[0] in names]
+        if not found:
+            self.reply(f"Зохицлыг {r['id']}-р дугаараар хадгаллаа, харин энэ зурагт {jarvis_harmony.ROOM_MN[zone]} алга.")
+            return
+        store.put(plan, plan["tones"])
+        last["plan"]["tones"] = plan["tones"]
+        self.reply(f"{r['id']}-р зохицлыг хэрэглэлээ ({jarvis_harmony.ROOM_MN[zone]}):\n" + "\n".join("• " + t for t in P.describe(r["parts"])) +
+                   ("\nГарах нь: " + "\n".join(dict.fromkeys(lines)) if lines else "") +
+                   ("\nРендер, гал тогооны хэмжээст 3D зурагт орно." if home else "\nРендерт орно.") + " AutoCAD зургийн ханын будаг, материалын хүснэгт хэвээр." +
+                   (" Ханын будгийг зурагт бичсэн кодоор нь үлдээсэн." if "wall" in r["parts"] and plan.get("paints") else "") +
+                   ("" if now else f"\nХарах: \"{'gal togoo ' if zone == 'kitchen' else ''}render hii\". Болих: \"zohitsoliig boli\"."), raw=True, speak="Зохицлыг хэрэглэлээ.")
+        if now:
+            self.arch_render(command)
+
     def _render_style(self, command):
         """Рендер, материалын командад нэрлэсэн хэв маяг, үгүй бол None. "Тоглоомын өрөөг рендерлэ" бол гейм маяг биш, өрөөний нэр."""
         key = jarvis_trend.named_style(command)
@@ -6725,6 +6865,14 @@ class JarvisApp:
             if tones:
                 plan["tones"] = tones
                 jarvis_harmony.Store(DATA_DIR).put(plan, tones)
+        want = jarvis_palette.named(command.lower()) if new else None      # "12x10 baishin zur, gal togoo n 2-r zohitsoloor". Хэлээгүй бол JARVIS өөрөө зохионо
+        if want:
+            r = self.palettes.get(want["id"]) if "id" in want else self.palettes.add(want["parts"])
+            if r:
+                self._palette_put(plan, r, want["room"])
+                self.reply(f"{jarvis_harmony.ROOM_MN[self._palette_zone(plan, want['room'])].capitalize()}д {jarvis_palette.line(r)} гэсэн зохицлыг хэрэглэнэ.", speak="", raw=True)
+            else:
+                self.reply(f"{want['id']}-р зохицол алга, өнгийг өөрөө зохиолоо.", speak="", raw=True)
         return plan
 
     @staticmethod
@@ -10677,6 +10825,7 @@ if __name__ == "__main__":
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
         assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
         assert jarvis_catalog.question("b2b-f.mn ene sitnaas havtan tatan avch baigaa yu", lambda ws: "havtan" in ws)["site"] == "b2b-f.mn" and jarvis_fronts.ROLES
+        assert jarvis_palette.request("gal togoog travertin, tsars mod, huren gantig zohitsoloor hii")["parts"]["top"]["m"] == "emperador" and jarvis_palettewin.Window
         assert jarvis_rules.FIELDS.keys() == jarvis_rules.ROOMS.keys() and jarvis_rules.clean({"use": {"metal": "brass"}})
         assert JarvisApp and jarvis_veneer.WOODS and jarvis_parquet.split("herring/120x600/oak/wood") and set(jarvis_parquet.CYCLE) <= set(jarvis_parquet.WOODS) and all(jarvis_carpet.split(f"50x50/one/one/loop/{c}") for q in jarvis_carpet.POOL.values() for v in q for c in v.split("+")) and SkillAPI and jarvis_files and jarvis_skills and jarvis_venue.WORDS and jarvis_shopsign.brand('"Bella" nertei butik') == "BELLA" and jarvis_shopsign.posters and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_walls.TYPES and set(jarvis_wallpaper.POOL) <= set(jarvis_interior.FINISH) and all(map(jarvis_wallpaper.split, sum(jarvis_wallpaper.POOL.values(), ()))) and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_layout.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_window.TYPES and set(jarvis_sconce.POOL) == set(jarvis_ceiling.POOL) and jarvis_kitchen3d.request("gal togoo 3d", lambda ws: "3d" in ws or "gal togoo" in ws) and all((jarvis_web3d.WEB / n).exists() for n in ("viewer.html", "tower.html", "tower.js", "rooms.js", "land.js", "three.min.js", "onest.css")) and jarvis_tower.request("9 davhar 15x45 oron suuts web 3d", lambda ws: "oron suuts" in ws or "3d" in ws or "web" in ws)["floors"] == 9
         assert JarvisApp._clean_request("ene zasvar hiilgeheer text davhtsaj baina") and not JarvisApp._clean_request("2 davhar baishin zur") and jarvis_cad3d.request("plan.dwg-g 9 davhar bolgoj 3d bosgo", lambda ws: "3d" in ws or "bosgo" in ws)["file"] == "plan.dwg" and jarvis_cad3d.jarvis_cadroom.kind_of("Гал тогоо") == "kitchen"

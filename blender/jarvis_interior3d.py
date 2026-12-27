@@ -288,8 +288,17 @@ def make(name):
         _, f = N.bricks(uv, 1.2, 0.6, 0.001, 0.5, c, c, c)
         return N.out(N.mix(col, shade(c, 0.45), f), 0.16)
     if kind in ("slab", "slabfloor"):                     # судалтай гантиг: slab:<өнгө>_<судал>. Нарийн тасархай судал + бүдэг өргөн судал
-        c, d = (rgb(v) for v in arg.split("_"))
+        c, d = (rgb(v) for v in arg.split("_")[:2])
         uv = N.uv()
+        if arg.endswith("_t"):                            # травертин: зэрэгцээ давхарга, жижиг нүх сүв
+            mp = N.n("Mapping")
+            mp.inputs["Scale"].default_value = (0.5, 7.0, 1)
+            N.l(uv, mp.inputs[0])
+            band, fine, pore = N.noise(mp.outputs[0], 1.6, 6, 0.5), N.noise(mp.outputs[0], 9.0, 5, 0.3), N.noise(uv, 55, 4)
+            col = N.mix(c, d, N.ramp(band, (0.4, 0.0), (0.75, 0.34)))
+            col = N.mix(col, N.ramp(fine, (0.3, 0.92), (0.65, 1.06)), 1.0, "MULTIPLY")
+            hole = N.mix((1.0, 1.0, 1.0), N.ramp(pore, (0.33, 0.45), (0.4, 1.0)), N.ramp(fine, (0.42, 1.0), (0.55, 0.0)))
+            return N.out(N.var(N.mix(col, hole, 1.0, "MULTIPLY")), 0.42, 0, hole, 0.0006)
         big, mask, thin = N.noise(uv, 0.9, 7, 1.6), N.noise(uv, 1.7, 3), N.noise(uv, 2.3, 9, 1.1)
         wide = N.ramp(big, (0.42, 0.0), (0.5, 0.3 if sum(c) > 0.6 else 0.05), (0.56, 0.0))
         line = N.ramp(big, (0.487, 0.0), (0.5, 1.0), (0.513, 0.0))
@@ -387,7 +396,7 @@ def make(name):
     if kind == "glass":                                   # нимгэн шил: гэрэл саадгүй нэвтэрнэ (сүүдэр үүсгэхгүй)
         t = N.t
         tr, gl = N.n("BsdfTransparent"), N.n("BsdfGlossy", Roughness=0.0)
-        tr.inputs[0].default_value = (0.94, 0.97, 0.96, 1)
+        tr.inputs[0].default_value = (*rgb(arg), 1) if arg else (0.94, 0.97, 0.96, 1)      # glass:8A6242 = өнгөт шил
         lw, pw, mx = N.n("LayerWeight", Blend=0.5), N.n("Math", operation="POWER"), N.n("MixShader")     # Fresnel зангилаа арын талдаа толь болдог
         pw.inputs[1].default_value = 5.0
         sm = N.n("Math", operation="MULTIPLY_ADD")
@@ -1196,14 +1205,14 @@ def finish(room, w):
         if m == "panel":
             tiles(("wood:" if b["wood"] else "plastic:") + b["c"], r, 0.018, 0.003, 0.001, 0.05, "z")
         else:
-            tiles("stone:" + b["c"], r, 0.016, 0.003, 0.001, 0.07)
+            tiles("slab:" + "_".join(P["stone"]) if P.get("stone") else "stone:" + b["c"], r, 0.016, 0.003, 0.001, 0.07)
     elif m == "marble":
         flat("paint:77726A", 0, top)
         off, r = (L % 1.2) / 2, []
         us = [0.0] + [off + 1.2 * k for k in range(int(L / 1.2) + 2) if 0.001 < off + 1.2 * k < L - 0.001] + [L]
         for a, b in zip(us, us[1:]):
             r += [(a, 0.08, b, min(2.48, top))] + ([(a, 2.48, b, top)] if top > 2.48 else [])
-        tiles("marble:EAE5DB", r, 0.014, 0.002, 0.0008, 0.03, "u")
+        tiles("slab:" + "_".join(P["marble"]) if P.get("marble") else "marble:EAE5DB", r, 0.014, 0.002, 0.0008, 0.03, "u")
     elif m == "bamboo":
         g = w["sheets"]                                   # jarvis_veneer.layout: дэлгээстэй ижил хуваалт, металл залгаас
         flat("paint:3A3631", 0, top)
@@ -1251,6 +1260,8 @@ def wall_mat(name):
     if name in ("wood", "wood2", "bronze", "fabric", "leather", "metal", "plaster"):
         return {"wood": "wood:" + P["wood"], "wood2": "wood:" + tone_of(P["wood"], 0.5), "bronze": "metal:8A6A50", "fabric": "fabric:" + P["fabric"],
                 "leather": "leather:" + P["seat"], "metal": "metal:" + P["metal"], "plaster": "plaster:" + P["plaster"]}[name]
+    if name in ("marble", "stone") and P.get(name):       # хэрэглэгчийн зохицлын чулуу
+        return "slab:" + "_".join(P[name])
     if name == "tint":                                    # jarvis_walls.tint_of
         kind, w = P["wall"][:2]
         rgb_ = lambda h: [int(h[i:i + 2], 16) for i in (0, 2, 4)]
@@ -1764,6 +1775,8 @@ PLUSH = {"velvet": ("luxury_modern", "modern_classic", "velvet_lounge", "speakea
 def uph(c):
     """Зөөлөн тавилгын бүрээс, хэв маягаар: хилэн, унгарилсан даавуу эсвэл энгийн нэхмэл."""
     st = S.get("style")
+    if P.get("cloth") == "leather":                       # хэрэглэгчийн зохицолд арьс гэж нэрлэсэн
+        return "leather:" + c
     return next((k for k, v in PLUSH.items() if st in v), "fabric") + ":" + c
 
 
@@ -2181,7 +2194,7 @@ def led(T, a, b, v, z, watt, kelvin, glow=9.0, down=True):
     return o
 
 
-def lit_case(T, a, b, z0, z1, d, shelf_z, back, k, frame_=None, seed_=0):
+def lit_case(T, a, b, z0, z1, d, shelf_z, back, k, frame_=None, seed_=0, pane="glass"):
     """Гэрэлтэй задгай эсвэл шилэн шүүгээ: модон хайрцаг, тавиур, дээрээс нь ба тавиур бүрийн доороос LED, доторх эд зүйлс."""
     t = 0.018
     for u in (a, b - t):
@@ -2207,7 +2220,7 @@ def lit_case(T, a, b, z0, z1, d, shelf_z, back, k, frame_=None, seed_=0):
         f = 0.022
         for q in ((a, z0, a + f, z1), (b - f, z0, b, z1), (a, z0, b, z0 + f), (a, z1 - f, b, z1)):
             box(frame_, q[0] + 0.001, d - 0.018, q[1] + 0.001, q[2] - 0.001, d + 0.002, q[3] - 0.001, T, 0.001)
-        box("glass", a + f, d - 0.01, z0 + f, b - f, d - 0.005, z1 - f, T)
+        box(pane, a + f, d - 0.01, z0 + f, b - f, d - 0.005, z1 - f, T)
 
 
 def oven(T, a, b, z0, z1, d):
@@ -2232,6 +2245,11 @@ def home_kitchen(it, T, L, D, kit):
     niche, stone, wall = "wood:" + kit["wood"], "slab:" + "_".join(kit["top"]), "slab:" + "_".join(kit["splash"])
     s0 = q["tall"][0][1] if q["tall"] else 0.0
     top_, dw = q["top"], 0.35
+    tint = kit.get("glass")                                # хэрэглэгчийн өнгөт шил: жааз нь металлынхаа өнгөөр
+    pane, rim = ("glass:" + tint, line) if tint else ("glass", "powder:1E1E20")
+    if tint and not any(r[-1] == "glass" for r in q["wall"] + q["tall"]):      # шилэн шүүгээ байхгүй бол дээд нэг хаалгыг шилэн болгоно
+        n = next((i for i, r in enumerate(q["wall"]) if r[-1] == "door" and r[2] < 1.6), None)
+        q = dict(q, wall=[[*r[:4], "glass"] if i == n else r for i, r in enumerate(q["wall"])])
     # доод эгнээ
     box("plastic:1B1A19", s0 + 0.002, 0.0, 0, L - 0.002, D - 0.07, 0.1, T)
     box("plastic:211F1E", s0, 0.0, 0.1, L, D - 0.024, h - 0.022, T)
@@ -2268,7 +2286,7 @@ def home_kitchen(it, T, L, D, kit):
         box("plastic:1B1A19", a, 0, 0, b, D - 0.07, 0.1, T)
         if kind == "glass":
             zs = [0.1 + (top_ - 0.12) * i / 7 for i in range(1, 7)]
-            lit_case(T, a, b, 0.1, top_ - 0.004, D, zs, niche, k, "powder:1E1E20", 1)
+            lit_case(T, a, b, 0.1, top_ - 0.004, D, zs, niche, k, rim, 1, pane)
             continue
         box("plastic:211F1E", a, 0, 0.1, b, D - 0.024, top_ - 0.004, T)
         front(T, m, a, b, D, 0.1, 0.68)
@@ -2284,7 +2302,7 @@ def home_kitchen(it, T, L, D, kit):
         if kind == "niche":
             lit_case(T, a, b, z0, z1, dw, [z0 + 0.35, z0 + 0.7] + ([z0 + 1.0] if z1 - z0 > 1.2 else []), niche, k, seed_=int(L * 10))
         elif kind == "glass":
-            lit_case(T, a, b, z0, z1, dw, [z0 + 0.35], niche, k, "powder:1E1E20", 1)
+            lit_case(T, a, b, z0, z1, dw, [z0 + 0.35], niche, k, rim, 1, pane)
         else:
             low = z0 + 0.11 if kind == "hood" else z0
             box(m, a, 0, low, b, dw - 0.021, z1, T, 0, along="z")
@@ -2385,7 +2403,7 @@ def prism(material, pts, z0, z1, T=ID, caps=True, only=None):
 
 def bar_chair(T, c, v, line):
     """Барын сандал: дугуй суудал, цувсан зөөлөн түшлэг (-v рүү харна), металл багана, суурь."""
-    f = uph(P["linen"])
+    f = uph(P.get("chair") or P["linen"])                 # хэрэглэгчийн зохицолд нэрлэсэн даавуу
     turned(line, [(0.2, 0.0), (0.2, 0.012), (0.17, 0.022), (0.03, 0.032), (0.022, 0.06), (0.022, 0.56), (0.05, 0.58)], (c, v), T, 48)
     ring = [(c + 0.15 * math.cos(2 * math.pi * i / 28), v + 0.15 * math.sin(2 * math.pi * i / 28), 0.24) for i in range(29)]
     path(line, ring, 0.008, T)

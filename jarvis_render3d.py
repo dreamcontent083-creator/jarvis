@@ -119,7 +119,9 @@ def shop(plan, pal):
         if pal["wall"][0] == "panel":                     # модон хавтантай хана
             pal["wall0"], pal["wall"] = pal.get("wall0", pal["wall"]), ("panel", pal["wood"])
     steel = ((plan.get("tones") or {}).get("all") or {}).get("metal")
-    if steel in HM.METALS:                                # хэрэглэгчийн дүрмээр (jarvis_rules) байшин даяарх металл
+    if HM.exact("metal", steel):
+        pal["metal"] = HM.exact("metal", steel)[1]
+    elif steel in HM.METALS:                                # хэрэглэгчийн дүрмээр (jarvis_rules) байшин даяарх металл
         pal["metal"] = HM.METALS[steel][1]
     tint = paint_hex((have.get("paint") or {}).get("color"))
     if tint and (pal["wall"][0] != "concrete" or "paint" in (plan.get("mine") or [])):      # ил бетоныг зөвхөн хэрэглэгчийн нэрлэсэн будаг дарна
@@ -342,10 +344,19 @@ def scene(plan, li=0, style="scandinavian", evening=False):
         if FR.role(plan, "_" + it["name"]) == "cab":
             it["skin"] = skin
     out["tones"] = HM.compose(out, plan)
+    asked = HM.clean(plan.get("tones"))                  # хэрэглэгчийн зохицолд нэрлэсэн мод: тэр өрөөнд дэлгүүрийн хавтан, veneer дарахгүй
+    mine = {r["idx"] for r in out["rooms"] if HM.exact("wood", {**asked.get("all", {}), **asked.get(r["zone"], {})}.get("wood"))}
+    for it in out["items"]:
+        if it["room"] in mine:
+            it.pop("skin", None)
+    for r in out["rooms"]:                               # модон хээтэй хулсан хавтан ч нэрлэсэн мод, металлаар
+        for w in r["walls"] if r["idx"] in mine else ():
+            if w["sheets"] and w["sheets"]["m"].split(":")[0] in ("wood", "bamboo"):
+                w["sheets"] = dict(w["sheets"], m="wood:" + r["pal"]["wood"], trim=r["pal"]["metal"])
     if out["shop"]:                                  # нэрийн гэрэлт үсэг, гудамжны хаяг
         out["sign"] = SG.scene(plan, out)
     for r in out["rooms"]:                                # ганц өрөөнд нэрлэсэн модны өнгө
-        own = NV.wood_hex(plan, r["zone"])
+        own = None if r["idx"] in mine else NV.wood_hex(plan, r["zone"])
         if own:
             own = NV.lit(own)
             r.setdefault("pal", {})["wood"] = own

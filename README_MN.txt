@@ -1,10 +1,10 @@
-JARVIS AI - Ultimate Desktop v24.7 (Windows 10/11)
+JARVIS AI - Ultimate Desktop v24.8 (Windows 10/11)
 
 СУУЛГАХ (run_jarvis.bat дутуу сангуудыг өөрөө суулгадаг болсон):
 1. Python 3.9+ (3.11 эсвэл 3.12 хамгийн тохиромжтой) суулгасан байх. install.bat байгаа Python-ийг өөрөө олно.
 2. ZIP файлыг задлана (хуучин хувилбарын хавтсыг устгах эсвэл нэрийг нь өөрчлөх).
 3. install.bat дээр давхар дарна (шинэ сангууд нэмэгдсэн тул заавал дахин ажиллуулна).
-4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v24.7" гэж гарна.
+4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v24.8" гэж гарна.
 5. ⚙ Тохиргоо хэсэгт Gemini түлхүүрээ оруулна (монгол хэлэнд хамгийн сайн, үнэгүй):
    https://aistudio.google.com/apikey → Google бүртгэлээр нэвтрэх → "Create API key" → AIza... түлхүүрийг хуулна.
    NVIDIA түлхүүр (nvapi-...) нөөц болж ажиллана: Gemini хариулахгүй бол NVIDIA руу автоматаар шилжинэ.
@@ -232,6 +232,13 @@ AutoCAD (v17.0, бүтэн AutoCAD 2022+; LT-г гаднаас удирдах б
   зурагт төрөлд нь тохирох хэв маягууд ээлжилнэ (v22.4). Өөрийг хүсвэл нэрлэнэ: "retro zagvartai bolgo". "bariin hev mayag haruul" - зарчим, эх сурвалжтай нь.
   БАР, ЛАУНЖ: "16x8 bar interior zur 30 suudal", "18x10 lounge interior zur". Байрлал нь рестораны схемтэй, өнгө, гэрэл нь өөр.
   ТАНИЛЦУУЛГЫН ПЛАН: "ongotoi plan gargaa" - сүүлийн зургийг өнгөтөөр, "har tsagaan plan gargaa" - хар ханатай. Pictures\JARVIS\plan-д.
+- ӨӨРИЙН ӨНГӨ, МАТЕРИАЛЫН ЗОХИЦОЛ (v24.8): нэмэлт сонголт, хэлээгүй бол JARVIS урьдын адил өөрөө зохионо. Гурван аргаар оруулна:
+  1) үгээр: "gal togoog travertin, tsars mod, mat shargal lak, huren gantig, hurel shil zohitsoloor hii". Хэсгийг нь ч зааж болно ("tsagaan lak nuur,
+     har gantig tavtsan"), яг өнгийг кодоор нь ("#B8A08D lak"). 2) цонхоор: "ongonii zohitsol oruul". 3) хуулсан зургаар: зураг дээр "Copy image" дараад
+     "gal togoog iim ongonii zohitsol garga" гэхэд цонхонд гарна, хэсгээ сонгоод зураг дээр дарж өнгийг нь авна ("Материалыг таниул" товч Gemini ашиглана).
+  Өрөө нэрлэвэл зөвхөн тэр өрөөнд, үгүй бол бүх өрөөнд. Зохицол бүр дугаартай хадгалагдана: "zohitsluudaa haruul", "2-r zohitsoloor gal togoog hii",
+  "autocad deer 12x10 baishin zur, gal togoo n 2-r zohitsoloor", "2-r zohitsoliig ustga". Болих: "zohitsoliig boli". Рендер, гал тогооны 3D зурагт орно,
+  AutoCAD зургийн ханын будаг, материалын хүснэгтийг өөрчлөхгүй. Оффис, бар, дэлгүүрт бүх өрөөнд нь хэрэглэнэ.
 - ЗААЛНЫ ТӨЛӨВЛӨЛТ (v24.3): бар, лаунж, кофе шоп, ресторанд 36x19 м хүртэл өөр өөр байрлалтай 3 хүртэл хувилбар зохиож, 9 шалгуураар 100 оноогоор
   харьцуулаад хамгийн өндрийг нь зурна: зочны зам, ажилтны зам, гарц, суудлын тоо, суудлын холимог, туслах хэсэг, өрөөний хэмжээ, ариун цэвэр, цонх.
   "20x15 launj plan zur", дараа нь "2-r huvilbar" гэж сонгоно. "20x15 vip tasalgatai bar zur" гэвэл VIP тасалгаатай. "zaalnii tolovloltiin durem haruul" - шалгуур, эх сурвалж.
