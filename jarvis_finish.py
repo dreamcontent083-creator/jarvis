@@ -7,6 +7,7 @@ plan["decor"], plan["light"], plan["deskled"] = True/False. Аль хана, х�
 """
 import re
 
+import jarvis_veneer as NV
 import jarvis_walls as WD
 
 MATS = {
@@ -17,7 +18,7 @@ MATS = {
     "artstone": {"code": "ХӨ-6", "layer": "I-WALL-ARTS", "short": "хиймэл чулуу",
                  "name": "Хиймэл чулуу, товгор гадаргуутай, наамал"},
     "bamboo": {"code": "ХӨ-7", "layer": "I-WALL-BAMB", "short": "хулсан хавтан",
-               "name": "Хулсан хавтан 1220 мм өргөн, 8 мм, B1"},
+               "name": "Хулсан хавтан 2800x1200x8, металл залгаастай"},
     "slat": {"code": "ХӨ-8", "layer": "I-WALL-SLAT", "short": "модон рейк",
              "name": "Акустик модон рейк, эсгий дэвсгэртэй"},
     "marble": {"code": "ХӨ-9", "layer": "I-WALL-MARB", "short": "гантиг хээтэй том хавтан",
@@ -328,12 +329,12 @@ def choose(plan, walls):
     return sorted(picked, key=lambda t: t["n"])
 
 
-def names(walls=()):
+def names(walls=(), plan=None):
     """Материалын хүснэгтийн нэр: {код: нэр}, аль дэлгээс дээр байгаатай нь."""
-    out = {}
+    out, own = {}, NV.labels(plan)
     for k, m in MATS.items():
         n = [f"{t['n']:02d}" for t in walls if t.get("mat") == k]
-        out[m["code"]] = m["name"] + (" (дэлгээс " + ", ".join(n[:6]) + ("..." if len(n) > 6 else "") + ")" if n else "")
+        out[m["code"]] = own.get(m["code"], m["name"]) + (" (дэлгээс " + ", ".join(n[:6]) + ("..." if len(n) > 6 else "") + ")" if n and not (k == "bamboo" and len(n) > 1) else "")
     return out
 
 
@@ -461,9 +462,12 @@ def hang(plan, walls, ceil):
             t["art"] = [(SC.CODE[key], (a + b - v["w"]) / 2, z0, (a + b + v["w"]) / 2, z0 + v["h"]) if code == SC.OLD else (code, a, c, b, d) for code, a, c, b, d in t["art"]]
 
 
-def art_rows(walls, parts=False):
+def art_rows(walls, parts=False, plan=None):
     """Түүвэрт: [(нэр, хэмжээ, тоо)]. parts: ханын загварын материалыг задалж нэмнэ."""
     n, made = {}, []
+    if plan and any(t.get("mat") == "bamboo" for t in walls):
+        import jarvis_elev as EL
+        made = NV.bill(plan, walls, EL.ceiling_z(plan))
     for t in walls:
         for code, *_ in t.get("art", []):
             if code in DECO:
@@ -541,7 +545,7 @@ def _cut(line_a, line_b, fixed, boxes, vertical):
     return [(a, b) for a, b in jarvis_plan._subtract(line_a, line_b, busy) if b - a > 1]
 
 
-def pattern(S, mat, L, ceil, boxes, sc, dims=None, design=None):
+def pattern(S, mat, L, ceil, boxes, sc, dims=None, design=None, plan=None):
     """Дэлгээс дээр хавтангийн бодит заадлыг зурна. boxes: хаалга, цонх, тавилга, бичгийн эзлэх хэсэг."""
     lay = MATS[mat]["layer"]
 
@@ -592,19 +596,14 @@ def pattern(S, mat, L, ceil, boxes, sc, dims=None, design=None):
                     v(q, SKIRT, ceil)
             x += step
         return
-    if mat == "bamboo":                                    # том хавтан, металл заадас, цөөн судал
-        off = (L % 1220) / 2
-        n = int(L // 1220) + 1
-        for k in range(n + 1):
-            x = off + k * 1220
-            for q in (x, x + 12):
-                if 1 < q < L - 1:
-                    v(q, SKIRT, ceil)
-            for f in (0.28, 0.55, 0.8):
-                q = x - 1220 + 1220 * f
-                if 1 < q < L - 1:
-                    lo = SKIRT + (ceil - SKIRT) * 0.5 * rnd(k, int(f * 10))
-                    v(q, lo, lo + (ceil - SKIRT) * 0.45)
+    if mat == "bamboo":                                    # ханын уртаар тэнцүү хуваасан хавтан, хооронд нь металл залгаас (хоёр зураас)
+        for x0, z0, x1, z1 in NV.layout(L, ceil, NV.trim(plan or {})[1], NV.lay(plan or {}))["strips"]:
+            if x1 - x0 < z1 - z0:
+                v(x0, z0, z1)
+                v(x1, z0, z1)
+            else:
+                h(z0, x0, x1)
+                h(z1, x0, x1)
         return
     if mat == "artstone":                                  # товгор чулуу: янз бүрийн өндөр, урттай өрлөг
         f = 1 if sc <= 50 else 2

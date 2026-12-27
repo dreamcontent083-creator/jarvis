@@ -891,7 +891,7 @@ def _front_sheets(res, plan, fin, floors, project, author):
             for k, t in sorted(res["types"].items(), key=lambda kv: (kv[1].split("-")[0], int(kv[1].split("-")[-1]))) if k in counts]
     PR._table(B, x2 + 500, y - B.h(12), "Цонх, хаалганы түүвэр", [("Тэмдэг", 16), ("Нэр, хэмжээ", 124), ("Тоо", 26)], rows[:10], row_mm=fit)
     frows, src = _furn_rows(plan, floors)
-    items = frows + FN.art_rows(EL.collect(plan, furn), True)
+    items = frows + FN.art_rows(EL.collect(plan, furn), True, plan)
     cap = (42 if home else 28) - len(src)                # айлд мөр олон: хүснэгтийг шахаж багтаана
     if len(items) > cap:
         items = items[:cap - 1] + [(f"өөр {len(items) - cap + 1} нэр төрөл: тавилгын хуудсуудад", "", "")]
@@ -984,7 +984,7 @@ def _legend(B, key, rooms, fin, plan):
         notes = [f"Таазны цэвэр өндөр +{EL.ceiling_z(plan) / 1000:.3f}", "ОГ-ийн үзүүр онцлох хана руугаа.", f"ШГ-ийн доод ирмэг шалнаас {LT.hang_z(plan)} мм." if lines else "Унжсан гэрлийн өндөр: гэрлийн төрлийн хуудсанд." if plan.get("lamps") else "Унжсан гэрэл ширээнээс ~800 дээш.",
                  "Гэрлийн тоог инженер батална."]
         # айлын зурагт тавилгын түүвэр хуудас байхгүй тул чимэглэлийн жагсаалтыг энд
-        deco = [tuple(a.split(" ", 1)) + (b, str(n)) for a, b, n in FN.art_rows(EL.collect(plan, LT.furniture_fn(plan)))] if plan.get("purpose") in FN.HOME and lv == 0 else []
+        deco = [tuple(a.split(" ", 1)) + (b, str(n)) for a, b, n in FN.art_rows(EL.collect(plan, LT.furniture_fn(plan)), plan=plan)] if plan.get("purpose") in FN.HOME and lv == 0 else []
         dcols = [("Тэмдэг", 16), ("Нэр", 60), ("Хэмжээ, мм", 26), ("Тоо", 12)]
         if tx > bb[2]:                     # зургийн баруун талд
             y = PR._table(B, tx, ty, "Тааз, гэрэлтүүлэг", cols, rows)
@@ -1013,7 +1013,7 @@ def _legend(B, key, rooms, fin, plan):
                    ("ГТ", "Гипсэн тааз (нойтон, техникийн өрөө)"), ("ЦГ", "Цэгэн гэрэл (дугуй)")])
         _side_note(B, tx, ty, [f"Таазны цэвэр өндөр +{EL.ceiling_z(plan) / 1000:.3f}", "Гэрлийн тоог инженер тооцоолж батална."], beside)
     elif key == "floor":
-        real = CT.labels(plan)
+        real = {**FN.NV.labels(plan), **CT.labels(plan)}
         rows = [("Ш-1", real.get("Ш-1", fin[0])[:60] + " (налуу штрих)"), ("Ш-2", fin[1][:60] + " (тор штрих)")]
         used = {t["mat"] for t in EL.collect(plan, LT.furniture_fn(plan)) if t.get("mat")} if plan.get("accent") or plan.get("wallart") else ()
         rows += [(m["code"], real.get(m["code"], m["name"])) for k, m in FN.MATS.items() if k in used]
