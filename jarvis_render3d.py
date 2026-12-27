@@ -432,7 +432,7 @@ def cameras(sc, room, n=1):
         goals += [(*_on(room, w["side"], (h[0] + h[2]) / 2), 1.0) for h in w["win"] + [q for q in w["holes"] if q[1] > 0 and q[2] - q[0] > 0.25]]
     goals += [((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, 0.5) for b in boxes]
     goals += [((i["box"][0] + i["box"][2]) / 2, (i["box"][1] + i["box"][3]) / 2, 3.0) for i in sc["items"]
-              if i["room"] == room["idx"] and i["name"] in ("front_desk", "boss_set", "frontbar", "sofa_set", "bed", "screen", "kitchen", "island", "cashdesk", "recdesk", "station", "rail", "jacuzzi", "massbed", "saunabench", "testbar", "aquarium")]
+              if i["room"] == room["idx"] and i["name"] in ("front_desk", "boss_set", "frontbar", "sofa_set", "bed", "screen", "kitchen", "island", "cashdesk", "recdesk", "station", "rail", "jacuzzi", "massbed", "saunabench", "testbar", "aquarium", "lightbox", "deskback")]
     block = [b[:4] for b in boxes if b[4] > 1.5]
     cand = []
     nx, ny = max(2, int(W / 0.45)), max(2, int(D / 0.45))
