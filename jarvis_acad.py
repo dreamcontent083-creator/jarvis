@@ -1472,43 +1472,7 @@ def remove_layouts(doc, names):
             pass
 
 
-def export_dxf(app, doc, path):
-    """Нээлттэй зургийг DXF болгож тусад нь хадгална. Зургийн нэр, агуулга хэвээр (SaveAs хэрэглэхгүй)."""
-    path = str(path)
-    if os.path.exists(path):
-        os.remove(path)
-    sets, err = get(doc, "SelectionSets"), None
-    try:
-        try:
-            call(call(sets, "Item", "JARVIS_DXF"), "Delete")
-        except AcadError:
-            pass
-        ss = call(sets, "Add", "JARVIS_DXF")
-        try:
-            call(doc, "Export", os.path.splitext(path)[0], "DXF", ss)      # DXF-д сонголт үл тооцогдож бүх зураг гарна
-        finally:
-            call(ss, "Delete")
-        wait_idle(app, 120)
-    except AcadError as e:
-        err = e
-    if not os.path.exists(path):
-        try:
-            old = int(call(doc, "GetVariable", "FILEDIA"))
-            call(doc, "Activate")
-            _setvars(doc, {"FILEDIA": 0})
-            try:
-                _cmd(app, doc, f'_.DXFOUT\n"{path}"\n16')
-                wait_idle(app, 120)
-            finally:
-                _setvars(doc, {"FILEDIA": old})
-        except AcadError as e:
-            err = err or e
-    if not os.path.exists(path):
-        raise AcadError(f"AutoCAD зургийг DXF болгож чадсангүй ({err or 'файл үүссэнгүй'}). AutoCAD дээр Save As → DXF гэж хадгалаад файлынх нь нэрийг хэлээрэй.")
-    return path
-
-
-def open_file(app, path, readonly=False):
-    doc = call(get(app, "Documents"), "Open", str(path), True) if readonly else call(get(app, "Documents"), "Open", str(path))
+def open_file(app, path):
+    doc = call(get(app, "Documents"), "Open", str(path))
     wait_idle(app)
     return doc

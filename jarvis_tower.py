@@ -88,8 +88,6 @@ def _m(v):
 
 
 def title(b):
-    if b.get("title"):
-        return b["title"]
     return f"{b['floors']} давхар {FACADE_MN[b['facade']]} {'оффис' if b['use'] == 'office' else 'орон сууц'}, {_m(b['w'])} × {_m(b['d'])} м"
 
 
@@ -100,7 +98,7 @@ def filename(b):
 def pack(b, out):
     """Нэг HTML файл бичнэ. Файлын хэмжээ, МБ."""
     read = lambda n: (WEB / n).read_text(encoding="utf-8")
-    data = json.dumps({k: v for k, v in b.items() if k != "note"}, ensure_ascii=False).replace("</", "<\\/")
+    data = json.dumps({k: v for k, v in b.items() if k != "note"}, ensure_ascii=False)
     fill = {"<!--TITLE-->": html.escape(title(b)), "/*FONT*/": read("onest.css"), "/*THREE*/": read("three.min.js").replace("</script", "<\\/script"),
             "/*LAND*/": read("land.js"), "/*APP*/": read("tower.js").replace("/*DATA*/", data)}
     page = re.sub("|".join(re.escape(k) for k in fill), lambda m: fill[m.group(0)], read("tower.html"))
