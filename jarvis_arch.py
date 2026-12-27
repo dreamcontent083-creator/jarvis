@@ -5,6 +5,7 @@
 шалгана. Барилгын зураг төслийг мэргэжлийн эрхтэй архитектор, инженер баталгаажуулна.
 """
 import math
+import re
 
 import jarvis_plan
 import jarvis_window
@@ -93,11 +94,23 @@ def learned(text, plan=None):
     return LEARNED.get(kind) or next(iter(LEARNED.values()))
 
 
+_TAAZ, _HANA, _AND = r"(?:тааз|taaz)\w*", r"(?:хан[аы]|han[ai])\w*", r"\W+(?:(?:ба|ba|бас|bas|болон|bolon|ил|il|бетон\w*|beton\w*)\W+){0,2}"
+CONCRETE_RE = re.compile(rf"(?<!\w)(?:(?:бетон|beton|concrete)\w*\W+(?:{_TAAZ}{_AND}{_HANA}|{_HANA}{_AND}{_TAAZ})"      # "betonon taaz hanatai", "beton hanatai kesson taaz" биш
+                         rf"|(?:{_TAAZ}{_AND}{_HANA}|{_HANA}{_AND}{_TAAZ})\W+(?:(?:ил|il)\W+)?(?:бетон|beton))")      # "taaz hanaa beton bolgo"
+
+
+def fit_style(key, plan):
+    """Ил бетон хэв маяг бар, лаунжид бараан, оройн хувилбараараа орно."""
+    return "concrete_bar" if key == "concrete" and (plan or {}).get("purpose") in ("bar", "lounge") else key
+
+
 def detect_style(text):
     """Хэрэглэгчийн нэрлэсэн хэв маяг, эс бөгөөс үндсэн (Скандинав)."""
     if learned(text):
         return learned(text)
     t = _f(text or "")
+    if CONCRETE_RE.search(str(text or "").lower()):     # "betonon taaz hanatai offis"
+        return "concrete"
     for key, (_, words, _, _) in STYLES.items():
         if any(_f(w) in t for w in words):
             return key
@@ -112,7 +125,7 @@ def style_of(plan, command):
     if key in STYLES:
         return key
     key = learned(command, plan) or detect_style(command)
-    return key
+    return fit_style(key, plan)
 
 
 def style_text(key):

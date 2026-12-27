@@ -20,10 +20,11 @@ import jarvis_sconce as SC
 import jarvis_norms as NM
 import jarvis_plan
 
-LIT, ACC, COVE, LINE, SLATS = "I-LITE", "I-LITE-ACNT", "I-LITE-COVE", "I-LITE-LINE", "I-CLNG-SLAT"
+LIT, ACC, COVE, LINE, SLATS, DUCT = "I-LITE", "I-LITE-ACNT", "I-LITE-COVE", "I-LITE-LINE", "I-CLNG-SLAT", "I-CLNG-DUCT"
 LAYERS = {ACC: (30, 25, "Continuous", "Онцлох, чимэглэлийн гэрэл"), COVE: (40, 35, "Continuous", "Далд LED тууз"),
           LINE: (30, 35, "Continuous", "Ширээний дээгүүр унжсан шугаман гэрэл"),
           "I-CLNG-EDGE": (7, 25, "Continuous", "Таазны түвшний ирмэг, соронзон зам"),
+          DUCT: (8, 15, "Continuous", "Ил агааржуулалтын хоолой, кабелийн тавиур (жишиг)"),
           SLATS: (32, 9, "Continuous", "Таазны модон рейк")}
 AIM_Z, AIM_DEG = 1500, 30           # чиглүүлэгчийн тусах өндөр, босоо шугамаас налуу
 HANG, LINE_W, LINE_H = 2100, 60, 70  # ширээний дээгүүр унжсан шугаман гэрэл: доод ирмэгийн өндөр, их биеийн өргөн, өндөр
@@ -410,6 +411,8 @@ def _ceiling(plan, key, rect, area, rest, code, fix, strips, pend, lines, rail, 
     off = {"back": lambda x, y: y1 - y, "front": lambda x, y: y - y0, "left": lambda x, y: x - x0, "right": lambda x, y: x1 - x}
     lumens = rest * area / UTIL["Г1"]
     mag = CL.magnet(plan, zone) if key == "track" else None
+    if key == "concrete":                                    # хучилтаас дүүжилсэн хар зам: хана руу буухгүй
+        mag = dict(CL.magnet(plan, zone) or {"mods": ["spot"]}, white=False, wall=False)
     legs = _legs(rect, ts, strips, fix, pend, ceil) if mag and mag["wall"] else None
     c = CL.shape(key, rect, {s[1] for s in strips if s[0] == "ТГ"}, SLOT, max((off[s](x, y) for s, x, y in spots), default=0), spots,
                  [q[1:] for q in pend] + [((q[0] + q[2]) / 2, (q[1] + q[3]) / 2) for q in lines], 0 if rail else lumens, FIX["ШЛ"][2], CL.clean(plan["ceilings"])["v"] // 7, bool(plan["ceilings"].get("open")), None if mag is None else legs[0] if legs else ())
@@ -466,7 +469,7 @@ def _ceiling(plan, key, rect, area, rest, code, fix, strips, pend, lines, rail, 
         fix = fix + [(big, *p, None) for p in got]
         keep += [(p, 700) for p in got]
     if left > FIX[code][2] * 0.35 and key != "coffer":       # дутуу хэсгийг тороор
-        areas = [(q[0][0], q[0][1], q[2][0], q[2][1]) for q in c["loops"]] if key == "island" else [(x0, y0, x1, y1)]
+        areas = [(q[0][0], q[0][1], q[2][0], q[2][1]) for q in c["loops"]] if key in ("island", "raft") else [(x0, y0, x1, y1)]
         for a in areas:                                      # хөвөгч хавтан бүрд тэгш хуваана
             w, d = a[2] - a[0], a[3] - a[1]
             n = math.ceil(left / len(areas) / FIX[code][2] - 0.05)
@@ -627,6 +630,17 @@ def _draw_shape(B, c, dx, dy):
     mv = lambda p: (p[0] + dx, p[1] + dy)
     for q in c["loops"]:
         B.pl("I-CLNG-EDGE", [mv(p) for p in q])
+    for q in c.get("pipes") or ():                           # ил хоолой, тавиур: бодит өргөнөөр
+        a, b, r = mv(q["line"][:2]), mv(q["line"][2:]), q["d"] / 2
+        run_x = abs(b[0] - a[0]) > abs(b[1] - a[1])
+        B.pl(DUCT, PR._rect(a[0], a[1] - r, b[0], a[1] + r) if run_x else PR._rect(a[0] - r, a[1], a[0] + r, b[1]))
+        if q["kind"] == "tray":                              # шатан тавиур
+            L = (b[0] - a[0]) if run_x else (b[1] - a[1])
+            for i in range(1, int(L // 600) + 1):
+                B.line(DUCT, (a[0] + 600 * i, a[1] - r) if run_x else (a[0] - r, a[1] + 600 * i), (a[0] + 600 * i, a[1] + r) if run_x else (a[0] + r, a[1] + 600 * i))
+        for p in q["outs"]:                                  # агаар гаргах тор
+            x, y = mv(p)
+            B.pl(DUCT, PR._rect(x - 200, y - 60, x + 200, y + 60) if run_x else PR._rect(x - 60, y - 200, x + 60, y + 200), hatch=(DUCT, "ANSI31", 0.3 * getattr(B, "sc", 100)))
     for q in c["slats"]:
         a, b = mv(q[:2]), mv(q[2:])
         run_x = b[0] - a[0] > b[1] - a[1]
@@ -751,8 +765,10 @@ def ceiling_rows(plan, rooms):
     used = {r["ctype"] for r in rooms if r.get("ctype")}
     if not used:
         return [("ГТ", "Гипсэн тааз, хана дагуу 150 мм далд ховил")]
-    return [(CL.CODE[k], CL.TYPES[k]["name"] + (f", +{CL.RISE} мм" if k in ("tray", "soft", "ring", "island", "coffer") else "")) for k in CL.TYPES if k in used] + \
-        ([("", "Ажлын талбай: дуу шингээх нүхтэй гипс, үзлэгийн нүхтэй")] if any(r.get("ctype") and r["zone"] == "open" for r in rooms) else []) + \
+    return [(CL.CODE[k], CL.TYPES[k]["name"] + (f", +{CL.RISE} мм" if k in ("tray", "soft", "ring", "island", "coffer") else f", +{CL.DEEP} мм" if k in CL.RAW else "")) for k in CL.TYPES if k in used] + \
+        ([("", "Ажлын талбай: дуу шингээх нүхтэй гипс, үзлэгийн нүхтэй")] if any(r.get("ctype") and r["ctype"] not in CL.RAW and r["zone"] == "open" for r in rooms) else []) + \
+        ([("", "Ажлын талбай: ил бетон цуурайтна, дуу шингээгч нэмнэ")] if any(r.get("ctype") in CL.RAW and r["zone"] == "open" for r in rooms) else []) + \
+        ([("", "Хоолой, тавиурын байрлал жишиг, инженер батална"), ("", "Т-11, Т-12 өрөөний ханыг хучилт хүртэл өнгөлнө")] if used & set(CL.RAW) else []) + \
         ([("ГТ", "Тэгш гипсэн тааз")] if any(not r.get("ctype") and gypsum(plan, r["zone"]) for r in rooms) else [])
 
 
@@ -804,7 +820,7 @@ def rail_rows(rooms):
     for r in rooms:
         q = (r.get("ceil") or {}).get("mag")
         if q:
-            k = f"Соронзон зам 48V, таазанд суулгадаг, {'цагаан' if q['white'] else 'хар'}"
+            k = f"Соронзон зам 48V, {'хучилтаас дүүжилсэн' if r['ceil']['key'] == 'concrete' else 'таазанд суулгадаг'}, {'цагаан' if q['white'] else 'хар'}"
             n[k] = n.get(k, 0) + CL.rail_m(r["ceil"])
     return list(n.items())
 
@@ -883,7 +899,7 @@ def _room_section(D, x, y, ceil, r, rooms):
         names += [f"{v[0]}: соронзон замын {v[1]}" for v in CL.MODS.values() if v[0] in used]
     D.dim(P(W + 120, 0), P(W + 120, ceil), P(W + 120 + D.h(9), ceil / 2))
     if k["high"]:
-        D.dim(P(W + 120, ceil), P(W + 120, ceil + CL.RISE), P(W + 120 + D.h(9), ceil + CL.RISE / 2), P(W + 120 + D.h(16), ceil + CL.RISE / 2))
+        D.dim(P(W + 120, ceil), P(W + 120, ceil + k["rise"]), P(W + 120 + D.h(9), ceil + k["rise"] / 2), P(W + 120 + D.h(16), ceil + k["rise"] / 2))
         u = next((v for h in k["high"] for v in h if 1 < v <= parts[0][1]), None)
         if u:
             D.dim(P(0, top + 120), P(u, top + 120), P(u / 2, top + 120 + D.h(5)))
@@ -923,12 +939,12 @@ def _nodes(D, x0, W, H, rooms, ceil):
             D.line(COVE, P(SLOT - 35, ceil + 90), P(5, ceil - 250))
             D.dim(P(0, ceil), P(SLOT, ceil), P(SLOT / 2, ceil - D.h(9)), P(SLOT + D.h(6), ceil - D.h(9)))
         for u in (a + 250, b - 150):                         # каркасны дүүжин
-            if not any(h0 - 1 <= u <= h1 + 1 for h0, h1 in k["high"]) and not (slot and u < SLOT):
+            if (not k["raw"] or k["led"]) and not any(h0 - 1 <= u <= h1 + 1 for h0, h1 in k["high"]) and not (slot and u < SLOT):
                 D.line("A-ANNO-SYMB", P(u, ceil + 25 + (CL.SLAT_H if k["wood"] and k["wood"][0] < u < k["wood"][1] else 0)), P(u, ceil + 300))
         if a == 0 and mark and mark[0] < b:
             D.dim(P(0, ceil), P(mark[0], ceil), P(mark[0] / 2, ceil - D.h(14)))
         if k["high"]:
-            D.dim(P(b, ceil), P(b, ceil + CL.RISE), P(b + D.h(5), ceil + CL.RISE / 2))
+            D.dim(P(b, ceil), P(b, ceil + k["rise"]), P(b + D.h(5), ceil + k["rise"] / 2))
         if k["led"] and key != "slot":
             e = min((v for h in k["high"] for v in h if v > 1), key=lambda v: abs(v - k["led"][0]))
             u = k["led"][0]

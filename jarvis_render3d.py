@@ -121,7 +121,7 @@ def shop(plan, pal):
     if steel in HM.METALS:                                # хэрэглэгчийн дүрмээр (jarvis_rules) байшин даяарх металл
         pal["metal"] = HM.METALS[steel][1]
     tint = paint_hex((have.get("paint") or {}).get("color"))
-    if tint:
+    if tint and (pal["wall"][0] != "concrete" or "paint" in (plan.get("mine") or [])):      # ил бетоныг зөвхөн хэрэглэгчийн нэрлэсэн будаг дарна
         pal["wall"] = (pal["wall"][0] if pal["wall"][0] == "molding" else "paint", tint)
     tone = lambda kind, name, base: next((h for words, h in TONES[kind] if any(w in name for w in words)), base)
     if have.get("floor"):

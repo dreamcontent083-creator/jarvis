@@ -879,8 +879,11 @@ def _front_sheets(res, plan, fin, floors, project, author):
     gyp = sum(a for lv in floors for rect, r, _, a in lv[0].room_rects if _kind(r["name"]) in ("wc", "server"))
     bars = sum((b[2] - b[0]) * (b[3] - b[1]) / 1e6 for b in (getattr(lv[0], "bar", {}).get("box") for lv in floors) if b)
     dry, wet = dry - bars, wet + bars          # барын доор хавтан
+    raw = 0.0
     if plan.get("light"):
-        gyp = sum(r["area"] for r in LT.design(plan) if LT.gypsum(plan, r["zone"]))
+        lit = LT.design(plan)
+        gyp = sum(r["area"] for r in lit if LT.gypsum(plan, r["zone"]) and r["ctype"] not in LT.CL.RAW)
+        raw = sum(r["area"] for r in lit if r["ctype"] in LT.CL.RAW)
     soft = {k: o["m2"] for k, o in CP.need(plan).items()}
     zig = PQ.need(plan)
     bare = max(0.0, dry - sum(soft.values()) - sum(o["dry"] for o in zig.values()))          # хивсэнцэр, зигзаг шалгүй үлдсэн хуурай шал
@@ -894,9 +897,11 @@ def _front_sheets(res, plan, fin, floors, project, author):
         if home:
             rows.append(("ТБ", "Таазны эмульс, цагаан", f"{dry + wet:.1f} м²"))
     rows += [("Ш-1", floor1, f"{bare:.1f} м²")] * (not soft or bare > 0.05) + [("Ш-2", fin[1], f"{left:.1f} м²")] * (not zig or left > 0.05) + CP.rows(plan) + PQ.rows(plan)
-    rows += [("АХ", "Акустик хавтан 600x600" if plan.get("light") else fin[3], f"{dry + wet - gyp:.1f} м²"),
+    rows += [("АХ", "Акустик хавтан 600x600" if plan.get("light") else fin[3], f"{dry + wet - gyp - raw:.1f} м²"),
              ("ГТ", "Гипсэн тааз" + (", загвар Т-1 ... таазны хуудсанд" if plan.get("ceilings") and plan.get("light") else ", далд гэрлийн ховилтой" if plan.get("light") else ""), f"{gyp:.1f} м²")]
-    rows = [q for q in rows if q[0] != "АХ" or dry + wet - gyp > 0.05]
+    rows = [q for q in rows if q[0] != "АХ" or dry + wet - gyp - raw > 0.05]
+    if raw:
+        rows.append(("ИБ", "Ил бетон тааз: цэвэрлэх, засах, тоос тогтоогч матт лак", f"{raw:.1f} м²"))
     if any(k in total for k in ("ХӨ-5", "ХӨ-6", "ХӨ-9") if k not in CT.labels(plan)):
         rows.append(("", "Чулууны жин ~50-75 кг/м²: гипсэн хаалтын бэхэлгээг инженер шалгана", ""))
     rows += [("", n[:76], cost[:16]) for n, cost in CT.notes(plan)]          # сонгосон барааны эх сурвалж, огноо

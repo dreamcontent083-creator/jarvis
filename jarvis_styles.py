@@ -41,20 +41,20 @@ SRC = {
 # төрөл: ([(зарчим, эх сурвалж)], [тохирох хэв маяг])
 LIBRARY = {
     "office": ([("Чимээгүй бүсийг хөл хөдөлгөөнөөс хол, цонх дагуу суудалтай", "oktra"), ("Муруй модон рейк, дуу шингээлт, хүн өөрөө тохируулдаг гэрэл", "oktra")],
-               ["green_office", "scandinavian", "japandi", "soft_loft"]),
+               ["green_office", "scandinavian", "japandi", "soft_loft", "concrete"]),
     "house": ([("Гал тогоо, зочны өрөөг нуман хаалга, шил, түвшнээр зөөлөн зааглах", "broken"), ("Бараан мод, товгор чулуу, хуучрах тусам гоё болдог материал", "dezeen")],
               ["mid_century", "japandi", "organic_modern", "mongolian"]),
     "bar": ([("Суудлын бүсүүд өөр өөр уур амьсгалтай, том нэг танхим биш", "punch"), ("Олон жижиг гэрлийн цэг, барын ард далд гэрэл", "punch"),
              ("Зэвэрдэггүй ган, терраццо, бүдэг шил, бетон", "punch"), ("Тавцан, барыг ард талаас нь гэрэлтүүлж онцлох", "krion")],
-            ["speakeasy", "neo_bar", "soft_loft", "luxury_modern"]),
+            ["speakeasy", "neo_bar", "soft_loft", "luxury_modern", "concrete_bar"]),
     "cafe": ([("Нийтийн урт ширээ, буйдан, тавцангийн сандлыг хослуулах", "gw"), ("Мод, товгор шавардлага, будсан металл; шаргал, шороон өнгө", "gw"),
               ("Өдрийн цагаар өөрчлөгддөг давхаргатай дулаан гэрэл", "krion"), ("Муруй хэлбэр, дуу шингээх гадаргуу", "krion")],
              ["earthy_cafe", "scandinavian", "japandi", "trend_2026"]),
 }
 LIBRARY["lounge"] = ([("Гэрийн зочны өрөө шиг буйдантай, тус тусдаа булангууд", "punch"), ("Мөөг хэлбэрийн болон олон жижиг ширээний гэрэл", "punch"),
-                      ("Муруй хэлбэр, дуу шингээх гадаргуу, өдрийн цагаар өөрчлөгддөг гэрэл", "krion")], ["velvet_lounge", "organic_modern", "luxury_modern"])
+                      ("Муруй хэлбэр, дуу шингээх гадаргуу, өдрийн цагаар өөрчлөгддөг гэрэл", "krion")], ["velvet_lounge", "organic_modern", "luxury_modern", "concrete_bar"])
 LIBRARY["shop"] = ([("Хана дагуух өлгүүр, тавиурыг доторх урт гэрлээр онцолж, голын барааг намхан байлгах", "own"), ("Нэг дулаан өнгөний хүрээнд хавтан, шал, тавцанг ижилсүүлж бараагаа тодруулах", "own"),
-                    ("Үндсэн гэрэл 300 лк, кассын тавцан 500 лк орчим", "hse")], ["beige_boutique", "blush_beauty", "warm_minimal", "luxury_modern"])
+                    ("Үндсэн гэрэл 300 лк, кассын тавцан 500 лк орчим", "hse")], ["beige_boutique", "blush_beauty", "warm_minimal", "luxury_modern", "concrete"])
 LIBRARY["salon"] = ([("Толины гэрэл хоёр талаас жигд, нүүрэнд сүүдэргүй; ажлын байранд 500 лк, өнгө үнэн харагдах CRI 90+", "dial"),
                      ("Чидун ногоон, ягаавтар зэрэг нэг өнгөт хана ба босоо ховилтой гадаргуу", "own")], ["olive_salon", "blush_beauty", "beige_boutique"])
 LIBRARY["spa"] = ([("Терракот, элсэн шаргал, байгалийн мод; нуман хэлбэр, намхан дулаан далд гэрэл", "own"), ("Массажны өрөө 3.05x3.66 м-ээс багагүй, орны хоёр талд ~1.1 м чөлөөтэй", "aspa")],
@@ -65,12 +65,12 @@ BY_TYPE = {"house": "scandinavian", "apartment": "scandinavian", "office": "gree
 # Айлын ШИНЭ зурагт хэв маяг нэрлээгүй бол эндээс ээлжилнэ. Бараан, задгай таазтай (лофт, тех) болон ардын уламжлалт, Скандинав маягийг зөвхөн нэрлэхэд авна
 HOME_POOL = ["japandi", "mid_century", "warm_minimal", "organic_modern", "trend_2026", "modern_classic", "luxury_modern"]
 POOLS = {   # бусад төрлийн шинэ зурагт ээлжлэх нь: тухайн газрын уур амьсгалд тохирох маягууд
-    "office": ["green_office", "warm_minimal", "soft_loft", "japandi", "mid_century", "organic_modern", "trend_2026", "luxury_modern"],
-    "bar": ["speakeasy", "neo_bar", "soft_loft", "velvet_lounge", "luxury_modern", "mid_century"],
-    "lounge": ["velvet_lounge", "organic_modern", "luxury_modern", "trend_2026", "speakeasy", "mid_century"],
+    "office": ["green_office", "concrete", "warm_minimal", "soft_loft", "japandi", "mid_century", "organic_modern", "trend_2026", "luxury_modern"],
+    "bar": ["speakeasy", "concrete_bar", "neo_bar", "soft_loft", "velvet_lounge", "luxury_modern", "mid_century"],
+    "lounge": ["velvet_lounge", "concrete_bar", "organic_modern", "luxury_modern", "trend_2026", "speakeasy", "mid_century"],
     "cafe": ["earthy_cafe", "japandi", "soft_loft", "mid_century", "organic_modern", "green_office", "trend_2026"],
     "restaurant": ["trend_2026", "earthy_cafe", "modern_classic", "soft_loft", "organic_modern", "luxury_modern", "japandi"],
-    "boutique": ["beige_boutique", "warm_minimal", "luxury_modern", "organic_modern", "trend_2026", "soft_loft"],
+    "boutique": ["beige_boutique", "concrete", "warm_minimal", "luxury_modern", "organic_modern", "trend_2026", "soft_loft"],
     "petshop": ["green_office", "japandi", "beige_boutique", "mid_century"],
     "cosmetics": ["blush_beauty", "beige_boutique", "luxury_modern", "warm_minimal", "modern_classic"],
     "salon": ["olive_salon", "beige_boutique", "soft_loft", "mid_century", "blush_beauty", "luxury_modern"],
@@ -180,8 +180,25 @@ BUILTIN = {
                       "plaster": "BC917A", "metal": "8A7355", "fabric": "D9C6A8", "seat": "8E6B52", "top": "DCCDB6"}),
 }
 
+BUILTIN.update({
+    "concrete": _rec("Ил бетон интерьер", ("ил бетон", "il beton", "нүцгэн бетон", "nutsgen beton", "бетон загвар", "beton zagvar", "бетон хэв маяг", "beton hev mayag", "бетон стиль", "beton stil", "beton style",
+                                          "бетон интерьер", "beton interier", "beton interior", "concrete style", "индастриал", "industrial", "industrialnii"),
+                     "хэвний заадас, нүх нь харагдах бетон хана, гипсгүй ил бетон тааз, хар зам, ил хоолой; царс мод, арьс, ногоон ургамлаар зөөлрүүлнэ",
+                     ("concrete", "wood_floor", "wood_light", "metal_dark"), ("slat", "wood"),
+                     ("Саарал царс паркет эсвэл LVT", "Бетон хээтэй керамогранит 600x600", "Ил бетон, тунгалаг матт лак (гипсэн хананд микроцемент 3 мм)", "Ил бетон тааз, тоос тогтоогч матт лак"), ("саарал", "модон", "чулуун"), "#A9A59E",
+                     {"floor": ("plank", "A3968A"), "wet": ("tile", "9A9791"), "wall": ("concrete", "A0A09D"), "ceil": "94938F", "wood": "A87C50",
+                      "plaster": "B4AFA6", "metal": "1D1D1F", "fabric": "6F7565", "seat": "7A4F33", "top": "D3CEC4"}),
+    "concrete_bar": _rec("Ил бетон бар, лаунж", ("бетон бар", "beton bar", "бетон лаунж", "beton launj", "beton lounge", "бараан бетон", "baraan beton"),
+                         "бараан бетон хана, ил бетон тааз, хар хоолой; хушга мод, коньяк арьс, зэс, намхан дулаан гэрэл",
+                         ("concrete", "tile_floor", "wood_dark", "metal_dark"), ("slat", "wood"),
+                         ("Микроцемент, матт лак", "Бараан бетон хээтэй керамогранит", "Ил бетон, тунгалаг матт лак (гипсэн хананд микроцемент 3 мм)", "Ил бетон тааз, тоос тогтоогч матт лак"), ("саарал", "бор", "модон"), "#7C7872",
+                         {"floor": ("cement", "77726B"), "wet": ("tile", "5E5B57"), "wall": ("concrete", "86827B"), "ceil": "7B7873", "wood": "6A4630",
+                          "plaster": "8F8981", "metal": "A8714A", "fabric": "7B4427", "seat": "4A2F20", "top": "2C2927"}, True),
+})
+CONCRETE = ("concrete", "concrete_bar")      # тааз, хана нь ил бетон: будаг, гипсэн тааз автоматаар орохгүй
+
 FLOORS = {"plank": "модон паркет", "herringbone": "ёлк модон паркет", "tile": "керамогранит", "marble": "гантиг хээтэй керамогранит", "cement": "микроцемент", "carpet": "хивсэн хавтан"}
-WALLS = {"paint": "будаг (матт)", "plaster": "чимэглэлийн шавардлага", "brick": "тоосгон өнгөлгөө", "molding": "будаг, молдинг", "panel": "модон хавтан"}
+WALLS = {"paint": "будаг (матт)", "plaster": "чимэглэлийн шавардлага", "brick": "тоосгон өнгөлгөө", "molding": "будаг, молдинг", "panel": "модон хавтан", "concrete": "ил бетон"}
 COLORS = ("floor", "wall", "ceil", "wood", "plaster", "metal", "fabric", "seat", "top", "wet")
 
 
@@ -491,8 +508,8 @@ def for_render(plan, asked=None, first=""):
     import jarvis_trend
     old, mine = AR.style_of(plan, first), plan.get("mine") or []
     chosen = "style" in mine or old.startswith("my_") or jarvis_trend.named_style(first) == old
-    keep = chosen or plan.get("purpose") in OWN_LOOK and old != AR.DEFAULT_STYLE
-    new = asked or (old if keep else RENDER)
+    keep = chosen or old in CONCRETE or plan.get("purpose") in OWN_LOOK and old != AR.DEFAULT_STYLE
+    new = AR.fit_style(asked, plan) or (old if keep else RENDER)
     if new == old:
         return plan, old
     import jarvis_finish

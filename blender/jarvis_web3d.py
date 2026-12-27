@@ -22,7 +22,7 @@ import jarvis_archviz as A                                  # noqa: E402
 import jarvis_interior3d as J                               # noqa: E402
 
 PANO = {"preview": (2048, 1024, 48), "good": (4096, 2048, 96), "final": (4096, 2048, 320)}
-SHELL = ("paint", "tile", "parquet", "zigtile", "plaster", "plank", "slabfloor", "marble", "marblefloor", "herringbone", "carpet", "cement", "bigtile", "brick", "slab", "molding", "panel", "mosaic", "artstone", "stone")
+SHELL = ("paint", "tile", "parquet", "zigtile", "plaster", "plank", "slabfloor", "marble", "marblefloor", "herringbone", "carpet", "cement", "bigtile", "brick", "slab", "molding", "panel", "mosaic", "artstone", "stone", "beton", "slabform")
 SOFT = ("fabric", "velvet", "linen", "boucle", "leather", "sheer")
 ROOF = ("Ховил", "Хоолой", "Босоо", "Дээвэр", "Дээврийн", "Фронтон", "Нугалаас", "Парапет", "Малгай", "Цухуйлт")
 TEX = 512                                                   # загварын зургийн дээд хэмжээ

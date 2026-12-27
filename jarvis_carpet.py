@@ -53,7 +53,7 @@ POOL = {     # хэв маягт зохих өнгө; "өөр болго" гэх
     "scandinavian": ("ash", "grey+sky", "silver+ash", "greige", "grey+mint"), "warm_minimal": ("beige", "greige", "ivory+beige", "taupe"),
     "japandi": ("greige", "beige", "taupe+greige", "olive"), "organic_modern": ("greige+olive", "beige", "camel", "mint+greige"),
     "luxury_modern": ("graphite", "taupe", "navy", "choco"), "modern_classic": ("beige", "navy", "wine", "greige"),
-    "soft_loft": ("graphite", "graphite+terra", "steel+graphite", "grey+mustard"), "mongolian": ("camel", "wine", "terra+camel", "blue"),
+    "soft_loft": ("graphite", "graphite+terra", "steel+graphite", "grey+mustard"), "concrete": ("graphite", "greige", "green+grey"), "concrete_bar": ("graphite", "choco"), "mongolian": ("camel", "wine", "terra+camel", "blue"),
     "japanese": ("greige", "olive", "taupe"), "hanok": ("ash", "greige", "beige"), "trend_2026": ("choco", "taupe", "terra", "olive+taupe"),
     "tech_gaming": ("graphite", "black+blue", "graphite+plum", "black+lime"), "mid_century": ("olive", "mustard+taupe", "teal", "terra"),
     "green_office": ("mint+greige", "green+grey", "forest", "ash+mint"), "neo_bar": ("forest", "wine", "black", "navy"),
