@@ -790,8 +790,8 @@ MATS = ("wall = JarvisSU.mat(model, 'JARVIS хана', [236, 226, 208])\n"
 BASE = 0.3  # суурийн өндөр
 
 
-def stage_bodies(plan):
-    """[(нэр, ruby body)] — суурь+план → хана → цонх/хаалга → шал/шат → дээвэр."""
+def stage_bodies(plan, by_floor=False):
+    """[(нэр, ruby body)] — суурь+план → хана → цонх/хаалга → шал/шат → дээвэр. by_floor: давхар бүрийн хана тусдаа шат."""
     w, d, sh, t = plan["w"], plan["d"], plan["storey"], plan["wall"]
     dh = plan.get("door_h") or 2.1
     import jarvis_shop as SH
@@ -835,6 +835,9 @@ def stage_bodies(plan):
     b = [MATS]
     for i, lv in enumerate(plan["levels"]):
         z = BASE + i * sh
+        if by_floor and i:
+            stages.append((f"{i}-р давхрын хана", "\n".join(b)))
+            b = [MATS]
         b.append(f"fl = ents.add_group\nfl.name = '{i + 1}-р давхарын хана'\ne = fl.entities")
         b += [su.walls(plan, i, side) for side in SIDES] if su else [f"JarvisSU.box(e, 0, 0, {z}, {w}, {t}, {sh}, wall)",
               f"JarvisSU.box(e, 0, {d - t}, {z}, {w}, {t}, {sh}, wall)",
@@ -863,7 +866,7 @@ def stage_bodies(plan):
                 else:
                     b.append(f"JarvisSU.box(e, {c - it / 2:.3f}, {ga:.3f}, {z + dh:.3f}, {it}, {gb - ga:.3f}, {sh - 0.2 - dh:.2f}, iwall)")
     b += WP.su_paint(plan, BASE)
-    stages.append(("Хана", "\n".join(b)))
+    stages.append((f"{len(plan['levels'])}-р давхрын хана" if by_floor and len(plan["levels"]) > 1 else "Хана", "\n".join(b)))
     # 3. Цонх, хаалга
     b = [MATS] + (su.openings(plan) if su else [])
     for i, lv in enumerate([] if su else plan["levels"]):

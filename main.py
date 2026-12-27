@@ -83,7 +83,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "23.5"
+APP_VERSION = "23.6"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -274,6 +274,8 @@ ASSISTANT_PROMPT = (
     "HOUSE FROM A PICTURE: the user opens a house picture (facade, floor plans) on Pinterest and says 'pinterest deerh zurag shig baishin zur': JARVIS reads its character once, shows what it "
     "understood and designs a new house in that spirit in AutoCAD; 'iim hev mayagtai 15x10 baishin zur' reuses it for any size, 'ene hev mayagiig minii pland oruul' puts it into the drawn plan "
     "without moving rooms, 'baishingiin zagvaruudaa haruul' lists the saved ones. "
+    "ONE COMMAND FOR BOTH PROGRAMS: 'autocad deer 2 davhar 12x9 baishin ajliin zurag, haniin delgees zuraad sketchup deer 3d bosgo' shows the plan once for approval, draws the plan, "
+    "working drawings and wall elevations in AutoCAD, then raises the same plan in 3D in SketchUp step by step; 'ene planaa sketchup deer bosgo' raises the drawn plan only. "
     "KITCHEN DRAWING: 'gal togoonii hemjeest 3d zurag zur' makes a dimensioned 3D drawing (PDF) of the kitchen in the drawn plan with every cabinet's size; "
     "'delgees 4 gal togoog hemjeest 3d zur' picks the wall by its elevation number. "
     "Everything in this list is a real ability of this program: never say JARVIS cannot do it; when a request looks like one of them, even "
@@ -1829,7 +1831,7 @@ class JarvisApp:
         "find_file": ("files", "prog:explorer"), "find_files": ("files", "prog:explorer"), "read_file": ("read",),
         "calendar_task": ("calendar", "prog:calendar"), "check_update": ("update", "prog:github"),
         "code_chat": ("code", "prog:vscode"), "test_project": ("test", "prog:vscode"),
-        "sketchup_task": ("sketchup", "prog:sketchup"), "house_plan_task": ("sketchup", "prog:sketchup"),
+        "sketchup_task": ("sketchup", "prog:sketchup"), "house_plan_task": ("sketchup", "prog:sketchup"), "draw_both": ("sketchup", "prog:sketchup"),
         "blender_task": ("blender", "prog:blender"), "learn_skill": ("learn",), "start_dictation": ("office", "prog:word"),
         "open_program_dialog": ("apps",),
     }
@@ -1945,6 +1947,17 @@ class JarvisApp:
         want = None if self.mode != "chat" or self._is_capability_question(c) else jarvis_catalog.social_request(c, lambda ws: self._has(c, ws))
         if want:
             threading.Thread(target=self.goods_command, args=(command, want), daemon=True).start()
+            return
+        # Нэг тушаалаар хоёр программд: "autocad deer 2 davhar 12x9 baishin ajliin zurag, haniin delgees zuraad sketchup deer 3d bosgo"
+        kind = self.both_request(c) if self.mode == "chat" else None
+        if kind:
+            if self._acad_job:
+                self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            if self._both_busy:
+                self.reply("Өмнөх зураг AutoCAD, SketchUp-д зурагдаж дуусаагүй байна. Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.draw_both, args=(command, kind), daemon=True).start()
             return
         # Нэг ханын өнгө: "delgees 10 ongiig soli". Зөвхөн тэр хана, түүнтэй холбоотой хуудас өөрчлөгдөнө
         want = jarvis_elev.paint_request(c, lambda ws: self._has(c, ws)) if self.mode == "chat" and not self._is_capability_question(c) else None
@@ -6055,7 +6068,7 @@ class JarvisApp:
         """"office bish, 2 davhar house" → "2 davhar house": үгүйсгэсэн "оффис" үгийг хасна."""
         return re.sub(r"(?i)\w*(?:off?ic|off?is|оффис|офис)\w*\s+(?:биш|bish|biw|bsh)\w*[,.]?\s*", "", command).strip() or command
 
-    def _acad_house(self, command, start=None, edit=None, direct=False, change=None):
+    def _acad_house(self, command, start=None, edit=None, direct=False, change=None, label=None, elevations=False):
         command = self._not_office(command)
         if jarvis_acad.lt_only():
             raise jarvis_acad.AcadError(jarvis_acad.LT_MSG)
@@ -6069,7 +6082,7 @@ class JarvisApp:
             if plan.get("purpose") == "office" or jarvis_venue.is_public(plan):  # батлах цонхонд яг зурагдах тавилгын планыг харуулна
                 return jarvis_interior.preview(plan, path, style=jarvis_arch.style_of(plan, command))
             return jarvis_acadpro.preview(jarvis_acadpro.build(plan, columns=cols), path, px=3)
-        label = "📐 Нээлттэй зураг дээр засах" if edit else "📐 AutoCAD-д зурах"
+        label = label or ("📐 Нээлттэй зураг дээр засах" if edit else "📐 AutoCAD-д зурах")
         got = self._plan_loop(command, draw_label=label, render=render, start=start, review=not direct,
                               fix=lambda p: self._office_finish(command, self._force_structure(command, p) or p, new=start is None))
         if not got:
@@ -6110,7 +6123,7 @@ class JarvisApp:
         else:
             project = self._home_name(plan)
         full = jarvis_house.is_full(plan, command)       # айлын байшин: дэлгээс, тавилга, ус, цахилгаантай бүрэн иж бүрдэл
-        elev = self._has(command.lower(), jarvis_elev.WORDS) or any(plan.get(k) for k in ("accent", "decor", "light"))
+        elev = elevations or self._has(command.lower(), jarvis_elev.WORDS) or any(plan.get(k) for k in ("accent", "decor", "light"))
         done = self._acad_pro(plan, ("байрны" if jarvis_condo.is_unit(plan) else "байшингийн") + (" бүрэн иж бүрдэл" if full else " план"), project, columns=cols, edit=edit,
                               elevations=full or (elev and not jarvis_house.plan_only(command)), asked=asked)
         self._tell_products(done, plan)
@@ -8318,21 +8331,31 @@ class JarvisApp:
             break
         return plan, text, job
 
-    def house_plan_task(self, command):
-        """1) План гаргана → 2) харуулж засуулна → 3) SketchUp-д суурнаас нь эхэлж үе шаттай зурна."""
+    SIZE_RE = re.compile(r"\d\s*(?:m|м|metr|метр)?\s*[xх×*]\s*\d|(?<!\w)(?:шинэ|shine)(?!\w)")
+    THIS_PLAN_RE = re.compile(r"(?<!\w)(?:энэ|ene|энийг|eniig|нөгөө|nuguu|nogoo|сүүлийн|suuliin|suuld|түрүүний|turuunii|зурсан|zursan|нээлттэй байгаа)(?!\w)")
+
+    def _drawn_plan(self):
+        """AutoCAD-д нээлттэй, эсвэл сүүлд зурсан план ({'plan', 'command', ...}), байхгүй бол None."""
+        found = None
+        try:
+            found = self._plan_from_open_drawing()
+        except Exception as e:
+            log(f"sketchup from drawing: {e}")
+        found = found or self._last_plan
+        return found if found and found.get("plan") else None
+
+    def house_plan_task(self, command, existing=False):
+        """1) План гаргана → 2) харуулж засуулна → 3) SketchUp-д суурнаас нь эхэлж үе шаттай зурна.
+        existing: шинээр төлөвлөхгүй, AutoCAD-д зурсан планыг босгоно."""
         self.last_app = "sketchup"
         start, c = None, command.lower()
-        if not self._house_look and re.search(r"(?<!\w)(?:энэ|ene|энийг|eniig|нөгөө|nuguu|nogoo|сүүлийн|suuliin|suuld|түрүүний|turuunii|зурсан|zursan|нээлттэй байгаа)(?!\w)", c) and \
-                not re.search(r"\d\s*(?:m|м|metr|метр)?\s*[xх×*]\s*\d|(?<!\w)(?:шинэ|shine)(?!\w)", c):      # AutoCAD-д зурсан планаа SketchUp-д: шинээр төлөвлөхгүй
-            try:
-                start = self._plan_from_open_drawing()
-            except Exception as e:
-                log(f"sketchup from drawing: {e}")
-            start = (start or self._last_plan or {}).get("plan")
-            if start and start.get("purpose", "house") != "house" and not start.get("blind") and not jarvis_shop.is_shop(start):
-                start = None
+        if existing or not self._house_look and self.THIS_PLAN_RE.search(c) and not self.SIZE_RE.search(c):      # AutoCAD-д зурсан планаа SketchUp-д: шинээр төлөвлөхгүй
+            start = (self._drawn_plan() or {}).get("plan")
             if start:
                 self.reply("AutoCAD-д зурсан планыг тань SketchUp-д 3D болгоно. Өрөө, хэмжээ хэвээр.")
+            elif existing:
+                self.reply("AutoCAD-д JARVIS-ийн зурсан план олдсонгүй. Эхлээд \"autocad deer 2 davhar 12x9 baishin zuraad sketchup deer 3d bosgo\" гэх мэтээр зуруулаарай.")
+                return
         got = self._plan_loop(command, start=copy.deepcopy(start) if start else None)
         if not got:
             return
@@ -8346,13 +8369,19 @@ class JarvisApp:
             self._new_style(command, plan)
         self._remember(command, (jarvis_shop.MN[plan["purpose"]] if shop else "Байшингийн план") + ": " + text.splitlines()[0])
         setup = self._sketchup_setup(command)
-        if not setup:
-            return
+        if setup:
+            self._raise_3d(command, plan, text, job, setup)
+
+    def _raise_3d(self, command, plan, text, job, setup):
+        """Бэлэн планыг SketchUp-д суурнаас дээвэр хүртэл үе шаттай босгоно. Бүх шат зурагдсан бол True."""
         exe, bridge = setup
         if not self._sketchup_ready(exe, bridge, command):
-            return
-        stages = jarvis_plan.stage_bodies(plan)
-        title = jarvis_shop.MN[plan["purpose"]] if shop else jarvis_condo.title(plan) if jarvis_condo.is_unit(plan) else text.splitlines()[0].split(",")[0] + " байшин"
+            return False
+        stages = jarvis_plan.stage_bodies(plan, by_floor=True)
+        purpose = plan.get("purpose", "house")
+        shop, room = jarvis_shop.is_shop(plan), purpose == "office" or jarvis_venue.is_public(plan)
+        title = jarvis_shop.MN[purpose] if shop else jarvis_condo.title(plan) if jarvis_condo.is_unit(plan) else \
+            "Оффис" if purpose == "office" else jarvis_venue.MN[purpose] if room else text.splitlines()[0].split(",")[0] + " байшин"
         for k, (name, body) in enumerate(stages):
             self.reply(f"{k + 1}/{len(stages)}: {name} зурж байна...", speak=f"{name}")
             self.ui(lambda: self.set_hud("thinking"))
@@ -8363,12 +8392,107 @@ class JarvisApp:
                 self.ui(lambda: self.set_hud("idle"))
                 self.note_gap("skill_error", f"sketchup plan stage {name}: {err[:300]}", command)
                 self.reply(f"\"{name}\" шатанд алдаа гарлаа: {err[:200]}. Өмнөх шатнууд хэвээр, энэ шат буцаагдсан.")
-                return
-            time.sleep(0.6)  # хэрэглэгч шат бүрийг харах
+                return False
+            time.sleep(1.2)  # хэрэглэгч шат бүрийг харах
         self.ui(lambda: self.set_hud("idle"))
         self.reply(f"Бэлэн! {text.splitlines()[0]}. " + ", ".join(name.lower() for name, _ in stages).capitalize() + " гэсэн дарааллаар зурлаа. " +
+                   ("Оффис, кафены тавилга 3D загварт ороогүй, зөвхөн барилга нь боссон. " if room and not shop else "") +
                    ("Гадна материал бүр \"JARVIS ...\" нэртэй тул V-Ray, Enscape-ийн материалаар нэг дор сольж болно. " if plan.get("facade") else "") +
                    "Шат бүр тусдаа undo тул Ctrl+Z дарах бүрт нэг шат буцна. План data\\sketchup_plans хавтсанд байна.")
+        return True
+
+    # ---------- Нэг тушаалаар AutoCAD + SketchUp ----------
+    SKETCH_WORDS = SKETCHUP_WORDS + ["sketch!", "скетч!", "skech!"]
+    RAISE_WORDS = ["босго", "bosgo", "босож", "bosoj"]
+    BOTH_DRAW = RAISE_WORDS + ["зур", "zur", "гарга", "garga", "хий", "hii", "үүсгэ", "uusge", "төлөвлө", "tuluvlu", "tolovlo"]
+    WORKING_WORDS = ["ажлын зураг", "ajliin zurag", "ajlyn zurag", "ajiliin zurag"]
+    _both_busy = False
+
+    def both_request(self, c):
+        """"new": план гаргаж AutoCAD-д зураад SketchUp-д босгоно. "old": зурсан планд дэлгээсийг нь нэмээд босгоно.
+        "su": AutoCAD-д зурсан планыг зөвхөн SketchUp-д босгоно. Үгүй бол None."""
+        has = lambda ws: self._has(c, ws)
+        if not has(self.SKETCH_WORDS) or not has(self.BOTH_DRAW) or has(["яаж", "yaaj", "хэрхэн", "herhen", "how"]):
+            return None
+        if has(self.RENDER_WORDS + self.RENDERER_WORDS + jarvis_dream.WORDS + ["материал", "material", "матерал", "materal", "blender", "блендер"]):
+            return None
+        if self._is_question(c) and not has(["болох уу", "boloh uu", "bolohuu", "чадах уу", "chadah uu", "өгөх үү", "ogoh uu", "uguh uu"]):
+            return None
+        if jarvis_housepic.request(c):
+            return None
+        sized = jarvis_acad.parse_room(c)
+        old = not self.SIZE_RE.search(c) and bool(self.THIS_PLAN_RE.search(c) or has(["autocad deerh", "autocad дээрх", "автокад дээрх"]))
+        if not has(jarvis_acad.WORDS):          # "ene planaa sketchup deer bosgo", AutoCAD-д зурсны дараа "sketchup deer 3d bosgo"
+            drawn = self.last_app == "autocad" and self._last_plan and not sized and not has(self.HOUSE_WORDS)
+            return "su" if has(self.RAISE_WORDS) and (old or drawn) else None
+        known = has(jarvis_acad.HOUSE_WORDS + self.HOUSE_WORDS + jarvis_interior.OFFICE_WORDS) or jarvis_venue.request(c) or self._condo_request(c)
+        if old:
+            return "old" if has(jarvis_elev.WORDS + self.WORKING_WORDS) else "su"
+        return "new" if known or not sized and has(self.WORKING_WORDS + jarvis_elev.WORDS) else None
+
+    def _both_clean(self, command):
+        """Программын нэр, зургийн төрлийн үгийг хасна: "ajliin zurag" нь ажлын өрөө, "haniin" нь ханын загвар гэж ойлгогдохгүй."""
+        words = sorted(self.SKETCHUP_WORDS, key=len, reverse=True) + ["sketch", "скетч", "skech"]
+        text = re.sub(r"(?i)(?<!\w)(?:" + "|".join(map(re.escape, words)) + r")\w*(?:\s+(?:deer|дээр|der|dr))?(?!\w)", " ", command)
+        text = re.sub(r"(?i)(?<!\w)(?:3d|3д|(?:босго|bosgo|босож|bosoj)\w*|(?:ажлын|ajliin|ajlyn|ajiliin)\s+(?:зураг|zurag)\w*|"
+                      r"(?:(?:ханын|haniin|hanyn)\s+)?(?:дэлгээс|delgees)\w*)(?!\w)", " ", text)
+        return re.sub(r"\s+([,.])", r"\1", re.sub(r"\s+", " ", text)).strip(" ,.") or command
+
+    def draw_both(self, command, kind):
+        """AutoCAD-д план, ажлын зураг, ханын дэлгээсийг гаргаад, яг тэр планыг SketchUp-д 3D-ээр босгоно. Планыг нэг л удаа батлуулна."""
+        self._both_busy = True
+        try:
+            self._draw_both(command, kind)
+        except Exception as e:
+            log(f"draw both: {e}")
+            self.note_gap("skill_error", f"autocad+sketchup: {str(e)[:300]}", command)
+            self.reply(f"Зурж байхад алдаа гарлаа: {type(e).__name__}: {str(e)[:200]}.")
+        finally:
+            self._both_busy = False
+            self.ui(lambda: self.set_hud("idle"))
+
+    def _draw_both(self, command, kind):
+        if kind == "su":
+            self.house_plan_task(command, existing=True)
+            self.last_app = "autocad"
+            return
+        self.last_app = "autocad"
+        done, before = None, self._last_plan
+        try:
+            if kind == "old":
+                found = self._drawn_plan()
+                if not found:
+                    self.reply("AutoCAD-д JARVIS-ийн зурсан план олдсонгүй. Хэмжээтэй нь бичээрэй: \"autocad deer 2 davhar 12x9 baishin zuraad sketchup deer 3d bosgo\".")
+                    return
+                self._last_plan = before = found
+                if any("Дэлгээс" in n for n in found.get("layouts") or []):
+                    self.reply("Ажлын зураг, ханын дэлгээс AutoCAD-д аль хэдийн байгаа тул дахин зурсангүй. SketchUp-д босгоно.")
+                    done = True
+                else:
+                    self._acad_elevations("delgees garga")
+                    done = bool((self._last_plan or {}).get("dwg")) and self._last_plan is not found
+            else:
+                self.reply("AutoCAD-д план, ажлын зураг, ханын дэлгээсийг зураад, дараа нь SketchUp-д 3D-ээр босгоно. Эхлээд планаа батлаарай.")
+                done = self._acad_house(self._both_clean(command), label="📐 AutoCAD, SketchUp-д зурах", elevations=True)
+                if done is None:            # цуцалсан
+                    return
+        except jarvis_acad.AcadError as e:
+            self.reply(str(e))
+        except Exception as e:
+            log(f"acad error: {e}")
+            self.note_gap("skill_error", f"autocad: {str(e)[:300]}", command)
+            self.reply(f"AutoCAD-тай ажиллахад алдаа гарлаа: {jarvis_acad.err_text(e)[:250]}.")
+        if kind == "new" and self._last_plan is before:      # план батлагдахаас өмнө зогссон
+            return
+        plan = copy.deepcopy(self._last_plan["plan"])
+        self.reply("Одоо энэ планыг SketchUp-д 3D-ээр босгоно. SketchUp-ын цонхыг хараарай.")
+        setup = self._sketchup_setup(command)
+        job = datetime.now().strftime("house_%Y%m%d_%H%M%S")
+        raised = bool(setup) and self._raise_3d(command, plan, jarvis_plan.summary(plan), job, setup)
+        self.last_app = "autocad"           # дараагийн засвар ("untlagiin oroog tomruul") AutoCAD-ийн зурагт орно
+        self.reply("AutoCAD: " + ("план, ажлын зураг, ханын дэлгээс бэлэн." if done else "зураг бүрэн гарсангүй, дээрх тайлбарыг үзээрэй.") +
+                   " SketchUp: " + ("3D загвар боссон." if raised else "3D загвар бүрэн боссонгүй. Дахин оролдох бол \"ene planaa sketchup deer bosgo\" гэж бичээрэй.") +
+                   (" Планаа зассаны дараа \"ene planaa sketchup deer bosgo\" гэвэл шинэ 3D нь хажууд нь босно." if raised else ""))
 
     def _su_ai_body(self, command, previous=None, error=None):
         prompt = f"Draw this in SketchUp: {command}"

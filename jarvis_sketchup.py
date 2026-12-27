@@ -113,7 +113,7 @@ def assemble(body, title, job=None, first=True):
             f"{body}\n"
             "# ==== end ====\n"
             "  model.commit_operation\n"
-            "  model.active_view.zoom_extents\n"
+            + (("  JarvisSU.look(model, __jg)\n" if first else "  model.active_view.zoom(__jg)\n") if job else "  model.active_view.zoom_extents\n") +
             "rescue Exception => e\n"
             "  model.abort_operation\n"
             "  raise e\n"

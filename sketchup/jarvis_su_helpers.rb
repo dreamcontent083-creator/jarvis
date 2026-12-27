@@ -26,6 +26,16 @@ module JarvisSU
     model.entities.to_a.find { |e| e.is_a?(Sketchup::Group) && e.get_attribute('jarvis', 'id') == job }
   end
 
+  # Урд, баруун дээд талаас нь 3D-ээр харуулна: босож байгаа нь дэлгэцэнд харагдана
+  def self.look(model, group)
+    c = group.bounds.center
+    eye = c.offset(Geom::Vector3d.new(0.6, -1.0, 0.8), [group.bounds.diagonal * 1.6, 1.m].max)
+    model.active_view.camera = Sketchup::Camera.new(eye, c, Geom::Vector3d.new(0, 0, 1))
+    model.active_view.zoom(group)
+  rescue StandardError
+    model.active_view.zoom_extents
+  end
+
   def self.pt(x, y, z)
     Geom::Point3d.new((x + @ox).m, y.m, z.m)
   end
