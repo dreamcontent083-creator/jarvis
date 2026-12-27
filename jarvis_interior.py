@@ -1199,7 +1199,7 @@ def _turn(plan):
     """x, y-г солино (богино тал нь урд талдаа байх барилгад)."""
     side = {"front": "left", "left": "front", "back": "right", "right": "back"}
     p = dict(plan, w=plan["d"], d=plan["w"])
-    p["levels"] = [{"rooms": [dict(r, x=r["y"], y=r["x"], w=r["d"], d=r["w"]) for r in lv["rooms"]],
+    p["levels"] = [{**lv, "rooms": [dict(r, x=r["y"], y=r["x"], w=r["d"], d=r["w"]) for r in lv["rooms"]],
                     "openings": [dict(o, side=side[o["side"]]) for o in lv["openings"]]} for lv in plan["levels"]]
     return p
 
@@ -1238,7 +1238,9 @@ def in_range(w, d):
 def office_plan(w, d, n=0):
     """w×d м (гадна) нэг давхар оффисын план, n ажилтан (0 = талбайгаар). Энэ схемд тохирохгүй хэмжээнд None."""
     if not in_range(w, d):
-        return None
+        import jarvis_layout
+        deep = jarvis_layout.office_choices(w, d, n, 1)      # гүн, том оффис
+        return deep[0][0] if deep else None
     p, _, _ = _pick(max(w, d), min(w, d), n, coarse=d > w or w > 30 or (d > 10 and w > 20))
     return p if w >= d else _turn(p)
 

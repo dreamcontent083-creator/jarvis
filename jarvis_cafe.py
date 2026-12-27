@@ -295,6 +295,8 @@ def bar(B, rect, room, seats):
         else:
             hi = max(lo + want, max([b for _, b in kd] + [lo]) + 700 if kd else lo + want)
             hi = min(hi, loc.Q)
+        if B.plan.get("zones") and hi - lo > want + 800:      # гал тогооны хаалга хананы голд: барыг тэр хавьд нь богино байлгана
+            lo = hi - want
     if hi - lo < 2200:
         return loc, None
     open_low = lo > 1                   # ажилтан орох үзүүр
@@ -446,6 +448,247 @@ def _corners(loc, pmin, pmax, qs, avoid, low):
     return out
 
 
+def _draw_set(B, loc, c):
+    """Буйдан, намхан ширээ, хажууд нь сандал: c["box"] (p, q), буйдангийн нуруу q-ийн доод (low) эсвэл дээд талд."""
+    import jarvis_interior as I
+    p0, q0, p1, q1 = c["box"]
+    v = lambda d: q0 + d if c["low"] else q1 - d
+    mid = (p0 + p1) / 2
+    lo_, hi_ = sorted((v(0), v(SET_D)))
+    box = loc.box(mid - 1050, lo_, mid + 1050, hi_)
+    for s in ("sofa", "table"):
+        d0, d1, h = (0, 900, 1050) if s == "sofa" else (1300, SET_D, 600)
+        u0, u1 = sorted((v(d0), v(d1)))
+        B.pl(F, _rc(loc.box(mid - h, u0, mid + h, u1)))
+    B.line(F, loc.pt(mid - 1050, v(220)), loc.pt(mid + 1050, v(220)))
+    B.items.append(("_sofa_set", box, 2100, SET_D))
+    if c.get("back"):                       # заалын дунд нуруугаараа нийлсэн буйдан: 3D-д аль зүг харахыг заана
+        B.sides[box] = c["back"]
+    for sg in (-1, 1)[:c["n"] - 3]:
+        I._chair(B, loc.pt(mid + sg * 1080, v(1600)), loc.ang(-sg, 0))
+    _solid(B, loc.box(*c["box"]))
+    B.lights.append(loc.pt(mid, v(1600)))
+
+
+# ---------- Бүсчилсэн суудал (jarvis_layout-ийн планд) ----------
+ISLE = 1000                              # буйдангийн бүлгүүдийн хооронд, гол гарц (Arcedior: 0.9-1.2 м)
+FREE = {"left": "front", "right": "front", "front": "left", "back": "left"}
+
+
+def _at(rect, back, box, t, n, **k):
+    """Загварын координаттай суудлыг зурагчийн (Loc, p-q) хэлбэрт: back нь буйдангийн нуруу харсан тал."""
+    loc = Loc(rect, FREE[back])
+    return dict({"t": t, "n": n, "loc": loc, "box": loc.inv(box), "xy": box, "back": back, "low": back in ("left", "front"), "pr": 0}, **k)
+
+
+def _wall_seats(rect, sides, avoid, sofas=True, most=99):
+    """Ханын дагуу буйдантай булан, үлдсэн зайд 2 суудлын буйдан."""
+    out, taken = [], []
+    clear = lambda b, pad: not any(PR._overlap(b, z, 20) for z in avoid) and not any(PR._overlap(b, z, pad) for z in taken)
+    for side in sides:
+        loc = Loc(rect, side)
+        for t, n, L, D in (("set", 5, SET_L, SET_D),) * sofas + (("banq", 2, 700, 1750),):
+            made, q, run = [], 0.0, []
+            while q + L <= loc.Q and len(out) + len(made) < most:
+                box = loc.box(0, q, D, q + L)
+                if clear(box, GAP - 1):
+                    made.append(box)
+                    q += L + GAP
+                else:
+                    q += 50
+            out += [_at(rect, side, b, t, n, pr=3 if t == "banq" and sofas else 0) for b in made]
+            taken += made
+    return out
+
+
+def _grid(zone, w, h, gx, gy, bad):
+    """zone дотор w×h хэмжээтэй зүйлсийг жигд тороор: байрлалын 9 хувилбараас хамгийн олон багтахыг нь."""
+    x0, y0, x1, y1 = zone
+    nx, ny = int((x1 - x0 + gx) // (w + gx)), int((y1 - y0 + gy) // (h + gy))
+    best = []
+    if nx < 1 or ny < 1:
+        return best
+    sx, sy = x1 - x0 - nx * (w + gx) + gx, y1 - y0 - ny * (h + gy) + gy
+    for fx in (0.5, 0, 1):
+        for fy in (0.5, 0, 1):
+            got = [b for i in range(nx) for j in range(ny) for x, y in [(x0 + sx * fx + i * (w + gx), y0 + sy * fy + j * (h + gy))]
+                   for b in [(x, y, x + w, y + h)] if not bad(b)]
+            if len(got) > len(best):
+                best = got
+    return best
+
+
+def _middle(rect, zone, what, flat, avoid, near):
+    """Заалын дунд хэсэг: 'sofa' нуруугаараа нийлсэн хоёр буйдан (10 суудал), 'four' 4 суудлын ширээ. flat: эгнээ x тэнхлэгийн дагуу."""
+    out = []
+    hit = lambda b: any(PR._overlap(b, z, 20) for z in avoid)
+    if what == "sofa":
+        w, h = (SET_L, 2 * SET_D) if flat else (2 * SET_D, SET_L)
+        for x0, y0, x1, y1 in _grid(zone, w, h, ISLE, ISLE, lambda b: hit(b) or any(PR._overlap(b, z, ISLE - 30) for z in near)):
+            half = ((("back", (x0, y0, x1, y0 + SET_D)), ("front", (x0, y0 + SET_D, x1, y1))) if flat else
+                    (("right", (x0, y0, x0 + SET_D, y1)), ("left", (x0 + SET_D, y0, x1, y1))))
+            out += [_at(rect, s, b, "set", 5, pr=-2) for s, b in half]
+        return out
+    L, D = 750 + 2 * CH, 1200
+    w, h, gx, gy = (L, D, GAP, AISLE) if flat else (D, L, AISLE, GAP)
+    for b in _grid(zone, w, h, gx, gy, lambda b: hit(b) or any(PR._overlap(b, z, AISLE - 30) for z in near)):
+        loc = Loc(rect, "left" if flat else "front")
+        out.append({"t": "four", "n": 4, "loc": loc, "box": loc.inv(b), "xy": b, "pr": 1})
+    return out
+
+
+def _busy(rect, solid, st, r):
+    """st алхамтай торны solid-оос r-ээс ойр нүднүүд."""
+    x0, y0, x1, y1 = rect
+    nx, ny = int((x1 - x0) // st) + 1, int((y1 - y0) // st) + 1
+    out = set()
+    for a, b, e, f in solid:
+        js = [(j, max(b - y0 - j * st, 0, y0 + j * st - f) ** 2) for j in range(max(0, math.floor((b - r - y0) / st)), min(ny, math.ceil((f + r - y0) / st) + 1))]
+        for i in range(max(0, math.floor((a - r - x0) / st)), min(nx, math.ceil((e + r - x0) / st) + 1)):
+            dx = max(a - x0 - i * st, 0, x0 + i * st - e) ** 2
+            out.update((i, j) for j, dy in js if dx + dy < r * r)
+    return out
+
+
+def _flood(rect, solid, c):
+    """c цэгээс 915 мм өргөн гарцаар хүрэх нүднүүд (150 мм тор)."""
+    x0, y0, x1, y1 = rect
+    r, st = 457, 150
+    nx, ny = int((x1 - x0) // st) + 1, int((y1 - y0) // st) + 1
+    busy = _busy(rect, solid, st, r - 8)
+    ok = lambda p: 0 <= p[0] < nx and 0 <= p[1] < ny and p not in busy and x0 + r <= x0 + p[0] * st <= x1 - r and y0 + r <= y0 + p[1] * st <= y1 - r
+    all_ = [(i, j) for i in range(nx) for j in range(ny) if ok((i, j))]
+    seen, todo = set(), sorted(all_, key=lambda p: math.dist((x0 + p[0] * st, y0 + p[1] * st), c))[:1]
+    while todo:
+        p = todo.pop()
+        if p in seen:
+            continue
+        seen.add(p)
+        todo += [q for q in ((p[0] + 1, p[1]), (p[0] - 1, p[1]), (p[0], p[1] + 1), (p[0], p[1] - 1)) if ok(q) and q not in seen]
+    return seen
+
+
+def _touch(rect, cells, q, far, st=150):
+    """_flood-ийн нүднүүдээс q хүрээнд far мм-ээс ойр нь байгаа эсэх."""
+    x0, y0 = rect[:2]
+    for i in range(math.ceil((q[0] - far - x0) / st), math.floor((q[2] + far - x0) / st) + 1):
+        dx = max(q[0] - x0 - i * st, 0, x0 + i * st - q[2])
+        for j in range(math.ceil((q[1] - far + dx - y0) / st), math.floor((q[3] + far - dx - y0) / st) + 1):
+            if (i, j) in cells:
+                return True
+    return False
+
+
+def _trim(cand, target):
+    """Илүү суудлыг хасна: эхлээд ханын завсрын 2 суудлыг, дараа нь ханын булангуудыг нэг нэгээр (дунд хэсэг, ширээ үлдэнэ)."""
+    cand, n = list(cand), sum(c["n"] for c in cand)
+    for pr in (3, 0, 1):
+        pool = [c for c in cand if c.get("pr") == pr]
+        for c in pool[1::2] + pool[::2]:
+            if n - c["n"] >= target:
+                cand.remove(c)
+                n -= c["n"]
+    return cand
+
+
+def _zones(B, rect, loc, pmin, target, kind, loose):
+    """Заалыг бүсчилж олон янзаар дүүргээд, бүх суудал, хаалганд гарцтай, суудлын холимог сайтайг нь сонгоно."""
+    x0, y0, x1, y1 = rect
+    room = next(q[1] for q in B.room_rects if q[0] == rect) if any(q[0] == rect for q in B.room_rects) else         next(r for r in B.plan_lv["rooms"] if PR.net_rect(r, B.plan) == rect)
+    paths, doors = [], []
+    for side in ("left", "right", "front", "back"):
+        l_ = Loc(rect, side)
+        for a, b, staff in _doors_in(B, l_, room):
+            paths.append(l_.box(0, a - 300, 2800, b + 300))
+            if not (staff and getattr(B, "bar", None) and l_.side == loc.side):
+                doors.append(l_.pt(500, (a + b) / 2))
+    bar_ = getattr(B, "bar", None)
+    queue = []
+    if bar_:
+        q = loc.inv(bar_["box"])
+        queue = [loc.box(0, q[1] - (1100 if q[1] > 1100 else 0), pmin, q[3] + (1100 if loc.Q - q[3] > 1100 else 0))]
+    avoid = list(B.doorz) + list(B.keep) + list(B.furn) + paths + queue
+    furn = [b for b in B.furn if PR._overlap(b, rect)]
+    vest = next((b for n, b, *_ in B.items if n == "_vestibule"), None)
+    src = vest or next((z for z in B.exits if PR._overlap(z, rect)), rect)
+    start = ((src[0] + src[2]) / 2, (src[1] + src[3]) / 2)
+    walls = [s for s in ("front", "right", "back", "left") if not (bar_ and s == loc.side)]
+    lounge = kind == "lounge"
+    best = None
+    rings = [walls + ([loc.side] if bar_ else [])] if lounge else [[], ["right"], ["front"], ["back"], ["front", "right"], ["back", "right"]]
+    for ring in rings:
+        wall = _wall_seats(rect, [s for s in ring if s in walls or s == loc.side], avoid, sofas=lounge)
+        near = [c["xy"] for c in wall]
+        has = {c["back"] for c in wall}
+        pad = {s: (SET_D if lounge else 1750) + (ISLE if lounge else AISLE) if s in has else 60 for s in ("left", "right", "front", "back")}
+        inner = (x0 + pad["left"], y0 + pad["front"], x1 - pad["right"], y1 - pad["back"])
+        across = inner[2] - inner[0] >= inner[3] - inner[1]
+        for f in (0.0, 0.35, 0.5, 0.65, 1.0) if lounge else (0.0,):
+            for far in (True, False) if 0 < f < 1 else (True,):
+                if across:
+                    cut = inner[0] + (inner[2] - inner[0]) * (1 - f if far else f)
+                    a, b = (inner[0], inner[1], cut, inner[3]), (cut, inner[1], inner[2], inner[3])
+                else:
+                    cut = inner[1] + (inner[3] - inner[1]) * (1 - f if far else f)
+                    a, b = (inner[0], inner[1], inner[2], cut), (inner[0], cut, inner[2], inner[3])
+                soft, hard = (b, a) if far else (a, b)
+                for flat in (True, False):
+                    for flat2 in (True, False):
+                        mid = _middle(rect, soft, "sofa", flat, avoid, near) if f > 0 else []
+                        # ширээг буйдангийн бүлэггүй хана хүртэл сунгана
+                        four = _middle(rect, hard, "four", flat2, avoid, near + [c["xy"] for c in mid]) if f < 1 else []
+                        cand = _trim(wall + mid + four, target) if lounge else wall + mid + four
+                        n = sum(c["n"] for c in cand)
+                        if not n:
+                            continue
+                        easy = sum(c["n"] for c in cand if c["t"] != "four")
+                        share = easy / min(n, target)
+                        mix = 1 - abs(min(share, 1.0) - 0.68) if lounge else 0.8 + min(share, 0.2)
+                        # дунд хэсэг хоосон үлдэхгүй: буйдангийн арал, хэдэн ширээ хоёулаа байвал дээр
+                        core = min(1.0, sum(c["n"] for c in cand if c.get("pr") in (-2, 1)) / (0.5 * min(n, target))) if lounge else 0
+                        both = min(1.0, sum(c["t"] == "four" for c in cand) / 4) if lounge else 0
+                        val = min(n, target) / target * (1.0 if loose else 3.0) + 0.9 * mix + 0.35 * core + 0.2 * both
+                        if best is None or val > best[0] + 1e-9:
+                            pts = _flood(rect, furn + ([vest] if vest else []) + [c["xy"] for c in cand], start)
+                            lost = [c for c in cand if not _touch(rect, pts, c["xy"], 650)]
+                            blocked = sum(not _touch(rect, pts, (d[0], d[1], d[0], d[1]), 500) for d in doors)
+                            val -= 0.08 * len(lost) + 0.6 * blocked
+                            if best is None or val > best[0] + 1e-9:
+                                best = (val, [c for c in cand if c not in lost])
+    return best[1] if best else []
+
+
+def _coats(B, rect):
+    """Гадуур хувцасны шүүгээ: орох хаалганы (тамбурын) хажууд, цонх хаахгүй."""
+    for z in B.exits[:]:
+        if not PR._overlap(z, rect):
+            continue
+        for side in ("front", "back", "left", "right"):
+            loc = Loc(rect, side)
+            p0, q0, p1, q1 = loc.inv(z)
+            if abs(p0) > 5 or q1 - q0 > loc.P * 1.5 or not 0 <= (q0 + q1) / 2 <= loc.Q:
+                continue
+            for L in (2400, 1800, 1200):
+                for k in range(0, 40):
+                    for q in (q1 + 250 + 100 * k, q0 - 250 - L - 100 * k):
+                        box, use = loc.box(0, q, 600, q + L), loc.box(600, q, 1500, q + L)
+                        if q < 20 or q + L > loc.Q - 20 or any(PR._overlap(box, w) for w in B.winz + B.furn + B.doorz + B.keep):
+                            continue
+                        T = lambda u, v, q=q: loc.pt(v, q + u)
+                        for prim in PR._wardrobe(L, 600):
+                            if prim[0] == "pl":
+                                B.pl(F, [T(*p) for p in prim[1]])
+                            elif prim[0] == "line":
+                                B.line(F, T(*prim[1]), T(*prim[2]))
+                        B.items.append(("_wardrobe", box, L, 600))
+                        B.sides[box] = side
+                        _solid(B, box)
+                        B.keep.append(use)
+                        return box
+            return None
+    return None
+
+
 def _rows(B, loc, pmin, stools, sets=None):
     """Суудлын бүх боломжит байрлал: [{'t': төрөл, 'n': суудал, 'box': хүрээ (p, q), ...}]."""
     Q, P = loc.Q, loc.P
@@ -488,7 +731,7 @@ def _rows(B, loc, pmin, stools, sets=None):
     return out
 
 
-def _seating(B, loc, pmin, target, kind, loose=False):
+def _seating(B, loc, pmin, target, kind, loose=False, rect=None):
     """Суудлыг байрлуулна. Буцаах: суудлын тоо. loose: тоо хэлээгүй тул лаунжид буйдангийн булан цөөн суудалтай ч болно."""
     import jarvis_interior as I
     avoid = [loc.inv(z) for z in list(B.doorz) + list(B.keep) + list(B.furn)]
@@ -502,6 +745,14 @@ def _seating(B, loc, pmin, target, kind, loose=False):
         c_ = [c for c in _rows(B, loc, pmin, False, avoid) if not any(PR._overlap(c["box"], z, 20) for z in avoid)]
         n = min(target, sum(c["n"] for c in c_))
         if any(c["t"] == "set" for c in c_) and n >= best[0] * (0.8 if loose else 1):
+            best = (n, c_)
+    if B.plan.get("zones"):
+        c_ = _zones(B, rect or loc.r, loc, pmin, target, kind, loose)
+        n = min(target, sum(c["n"] for c in c_))
+        if c_ and n >= best[0] * (0.7 if kind == "lounge" and loose else 1):
+            if kind == "lounge" and loose:          # тоо хэлээгүй: ганц хоёр сандал дутуу ширээ, ганц 2 суудлын буйдан үлдээхгүй
+                c_ = [c for c in c_ if c["t"] != "banq"] if sum(c["n"] for c in c_ if c["t"] != "banq") >= 0.9 * n else c_
+                target = n = sum(c["n"] for c in c_)
             best = (n, c_)
     cand = best[1]
     total = sum(c["n"] for c in cand)
@@ -529,9 +780,11 @@ def _seating(B, loc, pmin, target, kind, loose=False):
         next(c for c in cand if c["t"] == "banq")["n"] = 1
         total -= 1
     B.lights, B.fours = getattr(B, "lights", []), getattr(B, "fours", [])
+    home = loc
     four = [c for c in cand if c["t"] == "four"]
     for c in four:
         p0, q0, p1, q1 = c["box"]
+        loc = c.get("loc", home)
         t = (p0 + CH, q0, p1 - CH, q1)
         _table4(B, loc, t, c["n"])
         _solid(B, loc.box(*c["box"]))
@@ -542,6 +795,7 @@ def _seating(B, loc, pmin, target, kind, loose=False):
     banq = sorted((c for c in cand if c["t"] == "banq"), key=lambda c: c["box"][0])
     for c in banq:
         p0, q0, p1, q1 = c["box"]
+        loc = c.get("loc", home)
         sofa, tab, ch = ((q0 + 600, q0 + 550, q0 + 1250) if c["low"] else (q1 - 600, q1 - 1250, q1 - 550))
         B.pl(F, _rc(loc.box(p0, tab, p1, ch)))
         B.things.append(("table2",) + tuple(loc.box(p0, tab, p1, ch)))
@@ -551,29 +805,17 @@ def _seating(B, loc, pmin, target, kind, loose=False):
         B.lights.append(loc.pt((p0 + p1) / 2, (tab + ch) / 2))
     sets = [c for c in cand if c["t"] == "set"]
     for c in sets:
-        p0, q0, p1, q1 = c["box"]
-        v = lambda d, c=c, q0=q0, q1=q1: q0 + d if c["low"] else q1 - d
-        mid = (p0 + p1) / 2
-        lo_, hi_ = sorted((v(0), v(SET_D)))
-        box = loc.box(mid - 1050, lo_, mid + 1050, hi_)
-        for s in ("sofa", "table"):
-            d0, d1, h = (0, 900, 1050) if s == "sofa" else (1300, SET_D, 600)
-            u0, u1 = sorted((v(d0), v(d1)))
-            B.pl(F, _rc(loc.box(mid - h, u0, mid + h, u1)))
-        B.line(F, loc.pt(mid - 1050, v(220)), loc.pt(mid + 1050, v(220)))
-        B.items.append(("_sofa_set", box, 2100, SET_D))
-        for sg in (-1, 1)[:c["n"] - 3]:
-            I._chair(B, loc.pt(mid + sg * 1080, v(1600)), loc.ang(-sg, 0))
-        _solid(B, loc.box(*c["box"]))
-        B.lights.append(loc.pt(mid, v(1600)))
+        _draw_set(B, c.get("loc", home), c)
+    loc = home
     runs = []                                 # буйданг тасралтгүй хэсэг болгож нийлүүлнэ
-    for c in banq:
+    for c in sorted(banq, key=lambda c: (c.get("loc", home).side, c["low"], c["box"][1], c["box"][0])) if B.plan.get("zones") else banq:
         p0, q0, p1, q1 = c["box"]
-        if runs and p0 - runs[-1][1] < 400:
+        l_ = c.get("loc", home)
+        if runs and 0 <= p0 - runs[-1][1] < 400 and (runs[-1][5].side, runs[-1][4], runs[-1][2]) == (l_.side, c["low"], q0):
             runs[-1][1] = p1
         else:
-            runs.append([p0, p1, q0, q1, c["low"]])
-    for p0, p1, q0, q1, low in runs:
+            runs.append([p0, p1, q0, q1, c["low"], l_])
+    for p0, p1, q0, q1, low, loc in runs:
         a, b = (q0, q0 + 600) if low else (q1 - 600, q1)
         box = loc.box(p0 - 80, a, p1 + 80, b)
         B.pl(F, _rc(box))
@@ -581,6 +823,7 @@ def _seating(B, loc, pmin, target, kind, loose=False):
         B.line(F, loc.pt(p0 - 80, w), loc.pt(p1 + 80, w))
         B.items.append(("_banquette", box, p1 - p0 + 160, 600))
         _sched(B, ("Зөөлөн буйдан, түшлэгтэй", f"{p1 - p0 + 160:.0f}x600", 1))
+    loc = home
     st = sorted((c for c in cand if c["t"] == "stool"), key=lambda c: c["box"][1])
     groups = []
     for c in st:
@@ -632,10 +875,14 @@ def _hall(B, rect, room):
     halls = [r for lv in B.plan["levels"] for r in lv["rooms"] if _is_hall(r["name"])]
     want = int(B.plan.get("occupants") or 0)
     share = room["w"] * room["d"] / sum(r["w"] * r["d"] for r in halls)
+    if want and B.plan.get("zones"):
+        want = max(1, want - getattr(B, "vip", 0))
     seats = math.ceil(want * share - 1e-9)
     first = room is max(B.plan["levels"][0]["rooms"], key=lambda r: (_is_hall(r["name"]), r["w"] * r["d"]))
     if first and (rect[2] - rect[0]) * (rect[3] - rect[1]) >= 40e6:      # жижиг заалд тамбур суудлын зайг иднэ: шалгалт анхааруулна
         vestibule(B, rect)
+        if B.plan.get("zones"):
+            _coats(B, rect)
     if first:
         loc, span = bar(B, rect, room, seats or 30)
     else:
@@ -644,7 +891,8 @@ def _hall(B, rect, room):
     pmin = BAR_D + (max(QUEUE, ST_D + AISLE) if front else QUEUE) if span else 100
     area = _usable(B, rect)
     top = int(area / NM.SEAT_M2[kind] + 1e-6)
-    goal = min(seats, top) if seats else top
+    roomy = B.plan.get("zones") and kind == "lounge"              # лаунж: буйдан сул байрлана, нормын дээд тоогоор чихэхгүй
+    goal = min(seats, top) if seats else min(top, int(area / 2.4)) if roomy else top
     B.bar_seats = front[:goal // 3]                             # гуравны нэгээс ихгүй нь баранд, бусад нь ширээнд
     got = _seating(B, loc, pmin, goal - len(B.bar_seats), kind, loose=not seats)
     B.seats += got
@@ -653,9 +901,15 @@ def _hall(B, rect, room):
 
 
 def reach(B, rect):
+    """_reach, 100 мм тороор. 950 мм гарц торны хооронд таарахгүй байж болох тул хаагдсан гэвэл 50 мм тороор дахин шалгана."""
+    got = _reach(B, rect, 100)
+    return got if got is None or (got[0] and got[1] == got[2]) else _reach(B, rect, 50)
+
+
+def _reach(B, rect, st):
     """Гол оролтоос 915 мм өргөн гарцаар (ADA 403.5.1) хүрэх газрууд: (ариун цэврийн хаалга, [хүрэх 4 суудлын ширээ], нийт)."""
     x0, y0, x1, y1 = rect
-    r, st = 457, 100
+    r = 457
     vest = [(b, L, D) for n, b, L, D in B.items if n == "_vestibule"]
     solid = [b for b in B.furn if PR._overlap(b, rect)] + [b for b, *_ in vest]
     z = next((z for z in B.exits if PR._overlap(z, rect)), None)
@@ -663,11 +917,7 @@ def reach(B, rect):
         return None
     nx, ny = int((x1 - x0) // st) + 1, int((y1 - y0) // st) + 1
 
-    def free(i, j):
-        x, y = x0 + i * st, y0 + j * st
-        return x0 + r <= x <= x1 - r and y0 + r <= y <= y1 - r and all(
-            max(b[0] - x, 0, x - b[2]) ** 2 + max(b[1] - y, 0, y - b[3]) ** 2 >= (r - 8) ** 2 for b in solid)
-    ok = {(i, j) for i in range(nx) for j in range(ny) if free(i, j)}
+    ok = {(i, j) for i in range(nx) for j in range(ny) if x0 + r <= x0 + i * st <= x1 - r and y0 + r <= y0 + j * st <= y1 - r} - _busy(rect, solid, st, r - 8)
     src = vest[0][0] if vest else z
     cx, cy = (src[0] + src[2]) / 2, (src[1] + src[3]) / 2
 
@@ -820,13 +1070,18 @@ def furniture(B, rect, room, door_zones):
         I._put_after(B, rect, [(I._shelf, 1200, 450, True)] * 3)
         return True
     if _is_vip(room["name"]):
-        n = I._meeting(B, rect)
+        n = _vip_sofas(B, rect) if B.plan.get("zones") and kind in ("lounge", "bar") else 0
+        n = n or I._meeting(B, rect)
         B.seats += n
         B.vip = getattr(B, "vip", 0) + n
+        if B.plan.get("zones"):                      # тасалгаа нь зочны талбай: нэг суудалд ногдох талбайд орно
+            B.open_area += (x1 - x0) * (y1 - y0) / 1e6
         return True
     if k == "manager" or "ажилтн" in room["name"].lower():
         I._put(B, rect, [(PR._wardrobe, 1200, 500, True)])
         I._put_after(B, rect, [(I._round_table, 1700, 1700, True)])
+        return True
+    if k == "wc" and B.plan.get("zones") and _stalls(B, rect):
         return True
     if k == "wc":
         # суултуурыг уртын үзүүрт: тэргэнцэр эргэх зай үлдэнэ
@@ -847,6 +1102,49 @@ def furniture(B, rect, room, door_zones):
             PR._place_items(B, rect, [(PR._basin, 500, 400, "A-FLOR-SANT", True)], list(B.doorz) + list(B.keep) + list(B.furn))
         return True
     return k == "corridor"
+
+
+def _vip_sofas(B, rect):
+    """VIP тасалга: хаалгагүй ханануудаар буйдан, намхан ширээ. Суудлын тоо."""
+    B.lights = getattr(B, "lights", [])
+    avoid = [z for z in list(B.doorz) + list(B.keep) if PR._overlap(z, rect)]
+    best = []
+    for order in (("back", "front"), ("left", "right"), ("back", "left"), ("back", "right"), ("back",), ("left",), ("right",)):
+        got = []
+        for side in order:
+            loc = Loc(rect, side)
+            q = (loc.Q - SET_L) / 2
+            opts = [loc.box(0, max(0, v), SET_D, max(0, v) + SET_L) for v in (q, 0, loc.Q - SET_L)] if q >= 0 else []
+            box = next((b for b in opts if not any(PR._overlap(b, z, 20) for z in avoid) and not any(PR._overlap(b, c["xy"], 600) for c in got)), None)
+            if box:
+                got.append(_at(rect, side, box, "set", 5))
+        if len(got) > len(best):
+            best = got
+    for c in best:
+        _draw_set(B, c["loc"], c)
+    if best:
+        _sched(B, ("Буйдан, намхан ширээтэй", "2100x1900", len(best)), ("Сандал", "450x450", 2 * len(best)))
+    return 5 * len(best)
+
+
+def _stalls(B, rect):
+    """Олон хүний ариун цэвэр: хаалганы эсрэг хананд тасалгаанууд, хажуу хананд угаалтуурууд. Урд нь тэргэнцэр эргэх зай."""
+    import jarvis_interior as I
+    doors = [z for z in B.doorz if PR._overlap(z, rect)]
+    if not doors or min(rect[2] - rect[0], rect[3] - rect[1]) < 2100:
+        return False
+    d = doors[0]
+    near = {s: abs(Loc(rect, s).inv(d)[0]) for s in ("left", "right", "front", "back")}
+    side = {"left": "right", "right": "left", "front": "back", "back": "front"}[min(near, key=near.get)]
+    loc = Loc(rect, side)
+    n = min(3, int((loc.Q - 120) // I.STALL_W))
+    if n < 2 or loc.P < 1500 + 1300:
+        return False
+    if not PR._place_items(B, rect, [(I._stall, I.STALL_W * n, 1500, "A-FLOR-SANT", True)], _blocked_except(B, rect, loc.box(0, 0, 1500, loc.Q))):
+        return False
+    for _ in range(2):
+        PR._place_items(B, rect, [(PR._basin, 500, 400, "A-FLOR-SANT", True)], list(B.doorz) + list(B.keep) + list(B.furn))
+    return True
 
 
 def _blocked_except(B, rect, sub):
@@ -925,7 +1223,7 @@ def _turn(plan):
     rooms = [dict(r, x=r["y"], y=round(W - r["x"] - r["w"], 2), w=r["d"], d=r["w"]) for r in lv["rooms"]]
     ops = [dict(o, side=side[o["side"]], pos=o["pos"] if o["side"] in ("left", "right") else round(W - o["pos"] - o["width"], 2))
            for o in lv["openings"]]
-    return dict(plan, w=D, d=W, levels=[{"rooms": rooms, "openings": ops}])
+    return dict(plan, w=D, d=W, levels=[dict(lv, rooms=rooms, openings=ops)])
 
 
 def in_range(w, d):
@@ -940,8 +1238,24 @@ def measure(plan):
     return checks(plan, floors), sum(getattr(B, "seats", 0) for B, _ in floors), [B for B, _ in floors]
 
 
+def food_choices(w, d, kind="cafe", seats=0, top=3):
+    """[(план, оноо)]: хоорондоо ялгаатай шилдэг хувилбарууд, эхнийх нь хамгийн сайн. Тохирохгүй хэмжээнд []."""
+    import jarvis_layout as LY
+    plans = LY.candidates(w, d, kind, seats)
+    small = _small_plan(w, d, kind, seats)
+    got = LY.ranked(([small] if small else []) + plans, top)
+    if got and len(got) < min(top, 2):               # ганц схем тохирсон: гал тогоо нөгөө талдаа байх толин хувилбар
+        got += [t for t in LY.ranked([LY.mirror(got[0][0])], 1) if t[1]["parts"]["guest"] >= 0.75]
+    return got
+
+
 def food_plan(w, d, kind="cafe", seats=0):
-    """w×d м (гадна) нэг давхар кофе шоп/рестораны план. Энэ схемд тохирохгүй хэмжээнд None.
+    got = food_choices(w, d, kind, seats, 1)
+    return got[0][0] if got else None
+
+
+def _small_plan(w, d, kind="cafe", seats=0):
+    """w×d м (гадна), богино тал 12 м хүртэлх нэг давхар кофе шоп/рестораны план. Энэ схемд тохирохгүй хэмжээнд None.
     Гал тогоо, туслах хэсгийг том хувилбараас нь эхэлж, хэлсэн суудал багтах эхнийхийг авна."""
     if not in_range(w, d):
         return None
@@ -980,15 +1294,24 @@ def food_plan(w, d, kind="cafe", seats=0):
     return p
 
 
+def _quick(w, d, kind, seats):
+    """Хэмжээ хайхад: бүх хувилбарыг оноолохгүй, хурдан. (план, суудал) эсвэл None."""
+    import jarvis_layout as LY
+    p = _small_plan(w, d, kind, seats)
+    got = [(measure(q)[1], -i, q) for i, q in enumerate([p] if p else LY.candidates(w, d, kind, seats)[:3])]
+    return (max(got)[2], max(got)[0]) if got else None
+
+
 def better_size(w, d, kind, seats):
     """seats суудал багтах хамгийн бага урт (богино тал нь ижил). Олдохгүй бол None."""
     S = min(w, d)
-    if not DEPTH[0] <= S <= DEPTH[1]:
+    import jarvis_layout as LY
+    if not DEPTH[0] <= S <= LY.DEPTH[1]:
         return None
     L = math.ceil(max(w, d, SPAN[0], seats * NM.SEAT_M2[kind] / S + 3.4))      # заалын норм талбай + туслах хэсэг
-    while L <= SPAN[1]:
-        p = food_plan(L if w >= d else S, S if w >= d else L, kind, seats)
-        if p and measure(p)[1] >= seats:
+    while L <= (SPAN[1] if S <= DEPTH[1] else LY.SPAN[1]):
+        got = _quick(L if w >= d else S, S if w >= d else L, kind, seats)
+        if got and got[1] >= seats:
             return (L, S) if w >= d else (S, L)
         L += 1
     return None
@@ -997,7 +1320,7 @@ def better_size(w, d, kind, seats):
 def default_size(kind, seats=0):
     """Хэмжээ хэлээгүй үед: суудлын тоонд хүрэх хамгийн бага хэмжээ. (w, d)."""
     seats = seats or (35 if kind == "cafe" else 60)
-    for d in ((8, 10, 12) if kind == "cafe" else (10, 12)):
+    for d in ((8, 10, 12, 15, 18) if kind == "cafe" else (10, 12, 15, 18)):
         size = better_size(12, d, kind, seats)
         if size:
             return size
