@@ -22,6 +22,7 @@ import jarvis_shop as SH
 import jarvis_ceiling as CL
 import jarvis_light as LT
 import jarvis_plan
+import jarvis_veneer as NV
 import jarvis_window as WN
 
 # Хэв маяг → өнгө. Төрлүүд нь jarvis_interior.FINISH-ийн тайлбартай таарна (LVT, паркет, гантиг, хивс, задгай тааз ...).
@@ -34,10 +35,10 @@ PALETTE = {
                 "wood": "B78E60", "plaster": "D5C5AB", "metal": "2B2724", "fabric": "9A9484", "seat": "4B463E", "top": "D9CDBA"},
     "organic_modern": {"floor": ("plank", "B58C60"), "wet": ("tile", "C3B7A3"), "wall": ("plaster", "D3BFA5"), "ceil": "F4F0E8",
                        "wood": "A97F54", "plaster": "C8AF90", "metal": "5A4A38", "fabric": "7D8062", "seat": "5E6048", "top": "DDD2C0"},
-    "luxury_modern": {"floor": ("marble", "E9E4DA"), "wet": ("marble", "E4DED3"), "wall": ("panel", "4A3527"), "ceil": "F3F0EA",
-                      "wood": "4E3626", "plaster": "CDBFA9", "metal": "B08D4F", "fabric": "8C7B66", "seat": "2F3A3A", "top": "EFEAE2"},
+    "luxury_modern": {"floor": ("marble", "E9E4DA"), "wet": ("marble", "E4DED3"), "wall": ("panel", "71503A"), "wall0": ("panel", "4A3527"), "ceil": "F3F0EA",
+                      "wood": "71503A", "wood0": "4E3626", "plaster": "CDBFA9", "metal": "B08D4F", "fabric": "8C7B66", "seat": "2F3A3A", "top": "EFEAE2"},
     "modern_classic": {"floor": ("herringbone", "A97E53"), "wet": ("marble", "E7E2D8"), "wall": ("molding", "EFEAE0"), "ceil": "F7F5F0",
-                       "wood": "5B3E2B", "plaster": "DDD0BB", "metal": "B08D4F", "fabric": "8E99A3", "seat": "3C4A58", "top": "F0ECE4"},
+                       "wood": "7D5A41", "wood0": "5B3E2B", "plaster": "DDD0BB", "metal": "B08D4F", "fabric": "8E99A3", "seat": "3C4A58", "top": "F0ECE4"},
     "soft_loft": {"floor": ("cement", "97938C"), "wet": ("tile", "8D8B87"), "wall": ("brick", "B98A72"), "ceil": "1D1D1F",
                   "wood": "9C744B", "plaster": "B5AEA3", "metal": "1E1E20", "fabric": "6C5B4B", "seat": "3B2F28", "top": "7B756C"},
     "mongolian": {"floor": ("plank", "B07C4C"), "wet": ("tile", "CDBCA2"), "wall": ("plaster", "EFE8DA"), "ceil": "F5F1E9",
@@ -47,7 +48,7 @@ PALETTE = {
     "hanok": {"floor": ("plank", "B98F5E"), "wet": ("tile", "A9A7A2"), "wall": ("plaster", "F1EDE4"), "ceil": "F5F2EA",
               "wood": "6B4429", "plaster": "DDD3C1", "metal": "2C2622", "fabric": "A3A88F", "seat": "5A5347", "top": "D9D2C4"},
     "trend_2026": {"floor": ("plank", "6A4A34"), "wet": ("tile", "A79D90"), "wall": ("plaster", "D9CDBB"), "ceil": "F3EFE8",
-                   "wood": "573A28", "plaster": "C5AF97", "metal": "8E9093", "fabric": "7C3B32", "seat": "4A4A44", "top": "CFC5B5"},
+                   "wood": "80593F", "wood0": "573A28", "plaster": "C5AF97", "metal": "8E9093", "fabric": "7C3B32", "seat": "4A4A44", "top": "CFC5B5"},
     "tech_gaming": {"floor": ("carpet", "31343A"), "wet": ("tile", "3F4247"), "wall": ("paint", "34373E"), "ceil": "18191C",
                     "wood": "4A4C52", "plaster": "4B4E57", "metal": "15161A", "fabric": "3B4A6B", "seat": "202227", "top": "2B2D33"},
 }
@@ -109,6 +110,10 @@ def paint_hex(text):
 def shop(plan, pal):
     """Дэлгүүрээс сонгосон бараа рендерт: будгийн өнгө, хавтан, чулууны өнгө ба хэмжээ. (палитр, {'panel': .., 'stone': ..})"""
     have, pal, out = CT.clean(plan.get("products")), dict(pal), {}
+    if NV.wood_hex(plan):                                 # сонгосон модны өнгө; гал тогоо, даавууны хослол хэвээр үлдэнэ (wood0)
+        pal["wood0"], pal["wood"] = pal.get("wood0", pal["wood"]), NV.lit(NV.wood_hex(plan))
+        if pal["wall"][0] == "panel":                     # модон хавтантай хана
+            pal["wall0"], pal["wall"] = pal.get("wall0", pal["wall"]), ("panel", pal["wood"])
     tint = paint_hex((have.get("paint") or {}).get("color"))
     if tint:
         pal["wall"] = (pal["wall"][0] if pal["wall"][0] == "molding" else "paint", tint)
@@ -295,7 +300,8 @@ def scene(plan, li=0, style="scandinavian", evening=False):
             cuts = [[m(a + u), m(s["sill"]), m(a + v), m(s["sill"] + h)] for (a, _), s in w["win"].items() for u, v, h in s["geom"]["cuts"]]
             code = FN.MATS[t["mat"]]["code"] if t.get("mat") else "ХӨ-2" if t["wet"] else t["paint"]
             room["walls"].append({"label": code + " " + re.sub(r" \(дэлгээс [^)]*\)", "", names.get(code, "")), "n": t["n"], "side": t["side"], "L": m(w["L"]), "mat": t.get("mat"), "wet": t["wet"], "holes": holes + cuts,
-                                  "design": WD.scene(w["design"]) if w.get("design") else None,
+                                  "design": WD.scene(w["design"]) if w.get("design") else None, "paper": w.get("paper"),
+                                  "sheets": NV.scene(plan, t, ceil) if t.get("mat") == "bamboo" else None,
                                   "win": [[m(a), m(s["sill"]), m(b), m(s["top"])] for (a, b), s in w["win"].items()],
                                   "doors": [[m(a), m(b)] for k, a, b in w["open"] if k in jarvis_plan.DOORS or (a, b) in w["win"] and w["win"][(a, b)]["sill"] < 100],
                                   "glass": [[m(a), m(b)] for a, b in w["glass"]],
@@ -319,6 +325,15 @@ def scene(plan, li=0, style="scandinavian", evening=False):
     out["things"] = [[t[0]] + [m(v) for v in t[1:1 + n.get(t[0], 4)]] + list(t[1 + n.get(t[0], 4):]) for t in B.things]
     _kits(plan, out, walls)
     out["tones"] = HM.compose(out, plan)
+    for r in out["rooms"]:                                # ганц өрөөнд нэрлэсэн модны өнгө
+        own = NV.wood_hex(plan, r["zone"])
+        if own:
+            own = NV.lit(own)
+            r.setdefault("pal", {})["wood"] = own
+            if r["pal"].get("wall", out["palette"]["wall"])[0] == "panel":
+                r["pal"]["wall"] = ["panel", own]
+            if r.get("kit"):
+                r["kit"] = dict(r["kit"], wood=own)
     return out
 
 

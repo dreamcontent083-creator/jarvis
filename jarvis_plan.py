@@ -186,6 +186,14 @@ def normalize(plan):
         import jarvis_wallpaint
         if jarvis_wallpaint.clean(plan["paints"]):
             p["paints"] = jarvis_wallpaint.clean(plan["paints"])
+    if isinstance(plan.get("papers"), dict):   # ханын обой (jarvis_wallpaper)
+        import jarvis_wallpaper
+        if jarvis_wallpaper.clean(plan["papers"]):
+            p["papers"] = jarvis_wallpaper.clean(plan["papers"])
+    if isinstance(plan.get("veneer"), dict):   # модон өнгөлгөө, хулсан хавтангийн өнгө, залгаас (jarvis_veneer)
+        import jarvis_veneer
+        if jarvis_veneer.clean(plan["veneer"]):
+            p["veneer"] = jarvis_veneer.clean(plan["veneer"])
     if isinstance(plan.get("bare"), list) and plan["bare"]:      # шавардлагын оронд будахаар сонгосон ханууд (jarvis_finish.wall_key)
         p["bare"] = sorted({str(v)[:120] for v in plan["bare"]})
     levels = list(plan.get("levels") or [])
@@ -865,7 +873,8 @@ def stage_bodies(plan, by_floor=False):
                     b.append(f"JarvisSU.box(e, {ga:.3f}, {c - it / 2:.3f}, {z + dh:.3f}, {gb - ga:.3f}, {it}, {sh - 0.2 - dh:.2f}, iwall)")
                 else:
                     b.append(f"JarvisSU.box(e, {c - it / 2:.3f}, {ga:.3f}, {z + dh:.3f}, {it}, {gb - ga:.3f}, {sh - 0.2 - dh:.2f}, iwall)")
-    b += WP.su_paint(plan, BASE)
+    import jarvis_veneer
+    b += WP.su_paint(plan, BASE) + jarvis_veneer.su_panels(plan, BASE)
     stages.append((f"{len(plan['levels'])}-р давхрын хана" if by_floor and len(plan["levels"]) > 1 else "Хана", "\n".join(b)))
     # 3. Цонх, хаалга
     b = [MATS] + (su.openings(plan) if su else [])

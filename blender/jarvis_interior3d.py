@@ -188,6 +188,14 @@ def make(name):
     if kind == "paint":
         g = N.noise(N.uv(), 260, 2)
         return N.out(c, 0.75, 0, g, 0.0003)
+    if kind == "wallpaper":                               # обой: jarvis_wallpaper.dress-ийн зураг, ханын зүүн доод булангаас мм-ээрээ
+        q = S["papers"][arg]
+        t, bw = N.n("TexImage", extension="EXTEND" if "@" in arg else "REPEAT"), N.n("RGBToBW")
+        t.image = bpy.data.images.load(q["file"])
+        N.l(N.uv(1 / q["w"], 1 / q["h"]), t.inputs[0])
+        N.l(t.outputs[0], bw.inputs[0])
+        deep = {"stucco": 0.0022, "jute": 0.0016, "grass": 0.0014, "linen": 0.0008, "stria": 0.0008}.get(q["base"], 0.0003)
+        return N.out(t.outputs[0], 0.42 if q["base"] == "silk" else 0.72, 0, bw.outputs[0], deep)
     if kind == "plaster":
         uv = N.uv()
         a, b = N.noise(uv, 1.6, 8, 1.2), N.noise(uv, 14, 6)
@@ -991,7 +999,7 @@ def finish(room, w):
     m = w["mat"]
     if w.get("design"):                                   # ханын загвар (jarvis_walls.shape): дэлгээстэй ижил хэсгүүд
         kind, c = w.get("paint") or P["wall"]
-        flat({"plaster": "plaster", "brick": "brick", "panel": "wood"}.get(kind, "paint") + ":" + c, 0, top)
+        flat({"plaster": "plaster", "brick": "brick", "panel": "wood", "paper": "wallpaper"}.get(kind, "paint") + ":" + c, 0, top)
         wall_design(w["design"], T, w)
     elif w["wet"]:
         flat("tile:" + "ECEAE4", 0, 2.1, 0.008)
@@ -1024,10 +1032,10 @@ def finish(room, w):
             r += [(a, 0.08, b, min(2.48, top))] + ([(a, 2.48, b, top)] if top > 2.48 else [])
         tiles("marble:EAE5DB", r, 0.014, 0.002, 0.0008, 0.03, "u")
     elif m == "bamboo":
-        flat("metal:" + P["metal"], 0, top)
-        off = (L % 1.22) / 2
-        us = [0.0] + [off + 1.22 * k for k in range(int(L / 1.22) + 2) if 0.001 < off + 1.22 * k < L - 0.001] + [L]
-        tiles("bamboo:C9A468", [(a, 0.08, b, top) for a, b in zip(us, us[1:])], 0.012, 0.012, 0.001, 0.06, "z")
+        g = w["sheets"]                                   # jarvis_veneer.layout: дэлгээстэй ижил хуваалт, металл залгаас
+        flat("paint:3A3631", 0, top)
+        tiles(g["m"], g["panels"], 0.012, 0.0, 0.0006, 0.04, g["along"])
+        tiles("metal:" + g["trim"], g["strips"], 0.0135, 0.0, 0.0008, 0.0)
     elif m == "slat":
         flat("fabric:26241F", 0, top)
         tiles("wood:" + P["wood"], [(0.02 + 0.08 * k, 0.08, 0.06 + 0.08 * k, top) for k in range(int((L - 0.04) / 0.08) + 1)], 0.024, 0.0, 0.002, 0.12, "z", 0.009)
@@ -1043,7 +1051,7 @@ def finish(room, w):
             n = max(1, round(L / 0.9))
             tiles("wood:" + c, [(L * k / n, 0.08, L * (k + 1) / n, top) for k in range(n)], 0.012, 0.008, 0.001, 0.06, "z")
         else:
-            flat({"molding": "paint", "brick": "brick", "plaster": "plaster"}.get(kind, "paint") + ":" + c, 0, top)
+            flat({"molding": "paint", "brick": "brick", "plaster": "plaster", "paper": "wallpaper"}.get(kind, "paint") + ":" + c, 0, top)
             if kind == "molding":                         # сонгодог хүрээ
                 n = max(1, round(L / 1.1))
                 for k in range(n):
