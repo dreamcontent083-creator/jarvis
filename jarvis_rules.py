@@ -23,7 +23,7 @@ import jarvis_walls as WD
 HOME_ROOMS = {"kitchen": "гал тогоо", "living": "зочны өрөө", "bedroom": "унтлагын өрөө", "dining": "хоолны өрөө", "manager": "ажлын өрөө"}
 VENUES = {k: v for k, v in S.TYPES.items() if k != "house"}
 ROOMS = {"all": "бүх газар", **HOME_ROOMS, **VENUES}
-ISLAND = {"round": "бөөрөнхий арал", "square": "дөрвөлжин арал", "none": "аралгүй"}
+ISLAND = {"round": "бөөрөнхий арал", "square": "дөрвөлжин арал", "none": "аралгүй байрлал"}
 SKIN = {"satin": "хагас гялгар нүүр", "gloss": "гялгар нүүр", "matt": "матт нүүр"}
 TEMP = {"warm": "дулаан аяс", "cool": "хүйтэн аяс"}
 TABLE = {"wood": HM.WOODS, "metal": HM.METALS, "top": HM.STONES, "splash": HM.STONES, "front": HM.FRONTS}      # "if", "no"-д ч болох талбар

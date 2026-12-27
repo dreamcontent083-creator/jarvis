@@ -64,6 +64,7 @@ import jarvis_planview
 import jarvis_interior
 import jarvis_cafe
 import jarvis_shop
+import jarvis_shopsign
 import jarvis_venue
 import jarvis_check
 import jarvis_dxf
@@ -86,7 +87,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "23.10"
+APP_VERSION = "23.12"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -4374,7 +4375,11 @@ class JarvisApp:
         False: дотор рендер биш, барилгын гадна талыг рендерлэнэ."""
         R = jarvis_render3d
         walls = has(jarvis_elev.WORDS + ["хана!", "ханын", "ханаа", "ханануу", "hana!", "haniin", "hanaa", "hananuu"])
-        if has(R.OUTSIDE):
+        now = (self._render_plan() or {}).get("plan") if has(R.OUTSIDE + jarvis_shopsign.WORDS) else None
+        # дэлгүүр, салоны нүүр: гэрэлт хаягтай гудамжны зураг (өвлийн зураг, шинэ хэмжээтэй барилга бол хуучнаараа)
+        front = jarvis_shop.is_shop(now) and now.get("floors", 1) == 1 and not re.search(r"\d+\s*[*xх]\s*\d+", c) and \
+            not has(["өвөл", "uvul", "ovol", "winter", "цас", "tsas", "snow"])
+        if has(R.OUTSIDE) and not front:
             if not re.search(r"\d+\s*[*xх]\s*\d+", c) and ((self._render_plan() or {}).get("plan") or {}).get("blind"):
                 self.reply("Энэ зураг олон айлын байрны нэг айлынх тул барилгын гадна тал байхгүй. Дотор талыг нь \"render hii\" эсвэл өрөөг нь нэрлэж рендерлүүлээрэй.")
                 return True
@@ -4386,7 +4391,7 @@ class JarvisApp:
                        "гэвэл яг тэр зургийн материал, гэрэл, тавилгаар рендерлэнэ.")
             return True
         last = self._render_plan()
-        if not last or not (walls or R.is_inside(last["plan"], c, has)):
+        if not last or not (walls or front or R.is_inside(last["plan"], c, has)):
             if not last and (walls or has(R.WORDS)):
                 self.reply("Рендерлэх JARVIS-ийн зураг алга. Эхлээд план зуруулаад дараа нь \"render hii\" гэж хэлээрэй.")
                 return True
@@ -4508,6 +4513,11 @@ class JarvisApp:
         plan = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]))[0]
         plan["tones"] = jarvis_harmony.Store(DATA_DIR).get(plan)       # айлын өрөөний өнгийн сонголт
         plan["shades"] = jarvis_lamps.Store(DATA_DIR).get(plan)       # сонгосон абажур
+        shop, sign = jarvis_shop.is_shop(plan), not walls and has(R.OUTSIDE + jarvis_shopsign.WORDS)
+        if shop:                                         # гэрэлт хаяг дээрх нэр: одоо хэлсэн, эс бол зураг зуруулахад хэлсэн
+            plan["brand"] = jarvis_shopsign.brand(c) or plan.get("brand") or jarvis_shopsign.brand(last.get("command"))
+            if last.get("plan") is not None:
+                last["plan"]["brand"] = plan["brand"]    # дараагийн рендерт ч мөн
         drawn = jarvis_arch.style_of(plan, last.get("command") or "")
         plan, style = jarvis_styles.for_render(plan, self._render_style(c), last.get("command") or "")
         evening = evening or style in jarvis_styles.EVENING and not has(["өдөр", "udur", "odor", "өдрийн", "udriin", "odriin"])
@@ -4521,7 +4531,7 @@ class JarvisApp:
                 break
             sc = R.scene(plan, li, style, evening)
             sc["mood"] = jarvis_styles.mood(plan, evening)       # оффис, байшин, бар, лаунж, кофе шоп бүр өөр мэдрэмжтэй
-            sc["views"] = (R.elevations if walls else R.views)(sc, kinds, everything, left)
+            sc["views"] = [jarvis_shopsign.street_view(sc)] if shop and sign and jarvis_shopsign.street_view(sc) else (R.elevations if walls else R.views)(sc, kinds, everything, left)
             if sc["views"]:
                 jobs.append(sc)
                 if not everything:
@@ -8441,6 +8451,8 @@ class JarvisApp:
         if plan is None:
             return None
         self._force_structure(command, plan)
+        if kind in jarvis_shop.MN and jarvis_shopsign.brand(command):       # гэрэлт хаяг дээрх нэр
+            plan["brand"] = jarvis_shopsign.brand(command)
         if self._has(c, jarvis_venue.extra(kind)):
             if not has_ai:
                 self.reply("Нэмэлт шаардлагыг тусгахад AI түлхүүр хэрэгтэй, стандарт бүрдлээр эхэллээ.")
@@ -10183,7 +10195,8 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
         assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
-        assert JarvisApp and jarvis_veneer.WOODS and SkillAPI and jarvis_files and jarvis_skills and jarvis_venue.WORDS and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_rules.FIELDS.keys() == jarvis_rules.ROOMS.keys() and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_walls.TYPES and set(jarvis_wallpaper.POOL) <= set(jarvis_interior.FINISH) and all(map(jarvis_wallpaper.split, sum(jarvis_wallpaper.POOL.values(), ()))) and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_window.TYPES and set(jarvis_sconce.POOL) == set(jarvis_ceiling.POOL) and jarvis_kitchen3d.request("gal togoo 3d", lambda ws: "3d" in ws or "gal togoo" in ws)
+        assert jarvis_rules.FIELDS.keys() == jarvis_rules.ROOMS.keys() and jarvis_rules.clean({"use": {"metal": "brass"}})
+        assert JarvisApp and jarvis_veneer.WOODS and SkillAPI and jarvis_files and jarvis_skills and jarvis_venue.WORDS and jarvis_shopsign.brand('"Bella" nertei butik') == "BELLA" and jarvis_shopsign.posters and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_walls.TYPES and set(jarvis_wallpaper.POOL) <= set(jarvis_interior.FINISH) and all(map(jarvis_wallpaper.split, sum(jarvis_wallpaper.POOL.values(), ()))) and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_window.TYPES and set(jarvis_sconce.POOL) == set(jarvis_ceiling.POOL) and jarvis_kitchen3d.request("gal togoo 3d", lambda ws: "3d" in ws or "gal togoo" in ws)
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     HIDDEN = "--hidden" in sys.argv
