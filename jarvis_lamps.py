@@ -444,7 +444,7 @@ def request(c, has, shown=0):
         return {"do": "shade", "key": key, "places": places}
     if key and has(SET):
         return {"do": "set", "key": key, "places": places}
-    if has(TRACK_WORDS) and (has(SET) or has(["хас", "has!"])):
+    if has(TRACK_WORDS) and not has(["соронзон", "soronzon", "магнит", "magnet"]) and (has(SET) or has(["хас", "has!"])):
         return {"do": "set", "key": "down" if has(["хас", "has!"]) else "track", "places": ["general"]}
     if has(SHOW):
         return {"do": "show", "places": places}

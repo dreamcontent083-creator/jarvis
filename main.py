@@ -83,7 +83,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "23.7"
+APP_VERSION = "23.10"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -818,6 +818,7 @@ class JarvisApp:
         self.ideas = jarvis_ideas.Ideas(DATA_DIR)           # зургаас авсан, дугаартай дизайны санаа
         self._ceil_room = None  # хувилбарыг нь сүүлд харуулсан өрөөний бүс
         self._walls_at, self._walls_room = 0, None      # ханын загвараа сүүлд харуулсан цаг, өрөө: "3-iig songo"
+        self._ceil_shown = ()   # тэр үед харуулсан жагсаалтын түлхүүрүүд
         self._ceil_at = 0       # таазны хувилбаруудаа сүүлд харуулсан цаг: "3-iig songo"
         self._sconce_at = 0     # ханын гэрлийн сангаа сүүлд харуулсан цаг
         self._windows_at = 0    # цонхны загвараа сүүлд харуулсан цаг: "3-r tsonhiig songo"
@@ -2091,7 +2092,7 @@ class JarvisApp:
             return
         # Таазны загвар: хувилбаруудыг харуулах, сонгох, өөр болгох
         want = None if self._is_capability_question(c) or self.mode != "chat" else jarvis_ceiling.request(
-            c, lambda ws: self._has(c, ws), tuple(jarvis_ceiling.TYPES) if time.time() - self._ceil_at < 900 else ())
+            c, lambda ws: self._has(c, ws), self._ceil_shown if time.time() - self._ceil_at < 900 else ())
         if want:
             if want["do"] != "show" and job:
                 self.reply(f"Өмнөх засвар дуусаагүй байна ({job['stage']}). Дуусмагц дахин бичээрэй.")
@@ -6273,7 +6274,7 @@ class JarvisApp:
             plan["lamps"] = jarvis_lamps.assign(dict(plan.get("lamps") or {}), want, jarvis_light.lamp_places(plan), jarvis_cafe.is_food(plan))[0] or plan["lamps"]
         if plan.get("light") and "ceilings" not in plan:         # таазны загвар зураг бүрт өөр; "kesson taaztai" гэж нэрлэж болно
             got = jarvis_ceiling.named(c, lambda ws: self._has(c, ws))
-            plan["ceilings"] = {"v": random.randrange(1000), "rooms": {}, "open": True}
+            plan["ceilings"] = jarvis_ceiling.fresh(random.randrange(1000))
             if got:
                 new, why = jarvis_ceiling.assign(plan, got, jarvis_light.design(plan))
                 if new:
@@ -6801,15 +6802,23 @@ class JarvisApp:
                         now.setdefault(r["ctype"], []).append(r["name"])
             folder = Path.home() / "Pictures" / "JARVIS" / "taaz"
             folder.mkdir(parents=True, exist_ok=True)
-            pics = jarvis_light.variant_pictures(plan, str(folder / "taaznii_huvilbar"), want["rooms"])
-            self.last_found = pics[0]
-            for p in pics:
-                os.startfile(p)
-            tail = "\nЗураг: " + ", ".join(pics)
+            pics = jarvis_light.variant_pictures(plan, str(folder / "taaznii_huvilbar"), want["rooms"], bool(want.get("mag")))
+            if pics:
+                self.last_found = pics[0]
+                for p in pics:
+                    os.startfile(p)
+                tail = "\nЗураг: " + ", ".join(pics)
+            else:
+                tail = "\n⚠️ Соронзон замд дор хаяж 2.2x2.4 м өрөө хэрэгтэй, ийм өрөө олдсонгүй."
         except Exception as e:
             log(f"ceiling picture: {type(e).__name__}: {e}")
             tail = "\n⚠️ Зургийг нь гаргаж чадсангүй, жагсаалтаас сонгоорой."
         self._ceil_at, self._lamps_at, self._windows_at, self._sconce_at, self._walls_at, self._ceil_room = time.time(), 0, 0, 0, 0, (want["rooms"] or [None])[0]
+        self._ceil_shown = tuple(jarvis_ceiling.PRESETS if want.get("mag") else jarvis_ceiling.TYPES)
+        if want.get("mag"):
+            self.reply("Соронзон замтай гэрлийн хувилбарууд:\n" + jarvis_ceiling.track_listing() + tail + "\nСонгох: \"3-r taaz songo\". Нэрээр нь ч болно: \"soronzon zamd grille nem\", "
+                       "\"soronzon zamiig tsagaan bolgo\", \"soronzon zamiig hana ruu buulgaj hii\".", raw=True, speak="Соронзон замтай гэрлийн хувилбаруудаа гаргалаа. Дугаараар нь сонгоорой.")
+            return
         self.reply("Таазны загварууд:\n" + jarvis_ceiling.listing(now) + tail + "\nСонгох: \"3-r taaz songo\", \"untlagiin uruunii taaziig shatalsan bolgo\". "
                    "Бүгдийг өөрөөр: \"taaziig oor bolgo\".", raw=True, speak="Таазны хувилбаруудаа гаргалаа. Дугаараар нь сонгоорой.")
 
@@ -6993,7 +7002,7 @@ class JarvisApp:
         if restyle:
             plan["style"], plan["furn"], plan["mine"] = restyle, self.style_turn.add(restyle), ["style"]
             plan["lamps"] = jarvis_lamps.choose(restyle, plan)
-            plan["ceilings"] = {"v": random.randrange(1000), "rooms": {}, "open": True}
+            plan["ceilings"] = jarvis_ceiling.fresh(random.randrange(1000))
             plan["sconces"] = {"v": random.randrange(1000), "rooms": {}}
             plan["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 1}
             plan.pop("products", None)
@@ -7021,7 +7030,7 @@ class JarvisApp:
                 return False
             plan["ceilings"] = got
         elif req["light"] and (req.get("lux") or not plan.get("ceilings")):      # "gereltuulgiig goyo bolgo": тааз ч шинэчлэгдэнэ
-            plan["ceilings"] = {"v": random.randrange(1000), "rooms": {}, "open": True}
+            plan["ceilings"] = jarvis_ceiling.fresh(random.randrange(1000))
             plan["sconces"] = {"v": random.randrange(1000), "rooms": {}}
         if sconces:
             if not plan.get("light"):
@@ -7116,7 +7125,7 @@ class JarvisApp:
                         text += "\n⚠️ Тааз нам тул унждаг гэрлийн оронд таазанд наадгийг тавилаа (хүн дайрахгүй байх ёстой)."
                 if ceiling:
                     text = "Таазыг солилоо. Таазны план, огтлол, хувилбарууд, гэрлийн жагсаалт, чадлын тооцоо цуг шинэчлэгдсэн, рендерт ч ийм гарна.\n" + "\n".join(
-                        "• " + r for r in jarvis_light.ceiling_report(plan)) + "\nДахин өөр болгох: \"taaziig oor bolgo\"."
+                        "• " + r for r in jarvis_light.ceiling_report(plan)) + "\nДахин өөр болгох: \"taaziig oor bolgo\"." + ("\n" + jarvis_light.mag_warning(plan, ceiling)).rstrip()
                 if sconces:
                     text = "Ханын гэрлийг солилоо. Дэлгээс, таазны план, гэрлийн жагсаалт, чадлын тооцоо цуг шинэчлэгдсэн, рендерт ч ийм гарна.\n" + "\n".join(
                         "• " + r for r in jarvis_light.sconce_report(plan)) + "\nДахин өөр болгох: \"haniin gerliig oor bolgo\"."

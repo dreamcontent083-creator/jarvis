@@ -3,7 +3,8 @@
 plan["ceilings"] = {"v": тоо, "rooms": {бүс эсвэл "*": загвар}}. v нь зураг бүрт өөр: ижил хэмжээтэй байшинд ч өөр тааз гарна. Хэрэглэгч
 нэрлэсэн загвар "rooms"-д орж, автомат сонголтоос давуу. "ceilings"-гүй хуучин зураг урьдын адил, хана дагуу далд ховилтой.
 Хамгийн доод түвшин нь үргэлж таазны цэвэр өндөр (jarvis_elev.ceiling_z): шат, хөндий нь түүнээс дээш RISE мм. Тиймээс цэвэр өндөр,
-дэлгээс, шүүгээ загвараас хамаарч өөрчлөгдөхгүй. Таазны план, огтлол, рендер гурвуулаа shape()-ийн нэг үр дүнг зурна. Хэмжээ мм.
+дэлгээс, шүүгээ загвараас хамаарч өөрчлөгдөхгүй. "mag": {бүс: {"mods", "white", "wall"}} нь соронзон замын модуль, өнгө, хана руу буух эсэх,
+дутуу нь өөрөө сонгогдоно. "mods": 1 тэмдэггүй хуучин зургийн зам зөвхөн СЗ чиглүүлэгчтэй хэвээр. Таазны план, огтлол, рендер гурвуулаа shape()-ийн нэг үр дүнг зурна. Хэмжээ мм.
 """
 import math
 import re
@@ -34,9 +35,24 @@ TYPES = {   # түлхүүр: нэр, тайлбар, хамгийн бага (�
               "words": ["рейк", "reik", "модон тааз", "modon taaz", "модтой", "modtoi", "slat"]},
     "coffer": {"name": "Кессон тааз", "info": "нуруугаар хуваасан нүднүүд, нүд бүрийн голд гэрэл", "min": (2800, 2800),
                "words": ["кессон", "kesson", "нүдтэй", "nudtei", "coffer"]},
-    "track": {"name": "Соронзон замтай тааз", "info": "тэгш таазанд суулгасан хар соронзон зам, зөөдөг чиглүүлэгчид", "min": (2200, 2400),
+    "track": {"name": "Соронзон замтай тааз", "info": "таазанд суулгасан хар, цагаан зам, зөөдөг модулиуд", "min": (2200, 2400),
               "words": ["соронзон", "soronzon", "magnet", "магнит"]},
 }
+MODS = {     # соронзон замын модуль: код, товч нэр, урт (зам дагуу), Вт, лм, гэрлийн жагсаалтын нэр
+    "spot": ("СЗ", "чиглүүлэгч", 60, 12, 1000, "Соронзон замын чиглүүлэгч 36°, 3000K, CRI 90+"),
+    "line": ("СЗ-1", "урт шугаман гэрэл", 600, 12, 1000, "Соронзон замын шугаман гэрэл 600 мм, 3000K, CRI 90+"),
+    "grille": ("СЗ-2", "олон нүдтэй grille", 280, 10, 800, "Соронзон замын 10 нүдтэй grille 280 мм, 36°, 3000K, UGR<16"),
+    "pend": ("СЗ-3", "унжсан модуль", 60, 7, 500, "Соронзон замын унжсан модуль Ø45, 3000K"),
+}
+KIND = {v[0]: k for k, v in MODS.items()}
+MIXES = (("line", "spot"), ("grille", "spot"), ("line", "grille"), ("spot", "pend"), ("line", "spot", "grille"), ("grille", "pend"))
+PRESETS = {   # "soronzon zam haruul"-ын хувилбарууд
+    "m1": {"name": "Урт шугаман гэрэлтэй", "mods": ["line"], "white": False, "wall": False}, "m2": {"name": "Олон нүдтэй grille", "mods": ["grille"], "white": False, "wall": False},
+    "m3": {"name": "Унжсан модуль, чиглүүлэгч", "mods": ["pend", "spot"], "white": False, "wall": False}, "m4": {"name": "Цагаан зам, шугаман ба grille", "mods": ["line", "grille"], "white": True, "wall": False},
+    "m5": {"name": "Хана руу буусан L зам", "mods": ["line", "spot"], "white": False, "wall": True}, "m6": {"name": "Холимог: шугаман, чиглүүлэгч, grille", "mods": ["line", "spot", "grille"], "white": False, "wall": False},
+}
+PALE = ("scandinavian", "warm_minimal", "japandi", "organic_modern", "trend_2026", "beige_boutique", "blush_beauty", "clay_spa", "modern_classic")      # цагаан зам зохих
+HEAD = 2150                      # унжсан модулийн доод ирмэг үүнээс доошгүй: хүн доогуур нь явна
 CODE = {k: f"Т-{i}" for i, k in enumerate(TYPES, 1)}
 POOL = {    # хэв маягт зохих загварууд
     "scandinavian": ("slot", "lines", "island", "tray", "slats", "soft"), "warm_minimal": ("tray", "slot", "soft", "lines", "slats"),
@@ -68,9 +84,37 @@ def clean(value):
         v = 0
     rooms = value.get("rooms") if isinstance(value.get("rooms"), dict) else {}
     out = {"v": v, "rooms": {k: t for k, t in rooms.items() if (k == "*" or k in ORDER) and t in TYPES}}
+    mag = value.get("mag") if isinstance(value.get("mag"), dict) else {}
+    mag = {k: _spec(q) for k, q in mag.items() if (k == "*" or k in ORDER) and isinstance(q, dict)}
+    if mag:
+        out["mag"] = mag
+    if value.get("mods"):                                  # соронзон зам нь олон модультай (v24.0-ээс)
+        out["mods"] = 1
     if value.get("open"):                                  # нээлттэй ажлын талбай ч загвартай; үгүй бол 600x600 хавтантай (v21.7 хүртэлх зураг)
         out["open"] = True
     return out
+
+
+def _spec(q):
+    """Соронзон замын сонголтын таньдаг хэсэг."""
+    out = {k: bool(q[k]) for k in ("white", "wall") if q.get(k) is not None}
+    mods = [k for k in MODS if k in (q.get("mods") or ())]
+    return dict(out, mods=mods) if mods else out
+
+
+def fresh(v):
+    """Шинэ зургийн таазны сонголт."""
+    return {"v": v, "rooms": {}, "open": True, "mods": 1}
+
+
+def magnet(plan, zone):
+    """Энэ бүсийн соронзон зам: {'mods', 'white', 'wall'}. Нэрлээгүйг нь v, хэв маягаар. Зөвхөн чиглүүлэгчтэй хуучин зурагт None."""
+    own = clean(plan.get("ceilings")) or {"v": 0}
+    q = (own.get("mag") or {}).get(zone, (own.get("mag") or {}).get("*"))
+    if q is None and not own.get("mods"):
+        return None
+    n = own["v"] // 3 + ORDER.get(zone, 0)
+    return {"mods": list(MIXES[n % len(MIXES)]), "white": plan.get("style") in PALE and n % 2 == 0, "wall": n % 4 == 3, **({"white": False, "wall": False} if (q or {}).get("mods") else {}), **(q or {})}
 
 
 def fits(key, zone, w, d):
@@ -168,9 +212,9 @@ def _spread(a, b, n, avoid=()):
     return [v + best for v in base]
 
 
-def shape(key, rect, walled=(), slot=150, spot=0, spots=(), pend=(), lumens=0.0, line_lm=1100, v=0, split=False):
+def shape(key, rect, walled=(), slot=150, spot=0, spots=(), pend=(), lumens=0.0, line_lm=1100, v=0, split=False, legs=None):
     """Нэг өрөөний тааз. walled: ханыг шүргэх гэрлийн ховилтой талууд; spot: онцлох чиглүүлэгчийн ханаас хамгийн их зай, spots: [(тал, x, y)]; pend: унжсан гэрлийн төвүүд;
-    lumens: ерөнхий гэрлээс авах урсгал; line_lm: LED профайлын лм/м. Буцаах dict:
+    legs: хана руу буух соронзон замын шулуунууд (jarvis_light._legs); lumens: ерөнхий гэрлээс авах урсгал; line_lm: LED профайлын лм/м. Буцаах dict:
     inner: ховилыг хассан тааз; loops: түвшин өөрчлөгдөх битүү шугамууд; back: LED-ийн хөндийн ар ирмэг; up: "in" бол дотор нь, "out" бол гадна нь өндөр;
     cove: далд LED хэрчмүүд; glow: LED профайл; rails: соронзон зам; slats: рейкүүд; wood: рейктэй талбай; downs: гэрлийн бэлэн цэгүүд (None бол тороор)."""
     x0, y0, x1, y1 = rect
@@ -232,8 +276,13 @@ def shape(key, rect, walled=(), slot=150, spot=0, spots=(), pend=(), lumens=0.0,
         out["glow"] = _segments(_loop((x0 + c, y0 + c, x1 - c, y1 - c)))
     elif key == "track":
         c = _inset(800, gaps, lo)
+        if legs is not None:                               # унжсан гэрлийн дээгүүр зам гаргахгүй
+            hang = [g for x, y in pend for g in (x - x0, x1 - x, y - y0, y1 - y)]
+            c = min(range(400, max(401, int(min(1200, lo * 0.34)) + 1), 20), key=lambda v: (3 * sum(abs(v - g) < 400 for g in hang) + sum(abs(v - g) < CLEAR - 20 for g in gaps), abs(v - c)))
         k = (x0 + c, y0 + c, x1 - c, y1 - c)
-        if v % 2:                                          # хоёр зэрэгцээ зам
+        if legs:
+            out["rails"] = list(legs)
+        elif v % 2:                                        # хоёр зэрэгцээ зам
             out["rails"] = [(k[0], k[1], k[2], k[1]), (k[0], k[3], k[2], k[3])] if along else [(k[0], k[1], k[0], k[3]), (k[2], k[1], k[2], k[3])]
         else:
             out["rails"] = _segments(_loop(k))
@@ -307,12 +356,52 @@ def track_heads(c, lumens, each=1000):
     return out
 
 
+def modules(c, lumens, mods):
+    """Замын дагуух модулиуд: [(код, x, y)]. Замын голоос хоёр тийш тэгш хэмтэй, нэрлэсэн төрөл бүр дор хаяж нэг орно."""
+    L = [math.dist(r[:2], r[2:]) for r in c["rails"]]
+    lm = sum(MODS[k][4] for k in mods) / len(mods)
+    size = [MODS[k][2] for k in mods]
+    pitch = max(sum(size) / len(size) + 150, max(size) + 20)
+    top = [max(1, int(s // max(pitch, 400))) for s in L]
+    n = [min(t, max(1, round(math.ceil(lumens / lm - 0.05) * s / sum(L)))) for s, t in zip(L, top)]
+
+    def lay():
+        return [[mods[(min(i, k - 1 - i) + j) % len(mods)] for i in range(k)] for j, k in enumerate(n)]
+    while set(mods) - {m for r in lay() for m in r}:       # цөөн модультай бол нэмнэ
+        j = min((j for j in range(len(n)) if n[j] < top[j]), key=lambda j: n[j] / L[j], default=None)
+        if j is None:
+            break
+        n[j] += 1
+    out = []
+    for r, row in zip(c["rails"], lay()):
+        for i, k in enumerate(row):
+            f = (i + 0.5) / len(row)
+            out.append((MODS[k][0], r[0] + (r[2] - r[0]) * f, r[1] + (r[3] - r[1]) * f))
+    return out
+
+
+def way(c, x, y):
+    """Тэр цэг дээрх замын чиглэл: нэгж вектор."""
+    r = min(c["rails"], key=lambda s: seg_gap((x, y), s))
+    n = math.dist(r[:2], r[2:]) or 1
+    return (r[2] - r[0]) / n, (r[3] - r[1]) / n
+
+
+def rail_m(c):
+    """Соронзон замын нийт урт, метр: хана руу буусан хэсэгтэй."""
+    return (sum(math.dist(r[:2], r[2:]) for r in c["rails"]) + sum(q[4] - q[3] for q in (c.get("mag") or {}).get("drops", ()))) / 1000
+
+
 def scene(c):
     """Рендерт өгөх хэлбэр, метрээр (blender/jarvis_interior3d.py ceiling)."""
     m = lambda v: round(v / 1000.0, 4)
     pts = lambda rows: [[[m(x), m(y)] for x, y in q] for q in rows]
     rects = lambda rows: [[m(v) for v in q] for q in rows]
-    return {"key": c["key"], "inner": [m(v) for v in c["inner"]], "loops": pts(c["loops"]), "back": pts(c["back"]), "up": c["up"], "rise": m(RISE), "lip": m(LIP),
+    mag = c.get("mag")
+    if mag:                                                # x, y, чиглэл; хананых нь өндөртэй
+        mag = {"white": mag["white"], "hang": m(mag["hang"]), "drops": [[s] + [m(v) for v in q] for s, *q in mag["drops"]],
+               "heads": [[KIND[k], m(x), m(y), *map(lambda t: round(t, 4), way(c, x, y))] for k, x, y in mag["heads"]]}
+    return {"mag": mag, "key": c["key"], "inner": [m(v) for v in c["inner"]], "loops": pts(c["loops"]), "back": pts(c["back"]), "up": c["up"], "rise": m(RISE), "lip": m(LIP),
             "slats": rects(c["slats"]), "slat_h": m(SLAT_H), "wood": [m(v) for v in c["wood"]] if c["wood"] else None, "rails": rects(c["rails"])}
 
 
@@ -423,6 +512,9 @@ def request(c, has, shown=0):
     загваруудын жагсаалт (дугаараар сонгоход)."""
     if re.search(r"\d\s*[*xх]\s*\d", c):                   # хэмжээтэй бол шинэ зургийн хүсэлт
         return None
+    mag = track_request(c, has)
+    if mag:
+        return mag
     short = bool(shown) and len(c.split()) <= 3 and re.match(r"\s*\d{1,2}\s*-?\s*[a-zа-яөү]", c) and has(["сонго", "songo", "авъя", "avya", "авья"])
     light = has(["гэрэлтүүлгийн", "gereltuulgiin", "гэрэлтүүлгийг", "gereltuulgiig"]) and (has(["хувилбар", "huvilbar"]) or has(["шийдэл", "shiidel", "shiidl", "шийдл"]) and has(OTHER))
     if not has(WORD) and not short and not light:          # "gereltuulgiin shiidliig oor bolgo" нь тааз, гэрлийг цуг солино
@@ -435,6 +527,8 @@ def request(c, has, shown=0):
     keys = list(shown or TYPES)
     if not key and m and has(SET) and 1 <= int(m.group(1)) <= len(keys):
         key = keys[int(m.group(1)) - 1]
+    if key in PRESETS:
+        return {"do": "set", "key": "track", "rooms": rooms, "mag": _spec(PRESETS[key])}
     if key and has(SET):
         return {"do": "set", "key": key, "rooms": rooms}
     if has(OTHER) and has(SET + OTHER[4:]):
@@ -442,6 +536,61 @@ def request(c, has, shown=0):
     if has(SHOW) and has(SEE) or has(["хувилбар", "huvilbar"]):
         return {"do": "show", "key": None, "rooms": rooms}
     return None
+
+
+MAGNET = ["соронзон", "soronzon", "magnet", "магнит"]
+RAILY = ["зам", "zam", "гэрэл", "gerel", "гэрл", "gerl", "модуль", "modul", "тааз", "taaz", "чиглүүлэгч", "chigluulegch", "трек", "trek", "track", "шугам", "shugam"]
+MOD_WORDS = {"line": ["шугам", "shugam", "урт гэрэл", "urt gerel", "linear", "линейн"], "grille": ["grille", "грилл", "гриль", "олон нүд", "olon nud", "нүдтэй", "nudtei", "nudte"],
+             "pend": ["унжсан", "unjsan", "унждаг", "unjdag", "дүүжин", "duujin", "pendant"], "spot": ["бөөрөнхий", "buurunhii", "boorenhii", "цилиндр", "tsilindr", "спот", "spot", "чиглүүлэгч", "chigluulegch"]}
+WHITE_WORDS, BLACK_WORDS = ["цагаан", "tsagaan", "tsgaan"], ["хар!", "har!", "хараар", "haraar"]
+WALL_WORDS = ["хана руу", "hana ruu", "хана уруу", "hana uruu", "ханаар", "hanaar", "ханан дээр", "hanan deer", "хананд", "hanand", "l!"]
+DROP = ["хас", "has!", "hasaad", "hasah", "hasch"]
+
+
+def track_spec(c, has):
+    """Соронзон замын тодорхойлолт {'mods', 'white', 'wall'}: нэрлэсэн нь л. Соронзон замын тухай биш бол None."""
+    ell = re.search(r"(?<!\w)l\s*-?\s*(?:хэлбэр|helber|зам|zam)", c) and has(["зам", "zam"])
+    if not (has(MAGNET) and has(RAILY + MOD_WORDS["grille"]) or has(["grille", "грилл", "гриль"]) and has(RAILY) or has(["унжсан модул", "unjsan modul"]) or ell):
+        return None
+    out = {"mods": [k for k in MODS if has(MOD_WORDS[k])]}
+    if has(["холимог", "holimog", "олон төрл", "olon turl", "olon torl", "олон төрөл", "olon turul", "olon torol", "бүх төрл", "buh turl", "buh turul"]):
+        out["mods"] = ["spot", "line", "grille"]
+    if has(WHITE_WORDS) or has(BLACK_WORDS):
+        out["white"] = has(WHITE_WORDS)
+    if has(WALL_WORDS) or ell:
+        out["wall"] = True
+    return out
+
+
+def track_request(c, has):
+    """Соронзон замын хүсэлт: модуль, өнгө, L хэлбэр. "nem" бол байгаа дээр нь нэмнэ, "has" бол хасна."""
+    q = track_spec(c, has)
+    if q is None:
+        return None
+    rooms = [z for z, words in ROOMS.items() if has(words)] or (["*"] if has(ALL) else [])
+    if has(DROP):
+        if q["mods"] or q.get("wall") or "white" in q:
+            return {"do": "set", "key": "track", "rooms": rooms, "mag": q, "drop": True}
+        return {"do": "set", "key": "slot", "rooms": rooms, "only": "track"}
+    if has(SET) or has(OTHER):
+        return {"do": "set", "key": "track", "rooms": rooms, "mag": q, "add": has(["нэм", "nem"])}
+    if has(SEE) or has(["хувилбар", "huvilbar", "төрөл", "turul", "torol", "сонголт", "songolt"]):
+        return {"do": "show", "key": None, "rooms": rooms, "mag": True}
+    return None
+
+
+def _mag(now, want):
+    """Одоогийн соронзон замын сонголтод хүсэлтийг тусгана. now: magnet()-ийн бүрэн сонголт эсвэл {}."""
+    q, base = want.get("mag") or {}, now.get("mods") or ["spot"]
+    out = dict(now)
+    if want.get("drop"):
+        out["mods"] = [k for k in base if k not in q["mods"]] or ["spot"]
+        out.update({k: False for k in ("white", "wall") if q.get(k)})
+        return out
+    if q.get("mods"):
+        out["mods"] = [k for k in MODS if k in q["mods"] or want.get("add") and k in base]
+    out.update({k: q[k] for k in ("white", "wall") if k in q})
+    return out
 
 
 def named_type(c, has):
@@ -452,6 +601,14 @@ def named_type(c, has):
 def named(c, has):
     """Шинэ зургийн хүсэлтэд нэрлэсэн тааз ("12x10 baishin zur, zochnii uruu kesson taaztai"): {'key', 'rooms'} эсвэл None. "тааз" гэдэг үгтэй ижил хэсэгт
     байгаа загвар, өрөөг л авна: "дугуй ширээ", "модон шал" тааз биш."""
+    parts = [p for p in re.split(r"[,.;]", c) if any(w in p for w in (*MAGNET, "grille"))]
+    if parts:
+        at = min(parts[0].find(w) for w in (*MAGNET, "grille") if w in parts[0])
+        near = " ".join([*parts[0][:at].split()[-4:], parts[0][at:], *parts[1:]])
+        look = lambda ws, s=near: any(re.search(r"(?<!\w)" + re.escape(w.rstrip("!")) + (r"(?!\w)" if w.endswith("!") else ""), s) for w in ws)
+        q = track_spec(near, look)
+        if q is not None:
+            return {"key": "track", "rooms": [z for z, ws in ROOMS.items() if look(ws)], "mag": q}
     for part in re.split(r"[,.;]|\bба\b|\bbolon\b|\bболон\b", c):
         if any(w in part for w in WORD[:4]):
             at = min(part.find(w) for w in WORD[:4] if w in part)
@@ -466,7 +623,7 @@ def named(c, has):
 def assign(plan, want, rooms):
     """Хүсэлтийг тусгасан (шинэ сонголт, тайлбар). rooms: jarvis_light.design-ийн таазны загвартай өрөөнүүд. Болохгүй бол (None, шалтгаан)."""
     old = clean(plan.get("ceilings")) or {"v": 0, "rooms": {}}
-    keep = {"open": True} if old.get("open") else {}
+    keep = {k: old[k] for k in ("open", "mods", "mag") if k in old}
     there = [r for r in rooms if r.get("ctype") and (not want["rooms"] or "*" in want["rooms"] or r["czone"] in want["rooms"])]
     if not there:
         return None, "Энэ зурагт гипсэн таазтай тийм өрөө алга."
@@ -477,12 +634,19 @@ def assign(plan, want, rooms):
             a, b = TYPES[key]["min"]
             return None, f"{TYPES[key]['name']} эдгээр өрөөнд тохирохгүй: дор хаяж {a / 1000:.1f}x{b / 1000:.1f} м өргөн өрөө хэрэгтэй" + (", коридорт тавихгүй" if key not in NARROW_OK else "") + (", таазанд тулсан шүүгээтэй гал тогоонд болохгүй." if key in WALLED else ".")
         zones = {r["czone"] for r in ok}
-        if not want["rooms"]:                              # өрөө нэрлээгүй: хувилбарыг нь харуулсан гол өрөө (main)
+        on = {r["czone"] for r in ok if r["ctype"] == "track"}
+        if not want["rooms"] and on and (want.get("mag") is not None or want.get("only")):      # соронзон замтай өрөө байвал түүнийг нь
+            zones = on
+        elif want.get("only"):
+            return None, "Энэ зурагт соронзон зам алга."
+        elif not want["rooms"]:                              # өрөө нэрлээгүй: хувилбарыг нь харуулсан гол өрөө (main)
             zones = {want["main"]} if want.get("main") in zones else {max(ok, key=lambda r: r["area"])["czone"]}
+        if key == "track":
+            keep["mag"] = {**(old.get("mag") or {}), **{z: _mag((magnet(plan, z) or {"mods": ["spot"], "white": False, "wall": False}) if z in on else {}, want) for z in zones}}
         return {**keep, "v": old["v"], "rooms": {**{k: t for k, t in old["rooms"].items() if k not in zones}, **{z: key for z in zones}}}, ""
     zones = {r["czone"] for r in there} if want["rooms"] and "*" not in want["rooms"] else None
     if zones is None:
-        return {**keep, "v": old["v"] + 1, "rooms": {}}, ""
+        return {**{k: keep[k] for k in keep if k != "mag"}, "mods": 1, "v": old["v"] + 1, "rooms": {}}, ""
     new = dict(old["rooms"])
     for z in zones:                                        # зөвхөн энэ өрөөнийх дараагийн загварт шилжинэ
         r = max((r for r in there if r["czone"] == z), key=lambda r: r["area"])
@@ -490,6 +654,10 @@ def assign(plan, want, rooms):
         now = r["ctype"]
         new[z] = keys[(keys.index(now) + 1) % len(keys)] if now in keys else keys[0]
     return {**keep, "v": old["v"], "rooms": new}, ""
+
+
+def track_listing():
+    return "\n".join(f"{i}. {q['name']}" for i, q in enumerate(PRESETS.values(), 1))
 
 
 def listing(now=()):
