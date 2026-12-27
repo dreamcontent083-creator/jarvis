@@ -3,6 +3,7 @@
 
 Хөгжүүлэгчийн хэрэгсэл: хэрэглэгчийн компьютерт ажиллахгүй, рендер зөвхөн бэлэн garments.npz-ийг уншина (jarvis_garment.py).
     python bake_garments.py гарах_хавтас нэр [нэр ...]      # нэр бүрийг <хавтас>/<нэр>.npz болгоно
+    python bake_garments.py гарах_хавтас w_trousers_coat w_coat b_coat     # манекен: өмд, дээд хувцас, бие (MPFB_DATA, GARMENT_RAW=1)
     python bake_garments.py --join гарах_хавтас garments.npz
 Эсгүүр: x өргөн (баруун +), z доош хасах, мөр, хүзүүний огтлолцол z = 0. Урд тал нь y < 0.
 """
@@ -179,7 +180,7 @@ def hanger(tip=(0.2, -0.047), neck=0.02, r=0.0075, wide=0.013):
     return BS.solid(ob, thick=0.003, friction=40.0)
 
 
-def drape(name, V, F_, frames=90, mass=0.25, stiff=18.0, bend=0.15, pin=None, press=None, seed=1, shrink=0.0):
+def drape(name, V, F_, frames=90, mass=0.25, stiff=18.0, bend=0.15, pin=None, press=None, seed=1, shrink=0.0, float_=0):
     """Унжуулна. press: хоёр талаас нь шахах хавтгайн хагас зай (өлгүүр дээрх хөршүүд)."""
     r = random.Random(seed)
     V = V.copy()
@@ -190,7 +191,7 @@ def drape(name, V, F_, frames=90, mass=0.25, stiff=18.0, bend=0.15, pin=None, pr
         for s in (-1, 1):
             y = s * (press + 0.05)
             BS.block(-0.8, y - 0.045, -1.6, 0.8, y + 0.045, -0.12, friction=1.0)
-    return BS.cloth(ob, frames, mass=mass, stiff=stiff, bend=bend, self_=True, gap=0.0025, damp=5.0, quality=9, hold=pin, shrink=shrink), ob
+    return BS.cloth(ob, frames, mass=mass, stiff=stiff, bend=bend, self_=True, gap=0.0025, damp=5.0, quality=9, hold=pin, shrink=shrink, float_=float_), ob
 
 
 def relax(v, faces, n=5, k=0.45, fixed=None):
@@ -351,7 +352,7 @@ class Piece:
         print("BAKED", name, len(v), len(self.F), v.min(0).round(3), v.max(0).round(3), flush=True)
 
 
-def trim(o, name, p, pat):
+def trim(o, name, p, pat, worn_=False):
     """Захын, энгэрийн, халаасны нарийн ширийн."""
     L, nk = pat["length"], pat.get("neck", 0.078)
     line = o.neckline(p["front"], p["back"])
@@ -411,7 +412,8 @@ def trim(o, name, p, pat):
             for i in range(3):
                 q = a + (b - a) * 0.1 + np.array((-0.43, 0.9)) * (0.03 + 0.02 * i) * (1, 1)
                 o.button(sg * q[0], q[1], r=0.006, lift=0.001)
-        bk = line[int(len(line) * 0.24):int(len(line) * 0.76) + 1]
+        cut = 0.31 if worn_ else 0.24                      # бие дээр энгэр нь дэлгэгддэг: зах нь мөрөн дээрээ дуусна
+        bk = line[int(len(line) * cut):int(len(line) * (1 - cut)) + 1]
         o.collar(bk, 0.024, 0.05, 0.0)
     elif name == "dress":
         o.patch([(-0.17, -0.42), (0.17, -0.42), (0.17, -0.445), (-0.17, -0.445)], 0, 0.002)
@@ -449,13 +451,13 @@ def bake(folder, name, frames=90):
 
 
 def finish(folder, full, co, F_, UV):
-    name = full[2:] if full.startswith("w_") else full
+    name = "trousers" if "trousers" in full else full[2:] if full.startswith("w_") else full
     f = np.asarray(F_, int)
     o = Piece(relax(seams(np.asarray(co, float), f), f[:, :3]), f, UV)
     if name in SPEC:
-        trim(o, name, top(**SPEC[name][0]), SPEC[name][0])
+        trim(o, name, top(**fit(full)), fit(full), full.startswith("w_"))
     else:
-        w = 0.163 if full == "w_trousers" else 0.186 if name == "trousers" else 0.166
+        w = 0.163 if full.startswith("w_") else 0.186 if name == "trousers" else 0.166
         for s in (0, 1):
             o.patch([(-w, -0.002), (w, -0.002), (w + 0.004, -0.038), (-w - 0.004, -0.038)], s, 0.0022)
         if name == "trousers":
@@ -467,51 +469,223 @@ def finish(folder, full, co, F_, UV):
     o.save(folder, full)
 
 
-def worn(folder, name):
-    """Манекен дээр өмсгөнө: нимгэн хавтгай бие хувцасны дотор аажим зузаарч, дараа нь гар нь доошилно."""
-    import jarvis_garment as JG
-    base = name[2:]
-    trousers = base == "trousers"
-    if trousers:
-        V, F_, UV, _ = pants("worn")
-        z0, up = JG.WAIST, V[:, 2] > -0.04
-        an = np.clip(V[:, 0] / 0.168, -1, 1) * math.pi / 2       # бүсэлхий нь эхнээсээ биеэ тойрсон
-        V[up, 0], V[up, 1] = (np.sin(an) * 0.128)[up], (np.where(V[:, 1] > 0, 1, -1) * np.cos(an) * 0.094)[up]
-    else:
-        pat = dict(SPEC[base][0])
-        V, F_, UV, _ = sew(top(**pat), 10, 0.03)
-        z0 = JG.NECK
-    sc = bpy.context.scene
+# манекены иж бүрдэл: дээд хувцас -> (байрлал, өмдтэй эсэх, эсгүүрийн өргөн, өндрийн харьцаа)
+WEAR = {"coat": ("f0", True, 0.97, 0.97), "dress": ("f1", False, 0.96, 0.99), "blazer": ("m0", True, 1.09, 1.04), "knit": ("f1", True, 0.95, 0.96), "shirt": ("m1", True, 1.08, 1.05)}
+FIT = {"coat": dict(tip=(0.198, -0.045), chest=0.235, ang=30, sleeve=0.665), "blazer": dict(tip=(0.212, -0.043), chest=0.238, sleeve=0.64, arm=0.225, cuff=0.155), "knit": dict(tip=(0.198, -0.047), chest=0.238, hem=0.225, sleeve=0.61, arm=0.195, cuff=0.125), "shirt": dict(tip=(0.21, -0.047), chest=0.236, hem=0.245, sleeve=0.625, arm=0.225, cuff=0.155)}
+REACH = {"coat": 31, "blazer": 28, "knit": 30, "shirt": 28}             # гар ханцуйны голд байх анхны өнцөг
+FRAMES = 135
+FLOOR = 1.0                                                 # w_, b_ нэртэй загварын эх цэг шалнаас энэ өндөрт
 
-    def part(rows, sx=1, arm=False):
-        r, n = JG.smooth(rows, 4), 28
-        P = [(sx * (x + rx * math.cos(6.2832 * i / n)), -(y + ry * math.sin(6.2832 * i / n)), z - z0) for z, x, y, rx, ry in r for i in range(n)]
-        F = [(j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i) for j in range(len(r) - 1) for i in range(n)]
-        F += [tuple(range(n)), tuple(range((len(r) - 1) * n, len(r) * n))]
-        piv = Vector((sx * 0.185, 0, 1.4 - z0)) if arm else Vector((0, 0, 0))
-        ob = BS.add("body", np.array(P) - np.array(piv), F)
-        ob.location = piv
-        a0 = math.radians(22) if base not in ("dress",) else 0.0
-        for fr, k, a in ((1, 0.06, a0), (40, 1.0, a0), (75, 1.0, 0.0)):
-            ob.scale = (0.9 + 0.1 * k if not arm else max(0.25, k), k, 1)
-            ob.rotation_euler = (0, -sx * a if arm else 0, 0)
-            ob.keyframe_insert("scale", frame=fr)
-            ob.keyframe_insert("rotation_euler", frame=fr)
-        BS.solid(ob, thick=0.004, friction=12.0)
-    part(JG.TORSO)
-    if trousers or base in ("coat", "dress"):
-        for s in (-1, 1):
-            part(JG.LEG, s)
-    if not trousers:
-        for s in (-1, 1):
-            part(JG.ARM, s, True)
-    fab = dict(mass=0.25, bend=0.6, seed=2) if trousers else dict(SPEC[base][1])
-    fab["bend"] = max(fab["bend"], 0.25)
-    pin = np.where(up, 1.0, 0.0) if trousers else None
-    co, _ = drape(name, V, F_, 110, pin=pin, **fab)
+
+def fit(name):
+    """Эсгүүр: манекенд бол биед нь таарсан мөр, суга."""
+    pat = dict(SPEC[name[2:] if name.startswith("w_") else name][0])
+    return dict(pat, **FIT.get(name[2:], {})) if name.startswith("w_") else pat
+
+
+def actor(pose, start=None, over=0.0):
+    """Манекены бие хөдөлгөөнт саад болж: хавтгай байснаа зузаарч, дараа нь эцсийн байрлалдаа орно. (бие, эцсийн оройнууд).
+    over: доогуур нь өмсөөтэй өмдний зузаан (ташаа, хөлийг төдийгөөр бүдүүрүүлнэ)."""
+    import bake_body as BB
+    B = BB.Body(pose[0])
+    end = BB.POSES[pose]
+    first = dict(end)
+    if start is not None:
+        for side in "LR":                                 # гар нь ханцуйны эсгүүрийн дагуу
+            first["upperarm01." + side], first["lowerarm01." + side] = [("down", start + 6)], [("bend", 3)]
+    mix = lambda t: {k: [(ax, (dict((str(o[0]), o[1]) for o in first[k]).get(str(ax), 0.0)) * (1 - t) + v * t) for ax, v in ops] for k, ops in end.items()}
+    remap = np.full(len(B.v), -1)
+    remap[B.use] = np.arange(len(B.use))
+    F = [tuple(int(remap[i]) for i in q) for q in B.faces]
+    if over:
+        waist = B.v[B.trunk()][:, 2].max() * 0.62
+        a = np.array([q[:3] for q in F])
+        plain = B.pose
+        def fat(spec):
+            v = plain(spec)
+            u = v[B.use]
+            nn, t = np.zeros_like(u), np.cross(u[a[:, 1]] - u[a[:, 0]], u[a[:, 2]] - u[a[:, 0]])
+            for i in range(3):
+                np.add.at(nn, a[:, i], t)
+            nn /= np.maximum(np.linalg.norm(nn, axis=1), 1e-12)[:, None]
+            v[B.use] = u + nn * (over * B.trunk()[B.use] * np.clip((waist - u[:, 2]) / 0.03, 0, 1))[:, None]
+            return v
+        B.pose = fat
+    start = B.pose(mix(0))
+    slim = [B.thin(start)[B.use], B.thin(start, 0.62, 0.55)[B.use]]
+    P = [B.pose(mix(t))[B.use] for t in (0, 0.33, 0.67, 1)]
+    grow(BS.add("body", P[-1] - (0, 0, FLOOR), F), [q - (0, 0, FLOOR) for q in slim + P], (1, 25, 50, 62, 74, 86))
+    return B, P[-1]
+
+
+def grow(ob, steps, at):
+    """Саадын хэлбэрийг кадраар солино."""
+    for i, q in enumerate(steps):
+        k = ob.shape_key_add(name=f"k{i}", from_mix=False)
+        k.data.foreach_set("co", np.asarray(q, np.float32).ravel())
+    key = ob.data.shape_keys
+    key.use_relative = False
+    for k in key.key_blocks:
+        k.interpolation = "KEY_LINEAR"
+    for i, fr in enumerate(at):
+        key.eval_time = key.key_blocks[i].frame
+        key.keyframe_insert("eval_time", frame=fr)
+    BS.solid(ob, thick=0.004, friction=12.0)
+
+
+def worn(folder, name):
+    """Манекен дээр өмсгөнө. w_coat гэх мэт дээд хувцас, w_trousers_coat гэх мэт түүний өмд (өмдийг нь түрүүлж бодно)."""
+    import bake_body as BB
+    wear = name.split("_")[-1]
+    pose, legs, kx, kz = WEAR[wear]
+    if name.startswith("w_trousers"):
+        B, P = actor(pose)
+        T_ = P[B.trunk()[B.use]]
+        crotch = T_[(np.abs(T_[:, 0]) < 0.012) & (T_[:, 2] > 0.6)][:, 2].min()
+        waist = crotch + 0.255
+
+        def ring(z, n=72):                                # тухайн өндөр дэх биеийн тойрог (гадна талын цэгүүд)
+            q = T_[np.abs(T_[:, 2] - z) < 0.016]
+            c = np.array((0, (q[:, 1].min() + q[:, 1].max()) / 2))
+            d = q[:, :2] - c
+            an = np.arange(n) * 2 * math.pi / n
+            r = np.array([(d @ (math.cos(t), math.sin(t))).max() for t in an])     # тулгуур функц: гүдгэр бүрхүүл
+            dr = (np.roll(r, -1) - np.roll(r, 1)) / (4 * math.pi / n)
+            h = np.stack([r * np.cos(an) - dr * np.sin(an), r * np.sin(an) + dr * np.cos(an)], 1) + c
+            return h, np.linalg.norm(h - np.roll(h, 1, 0), axis=1).sum()
+        belt, cw = ring(waist - 0.02)
+        ch = max(ring(z)[1] for z in np.arange(crotch - 0.0, crotch + 0.12, 0.02))
+        kx, kz = max((cw + 0.02) / 0.672, (ch + 0.035) / 0.888), (waist - 0.075) / 0.96
+        print("PANTS", name, "waist", round(waist, 3), "circ", round(cw, 3), round(ch, 3), "k", round(kx, 3), round(kz, 3), flush=True)
+        V, F_, UV, _ = pants("worn")
+        up = V[:, 2] > -0.04
+        c = np.array((0, (belt[:, 1].min() + belt[:, 1].max()) / 2))
+        t = np.clip(V[:, 0] / 0.168, -1, 1)
+        for i in np.nonzero(up)[0]:                       # бүсэлхий нь эхнээсээ биеэ тойрсон
+            side = belt[(belt[:, 1] > c[1]) if V[i, 1] > 0 else (belt[:, 1] <= c[1])]
+            side = side[np.argsort(side[:, 0])]
+            s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(side, axis=0), axis=1))]) / max(1e-9, np.linalg.norm(np.diff(side, axis=0), axis=1).sum())
+            q = np.array([np.interp((t[i] + 1) / 2, s, side[:, j]) for j in (0, 1)])
+            q = c + (q - c) * (1 + 0.007 / max(0.05, np.linalg.norm(q - c)))
+            V[i, 0], V[i, 1] = q
+        V[~up, 0] *= kx
+        V[:, 2] = V[:, 2] * kz + waist - FLOOR
+        fab, pin = dict(mass=0.25, bend=0.6, seed=2), np.where(up, 1.0, 0.0)
+    else:
+        pat = fit(name)
+        B, P = actor(pose, REACH.get(wear, 24), 0.007 if legs else 0.0)
+        top_ = P[np.abs(np.abs(P[:, 0]) - 0.082) < 0.01]
+        z0 = top_[(top_[:, 2] < BB.HEIGHT[pose[0]] - 0.2) & (np.abs(top_[:, 1]) < 0.03)][:, 2].max() + 0.008
+        print("TOP", name, "neck", round(z0, 3), flush=True)
+        V, F_, UV, _ = sew(top(**pat), 10, 0.03)
+        V = V * (kx, 1, kz) + (0, 0, z0 - FLOOR)
+        fab, pin, up = dict(SPEC[wear][1]), None, None
+        fab["bend"] = max(fab["bend"], 0.25)
+    co, _ = drape(name, V, F_, FRAMES, pin=pin, float_=0 if up is not None else 50, **fab)
     if RAW:
         np.savez(os.path.join(folder, "raw_" + name), co=co, F=F_, UV=UV)
     finish(folder, name, co, F_, UV)
+
+
+def cover(folder, wear):
+    """Хувцсанд бүрэн далдлагдсан биеийн болон өмдний хэсгийг хасна (хэзээ ч цухуйхгүй, хөнгөн), биеийг b_<нэр>.npz болгоно."""
+    from mathutils.bvhtree import BVHTree
+    import bake_body as BB
+    pose, legs, *_ = WEAR[wear]
+    B = BB.Body(pose[0])
+    P, F = BB.tidy(B, B.pose(BB.POSES[pose]), tris=14000)
+    P = P - (0, 0, FLOOR)
+
+    def load(n):
+        with np.load(os.path.join(folder, n + ".npz")) as z:
+            return z["v"] / 2e4, z["f"].astype(int), z["uv"]
+    tree = lambda v, f: BVHTree.FromPolygons(v.tolist(), f[:, :3].tolist())
+
+    def hidden(v, f, trees, rings, skin=False):
+        a, b, c = (v[f[:, i]] for i in range(3))
+        n, m = np.cross(b - a, c - a), (a + b + c) / 3
+        n /= np.maximum(np.linalg.norm(n, axis=1), 1e-12)[:, None]
+        hid = np.zeros(len(f), bool)
+        for i in range(len(f)):
+            N, M = Vector(n[i]), Vector(m[i])
+            t = N.orthogonal().normalized()
+            q = N.cross(t)
+            hid[i] = all(any(T_.ray_cast(M - N * 0.02, d.normalized(), 0.22)[0] is not None for T_ in trees) for d in (N, N + t, N - t, N + q, N - q))
+            if skin and not hid[i]:                       # даавуу арьсан дотор нь бага зэрэг орсон газар: арьсыг хасна
+                hid[i] = any(T_.ray_cast(M, -N, 0.06 if abs(M.x) > 0.17 and M.z > 0.25 else 0.026)[0] is not None for T_ in trees)
+        for _ in range(rings):                            # ирмэгээс дотогш хэдэн эгнээ үлдээнэ
+            show = np.zeros(len(v), bool)
+            show[f[~hid][:, :3].ravel()] = True
+            hid &= ~show[f[:, :3]].any(1)
+        return hid
+
+    def keep(v, f, uv, hid):
+        f = f[~hid]
+        u, i = np.unique(f[:, :3], return_inverse=True)
+        return v[u], np.concatenate([i.reshape(-1, 3), f[:, 3:]], 1), uv[u]
+    top_ = load("w_" + wear)
+    trees = [tree(*top_[:2])]
+    if legs:
+        old = os.path.join(folder, "all_w_trousers_" + wear + ".npz")
+        n = "w_trousers_" + wear
+        if not os.path.exists(old):
+            os.rename(os.path.join(folder, n + ".npz"), old)
+        v, f, uv = load("all_" + n)
+        v = tuck(v, P, F, top_[0][:, 2].min())
+        hid = hidden(v, f, trees, 4)
+        trees.append(tree(v, f))
+        write(folder, n, *keep(v, f, uv, hid))
+    if "v" in SPEC[wear][0]:                              # энгэр нь задгай: дотуур нь биед наалдсан подволк
+        v, g = inner(P, F)
+        g = np.concatenate([g, np.zeros((len(g), 1), int)], 1)
+        write(folder, "u_" + wear, *keep(v, g, np.round(v[:, [0, 2]] * 2e4), hidden(v, g, trees, 2, True)))
+        trees.append(tree(v, g))
+    f = np.concatenate([F, np.zeros((len(F), 1), int)], 1)
+    write(folder, "b_" + wear, *keep(P, f, np.round(P[:, [0, 2]] * 2e4), hidden(P, f, trees, 1, True)))
+
+
+def tuck(v, P, F, hem):
+    """Дээд хувцасны доорх өмдийг биедээ наана (нэвт цухуйхгүй)."""
+    from mathutils.bvhtree import BVHTree
+    t, v = BVHTree.FromPolygons(P.tolist(), F.tolist()), v.copy()
+    k = np.clip((v[:, 2] - hem - 0.015) / 0.05, 0, 1)
+    for i in np.nonzero(k)[0]:
+        p, n, _, d = t.find_nearest(Vector(v[i]))
+        out = (Vector(v[i]) - p).dot(n)
+        if out > 0.003:
+            v[i] -= np.array(n) * (out - 0.003) * k[i]
+    return v
+
+
+def inner(P, F):
+    """Биеийн цээжнээс 3 мм гадагш подволк: хүзүүний хүрээ нь налуу хавтгайгаар тэгш зүсэгдсэн."""
+    bm = bmesh.new()
+    vs = [bm.verts.new(q) for q in P]
+    for f in F:
+        bm.faces.new([vs[i] for i in f])
+    q = P[(np.abs(np.abs(P[:, 0]) - 0.082) < 0.01) & (P[:, 2] < P[:, 2].max() - 0.2) & (np.abs(P[:, 1]) < 0.03)][:, 2].max()
+    geom = lambda: list(bm.verts) + list(bm.edges) + list(bm.faces)
+    bmesh.ops.bisect_plane(bm, geom=geom(), plane_co=(0, 0, q - 0.014), plane_no=(0, -0.8, 1), clear_outer=True)
+    bmesh.ops.bisect_plane(bm, geom=geom(), plane_co=(0, 0, 0.12), plane_no=(0, 0, -1), clear_outer=True)
+    for sx in (-1, 1):                                    # мөрөнд нь пиджакаар нэвт цухуйхгүй
+        bmesh.ops.bisect_plane(bm, geom=geom(), plane_co=(sx * 0.125, 0, 0), plane_no=(sx, 0, 0), clear_outer=True)
+    bm.normal_update()
+    n = {w: w.normal.copy() for w in bm.verts}
+    rim = [e for e in bm.edges if e.is_boundary and e.verts[0].co.z > 0.2 and max(abs(w.co.x) for w in e.verts) < 0.1249]
+    for w in bm.verts:
+        w.co += n[w] * 0.003
+    old = {w for e in rim for w in e.verts}
+    new = [g for g in bmesh.ops.extrude_edge_only(bm, edges=rim)["geom"] if isinstance(g, bmesh.types.BMVert) and g not in old]
+    for w in new:
+        w.co += Vector((-w.co.x, -w.co.y, 0)).normalized() * 0.005
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    bm.verts.index_update()
+    return np.array([tuple(w.co) for w in bm.verts]), np.array([[w.index for w in f.verts] for f in bm.faces])
+
+
+def write(folder, name, v, f, uv):
+    np.savez_compressed(os.path.join(folder, name + ".npz"), v=np.round(v * 2e4).astype(np.int16), f=f.astype(np.uint16), uv=np.asarray(uv).astype(np.int16))
+    print("KEPT", name, len(v), len(f), flush=True)
 
 
 def pants(name="trousers"):
@@ -568,13 +742,16 @@ if __name__ == "__main__":
     if a[0] == "--join":
         out = {}
         for f in sorted(os.listdir(a[1])):
-            if f.endswith(".npz") and not f.startswith("raw_"):
+            if f.endswith(".npz") and not f.startswith(("raw_", "all_")):
                 with np.load(os.path.join(a[1], f)) as z:
                     out.update({f"{f[:-4]}.{k}": z[k] for k in z.files})
         np.savez_compressed(a[2], **out)
         print("JOINED", len(out), os.path.getsize(a[2]) // 1024, "KB")
     else:
         for n in a[1:]:
+            if n.startswith("b_"):
+                cover(a[0], n[2:])
+                continue
             old = os.path.join(a[0], "raw_" + n + ".npz")
             if RAW == "2" and os.path.exists(old):
                 with np.load(old) as z:

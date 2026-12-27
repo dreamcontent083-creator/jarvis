@@ -57,8 +57,9 @@ def block(u0, v0, z0, u1, v1, z1, r=0.0, **k):
     return solid(ob, **k)
 
 
-def cloth(ob, frames, pressure=0.0, mass=0.3, stiff=15.0, bend=0.5, shrink=0.0, gravity=1.0, self_=False, gap=0.004, damp=5.0, quality=8, hold=None):
-    """Физикийг алхам алхмаар бодож эцсийн оройнуудыг буцаана. hold: оройг анхны байранд нь барих жин."""
+def cloth(ob, frames, pressure=0.0, mass=0.3, stiff=15.0, bend=0.5, shrink=0.0, gravity=1.0, self_=False, gap=0.004, damp=5.0, quality=8, hold=None, float_=0):
+    """Физикийг алхам алхмаар бодож эцсийн оройнуудыг буцаана. hold: оройг анхны байранд нь барих жин.
+    float_: эхний хэдэн кадарт жингүй хөвнө (дотор нь бие зузаарч дуустал)."""
     m = ob.modifiers.new("cloth", "CLOTH")
     s, c = m.settings, m.collision_settings
     s.quality, s.mass, s.air_damping = quality, mass, 1.0
@@ -67,6 +68,10 @@ def cloth(ob, frames, pressure=0.0, mass=0.3, stiff=15.0, bend=0.5, shrink=0.0, 
     s.tension_damping = s.compression_damping = s.shear_damping = damp
     s.shrink_min = shrink
     s.effector_weights.gravity = gravity
+    if float_:
+        for fr, g in ((1, 0.0), (float_, 0.0), (float_ + 12, gravity)):
+            s.effector_weights.gravity = g
+            ob.keyframe_insert('modifiers["cloth"].settings.effector_weights.gravity', frame=fr)
     if hold is not None:                                  # бүтнээрээ гулсаж унахгүй: дээд талын төвийг сулхан барина
         vg = ob.vertex_groups.new(name="hold")
         for i in np.nonzero(hold)[0].tolist():

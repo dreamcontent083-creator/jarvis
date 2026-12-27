@@ -22,14 +22,9 @@ KINDS = {
 SHORT = ("shirt", "blouse", "blazer", "tee", "knit", "shirt2", "trousers", "blazer", "skirt")
 LONG = ("coat", "dress", "coat", "dress", "trousers")
 
-# манекен: [(z, x, y, rx, ry)], урд нь +y. Хувцсыг bake_garments.py яг энэ бие дээр өмсгөж унжуулсан тул өөрчилбөл дахин бодно
-NECK, WAIST = 1.465, 1.05                                              # хувцасны эх цэгийн (хүзүү, мөрний огтлолцол) өндөр
-TORSO = [(1.485, 0, 0, 0.055, 0.056), (1.455, 0, 0, 0.09, 0.063), (1.43, 0, 0, 0.155, 0.072), (1.39, 0, 0, 0.19, 0.085), (1.27, 0, 0.012, 0.16, 0.112), (1.17, 0, 0.005, 0.135, 0.095),
-         (1.07, 0, 0, 0.118, 0.085), (0.96, 0, 0, 0.155, 0.1), (0.86, 0, -0.01, 0.168, 0.112), (0.78, 0, 0, 0.15, 0.1), (0.74, 0, 0, 0.12, 0.08)]
-HEAD = [(1.79, 0, 0, 0.004, 0.004), (1.78, 0, 0, 0.035, 0.045), (1.755, 0, 0, 0.06, 0.078), (1.7, 0, 0.004, 0.073, 0.094), (1.64, 0, 0.012, 0.064, 0.084), (1.595, 0, 0.018, 0.05, 0.066), (1.56, 0, 0.008, 0.047, 0.05), (1.52, 0, 0.002, 0.05, 0.052), (1.48, 0, 0, 0.056, 0.057)]
-LEG = [(0.84, 0.08, 0, 0.08, 0.095), (0.6, 0.085, 0.01, 0.06, 0.068), (0.47, 0.09, 0.012, 0.045, 0.05), (0.36, 0.092, -0.005, 0.047, 0.055), (0.12, 0.095, 0, 0.027, 0.032), (0.05, 0.095, 0.03, 0.032, 0.07), (0.012, 0.095, 0.045, 0.036, 0.1)]
-ARM = [(1.418, 0.168, 0, 0.004, 0.006), (1.41, 0.17, 0, 0.024, 0.03), (1.385, 0.18, 0, 0.038, 0.043), (1.3, 0.212, 0, 0.04, 0.042), (1.12, 0.238, 0.01, 0.031, 0.034), (0.92, 0.25, 0.05, 0.022, 0.025), (0.8, 0.245, 0.075, 0.018, 0.035), (0.72, 0.245, 0.08, 0.006, 0.01)]
-WORN = (("w_coat", "w_trousers"), ("w_dress",), ("w_blazer", "w_trousers"), ("w_knit", "w_trousers"), ("w_shirt", "w_trousers"))
+# манекен: bake_garments.py-ийн WEAR. b_ бие, u_ дотуур подволк, w_ хувцас нь бүгд нэг эх цэгтэй (шалнаас FLOOR өндөрт)
+FLOOR = 1.0
+WORN = ("coat", "dress", "blazer", "knit", "shirt")
 
 
 def smooth(rows, n=6):
@@ -63,14 +58,12 @@ def height(name):
     return -_data[name + ".v"][:, 2].min() / 2e4
 
 
-def mesh(name, cloth, button, below=None):
+def mesh(name, cloth, button, thread=None):
     """Загвар + материалын нэг тор (дахин ашиглана)."""
     import bpy
-    k = (name, cloth, button, below)
+    k = (name, cloth, button, thread)
     if k not in _mesh:
         v, f, uv = _data[name + ".v"] / 2e4, _data[name + ".f"].astype(int), _data[name + ".uv"] / 2e4
-        if below is not None:                             # дээрээс нь өмссөн хувцсанд далдлагдсан хэсгийг зурахгүй
-            f = f[v[f[:, :3], 2].max(1) < below]
         me = bpy.data.meshes.new("garment_" + name)
         me.from_pydata(v.tolist(), [], f[:, :3].tolist())
         lay = me.uv_layers.new(name="UV")
@@ -79,13 +72,13 @@ def mesh(name, cloth, button, below=None):
         me.polygons.foreach_set("use_smooth", np.ones(len(f), bool))
         at = me.attributes.new("var", "FLOAT_COLOR", "FACE")
         at.data.foreach_set("color", np.tile(np.array((1, 1, 1, 0), np.float32), len(f)))
-        for m in (cloth, button):
+        for m in (cloth, button) + ((thread,) if thread else ()):
             me.materials.append(G["mat"](m))
         _mesh[k] = me
     return _mesh[k]
 
 
-def place(T, name, u, v, z, turn=0.0, cloth=None, button="satin:3A3430", k=(1, 1, 1), tilt=0.0, below=None):
+def place(T, name, u, v, z, turn=0.0, cloth=None, button="satin:3A3430", k=(1, 1, 1), tilt=0.0, thread=None):
     """Хувцсыг тавина: (u, v, z) = хүзүүний төв. turn = 0 бол нүүр нь +v, 90° бол +u руу. tilt: хажуу тийш хазайлт."""
     import bpy
     from mathutils import Matrix
@@ -97,7 +90,7 @@ def place(T, name, u, v, z, turn=0.0, cloth=None, button="satin:3A3430", k=(1, 1
     x = np.cross(y, Z)                                      # баруун гарын систем: толин эргэлт үүсэхгүй
     x, zz = x * math.cos(tilt) + Z * math.sin(tilt), Z * math.cos(tilt) - x * math.sin(tilt)
     p = np.array(T(u, v, z), float)
-    ob = bpy.data.objects.new("garment_" + name, mesh(name, cloth, button, below))
+    ob = bpy.data.objects.new("garment_" + name, mesh(name, cloth, button, thread))
     ob.matrix_world = Matrix([[x[i] * k[0], y[i] * k[1], zz[i] * k[2], p[i]] for i in range(3)] + [[0, 0, 0, 1]])
     bpy.context.scene.collection.objects.link(ob)
 
@@ -170,33 +163,15 @@ def hang(T, a, b, v, bar, long, tones=None, room=0.5):
 
 
 def dressed(T, u, v, body, kind=None):
-    """Манекен: гөлгөр бие, өөр дээр нь унжуулсан хувцас. Нүүр нь +v."""
-    fit = WORN[(rnd.randrange(len(WORN)) if kind is None else kind) % len(WORN)]
-    long, legs = fit[0] != "w_dress", "w_trousers" in fit
-
-    def limb(rows, sx=1, n=36, lo=0.0, hi=9.0):             # хувцасны доорх хэсгийг зурахгүй: цухуйхгүй
-        r = [q for q in smooth(rows) if lo <= q[0] <= hi]
-        k = len(r) - 1
-
-        def at(a, b):
-            z, x, y, rx, ry = r[min(k, int(round(b * k)))]
-            an = 2 * math.pi * a
-            return T(u + sx * (x + rx * math.cos(an)), v + y + ry * math.sin(an), z)
-        G["sheet"](body, at, n, k, 0.8, abs(r[0][0] - r[-1][0]))
-    limb(TORSO, 1, 48, 1.0 if legs else 0.0)
-    limb(HEAD, 1, 40)
-    for s in (-1, 1):
-        limb(LEG, s, 28, 0.0, 0.3 if legs else 9.0)
-        limb(ARM, s, 24, 0.0, 1.05 if long else 9.0)
-    for name in fit:
-        if name + ".v" not in _data:
-            continue
-        kinds, colors, *_ = KINDS[name[2:]]
-        cl, col = kinds[0], rnd.choice(colors)
-        if name == "w_trousers":
-            cl, col = rnd.choice((("wool", "2D2E32"), ("cotton", "C9BBA4"), ("denim", "3F5068"), ("wool", "6A665F")))
-        place(T, name, u, v, NECK if name != "w_trousers" else WAIST, 0.0, cl + ":" + col, "satin:" + ("2A2624" if col > "6" else "CFC6B8"), (0.96, 0.93, 1) if name == "w_trousers" else (1, 1, 1),
-              below={"w_coat": 0.55, "w_knit": 0.91, "w_shirt": 0.845}.get(fit[0], 0.83) - WAIST if name == "w_trousers" else None)
+    """Манекен: гөлгөр бие, яг тэр бие дээр нь физикээр өмсгөсөн хувцас. Нүүр нь +v."""
+    n = WORN[(rnd.randrange(len(WORN)) if kind is None else kind) % len(WORN)]
+    kinds, colors, *_ = KINDS[n]
+    col = rnd.choice(colors)
+    wear = [("b_" + n, body), ("w_" + n, kinds[0] + ":" + col), ("u_" + n, "jersey:" + ("F1EEE8" if col < "9" else rnd.choice(("2A2A2C", "F1EEE8")))),
+            ("w_trousers_" + n, ":".join(rnd.choice((("wool", "2D2E32"), ("cotton", "C9BBA4"), ("denim", "3F5068"), ("wool", "6A665F")))))]
+    for name, cloth in wear:
+        if name + ".v" in _data:
+            place(T, name, u, v, FLOOR, 0.0, cloth, "satin:" + ("2A2624" if col > "6" else "CFC6B8"))
 
 
 def folded(T, u, v, bar, cloth, half, turn, wood):
