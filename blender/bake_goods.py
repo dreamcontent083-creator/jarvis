@@ -37,6 +37,10 @@ def tube(w, d, h, seed):
     r_ = q + 0.0002
     path += [(-d / 2 + 2 * q - r_ * math.sin(a), q + r_ - r_ * math.cos(a), a) for a in np.linspace(0, math.pi, 11)[1:-1]]
     path += [(-d / 2 + 2 * q + (d - 2 * q - 0.004) * i / legs, q + 2 * r_, math.pi) for i in range(legs + 1)]
+    # ар талын хоёр үзүүр нь хоосон хоолой биш: ирмэг нь дугуйрч хаагдсан
+    shut = [(0.0022, 0.86), (0.0038, 0.5), (0.0042, 0.0)]
+    size = [k for _, k in shut[::-1]] + [1.0] * len(path) + [k for _, k in shut]
+    path = [(path[0][0] + e, path[0][1], 0.0) for e, _ in shut[::-1]] + path + [(path[-1][0] + e, path[-1][1], math.pi) for e, _ in shut]
     V, UV, F, S = [], [], [], []
     s = 0.0
     for j, (y, z, a) in enumerate(path):
@@ -44,13 +48,14 @@ def tube(w, d, h, seed):
             s += math.dist(path[j - 1][:2], (y, z))
         for i, (x, t) in enumerate(ring):
             t = max(t, -q * 0.75) if 0 < a < math.pi else t                   # t: төв шугамаас гадагш (доод давхарт доош)
+            t *= size[j]
             V.append((x * (1 + 0.004 * math.sin(s * 21 + seed)), y - t * math.sin(a), z - t * math.cos(a)))
             UV.append((per[i], s))
     n = len(path)
     for j in range(n - 1):
         for i in range(m):
             f = (j * m + i, j * m + (i + 1) % m, (j + 1) * m + (i + 1) % m, (j + 1) * m + i)
-            top = j > legs + 8 and i <= nw
+            top = legs + 11 < j < n - 4 and i <= nw
             F.append(f)
             S.append(0 if top and i < nw else 1)
     return np.array(V), F, np.array(UV), S
@@ -99,7 +104,7 @@ def fold(folder, name):
     flat[:, 0] = uv[:, 0] - uv[ids, 0].max() / 2 - uv[ids, 0].min() / 2
     flat[:, 1] = uv[:, 1] - s0
     o = BG.Piece(BG.relax(co, f[:, :3], 2), f, flat)
-    back = d - 0.012
+    back = d - (0.012 if name == "f_jean" else 0.026)
     if name == "f_shirt":                                   # зах нь урд ирмэг талдаа: энгэр, товч, хоёр үзүүр
         o.patch([(-0.015, 0.004), (0.015, 0.004), (0.015, back - 0.052), (-0.015, back - 0.052)], lift=0.0022)
         for y in (0.045, 0.13, 0.215):
@@ -107,7 +112,7 @@ def fold(folder, name):
         for s in (1, -1):
             o.patch([(s * x, y) for x, y in ((0.004, back - 0.05), (0.03, back - 0.112), (0.078, back - 0.03), (0.066, back), (0.03, back - 0.018))], lift=0.0062, edge=0.005)
         band = [(0.066 * math.cos(t), back - 0.002 - 0.048 * math.sin(t)) for t in np.linspace(0, math.pi, 25)]
-        ribbon(o, band, 0.012, 0.0095)
+        ribbon(o, band, 0.02, 0.0065)
         o.patch([(0.045, 0.06), (0.105, 0.06), (0.105, 0.145), (0.075, 0.155), (0.045, 0.145)], lift=0.0018)
     elif name in ("f_tee", "f_knit"):                       # дугуй хүзүүний резин
         k = 1.0 if name == "f_tee" else 1.05
@@ -139,10 +144,11 @@ def ribbon(o, line, wide, lift, g=0, fine=False):
     e = np.gradient(q, axis=0)
     e = np.stack([-e[:, 1], e[:, 0]], 1) / np.maximum(np.linalg.norm(e, axis=1), 1e-9)[:, None]
     prof = [(-1, 0.0), (-0.9, 0.7), (-0.5, 1.0), (0, 1.05), (0.5, 1.0), (0.9, 0.7), (1, 0.0)]
+    end = np.sqrt(np.clip(np.minimum(t, d[-1] - t) / 0.005, 0, 1))[:, None]             # хоёр үзүүр нь даавуундаа шингэнэ
     rows, uv = [], []
     for k, z in prof:
         p, nn = o.at(q + e * k * wide / 2, 0, 0.0)
-        rows.append(p + nn * (lift * z - 0.0004))
+        rows.append(p + nn * (lift * z * end - 0.0004))
         uv.append(np.stack([np.full(n, k * wide / 2), t], 1))
     m = len(prof)
     v = np.stack(rows, 1).reshape(-1, 3)
