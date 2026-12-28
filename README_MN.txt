@@ -1,10 +1,10 @@
-JARVIS AI - Ultimate Desktop v25.3.1 (Windows 10/11)
+JARVIS AI - Ultimate Desktop v25.4 (Windows 10/11)
 
 СУУЛГАХ (run_jarvis.bat дутуу сангуудыг өөрөө суулгадаг болсон):
 1. Python 3.9+ (3.11 эсвэл 3.12 хамгийн тохиромжтой) суулгасан байх. install.bat байгаа Python-ийг өөрөө олно.
 2. ZIP файлыг задлана (хуучин хувилбарын хавтсыг устгах эсвэл нэрийг нь өөрчлөх).
 3. install.bat дээр давхар дарна (шинэ сангууд нэмэгдсэн тул заавал дахин ажиллуулна).
-4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v25.3.1" гэж гарна.
+4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v25.4" гэж гарна.
 5. ⚙ Тохиргоо хэсэгт Gemini түлхүүрээ оруулна (монгол хэлэнд хамгийн сайн, үнэгүй):
    https://aistudio.google.com/apikey → Google бүртгэлээр нэвтрэх → "Create API key" → AIza... түлхүүрийг хуулна.
    NVIDIA түлхүүр (nvapi-...) нөөц болж ажиллана: Gemini хариулахгүй бол NVIDIA руу автоматаар шилжинэ.
@@ -233,6 +233,14 @@ AutoCAD (v17.0, бүтэн AutoCAD 2022+; LT-г гаднаас удирдах б
 - ФАСАДЫН ТЕХНИКИЙН ЗУРАГ, 3D ЗАНГИЛАА (v25.2): "14x10x6 fasadiin tehnikiin zurag garga" эсвэл планаа нээгээд "fasadiin tehnikiin zurag garga". Фасадын металл хавтангийн
   иж бүрдэлд 2 хуудас нэмэгдэнэ: ханын давхаргын өнгөт 3D задаргаа ба хэмжээтэй шугаман изометр; гадна булан ба цоколь, цонхны нүх, парапетын 3D зангилаа.
   Хана тоосго эсвэл бетон: хүсэлтдээ "beton hana" гэж нэмнэ, дараа нь "hanaig beton bolgo", "hanaig toosgo bolgo" гэж солино. Хэлээгүй бол тоосго.
+- БАРИЛГЫН ТЕХНОЛОГИ (v25.4): "12x10 sip baishin zur" → ханын хийц, зузаан нь тэр технологиор гарсан бүрэн иж бүрдэл. Хийцүүд: хөнгөн блок, полистирол лего
+  блок, СИП, модон каркас, ICF, цутгамал бетон. "baishingiin hiits haruul" зургаар нь харуулна, "hanaa icf bolgo" зурсан планыг солино, "hiitsiin zurag garga" 3D, үе
+  давхарга, угсралт, зангилаа, материалын тоог тусад нь гаргана. Даацын тооцоо хийхгүй, инженер батална.
+- ХИБРИД БАЙШИН (v25.4): "hibrid baishin haruul" 4 хослол, "12x10 2 davhar hibrid baishin zur", "hibrid metal sip hiitsiin zurag zur 12x10". Уулзварын зангилаа, тохирох шинэ материалтай.
+- -40 °C (v25.4): командад "-40 gradust" гэж нэмбэл зузаан дулаалгатай гарна. "dulaan aldagdal bod" -40-д хэдэн кВт халаалт хэрэгтэй, аль хийц хамгийн бага алдахыг харьцуулна (жишиг тооцоо).
+- БАРИХ АРГАЧЛАЛ (v25.4): "sip baishin barih argachlal", "hibrid baishin barih argachlal", "huuchin tehnologi argachlal" (шавар, тоосго, дүнз, сүрэл).
+- ШИНЭ ТЕХНОЛОГИЙН МЭДЭЭ (v25.4): 7 хоногт нэг удаа (өнгөрөөсөн бол асахад) дэлхийн мэдээг шалгаж монголоор мэдэгдэнэ. "shine tehnologi haruul", "shine tehnologi hai", "1-r tehnologiin argachlal",
+  "shine material sanal bolgo". Унтраах: "shine tehnologiin medee bolio". Монгол орчуулгад Gemini түлхүүр хэрэгтэй.
 - ДЭЭВРИЙН ТӨМРИЙН ТЕХНИКИЙН ЗУРАГ (v25.3): "deeveriin helber haruul" 11 хэлбэрийг, "deeveriin material haruul" 10 материалыг дугаартай зургаар харуулна.
   Зурах: "12x10 dorvon naluu deeveriin tomor zur", "9x7 a frame deeveriin tomriin zurag gargaa", "14x8 g helberiin deeveriin tomor zur, jiguur 6x4", "10x8 hoyor naluu dekra deeveriin tehnikiin zurag garga".
   Хэлбэр: нэг, хоёр, дөрвөн налуу, майхан, хагас дөрвөн налуу, мансард, A-frame, Г хэлбэр, үндэсний уламжлалт, бөмбөгөр, гэр. Төмөр: профиль С-21, МП-20, НС-35, Н-60, Н-75, металл черепиц, фальц, Декра.
