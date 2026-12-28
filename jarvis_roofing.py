@@ -891,7 +891,7 @@ def build_scene(S, apart=0.0):
             up(2.62)
             for x in xs[:-1]:
                 box("wool", x + 50, x + 600, 0, T, -deep * 0.5, deep * 0.5)
-            pts[4] = at(xs[-2] + 330, T * 0.4, deep * 0.5)
+            pts[4] = at(330, 0, 0)                          # урд тал нь: дээд талыг нь дээрх давхарга халхалдаг
         else:
             pts[4] = at(min(wide - 60, xs[-1] - 90), T * 0.5, 0)
     up(3.55)
