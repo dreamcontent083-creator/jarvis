@@ -16,6 +16,7 @@ from datetime import date
 
 import jarvis_acadpro as PR
 import jarvis_facade as F
+import jarvis_iso as I
 import jarvis_metal as M
 
 HEALTH = [
@@ -50,6 +51,7 @@ METAL = ["метал", "metal", "төмөр", "tomor", "tumur"]
 SANDWICH = ["сэндвич", "sendvich", "sendwich", "sandwich", "sandvich", "sendvic", "сендвич", "агуулах", "aguulah", "ангар", "angar", "цех", "tseh", "үйлдвэр", "uildver", "гараж", "garaj",
             "pir!", "пир!", "eps!", "дээвэр", "дээвр", "deever", "deevr", "devr"]
 NOT = M.OTHER + ["гал тогоо", "gal togoo", "тавилг", "tavilg", "шүүгээ", "shuugee", "тааз", "taaz", "шал!", "shal!", "паркет", "parket", "дэлгээс", "delgees", "3d", "үнийн", "uniin"]
+WALLS = {"brick": ("тоосго", "Тоосгон хана", ["тоосго", "toosgo", "tuusgu", "tosgo", "кирпич", "kirpich"]), "conc": ("бетон", "Бетон хана", ["бетон", "beton", "цутгамал", "tsutgamal"])}
 BUILDING = ["барилга", "barilga", "байшин", "baishin", "оффис", "offis", "ofis", "office", "дэлгүүр", "delguur", "ресторан", "restoran", "кофе", "kofe", "сургууль", "surguul", "эмнэлэг", "emneleg"]
 SHAPE = r"(?<![\d.,x])(\d{3,4})x(\d{3,4})(?![\dx])"
 
@@ -57,10 +59,12 @@ SHAPE = r"(?<![\d.,x])(\d{3,4})x(\d{3,4})(?![\dx])"
 def request(text, has, live=False):
     """{"do": "draw" | "edit"} эсвэл None. live: сүүлд нь фасадын хавтан зурсан."""
     t = M._tidy(text).replace("зураас", " ").replace("zuraas", " ")
+    if has(t, FACE) and has(t, M.TASK) and has(t, ["техник", "tehnik", "tekhnik", "tehnig", "зангилаа", "zangilaa", "zangila"]) and not has(t, M.OTHER + SANDWICH[:7]):
+        return {"do": "draw"}                              # "fasadiin tehnikiin zurag garga"
     if has(t, NOT):
         return None
     clad, face, panel = has(t, CLAD), has(t, FACE), has(t, M.PANEL)
-    if live and (clad or panel) and has(t, M.EDIT) and not re.search(r"\d+x\d+x\d+", t) and changes(t, has):
+    if live and (clad or panel or "wall" in changes(t, has) and has(t, ["хана", "hana", "ханы", "hani"])) and has(t, M.EDIT) and not re.search(r"\d+x\d+x\d+", t) and changes(t, has):
         return {"do": "edit"}
     if has(t, SANDWICH) and not clad and not face or has(t, SANDWICH[:7]):
         return None
@@ -107,6 +111,10 @@ def changes(text, has):
                 out["ins"] = 0.0
             elif m and 30 <= int(m.group(1)) <= 300:
                 out["ins"] = float(m.group(1))
+        if not has(s, ["цоколь", "tsokol", "шал!", "shal!", "дээвэр", "deever", "өнгө", "ongo", "ungu"]):
+            for k in WALLS:                         # ханын материал: "beton hana", "toosgon hanand"
+                if has(s, WALLS[k][2]):
+                    out["wall"] = k
         m = re.search(r"(?:заадас|zaadas|завсар|zavsar|zawsar)\w*\s*(\d{1,2})(?!\d)|(?<!\d)(\d{1,2})\s*(?:мм|mm)\s*(?:заадас|zaadas|завсар|zavsar|zawsar)", s)
         if m and 5 <= int(m.group(1) or m.group(2)) <= 30:
             out["J"] = float(m.group(1) or m.group(2))
@@ -128,15 +136,15 @@ def changes(text, has):
 
 
 def _blank_spec():
-    return {"kind": "acm", "w": None, "h": None, "lie": "h", "J": None, "ins": 100.0, "color": None, "step": 6000.0, "ground": F.BASE, "dir": "h", "over": 0.0, "k": 0.0, "along": "x"}
+    return {"kind": "acm", "w": None, "h": None, "lie": "h", "J": None, "ins": 100.0, "wall": "brick", "color": None, "step": 6000.0, "ground": F.BASE, "dir": "h", "over": 0.0, "k": 0.0, "along": "x"}
 
 
-NAMES = (("kind", "төрөл"), ("w", "модуль"), ("ins", "дулаалга"), ("J", "заадас"), ("H", "өндөр"))
+NAMES = (("kind", "төрөл"), ("w", "модуль"), ("ins", "дулаалга"), ("J", "заадас"), ("H", "өндөр"), ("wall", "хана"))
 
 
 def _assume(S, got):
     n, d = KINDS[S["kind"]][0], S
-    out = [s for k, s in (("kind", f"төрөл: {n}"), ("w", f"модуль ≤{d['w']:.0f}x{d['h']:.0f} мм"), ("ins", f"дулаалга {d['ins']:.0f} мм эрдэс хөвөн"), ("J", f"заадас {d['J']:.0f} мм")) if k not in got]
+    out = [s for k, s in (("kind", f"төрөл: {n}"), ("w", f"модуль ≤{d['w']:.0f}x{d['h']:.0f} мм"), ("ins", f"дулаалга {d['ins']:.0f} мм эрдэс хөвөн"), ("J", f"заадас {d['J']:.0f} мм"), ("wall", "хана: " + WALLS[d["wall"]][0])) if k not in got]
     return out
 
 
@@ -722,12 +730,17 @@ def frame_sheet(S, side, got, sc, x0):
 # ---------- Зангилаа ----------
 LEGEND = {1: "Металл хавтан (кассет)", 2: "Босоо рейк, булан ба нүхний захад тулгуур өнцөгтэй", 3: "Кронштейн, дулаан тусгаарлах жийргэвчтэй", 4: "Анкер (инженерийн зургаар)", 5: "Эрдэс хөвөн дулаалга", 6: "Салхи, чийгийн мембран",
           7: "Кассетны бэхэлгээ: өлгүүрийн боолт эсвэл шураг", 8: "Агаарын зай ≥40 мм", 9: "Одоо байгаа хана", 10: "Цонх, хаалганы хүрээ", 11: "Нүхний хажуу, дээд хавтан", 12: "Цонхны доод тавцан, налуутай",
-          13: "Нүхтэй тууз: агаар орно", 14: "Парапетын таг, дотогш налуутай", 15: "Дээврийн цухуйлт", 16: "Хөөс чигжээс, битүүмжлэх тууз"}
+          13: "Нүхтэй тууз: агаар орно", 14: "Парапетын таг, дотогш налуутай", 15: "Дээврийн цухуйлт", 16: "Хөөс чигжээс, битүүмжлэх тууз",
+          17: "Дулаалгын таваг дюбель", 18: "Дулаан тусгаарлах жийргэвч", 19: "Цоколь"}
+
+
+def legend(S):
+    return {**LEGEND, 9: WALLS[S["wall"]][1]}
 
 
 class _Det(M._Det):
     def wall(self, *pts):
-        self.poly("M-WALL", list(pts), ("A-WALL-HATCH", "ANSI31", 7.0))
+        self.poly("M-WALL", list(pts), ("A-WALL-HATCH", "ANSI31", 7.0) if self.S["wall"] == "brick" else ("A-WALL-HATCH", "_USER_X", 5.0))
 
     def wool(self, *pts):
         self.poly("M-INSU", list(pts), ("M-INSU", "_USER_X", 9.0))
@@ -761,7 +774,7 @@ def _v_rail(D, z0, z1):
 
 def _v_bracket(D, z):
     r = _back(D.S)
-    D.steel(-r + 8, z - 2, -4, z + 2), D.steel(-8, z - 40, -4, z + 40)
+    D.rect("M-STEL", -r + 12, z - 32, -8, z + 32), D.steel(-8, z - 40, -4, z + 40)
     D.tape(-4, z - 42, 0, z + 42)
     D.line("M-FAST", (-14, z + 22), (85, z + 22))
     D.steel(-14, z + 15, -8, z + 29)
@@ -1018,7 +1031,7 @@ def detail_sheets(S, x0):
             used |= D.used
             M._title(B, f"{k}. {name}  М 1:{sc}", cx, -B.h(9), 3.0)
         if g == len(groups) - 1:
-            PR._table(B, x0 + cw * len(group) + B.h(8), B.h(110), "Зангилааны материал", [("№", 10), ("Материал", 104)], [(str(n), s) for n, s in LEGEND.items() if n in used], row_mm=6)
+            PR._table(B, x0 + cw * len(group) + B.h(8), B.h(110), "Зангилааны материал", [("№", 10), ("Материал", 104)], [(str(n), s) for n, s in legend(S).items() if n in used], row_mm=6)
         out.append(B)
         x0 += vw + 8000
     return out
@@ -1152,8 +1165,9 @@ def _fit(make, x0):
 
 
 def build(S, project="", author="JARVIS"):
-    PR.LAYERS.update(LAYERS)
-    PR._COLORS.update(COLORS)
+    layers, colors = I.palette(S)
+    PR.LAYERS.update(LAYERS), PR.LAYERS.update(layers)
+    PR._COLORS.update(COLORS), PR._COLORS.update(colors)
     ps, cover = pieces(S)
     rows, frames = schedule(S, ps), {s: frame(S, s) for s in S["sides"]}
     made, x0, lost = [], 0.0, []
@@ -1174,6 +1188,8 @@ def build(S, project="", author="JARVIS"):
     for name, got in (("Зангилаа", [(B, 5) for B in detail_sheets(S, x0)]), ):
         for i, (B, sc) in enumerate(got):
             add(name + f" {i + 1}", B, sc)
+    for name, B, sc in I.sheets(S, frames, x0, _Det, legend(S)):
+        add(name, B, sc)
     got = blank_sheets(S, rows, x0)
     for i, (B, sc) in enumerate(got):
         add("Кассетны дэлгээс" + (f" {i + 1}" if len(got) > 1 else ""), B, sc)
@@ -1187,7 +1203,7 @@ def build(S, project="", author="JARVIS"):
         sheets.append({"name": f"{k + 1:02d} {title}"[:31], "center": ((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2), "sc": sc, "paper": PR.title_block(info), "bbox": bb, "ops": B.ops, "scale": info["scale"]})
         model += B.ops
         bad += PR.text_overlaps(B.ops)
-    res = {"model": model, "sheets": sheets, "sc": made[0][2], "types": {}, "rgb": dict(COLORS), "describe": f"{len(sheets)} хуудас, {total(rows)}"}
+    res = {"model": model, "sheets": sheets, "sc": made[0][2], "types": {}, "rgb": dict(COLORS, **colors), "describe": f"{len(sheets)} хуудас, {total(rows)}"}
     res["checks"] = checks(S, ps, cover, rows, frames, lost)
     res["checks"].append(("warn" if bad else "pass", "Бичиг давхцаагүй", f"{len(bad)} бичиг ойрхон ({', '.join(bad[:3])})" if bad else "зөв"))
     res["metal"] = {"rows": rows, "pieces": ps, "frames": frames}
@@ -1237,7 +1253,7 @@ def checks(S, ps, cover, rows, frames, lost=()):
 def describe(S, rows):
     n = {k: sum(o["type"] == k for s in S["sides"] for o in S["ops"].get(s, [])) for k in ("gate", "door", "window")}
     ops = ", ".join(f"{n[k]} {name}" for k, name in (("gate", "том хаалга"), ("door", "хаалга"), ("window", "цонх")) if n[k])
-    lines = [f"{title_of(S)}: {total(rows)}.", f"{KINDS[S['kind']][0].capitalize()}, модуль ≤{S['w']:.0f}x{S['h']:.0f}, заадас {S['J']:.0f}, дулаалга {S['ins']:.0f} мм.",
+    lines = [f"{title_of(S)}: {total(rows)}.", f"{KINDS[S['kind']][0].capitalize()}, модуль ≤{S['w']:.0f}x{S['h']:.0f}, заадас {S['J']:.0f}, дулаалга {S['ins']:.0f} мм, хана {WALLS[S['wall']][0]}.",
              f"Нүх: {ops or 'байхгүй'}." + (" Багтаагүй: " + "; ".join(S["dropped"]) + "." if S["dropped"] else "")]
     if len(S["sides"]) < 4 and S["B"]:
         lines.append("Зөвхөн: " + ", ".join(F.SIDE_MN[s] for s in S["sides"]) + " тал.")
@@ -1249,7 +1265,7 @@ def describe(S, rows):
 NAME = "Фасадын металл хавтан"
 XLSX = "fasad_havtan_tuuver.xlsx"
 HELP = ("Өөрчлөх бол: \"kassetiig 1200x600 bolgo\", \"havtangiig bosoo bolgo\", \"havtangiig gan kasset bolgo\", \"havtangiin zaadas 10 mm bolgo\", \"havtangiin dulaalga 150 mm bolgo\", "
-        "\"havtang zuvhun urd tald bolgo\".")
+        "\"havtang zuvhun urd tald bolgo\", \"hanaig beton bolgo\", \"hanaig toosgo bolgo\".")
 ASK = ("Барилгын хэмжээг хэлээрэй: урт x өргөн x өндөр, метрээр. Жишээ: \"20x12x9 fasadiin kompozit havtangiin zurag zur, 12 tsonh 1.5x1.5\". Нэг хана бол \"18x7 fasadiin kassetiin zurag zur\". "
        "Эсвэл JARVIS-ийн зурсан планаа AutoCAD-д нээгээд \"fasadiin metal havtangiin zurag gargaa\" гэж бичээрэй. Агуулахын сэндвич хавтан бол \"sendvich havtan\" гэж хэлнэ.")
 
