@@ -1,10 +1,10 @@
-JARVIS AI - Ultimate Desktop v25.0 (Windows 10/11)
+JARVIS AI - Ultimate Desktop v25.1 (Windows 10/11)
 
 СУУЛГАХ (run_jarvis.bat дутуу сангуудыг өөрөө суулгадаг болсон):
 1. Python 3.9+ (3.11 эсвэл 3.12 хамгийн тохиромжтой) суулгасан байх. install.bat байгаа Python-ийг өөрөө олно.
 2. ZIP файлыг задлана (хуучин хувилбарын хавтсыг устгах эсвэл нэрийг нь өөрчлөх).
 3. install.bat дээр давхар дарна (шинэ сангууд нэмэгдсэн тул заавал дахин ажиллуулна).
-4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v25.0" гэж гарна.
+4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v25.1" гэж гарна.
 5. ⚙ Тохиргоо хэсэгт Gemini түлхүүрээ оруулна (монгол хэлэнд хамгийн сайн, үнэгүй):
    https://aistudio.google.com/apikey → Google бүртгэлээр нэвтрэх → "Create API key" → AIza... түлхүүрийг хуулна.
    NVIDIA түлхүүр (nvapi-...) нөөц болж ажиллана: Gemini хариулахгүй бол NVIDIA руу автоматаар шилжинэ.
@@ -224,6 +224,17 @@ AutoCAD (v17.0, бүтэн AutoCAD 2022+; LT-г гаднаас удирдах б
   гадна материалын м², дээврийн план өөрөө орно. Бэлэн зурагт нэмэх: "fasad zur". Өөрчлөх: "fasadiig toosgon bolgo", "gadna hanaig saaral bolgo",
   "deeveriig ulaan bolgo", "deeveriig havtgai bolgo", "fasadiig mongol heetei bolgo". Цонхыг босоо тэгшлэх: "fasadiin tsonhiig tegshle".
   3D: "gadna talaas render hii" (урдаас, ар талаас) фасадтай ижил өнгө, материалаар гарна. Өнгийг дээжээр, дээврийн хийцийг инженерээр батална.
+- ФАСАДЫН МЕТАЛЛ ХАВТАН: КОМПОЗИТ, ГАН КАССЕТ (v25.1): зурсан планаасаа "fasadiin metal havtangiin zurag gargaa", эсвэл хэмжээгээр
+  "20x12x9 fasadiin kompozit havtangiin zurag zur, 12 tsonh 1.5x1.5" (урт x өргөн x өндөр, м), нэг хана бол "18x7 fasadiin kassetiin zurag zur".
+  Гарах зүйл: тал бүрийн хуваалт (кассет бүр марктай, уулзвар нь цонх, хаалганы ирмэгт таарсан), рейк ба кронштейн, М 1:5 зангилаа, кассетны дэлгээс,
+  тоо, м², жин, материалын жагсаалт. Түүвэр Excel-ээр бас гарна. Дараа нь "kassetiig 1200x600 bolgo", "havtangiig bosoo bolgo", "havtangiig gan kasset bolgo",
+  "havtangiin zaadas 10 mm bolgo", "havtangiin dulaalga 150 mm bolgo", "havtang zuvhun urd tald bolgo" гэж засна.
+  "metal havtan" гэж дангаар нь хэлбэл фасадынхыг зурна. Агуулах, үйлдвэрийнх бол "sendvich havtan" гэнэ. Салхи, даацыг инженер тооцно.
+- МЕТАЛ (СЭНДВИЧ) ХАВТАНГИЙН ЗУРАГ (v25.1): "24x12x6 aguulahiin sendvich havtangiin zurag zur, 2 haalga 4x4, 6 tsonh 3x1" (урт x өргөн x өндөр, м) эсвэл
+  зурсан планаасаа "sendvich havtangiin zurag gargaa". Гарах зүйл: 4 талын хавтангийн хуваалт (хавтан бүр марктай), дээврийн хавтан, огтлол, М 1:10 бэхэлгээний
+  дэталиуд, зүсэлтийн карт, хавтангийн тоо, м², жин, захиалах урт, тууз, шураг. Түүвэр Excel файлаар бас гарна. Нэг хана: "20x6 hanand sendvich havtangiin zurag zur".
+  Сонголт: "bosoo", "100 mm", "PIR", "1190 urgun", "deever neg naluu 10%", "5 m alhamtai", "urd tald haalga 3x3". Дараа нь "havtangiig bosoo bolgo" гэж засна.
+  Даац, салхи, цасны тооцоо хийхгүй: зузаан, тулгуурын алхам, шургийн тоог инженер батална.
 - БАЙШИНГИЙН ӨРӨӨНҮҮДИЙН ХОЛБОЛТ (v20.4): шинэ план бүрт орох хаалганаас өрөө бүр, шатанд ариун цэврийн, унтлагын, ажлын өрөө, гал
   тогоогоор дамжихгүй хүрч болохыг шалгаж, болохгүй бол коридор нэмж засна. Нээлттэй зурагт: "oroonuudiin holboltiig zas".
   Шат хоёр марштай, хаалганаасаа өгсөж зурагдана. Айлын ариун цэврийн өрөөнд нэг суултуур.
