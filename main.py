@@ -49,6 +49,7 @@ import jarvis_finish
 import jarvis_facade
 import jarvis_house
 import jarvis_metal
+import jarvis_cladding
 import jarvis_planner
 import jarvis_condo
 import jarvis_light
@@ -293,7 +294,9 @@ ASSISTANT_PROMPT = (
     "without moving rooms, 'baishingiin zagvaruudaa haruul' lists the saved ones. "
     "ONE COMMAND FOR BOTH PROGRAMS: 'autocad deer 2 davhar 12x9 baishin ajliin zurag, haniin delgees zuraad sketchup deer 3d bosgo' shows the plan once for approval, draws the plan, "
     "working drawings and wall elevations in AutoCAD, then raises the same plan in 3D in SketchUp step by step; 'ene planaa sketchup deer bosgo' raises the drawn plan only. "
-    "METAL PANELS: '24x12x6 aguulahiin sendvich havtangiin zurag zur, 2 haalga 4x4, 6 tsonh 3x1' draws sandwich panel layouts, section, fixing details, cutting cards and "
+    "FACADE METAL CLADDING: 'fasadiin metal havtangiin zurag gargaa' (drawn plan) or '20x12x9 fasadiin kompozit havtangiin zurag zur, 12 tsonh 1.5x1.5' draws composite or steel cassette layouts, "
+    "subframe, fixing details, unfolded blanks and quantities; 'kassetiig 1200x600 bolgo' changes it. "
+    "SANDWICH PANELS: '24x12x6 aguulahiin sendvich havtangiin zurag zur, 2 haalga 4x4, 6 tsonh 3x1' draws sandwich panel layouts, section, fixing details, cutting cards and "
     "quantities in AutoCAD plus an Excel list; 'sendvich havtangiin zurag gargaa' does it for the drawn plan, 'havtangiig bosoo bolgo' changes it. No load calculations. "
     "KITCHEN DRAWING: 'gal togoonii hemjeest 3d zurag zur' makes a dimensioned 3D drawing (PDF) of the kitchen in the drawn plan with every cabinet's size; "
     "'delgees 4 gal togoog hemjeest 3d zur' picks the wall by its elevation number. "
@@ -823,7 +826,7 @@ class JarvisApp:
         self.history = []  # AI-тай хийсэн сүүлийн яриа
         self.mode = "chat"  # "chat" эсвэл "tutor" (англи хэлний багш)
         self._last_app = None  # сүүлд ажилласан програм (контекст) — цонхонд "горим" болж харагдана
-        self._metal = None      # сүүлд зурсан метал хавтан: {'spec', 'time'}
+        self._metal = None      # сүүлд зурсан метал хавтан: {'spec', 'time', 'mod'}
         self._acad_dir = None   # сүүлийн зургийн хавтас
         self._last_plan = None  # AutoCAD-д сүүлд зурсан план: {'plan', 'command', 'cols', 'time'}
         self._plan_changes = []
@@ -2003,8 +2006,8 @@ class JarvisApp:
         if want and not (want["do"] == "reel" and jarvis_catalog.social_request(c, lambda ws: self._has(c, ws))):
             threading.Thread(target=self.rule_command, args=(want,), daemon=True).start()
             return
-        # Метал (сэндвич) хавтангийн зураг: "24x12x6 aguulahiin sendvich havtangiin zurag zur", "havtangiig bosoo bolgo"
-        want = jarvis_metal.request(c, self._has, bool(self._metal) and time.time() - self._metal["time"] < 3600) if self.mode == "chat" and not self._is_capability_question(c) else None
+        # Металл хавтангийн зураг: фасадын кассет, композит ("20x12x9 fasadiin kompozit havtangiin zurag zur") эсвэл сэндвич ("24x12x6 aguulahiin sendvich havtangiin zurag zur")
+        want = self._metal_want(c) if self.mode == "chat" and not self._is_capability_question(c) else None
         if want:
             if self._acad_job:
                 self.reply(f"Өмнөх ажил дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
@@ -6024,12 +6027,20 @@ class JarvisApp:
             return
         self._checked_run(None, lambda p: res, "К-1 баганын зураг", None, (command, (), False), False)
 
+    def _metal_want(self, c):
+        """Металл хавтангийн хүсэлт: {"do", "mod"}. Засвар нь сүүлд зурсан төрөлд нь, "metal havtan" гэж ялгаагүй бол фасадынх."""
+        if self._metal and time.time() - self._metal["time"] < 3600:
+            want = self._metal["mod"].request(c, self._has, True)
+            if want and want["do"] == "edit":
+                return dict(want, mod=self._metal["mod"])
+        return next((dict(want, mod=m) for m in (jarvis_cladding, jarvis_metal) for want in [m.request(c, self._has)] if want), None)
+
     def metal_command(self, command, want):
-        """Метал (сэндвич) хавтангийн иж бүрдэл: хэлсэн хэмжээгээр, эсвэл зурсан планаас. Үргэлж шинэ зурагт: планы DWG-д хүрэхгүй."""
+        """Металл хавтангийн иж бүрдэл (сэндвич эсвэл фасадын кассет): хэлсэн хэмжээгээр, эсвэл зурсан планаас. Үргэлж шинэ зурагт: планы DWG-д хүрэхгүй."""
         if self.persona == "kiti":
             self.reply("Үүнийг томчууд хийдэг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно.")
             return
-        M, last, done = jarvis_metal, self._last_plan, False
+        M, last, done = want["mod"], self._last_plan, False
         self.last_app = "autocad"
         self._acad_job = {"stage": "метал хавтангийн зургийг бэлдэж байна", "start": time.time()}
         self.ui(lambda: self.set_hud("thinking"))
@@ -6059,7 +6070,7 @@ class JarvisApp:
                 self._append("📐 " + text.replace("\n", "\n   "))
                 self.reply("Хавтангийн хуваалт бэлэн боллоо. Цонхонд харж, засах зүйл байвал бичээрэй, эсвэл \"AutoCAD-д зурах\" товчийг дарна уу.",
                            speak="Хавтангийн хуваалт бэлэн боллоо. Харж байгаад зөвшөөрнө үү.")
-                action, change = self.plan_review({}, str(img), text, "📐 AutoCAD-д зурах", title="Метал хавтангийн зураг", hint=M.HELP)
+                action, change = self.plan_review({}, str(img), text, "📐 AutoCAD-д зурах", title=M.NAME, hint=M.HELP)
                 if action == "cancel":
                     self.reply("За, зурсангүй.")
                     return
@@ -6077,12 +6088,12 @@ class JarvisApp:
                 done = bool(self._checked_run(None, lambda p: res, "метал хавтангийн зураг", None, (command, (), False), False))
             finally:
                 self._last_plan = last
-            self._metal = {"spec": spec, "time": time.time()}
+            self._metal = {"spec": spec, "time": time.time(), "mod": M}
             if done or self._acad_dxf:
-                path = Path(self._acad_dxf or self._acad_dir or self._acad_out_dir()) / "havtan_tuuver.xlsx"
+                path = Path(self._acad_dxf or self._acad_dir or self._acad_out_dir()) / M.XLSX
                 try:
                     M.write_xlsx(spec, res, path)
-                    self.reply(f"Хавтангийн түүвэр, захиалах урт, дагалдах материал Excel-ээр: {path}\n" + M.HELP, speak="", raw=True)
+                    self.reply(f"Хавтангийн түүвэр, материалын жагсаалт Excel-ээр: {path}\n" + M.HELP, speak="", raw=True)
                 except Exception as e:
                     log(f"metal xlsx: {type(e).__name__}: {e}")
                     self.reply(f"⚠️ Excel түүврийг хадгалж чадсангүй: {str(e)[:150]}. Хүснэгтүүд зургийн сүүлийн хуудсанд бий.")
@@ -11022,6 +11033,8 @@ if __name__ == "__main__":
         assert JarvisApp and jarvis_veneer.WOODS and jarvis_parquet.split("herring/120x600/oak/wood") and set(jarvis_parquet.CYCLE) <= set(jarvis_parquet.WOODS) and all(jarvis_carpet.split(f"50x50/one/one/loop/{c}") for q in jarvis_carpet.POOL.values() for v in q for c in v.split("+")) and SkillAPI and jarvis_files and jarvis_skills and jarvis_venue.WORDS and jarvis_shopsign.brand('"Bella" nertei butik') == "BELLA" and jarvis_shopsign.posters and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_walls.TYPES and set(jarvis_wallpaper.POOL) <= set(jarvis_interior.FINISH) and all(map(jarvis_wallpaper.split, sum(jarvis_wallpaper.POOL.values(), ()))) and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_layout.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_window.TYPES and set(jarvis_sconce.POOL) == set(jarvis_ceiling.POOL) and jarvis_kitchen3d.request("gal togoo 3d", lambda ws: "3d" in ws or "gal togoo" in ws) and all((jarvis_web3d.WEB / n).exists() for n in ("viewer.html", "tower.html", "tower.js", "rooms.js", "land.js", "three.min.js", "onest.css")) and jarvis_tower.request("9 davhar 15x45 oron suuts web 3d", lambda ws: "oron suuts" in ws or "3d" in ws or "web" in ws)["floors"] == 9
         assert JarvisApp._clean_request("ene zasvar hiilgeheer text davhtsaj baina") and not JarvisApp._clean_request("2 davhar baishin zur") and jarvis_cad3d.request("plan.dwg-g 9 davhar bolgoj 3d bosgo", lambda ws: "3d" in ws or "bosgo" in ws)["file"] == "plan.dwg" and jarvis_cad3d.jarvis_cadroom.kind_of("Гал тогоо") == "kitchen"
         assert jarvis_health.request("autocad blender shalga")["parts"] == list(jarvis_health.PARTS) and not jarvis_health.request("autocad shalga") and jarvis_health.checks(["draw"])
+        assert jarvis_cladding.request("fasadiin metal havtangiin zurag gargaa", JarvisApp._has) and not jarvis_cladding.request("fasadiig metal havtan bolgo", JarvisApp._has)
+        assert not jarvis_cladding.request("24x12x6 aguulahiin sendvich havtangiin zurag zur", JarvisApp._has)
         assert jarvis_metal.request("24x12x6 aguulahiin sendvich havtangiin zurag zur", JarvisApp._has)["do"] == "draw" and not jarvis_metal.request("12x10 sendvich hanatai baishin zur", JarvisApp._has)
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)

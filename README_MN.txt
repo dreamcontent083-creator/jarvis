@@ -224,6 +224,12 @@ AutoCAD (v17.0, бүтэн AutoCAD 2022+; LT-г гаднаас удирдах б
   гадна материалын м², дээврийн план өөрөө орно. Бэлэн зурагт нэмэх: "fasad zur". Өөрчлөх: "fasadiig toosgon bolgo", "gadna hanaig saaral bolgo",
   "deeveriig ulaan bolgo", "deeveriig havtgai bolgo", "fasadiig mongol heetei bolgo". Цонхыг босоо тэгшлэх: "fasadiin tsonhiig tegshle".
   3D: "gadna talaas render hii" (урдаас, ар талаас) фасадтай ижил өнгө, материалаар гарна. Өнгийг дээжээр, дээврийн хийцийг инженерээр батална.
+- ФАСАДЫН МЕТАЛЛ ХАВТАН: КОМПОЗИТ, ГАН КАССЕТ (v25.1): зурсан планаасаа "fasadiin metal havtangiin zurag gargaa", эсвэл хэмжээгээр
+  "20x12x9 fasadiin kompozit havtangiin zurag zur, 12 tsonh 1.5x1.5" (урт x өргөн x өндөр, м), нэг хана бол "18x7 fasadiin kassetiin zurag zur".
+  Гарах зүйл: тал бүрийн хуваалт (кассет бүр марктай, уулзвар нь цонх, хаалганы ирмэгт таарсан), рейк ба кронштейн, М 1:5 зангилаа, кассетны дэлгээс,
+  тоо, м², жин, материалын жагсаалт. Түүвэр Excel-ээр бас гарна. Дараа нь "kassetiig 1200x600 bolgo", "havtangiig bosoo bolgo", "havtangiig gan kasset bolgo",
+  "havtangiin zaadas 10 mm bolgo", "havtangiin dulaalga 150 mm bolgo", "havtang zuvhun urd tald bolgo" гэж засна.
+  "metal havtan" гэж дангаар нь хэлбэл фасадынхыг зурна. Агуулах, үйлдвэрийнх бол "sendvich havtan" гэнэ. Салхи, даацыг инженер тооцно.
 - МЕТАЛ (СЭНДВИЧ) ХАВТАНГИЙН ЗУРАГ (v25.1): "24x12x6 aguulahiin sendvich havtangiin zurag zur, 2 haalga 4x4, 6 tsonh 3x1" (урт x өргөн x өндөр, м) эсвэл
   зурсан планаасаа "sendvich havtangiin zurag gargaa". Гарах зүйл: 4 талын хавтангийн хуваалт (хавтан бүр марктай), дээврийн хавтан, огтлол, М 1:10 бэхэлгээний
   дэталиуд, зүсэлтийн карт, хавтангийн тоо, м², жин, захиалах урт, тууз, шураг. Түүвэр Excel файлаар бас гарна. Нэг хана: "20x6 hanand sendvich havtangiin zurag zur".

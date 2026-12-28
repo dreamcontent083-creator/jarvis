@@ -431,7 +431,7 @@ def split(poly, holes):
     for a, b in zip(cuts, cuts[1:]):
         if b - a < 0.5:
             continue
-        e = (b - a) * 1e-6
+        e = max((b - a) * 1e-6, 0.002)          # cuts нь 0.001 хүртэл бөөрөнхийлсөн: ирмэгээс гадагш гарахгүй
         (l0, h0), (l1, h1), mid = _between(poly, a + e), _between(poly, b - e), (a + b) / 2
         free = [((l0, l1), (h0, h1))]
         for h in sorted((h for h in holes if h[0] < mid < h[2]), key=lambda h: h[1]):
@@ -1608,6 +1608,8 @@ def describe(S, rows):
     return "\n".join(lines + [ENGINEER])
 
 
+NAME = "Сэндвич хавтан"
+XLSX = "havtan_tuuver.xlsx"
 HELP = ("Өөрчлөх бол: \"havtangiig bosoo bolgo\", \"havtangiin zuzaaniig 100 mm bolgo\", \"havtangiig PIR bolgo\", \"havtangiin urgun 1190 bolgo\", \"deeveriin havtangiin naluug 15% bolgo\".")
 ASK = ("Барилгын хэмжээг хэлээрэй: урт x өргөн x өндөр, метрээр. Жишээ: \"24x12x6 aguulahiin sendvich havtangiin zurag zur, 2 haalga 4x4, 6 tsonh 3x1\". "
        "Эсвэл JARVIS-ийн зурсан планаа AutoCAD-д нээгээд \"sendvich havtangiin zurag gargaa\" гэж бичээрэй.")
