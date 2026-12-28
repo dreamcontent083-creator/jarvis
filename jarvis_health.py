@@ -31,6 +31,7 @@ OK, WARN, FAIL = "ok", "warn", "fail"
 # EXPECT (дөрөв дэх талбар):
 #   after    эхлээд ажилласан байх команд: түүний планаас үргэлжилнэ
 #   plan     планд орсон байх түлхүүрүүд          changed  after-ын планаас өөрчлөгдсөн байх түлхүүр
+#   names    байх ёстой хуудсуудын нэр (хэсэгчилсэн)    rooms  планд байх ёстой өрөөнүүд
 #   sheets   AutoCAD-ийн хуудасны доод тоо        files    гарах файлын төрлүүд ("png pdf html"); зураг нь хоосон биш байх ёстой
 HOUSE = "autocad deer 1 davhar 12x10 baishin zur, 3 untlagiin oroo"
 OFFICE = "autocad deer 18x8 office interior zur 12 hun"
@@ -297,6 +298,10 @@ class Box:
             gone = [k for k in want.get("plan", "").split() if not plan.get(k)]
             if gone:
                 raise Bad("планд ороогүй: " + ", ".join(gone))
+            names = " | ".join(sh["name"] for sh in a.res["sheets"])
+            gone = [k for k in want.get("names", ()) if k not in names] + [k for k in want.get("rooms", ()) if not any(r["name"] == k for lv in plan["levels"] for r in lv["rooms"])]
+            if gone:
+                raise Bad("хуудас, өрөө алга: " + ", ".join(gone))
             k = want.get("changed")
             if k and json.dumps(plan.get(k), sort_keys=True) == json.dumps(before.get(k), sort_keys=True):
                 raise Bad(f"команд ажилласан ч планд өөрчлөлт ороогүй ({k})")

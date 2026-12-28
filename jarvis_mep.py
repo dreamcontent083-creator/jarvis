@@ -519,10 +519,12 @@ def water_sheets(plan, floors, x0):
     T, TI = PR.wall_t(plan)
     todo, found, lines = [], [], routes(floors)
     food = _food().is_food(plan)
+    under = "floor_z" in floors[0].plan if floors else False           # эхнийх нь зоорь (jarvis_house.whole)
     for li, B in enumerate(floors):
+        many = f"{li + (0 if under else 1)}-р давхар: " if li or not under else "Зоорь: "
         for no, R in enumerate(lines[li], 1):
             g = R["group"]
-            R["no"] = no
+            R["no"], R["floor"] = no, many if len(floors) > 1 else ""
             u = (min(r[0][0] for r in g), min(r[0][1] for r in g), max(r[0][2] for r in g), max(r[0][3] for r in g))
             todo.append((li, B, R, tuple(v + sg * (T if out_ else TI + 60) for v, sg, out_ in zip(u, (-1, -1, 1, 1), _outer(u, plan, T))), R["frame"].side in ("left", "right")))
             found.append(R)
@@ -557,7 +559,7 @@ def water_sheets(plan, floors, x0):
             ox = x0 + (u + side) * sc - box[0]
             oy = (vh - top) * sc - box[3]
             _draw_group(D, B, R, lambda p, ox=ox, oy=oy: (p[0] + ox, p[1] + oy), box, sc / B.sc, R["no"],
-                        f"{li + 1}-р давхар: " if len(floors) > 1 else "")
+                        R["floor"])
         y = (vh - 12 if big else 60) * sc
         if k == (len(pages) - 1 if big else 0):
             rows = [(str(i + 1), FIXTURES[n][0], str(count[n]), f"Ø{FIXTURES[n][1]}" if FIXTURES[n][1] else "-", str(FIXTURES[n][3]) if FIXTURES[n][1] else "-",
@@ -576,7 +578,8 @@ def water_sheets(plan, floors, x0):
             own = plan.get("purpose", "house") == "house"
             for i, s in enumerate(("Налуу: Ø50 i=0.03, Ø110 i=0.02", "(СНиП 2.04.01-85*, гадаад жишиг).", "Урт: босоо хэсэг, холбох хэрэгсэл ороогүй.",
                                    *(("Гадна ус, бохирын холболт (төв шугам,", "худаг, септик) энэ зурагт ороогүй.") if own else
-                                     ("Босоо хоолойг барилгын байгаа", "босоо хоолойн байрлалтай тулгана.")), "Хоолой гадна ханын дотор талд, дулаанд.",
+                                     ("Босоо хоолойг барилгын байгаа", "босоо хоолойн байрлалтай тулгана.")),
+                                   *(("Зоорийн бохир гудамжны шугамаас доор", "бол өргөх насостой худаг хэрэгтэй.") if under else ()), "Хоолой гадна ханын дотор талд, дулаанд.",
                                    "Диаметр, даралтыг инженер батална.")):
                 D.text(TX, s, (x0 + 318 * sc, y - D.h(1 + 4.6 * i)), 1.8, "l")
         title = "Ус, бохирын байгуулалт" + (f" {k + 1}" if len(pages) > 1 else "")

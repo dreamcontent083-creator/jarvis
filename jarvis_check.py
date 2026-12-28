@@ -264,9 +264,11 @@ def sheet_rows(plan, res):
     if interior or home:
         need = ["Хаалт хана", "Тавилгын байгуулалт", "Таазны", "Шал", "Залгуур", "Чадлын жагсаалт", "Дэлгээс"]
         if home:
-            many = len(plan["levels"]) > 1
+            many = len(plan["levels"]) > 1 or bool(plan.get("basement"))
             need = [(f"{i + 1}-р давхрын " if many else "") + s for i in range(len(plan["levels"])) for s in
-                    (("план", "тавилга", "шал", "тааз", "залгуур") if many else ("Тавилгын байгуулалт", "Шалны", "Таазны", "Залгуурын"))] + ["Чадлын жагсаалт", "Дэлгээс"]
+                    (("план" if len(plan["levels"]) > 1 else "тавилга", "тавилга", "шал", "тааз", "залгуур") if many else ("Тавилгын байгуулалт", "Шалны", "Таазны", "Залгуурын"))] + ["Чадлын жагсаалт", "Дэлгээс"]
+            if plan.get("basement"):
+                need += ["Зоорийн " + s for s in ("план", "тавилга", "шал", "тааз", "залгуур")]
             if plan.get("purpose", "house") == "house":
                 need += ["Фасад", "Өнгөт фасад", "Дээврийн план"]
         if any(JI._kind(r["name"]) == "wc" for lv in plan["levels"] for r in lv["rooms"]):

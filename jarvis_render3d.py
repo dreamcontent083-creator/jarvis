@@ -202,6 +202,7 @@ def _structure(plan, li, H):
     for y in plan.get("yards") or []:           # П хэлбэрийн хашааны хоёр хажуугийн хана
         if y["x"] > 0.02 and y["x"] + y["w"] < plan["w"] - 0.02:
             out["walls"] += [[m(v) for v in (c, y["y"] * 1000, 0, c + T, (y["y"] + y["d"]) * 1000, H)] for c in (y["x"] * 1000 - T, (y["x"] + y["w"]) * 1000)]
+    out["slopes"] = [[[round(v, 4) for v in p] for p in q] for q in FM.slopes(plan, li, T / 1000)]        # мансард, A-frame-ийн налуу тааз
     walls, gaps = jarvis_plan.interior_walls(lv, plan["w"], plan["d"])
     rooms, glass = lv["rooms"], []
     for i, r in enumerate(rooms):
@@ -217,7 +218,7 @@ def _structure(plan, li, H):
         for go, gc, ga, gb in gaps:
             if go == o and abs(gc * 1000 - c) < 20:
                 p, q = ga * 1000, gb * 1000
-                holes.append((p, 0, q, PR.door_h(plan)))
+                holes.append((p, 0, q, 1000 * FM.hatch(plan, li, go, gc, PR.door_h(plan) / 1000, T / 1000)))
                 g = any(x <= (p + q) / 2 <= y for x, y in gl)
                 out["doors"].append({"box": [m(v) for v in box(*holes[-1])], "side": "front" if o == "h" else "left", "ext": False, "glass": g})
         for p, q in gl:
@@ -321,7 +322,7 @@ def scene(plan, li=0, style="scandinavian", evening=False):
                 continue
             w = t["wall"]
             top = min(EL.SILL + PR.WIN_H, ceil - 50)
-            holes = [[m(a), 0, m(b), m(PR.opening_h(plan, (k, 0)))] if k in jarvis_plan.DOORS else [m(a), m(EL.SILL), m(b), m(top)] for k, a, b in w["open"] if (a, b) not in w["win"]]
+            holes = [[m(a), 0, m(b), m(w["door_h"] if k == "door" else PR.opening_h(plan, (k, 0)))] if k in jarvis_plan.DOORS else [m(a), m(EL.SILL), m(b), m(top)] for k, a, b in w["open"] if (a, b) not in w["win"]]
             cuts = [[m(a + u), m(s["sill"]), m(a + v), m(s["sill"] + h)] for (a, _), s in w["win"].items() for u, v, h in s["geom"]["cuts"]]
             code = FN.MATS[t["mat"]]["code"] if t.get("mat") else "ХӨ-2" if t["wet"] else t["paint"]
             room["walls"].append({"label": code + " " + re.sub(r" \(дэлгээс [^)]*\)", "", names.get(code, "")), "n": t["n"], "side": t["side"], "L": m(w["L"]), "mat": t.get("mat"), "wet": t["wet"], "holes": holes + cuts,
@@ -438,22 +439,43 @@ def _on(room, side, u):
     return {"back": (x0 + u, y1), "right": (x1, y1 - u), "front": (x1 - u, y0), "left": (x0, y0 + u)}[side]
 
 
+def _headroom(sc, room):
+    """(x, y) цэг дээрх цэвэр өндөр, м: налуу таазтай өрөөнд камер налуугийн цаагуур орохгүй."""
+    if not sc.get("slopes"):
+        return lambda p: sc["ceil"]
+    lean = []                                        # налуу бүр (люкарны хацар, хавтгай таазнаас бусад): хэвтээ зай, өндөр
+    for q in sc["slopes"]:
+        zs = [v[2] for v in q]
+        if len(q) == 4 and max(zs) - min(zs) > 0.01:
+            k = 0 if abs(q[0][0] - q[2][0]) > 0 and abs(q[0][0] - q[1][0]) < 1e-6 else 1
+            lean.append((k, q[0][k], q[0][2], q[2][k], q[2][2], min(v[1 - k] for v in q), max(v[1 - k] for v in q)))
+
+    def at(p):
+        h = sc["ceil"]
+        for k, a, za, b, zb, lo, hi in lean:
+            if lo <= p[1 - k] <= hi and (p[k] - b) * (b - a) < 0:
+                h = min(h, za + (p[k] - a) / (b - a) * (zb - za))
+        return h
+    return at
+
+
 def cameras(sc, room, n=1):
     """Өрөөний хамгийн сайн n өнцөг: [{'pos', 'yaw', 'fov'}]. Онцлох хана, зураг, тавилга хамгийн их харагдах, урдаа том саадгүй цэг."""
     x0, y0, x1, y1 = room["rect"]
     W, D = x1 - x0, y1 - y0
     boxes = _spots_in(sc, room)
     fov = math.radians(74 if min(W, D) > 5 else 84 if min(W, D) > 2.6 else 98)
-    behind = lambda p: False
+    low = _headroom(sc, room)
+    behind = lambda p: low(p) < EYE + 0.2
     if room.get("bar"):                              # барны ард, тэр шугамаас цааш биш, зочны талаас харна
         bar, bs = room["bar"], room["bar_side"]
-        behind = lambda p: {"left": p[0] < bar[2] + 0.5, "right": p[0] > bar[0] - 0.5, "back": p[1] > bar[1] - 0.5, "front": p[1] < bar[3] + 0.5}[bs]
+        behind = lambda p: low(p) < EYE + 0.2 or {"left": p[0] < bar[2] + 0.5, "right": p[0] > bar[0] - 0.5, "back": p[1] > bar[1] - 0.5, "front": p[1] < bar[3] + 0.5}[bs]
     desk = next((i for i in sc["items"] if i["room"] == room["idx"] and i["name"] in ("recdesk", "cashdesk")), None)
     if desk:                                         # тавцангийн ажилтны талаас биш
         dx0, dy0, dx1, dy1 = desk["box"]
         zone = {"back": (dx0 - 2, dy0 - 0.3, dx1 + 2, dy1 + 2), "front": (dx0 - 2, dy0 - 2, dx1 + 2, dy1 + 0.3),
                 "right": (dx0 - 0.3, dy0 - 2, dx1 + 2, dy1 + 2), "left": (dx0 - 2, dy0 - 2, dx1 + 0.3, dy1 + 2)}[desk["side"]]
-        behind = lambda p: zone[0] < p[0] < zone[2] and zone[1] < p[1] < zone[3]
+        behind = lambda p: low(p) < EYE + 0.2 or zone[0] < p[0] < zone[2] and zone[1] < p[1] < zone[3]
     goals, faced = [], []                            # (x, y, жин), загвартай ханын (x, y, жин, тал)
     for w in room["walls"]:
         base = {None: 1.0, "plaster": 1.2}.get(w["mat"], 6.0)
@@ -564,6 +586,7 @@ def closeup(sc, room):
     """Ойрын зураг: ширээ, буйдан, хүлээн авах хэсгийн дэлгэрэнгүй, ард тал нь бүдэг. Тохирох зүйлгүй бол None."""
     x0, y0, x1, y1 = room["rect"]
     boxes = _spots_in(sc, room)
+    low = _headroom(sc, room)
     aim = []                                         # (жин, хайрцаг, харах өндөр, тал)
     for i in sc["items"]:
         w = {"boss_set": 5, "sofa_set": 5, "couch": 3, "round_table": 3, "dining": 4, "kitchen": 6, "island": 5, "bed": 4.5, "station": 5, "massbed": 5, "facialbed": 4, "jacuzzi": 4, "mannequin": 4, "shoptable": 3, "testbar": 4.5, "recdesk": 3.5, "cages": 4}.get(i["name"])
@@ -587,7 +610,7 @@ def closeup(sc, room):
                 p = (cx + dist * math.cos(a), cy + dist * math.sin(a))
                 if not (x0 + 0.2 < p[0] < x1 - 0.2 and y0 + 0.2 < p[1] < y1 - 0.2):
                     continue
-                if any(q[0] - 0.15 < p[0] < q[2] + 0.15 and q[1] - 0.15 < p[1] < q[3] + 0.15 for q in boxes):
+                if low(p) < z + 0.6 or any(q[0] - 0.15 < p[0] < q[2] + 0.15 and q[1] - 0.15 < p[1] < q[3] + 0.15 for q in boxes):
                     continue
                 if _hit(p, (cx, cy), [q[:4] for q in boxes if q[4] > 0.9 and not (q[0] < cx < q[2] and q[1] < cy < q[3])]):
                     continue

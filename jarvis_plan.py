@@ -533,7 +533,7 @@ def door_links(level, w, d, door=0.9):
     хиллэдэг бол түүн рүү, үгүй бол аль хэдийн холбогдсон хөрш рүү (модон бүтэц). Коридор, танхим, шат
     хоорондоо холбогдоно; хоорондоо хиллээгүй бол хамгийн тохиромжтой өрөөгөөр (зочны, гал тогоо ...) дамжуулж холбоно.
     Ингэснээр унтлагын өрөө хооронд хаалга гарахгүй, орох хаалганаас тасарсан хэсэг үлдэхгүй."""
-    key = repr((level["rooms"], level.get("openings"), level.get("passes"), level.get("doors"), level.get("party"), w, d, door))       # нэг планыг олон газраас асуудаг тул хариуг санана
+    key = repr((level["rooms"], level.get("openings"), level.get("passes"), level.get("doors"), level.get("party"), level.get("lean"), w, d, door))       # нэг планыг олон газраас асуудаг тул хариуг санана
     if key not in _LINKS:
         if len(_LINKS) > 2000:
             _LINKS.clear()
@@ -585,6 +585,10 @@ def _door_links(level, w, d, door):
             if not (office or food) and is_stair(r["name"]) and (o == "h") == (r["w"] > r["d"]):
                 lo, hi = (r["x"], r["x"] + r["w"]) if o == "h" else (r["y"], r["y"] + r["d"])
                 mid = a + 0.25 + door / 2 if a - lo <= hi - b else b - 0.25 - door / 2
+        if level.get("lean") and level["lean"][0] == o:       # мансард, A-frame: хаалга налуугийн доор орохгүй, өндөр хэсэгт
+            u = level["lean"][1] + door / 2
+            mid = min(max(mid, u), (w if o == "h" else d) - u)
+            mid = min(max(mid, a + 0.1 + door / 2), b - 0.1 - door / 2)
         return (o, round(c, 2), mid - door / 2, mid + door / 2)
     circ = [i for i in range(n) if is_circulation(rooms[i]["name"])]
     links, done = [], set()

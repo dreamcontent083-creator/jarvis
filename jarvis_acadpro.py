@@ -110,6 +110,7 @@ class Builder:
         self.furn = []    # тавилгын хүрээ (шалгалтад)
         self.chains = []  # (тал, эгнээ, [цэгүүд]) хэмжээсийн гинж (шалгалтад)
         self.col_count = 0
+        self.under = None  # (хүрээ, нэр) → налуу таазны доор багтахгүй эсэх
         self.items = []   # тавилга: (зурагчийн нэр, хүрээ, урт, гүн), ханын дэлгээст
         self.winz = []    # цонхны өмнөх зай
         self.exits = []   # гадна хаалганы дотор талын зай
@@ -317,7 +318,7 @@ def _place_items(B, room_rect, items, blocked):
                 corners = [T(0, 0), T(L, 0), T(L, D), T(0, D)]
                 box = (min(p[0] for p in corners), min(p[1] for p in corners),
                        max(p[0] for p in corners), max(p[1] for p in corners))
-                if any(_overlap(box, b, 50) for b in blocked + placed):
+                if any(_overlap(box, b, 50) for b in blocked + placed) or B.under and B.under(box, fn.__name__):
                     continue
                 for prim in fn(L, D):
                     if prim[0] == "pl":
@@ -1295,6 +1296,9 @@ def build(plan, project="Орон сууцны байшин", sc=None, author="J
         import jarvis_interior
         if plan.get("purpose", "house") in jarvis_finish.HOME:       # айл: тавилга, шал, тааз, залгуур, ус, чадал, дэлгээс бүгд
             import jarvis_house
+            if plan.get("form"):                                  # пентхаус, 2 түвшний кондо: лифт, зогсоол
+                import jarvis_lobby
+                jarvis_lobby.append(res, plan, project, author)
             if plan.get("purpose", "house") == "house":          # 4 талын фасад, өнгөт фасад, дээврийн план
                 import jarvis_facade
                 import jarvis_section
