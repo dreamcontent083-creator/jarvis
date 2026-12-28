@@ -248,7 +248,7 @@ AutoCAD (v17.0, бүтэн AutoCAD 2022+; LT-г гаднаас удирдах б
   зурагт төрөлд нь тохирох хэв маягууд ээлжилнэ (v22.4). Өөрийг хүсвэл нэрлэнэ: "retro zagvartai bolgo". "bariin hev mayag haruul" - зарчим, эх сурвалжтай нь.
   БАР, ЛАУНЖ: "16x8 bar interior zur 30 suudal", "18x10 lounge interior zur". Байрлал нь рестораны схемтэй, өнгө, гэрэл нь өөр.
   ТАНИЛЦУУЛГЫН ПЛАН: "ongotoi plan gargaa" - сүүлийн зургийг өнгөтөөр, "har tsagaan plan gargaa" - хар ханатай. Pictures\JARVIS\plan-д.
-- ӨӨРИЙН ӨНГӨ, МАТЕРИАЛЫН ЗОХИЦОЛ (v24.9): нэмэлт сонголт, хэлээгүй бол JARVIS урьдын адил өөрөө зохионо. Гурван аргаар оруулна:
+- ӨӨРИЙН ӨНГӨ, МАТЕРИАЛЫН ЗОХИЦОЛ (v24.8): нэмэлт сонголт, хэлээгүй бол JARVIS урьдын адил өөрөө зохионо. Гурван аргаар оруулна:
   1) үгээр: "gal togoog travertin, tsars mod, mat shargal lak, huren gantig, hurel shil zohitsoloor hii". Хэсгийг нь ч зааж болно ("tsagaan lak nuur,
      har gantig tavtsan"), яг өнгийг кодоор нь ("#B8A08D lak"). 2) цонхоор: "ongonii zohitsol oruul". 3) хуулсан зургаар: зураг дээр "Copy image" дараад
      "gal togoog iim ongonii zohitsol garga" гэхэд цонхонд гарна, хэсгээ сонгоод зураг дээр дарж өнгийг нь авна ("Материалыг таниул" товч Gemini ашиглана).

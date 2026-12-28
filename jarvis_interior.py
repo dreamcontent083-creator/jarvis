@@ -1013,11 +1013,14 @@ def _legend(B, key, rooms, fin, plan):
         deco = [tuple(a.split(" ", 1)) + (b, str(n)) for a, b, n in FN.art_rows(EL.collect(plan, LT.furniture_fn(plan)), plan=plan)] if plan.get("purpose") in FN.HOME and lv == 0 else []
         dcols = [("Тэмдэг", 16), ("Нэр", 60), ("Хэмжээ, мм", 26), ("Тоо", 12)]
         if tx > bb[2]:                     # зургийн баруун талд
-            y = PR._table(B, tx, ty, "Тааз, гэрэлтүүлэг", cols, rows)
+            # Мөр олон бол (олон төрлийн гэрэл, чимэглэл) мөрийг нягтална: багана хуудаснаас гарахгүй, план 1:100 хэвээр
+            room = PR.VIEW[3] - PR.VIEW[1] - 6 - (bb[3] - ty) / B.sc - (38 if deco else 24)
+            mm = min(7, max(4.7, room / (len(rows) + 1 + (len(deco) + 1 if deco else 0))))
+            y = PR._table(B, tx, ty, "Тааз, гэрэлтүүлэг", cols, rows, row_mm=mm)
             for i, t in enumerate(notes):
                 B.text("A-ANNO-TABL", t, (tx, y - B.h(5 + 5 * i)), 2.2, align="l")
             if deco:
-                PR._table(B, tx, y - B.h(38), "Ханын чимэглэл, бүх давхар", dcols, deco)
+                PR._table(B, tx, y - B.h(38), "Ханын чимэглэл, бүх давхар", dcols, deco, row_mm=mm)
             return
         tx, ty = bb[0] + B.h(4), -B.h(62)   # зургийн доор: хоёр баганаар (масштабыг жижигрүүлэхгүйн тулд)
         half = (len(rows) + 1) // 2

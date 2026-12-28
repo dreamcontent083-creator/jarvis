@@ -1164,8 +1164,8 @@ EXTRA_WORDS = ["vip", "вип", "тасалга", "tasalga", "караоке", "
                "urootei", "orootoi", "uruutei", "байхгүй", "baihgui", "хэрэггүй", "hereggui", "цонхгүй", "tsonhgui", "өлгүүр"]
 
 
-def _scheme(L, S, kind, n, a, street="front"):
-    """Урт тал x. Зүүн талд гал тогоо (ар), ариун цэвэр (урд); баруун талд нэг том заал. street: гол орох хаалга аль талд."""
+def _scheme(L, S, kind, n, a, street="front", second=False):
+    """Урт тал x. Зүүн талд гал тогоо (ар), ариун цэвэр (урд); баруун талд нэг том заал. street: гол орох хаалга аль талд. second: заалд хоёр дахь гарц заавал."""
     from jarvis_interior import _windows
     R = lambda name, x, y, w, d: {"name": name, "x": round(x, 2), "y": round(y, 2), "w": round(w, 2), "d": round(d, 2)}
     # цөөн суудалтай кофе шопт нэг нийтийн жорлон; нарийн байшинд хоёр нь багтахгүй тул нэгийг тавьж, шалгалт анхааруулна
@@ -1191,6 +1191,7 @@ def _scheme(L, S, kind, n, a, street="front"):
         kx = 0
     rooms.append(R(HALL, a, 0, L - a, S))
     people = max(n + max(2, math.ceil(n / 12)), (L - a - 0.4) * (S - 0.76) / 1.4 - 10)     # IBC: 1.4 м²-д нэг хүн, барын хэсгийг хассан
+    second = second or people > 49
     bar_end = a + (BAR_D + 60) / 1000
     dw = 1.2 if people > 25 else 1.0
     ops = [{"type": "door", "side": "back", "pos": round(0.6, 2), "width": 1.0}]        # ачаа, ажилтны хаалга
@@ -1201,14 +1202,14 @@ def _scheme(L, S, kind, n, a, street="front"):
         pos = round(bar_end + 1.15 + (VEST_W / 1000 - dw) / 2, 2)      # бар, тамбурын хооронд 1.1 м гарц: ариун цэвэр рүү
         ops.append({"type": "door", "side": "front", "pos": pos, "width": dw})
         ops += _windows("front", pos + dw + 0.6, L - 0.2, 2.6, 2.2)
-        if people > 49:
+        if second:
             ops.append({"type": "door", "side": "back", "pos": round(L - 0.6 - dw, 2), "width": dw})
         ops += _windows("right", 0.3, S - 0.3, 2.8, 2.0)
-        ops += _windows("back", bar_end + 0.2, L - (2.0 if people > 49 else 0.2), 3.2, 1.8)
+        ops += _windows("back", bar_end + 0.2, L - (2.0 if second else 0.2), 3.2, 1.8)
     else:
         ops.append({"type": "door", "side": "right", "pos": round(S / 2 - dw / 2, 2), "width": dw})
         ops += _windows("right", 0.3, S / 2 - 1.2, 2.6, 2.2) + _windows("right", S / 2 + 1.2, S - 0.3, 2.6, 2.2)
-        if people > 49:
+        if second:
             ops.append({"type": "door", "side": "front", "pos": round(bar_end + 0.3, 2), "width": dw})
         ops += _windows("front", bar_end + 2.0, L - 0.3, 3.4, 1.8)
     return jarvis_plan.normalize({"w": L, "d": S, "floors": 1, "storey": 3.3, "wall": 0.38, "roof": "flat", "purpose": kind,
@@ -1270,13 +1271,18 @@ def _small_plan(w, d, kind="cafe", seats=0):
         if a < 3.4:
             continue
         guess = seats or int((L - a) * S * 0.7 / NM.SEAT_M2[kind])
-        p = _scheme(L, S, kind, guess, a, street)
+        for second in (False, True):                 # хүний тоо тавилга тавьсны дараа л тодорхой болно: 49-өөс давбал хоёр дахь гарцтай дахин
+            p = _scheme(L, S, kind, guess, a, street, second)
+            if p is None:
+                break
+            p = p if street == "front" else _turn(p)
+            if kind in ("bar", "lounge"):
+                p["barseat"] = True                  # v22.6: барын урд сандал, лаунжийн булан; хуучин зургууд хуучин байрлалаараа
+            rows, got, Bs = measure(p)
+            if not any(c[0] == "fail" and c[1].startswith("Заалаас хоёр гарц") for c in rows):
+                break
         if p is None:
             continue
-        p = p if street == "front" else _turn(p)
-        if kind in ("bar", "lounge"):
-            p["barseat"] = True                      # v22.6: барын урд сандал, лаунжийн булан; хуучин зургууд хуучин байрлалаараа
-        _, got, Bs = measure(p)
         lack = sum(len(getattr(B, "missing", [])) for B in Bs) + sum(9 for B in Bs if not getattr(B, "bar", None)) + \
             (0 if any("агуулах" in q["name"].lower() for q in p["levels"][0]["rooms"]) else 2)
         found.append((min(got, seats or 999) - (1.5 if seats else 3) * lack, a, p))
