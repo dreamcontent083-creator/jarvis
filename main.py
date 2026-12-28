@@ -6053,7 +6053,8 @@ class JarvisApp:
                 folder = DATA_DIR / "metal"
                 folder.mkdir(parents=True, exist_ok=True)
                 img = folder / "preview.png"
-                jarvis_acadpro.preview(dict(res, sheets=res["sheets"][:2]), img)
+                first = res["sheets"][:2]
+                jarvis_acadpro.preview(dict(res, model=[o for sh in first for o in sh["ops"]], sheets=first), img)
                 text = M.describe(spec, res["metal"]["rows"])
                 self._append("📐 " + text.replace("\n", "\n   "))
                 self.reply("Хавтангийн хуваалт бэлэн боллоо. Цонхонд харж, засах зүйл байвал бичээрэй, эсвэл \"AutoCAD-д зурах\" товчийг дарна уу.",
