@@ -100,7 +100,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "25.1"
+APP_VERSION = "25.2"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -295,7 +295,7 @@ ASSISTANT_PROMPT = (
     "ONE COMMAND FOR BOTH PROGRAMS: 'autocad deer 2 davhar 12x9 baishin ajliin zurag, haniin delgees zuraad sketchup deer 3d bosgo' shows the plan once for approval, draws the plan, "
     "working drawings and wall elevations in AutoCAD, then raises the same plan in 3D in SketchUp step by step; 'ene planaa sketchup deer bosgo' raises the drawn plan only. "
     "FACADE METAL CLADDING: 'fasadiin metal havtangiin zurag gargaa' (drawn plan) or '20x12x9 fasadiin kompozit havtangiin zurag zur, 12 tsonh 1.5x1.5' draws composite or steel cassette layouts, "
-    "subframe, fixing details, unfolded blanks and quantities; 'kassetiig 1200x600 bolgo' changes it. "
+    "subframe, fixing details, coloured 3D cutaway nodes, unfolded blanks and quantities; 'fasadiin tehnikiin zurag garga' does the same; 'beton hana' or 'toosgon hana' sets the wall; 'kassetiig 1200x600 bolgo', 'hanaig beton bolgo' change it. "
     "SANDWICH PANELS: '24x12x6 aguulahiin sendvich havtangiin zurag zur, 2 haalga 4x4, 6 tsonh 3x1' draws sandwich panel layouts, section, fixing details, cutting cards and "
     "quantities in AutoCAD plus an Excel list; 'sendvich havtangiin zurag gargaa' does it for the drawn plan, 'havtangiig bosoo bolgo' changes it. No load calculations. "
     "KITCHEN DRAWING: 'gal togoonii hemjeest 3d zurag zur' makes a dimensioned 3D drawing (PDF) of the kitchen in the drawn plan with every cabinet's size; "
@@ -11034,6 +11034,7 @@ if __name__ == "__main__":
         assert JarvisApp._clean_request("ene zasvar hiilgeheer text davhtsaj baina") and not JarvisApp._clean_request("2 davhar baishin zur") and jarvis_cad3d.request("plan.dwg-g 9 davhar bolgoj 3d bosgo", lambda ws: "3d" in ws or "bosgo" in ws)["file"] == "plan.dwg" and jarvis_cad3d.jarvis_cadroom.kind_of("Гал тогоо") == "kitchen"
         assert jarvis_health.request("autocad blender shalga")["parts"] == list(jarvis_health.PARTS) and not jarvis_health.request("autocad shalga") and jarvis_health.checks(["draw"])
         assert jarvis_cladding.request("fasadiin metal havtangiin zurag gargaa", JarvisApp._has) and not jarvis_cladding.request("fasadiig metal havtan bolgo", JarvisApp._has)
+        assert jarvis_cladding.request("fasadiin tehnikiin zurag garga", JarvisApp._has) == {"do": "draw"} and jarvis_cladding.changes("hanaig beton bolgo", JarvisApp._has) == {"wall": "conc"}
         assert not jarvis_cladding.request("24x12x6 aguulahiin sendvich havtangiin zurag zur", JarvisApp._has)
         assert jarvis_metal.request("24x12x6 aguulahiin sendvich havtangiin zurag zur", JarvisApp._has)["do"] == "draw" and not jarvis_metal.request("12x10 sendvich hanatai baishin zur", JarvisApp._has)
         print("SELFTEST OK", APP_VERSION)

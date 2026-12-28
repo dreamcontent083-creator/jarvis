@@ -1,10 +1,10 @@
-JARVIS AI - Ultimate Desktop v25.1 (Windows 10/11)
+JARVIS AI - Ultimate Desktop v25.2 (Windows 10/11)
 
 СУУЛГАХ (run_jarvis.bat дутуу сангуудыг өөрөө суулгадаг болсон):
 1. Python 3.9+ (3.11 эсвэл 3.12 хамгийн тохиромжтой) суулгасан байх. install.bat байгаа Python-ийг өөрөө олно.
 2. ZIP файлыг задлана (хуучин хувилбарын хавтсыг устгах эсвэл нэрийг нь өөрчлөх).
 3. install.bat дээр давхар дарна (шинэ сангууд нэмэгдсэн тул заавал дахин ажиллуулна).
-4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v25.1" гэж гарна.
+4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v25.2" гэж гарна.
 5. ⚙ Тохиргоо хэсэгт Gemini түлхүүрээ оруулна (монгол хэлэнд хамгийн сайн, үнэгүй):
    https://aistudio.google.com/apikey → Google бүртгэлээр нэвтрэх → "Create API key" → AIza... түлхүүрийг хуулна.
    NVIDIA түлхүүр (nvapi-...) нөөц болж ажиллана: Gemini хариулахгүй бол NVIDIA руу автоматаар шилжинэ.
@@ -230,6 +230,9 @@ AutoCAD (v17.0, бүтэн AutoCAD 2022+; LT-г гаднаас удирдах б
   тоо, м², жин, материалын жагсаалт. Түүвэр Excel-ээр бас гарна. Дараа нь "kassetiig 1200x600 bolgo", "havtangiig bosoo bolgo", "havtangiig gan kasset bolgo",
   "havtangiin zaadas 10 mm bolgo", "havtangiin dulaalga 150 mm bolgo", "havtang zuvhun urd tald bolgo" гэж засна.
   "metal havtan" гэж дангаар нь хэлбэл фасадынхыг зурна. Агуулах, үйлдвэрийнх бол "sendvich havtan" гэнэ. Салхи, даацыг инженер тооцно.
+- ФАСАДЫН ТЕХНИКИЙН ЗУРАГ, 3D ЗАНГИЛАА (v25.2): "14x10x6 fasadiin tehnikiin zurag garga" эсвэл планаа нээгээд "fasadiin tehnikiin zurag garga". Фасадын металл хавтангийн
+  иж бүрдэлд 2 хуудас нэмэгдэнэ: ханын давхаргын өнгөт 3D задаргаа ба хэмжээтэй шугаман изометр; гадна булан ба цоколь, цонхны нүх, парапетын 3D зангилаа.
+  Хана тоосго эсвэл бетон: хүсэлтдээ "beton hana" гэж нэмнэ, дараа нь "hanaig beton bolgo", "hanaig toosgo bolgo" гэж солино. Хэлээгүй бол тоосго.
 - МЕТАЛ (СЭНДВИЧ) ХАВТАНГИЙН ЗУРАГ (v25.1): "24x12x6 aguulahiin sendvich havtangiin zurag zur, 2 haalga 4x4, 6 tsonh 3x1" (урт x өргөн x өндөр, м) эсвэл
   зурсан планаасаа "sendvich havtangiin zurag gargaa". Гарах зүйл: 4 талын хавтангийн хуваалт (хавтан бүр марктай), дээврийн хавтан, огтлол, М 1:10 бэхэлгээний
   дэталиуд, зүсэлтийн карт, хавтангийн тоо, м², жин, захиалах урт, тууз, шураг. Түүвэр Excel файлаар бас гарна. Нэг хана: "20x6 hanand sendvich havtangiin zurag zur".
