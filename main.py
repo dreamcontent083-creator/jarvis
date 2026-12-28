@@ -48,6 +48,7 @@ import jarvis_furnish
 import jarvis_finish
 import jarvis_facade
 import jarvis_house
+import jarvis_metal
 import jarvis_planner
 import jarvis_condo
 import jarvis_light
@@ -98,7 +99,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "24.9"
+APP_VERSION = "25.1"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -292,6 +293,8 @@ ASSISTANT_PROMPT = (
     "without moving rooms, 'baishingiin zagvaruudaa haruul' lists the saved ones. "
     "ONE COMMAND FOR BOTH PROGRAMS: 'autocad deer 2 davhar 12x9 baishin ajliin zurag, haniin delgees zuraad sketchup deer 3d bosgo' shows the plan once for approval, draws the plan, "
     "working drawings and wall elevations in AutoCAD, then raises the same plan in 3D in SketchUp step by step; 'ene planaa sketchup deer bosgo' raises the drawn plan only. "
+    "METAL PANELS: '24x12x6 aguulahiin sendvich havtangiin zurag zur, 2 haalga 4x4, 6 tsonh 3x1' draws sandwich panel layouts, section, fixing details, cutting cards and "
+    "quantities in AutoCAD plus an Excel list; 'sendvich havtangiin zurag gargaa' does it for the drawn plan, 'havtangiig bosoo bolgo' changes it. No load calculations. "
     "KITCHEN DRAWING: 'gal togoonii hemjeest 3d zurag zur' makes a dimensioned 3D drawing (PDF) of the kitchen in the drawn plan with every cabinet's size; "
     "'delgees 4 gal togoog hemjeest 3d zur' picks the wall by its elevation number. "
     "MATERIAL SHOPS: JARVIS itself reads the public pages of the saved Mongolian shop sites (" + ", ".join(jarvis_catalog.SITES) + ") and lists real boards, "
@@ -820,6 +823,8 @@ class JarvisApp:
         self.history = []  # AI-тай хийсэн сүүлийн яриа
         self.mode = "chat"  # "chat" эсвэл "tutor" (англи хэлний багш)
         self._last_app = None  # сүүлд ажилласан програм (контекст) — цонхонд "горим" болж харагдана
+        self._metal = None      # сүүлд зурсан метал хавтан: {'spec', 'time'}
+        self._acad_dir = None   # сүүлийн зургийн хавтас
         self._last_plan = None  # AutoCAD-д сүүлд зурсан план: {'plan', 'command', 'cols', 'time'}
         self._plan_changes = []
         self._acad_dxf = None
@@ -1997,6 +2002,14 @@ class JarvisApp:
         want = None if self.mode != "chat" or self._is_capability_question(c) and not jarvis_rules.link_of(said) else jarvis_rules.request(said, lambda ws: self._has(said.lower(), ws))
         if want and not (want["do"] == "reel" and jarvis_catalog.social_request(c, lambda ws: self._has(c, ws))):
             threading.Thread(target=self.rule_command, args=(want,), daemon=True).start()
+            return
+        # Метал (сэндвич) хавтангийн зураг: "24x12x6 aguulahiin sendvich havtangiin zurag zur", "havtangiig bosoo bolgo"
+        want = jarvis_metal.request(c, self._has, bool(self._metal) and time.time() - self._metal["time"] < 3600) if self.mode == "chat" and not self._is_capability_question(c) else None
+        if want:
+            if self._acad_job:
+                self.reply(f"Өмнөх ажил дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.metal_command, args=(command, want), daemon=True).start()
             return
         # Хэрэглэгчийн өөрийн AutoCAD план → 3D: "ene autocad plang 3d bosgo", "plan.dwg-g 9 davhar bolgoj 3d bosgo"
         near = str(self.last_found or "").lower().endswith((".dwg", ".dxf")) or self.last_app == "autocad" and not self._last_plan
@@ -6011,6 +6024,78 @@ class JarvisApp:
             return
         self._checked_run(None, lambda p: res, "К-1 баганын зураг", None, (command, (), False), False)
 
+    def metal_command(self, command, want):
+        """Метал (сэндвич) хавтангийн иж бүрдэл: хэлсэн хэмжээгээр, эсвэл зурсан планаас. Үргэлж шинэ зурагт: планы DWG-д хүрэхгүй."""
+        if self.persona == "kiti":
+            self.reply("Үүнийг томчууд хийдэг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно.")
+            return
+        M, last, done = jarvis_metal, self._last_plan, False
+        self.last_app = "autocad"
+        self._acad_job = {"stage": "метал хавтангийн зургийг бэлдэж байна", "start": time.time()}
+        self.ui(lambda: self.set_hud("thinking"))
+        try:
+            if want["do"] == "edit":
+                spec = M.change(self._metal["spec"], M.changes(command, self._has))
+            else:
+                spec = M.parse(command, self._has)
+                if spec is None:
+                    found = self._plan_from_open_drawing() or last
+                    if not found or not found.get("plan"):
+                        self.reply(M.ASK, raw=True)
+                        return
+                    spec = M.change(M.from_plan(jarvis_plan.normalize(found["plan"])), M.changes(command, self._has))
+            while True:
+                why = M.limits(spec)
+                if why:
+                    self.reply(why + " Хэмжээгээ засаад дахин бичээрэй.")
+                    return
+                res = M.build(spec)
+                folder = DATA_DIR / "metal"
+                folder.mkdir(parents=True, exist_ok=True)
+                img = folder / "preview.png"
+                jarvis_acadpro.preview(dict(res, sheets=res["sheets"][:2]), img)
+                text = M.describe(spec, res["metal"]["rows"])
+                self._append("📐 " + text.replace("\n", "\n   "))
+                self.reply("Хавтангийн хуваалт бэлэн боллоо. Цонхонд харж, засах зүйл байвал бичээрэй, эсвэл \"AutoCAD-д зурах\" товчийг дарна уу.",
+                           speak="Хавтангийн хуваалт бэлэн боллоо. Харж байгаад зөвшөөрнө үү.")
+                action, change = self.plan_review({}, str(img), text, "📐 AutoCAD-д зурах", title="Метал хавтангийн зураг", hint=M.HELP)
+                if action == "cancel":
+                    self.reply("За, зурсангүй.")
+                    return
+                if action != "change":
+                    if action == "draw":
+                        break
+                    continue
+                got = M.changes(change, self._has)
+                if not got:
+                    self.reply("Юуг өөрчлөхийг ойлгосонгүй. " + M.HELP, raw=True)
+                    continue
+                spec = M.change(spec, got)
+            self._last_plan, self._acad_dir, self._acad_dxf = None, None, None      # хавтангийн зургийг айлын план гэж тэмдэглэхгүй
+            try:
+                done = bool(self._checked_run(None, lambda p: res, "метал хавтангийн зураг", None, (command, (), False), False))
+            finally:
+                self._last_plan = last
+            self._metal = {"spec": spec, "time": time.time()}
+            if done or self._acad_dxf:
+                path = Path(self._acad_dxf or self._acad_dir or self._acad_out_dir()) / "havtan_tuuver.xlsx"
+                try:
+                    M.write_xlsx(spec, res, path)
+                    self.reply(f"Хавтангийн түүвэр, захиалах урт, дагалдах материал Excel-ээр: {path}\n" + M.HELP, speak="", raw=True)
+                except Exception as e:
+                    log(f"metal xlsx: {type(e).__name__}: {e}")
+                    self.reply(f"⚠️ Excel түүврийг хадгалж чадсангүй: {str(e)[:150]}. Хүснэгтүүд зургийн сүүлийн хуудсанд бий.")
+        except jarvis_acad.AcadError as e:
+            self.reply(str(e))
+        except Exception as e:
+            log(f"metal error: {type(e).__name__}: {e}")
+            self.note_gap("skill_error", f"metal: {str(e)[:300]}", command)
+            self.reply(f"Метал хавтангийн зургийг гаргаж чадсангүй: {type(e).__name__}: {str(e)[:200]}")
+        finally:
+            self._acad_job = None
+            self.ui(lambda: self.set_hud("idle"))
+        return done
+
     def acad_wall_paint(self, command, want):
         """"delgees 10 ongiig soli": нэрлэсэн дугаартай ханын будгийн өнгийг л солино. Ойлгосон, хийсэн, хийгээгүйгээ тодорхой хэлнэ."""
         self.last_app = "autocad"
@@ -6411,6 +6496,7 @@ class JarvisApp:
                     self.reply("Өмнөх зураг олдсонгүй, шинэ зураг дээр зурна.")
                 edit = None
                 out_dir = self._acad_out_dir()
+                self._acad_dir = out_dir
                 doc = jarvis_acad.new_document(app)
             elif jarvis_delta.usable(edit.get("state"), res):
                 part = self._acad_part_of(doc, edit["state"], res)
@@ -10935,6 +11021,7 @@ if __name__ == "__main__":
         assert JarvisApp and jarvis_veneer.WOODS and jarvis_parquet.split("herring/120x600/oak/wood") and set(jarvis_parquet.CYCLE) <= set(jarvis_parquet.WOODS) and all(jarvis_carpet.split(f"50x50/one/one/loop/{c}") for q in jarvis_carpet.POOL.values() for v in q for c in v.split("+")) and SkillAPI and jarvis_files and jarvis_skills and jarvis_venue.WORDS and jarvis_shopsign.brand('"Bella" nertei butik') == "BELLA" and jarvis_shopsign.posters and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_walls.TYPES and set(jarvis_wallpaper.POOL) <= set(jarvis_interior.FINISH) and all(map(jarvis_wallpaper.split, sum(jarvis_wallpaper.POOL.values(), ()))) and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_layout.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_window.TYPES and set(jarvis_sconce.POOL) == set(jarvis_ceiling.POOL) and jarvis_kitchen3d.request("gal togoo 3d", lambda ws: "3d" in ws or "gal togoo" in ws) and all((jarvis_web3d.WEB / n).exists() for n in ("viewer.html", "tower.html", "tower.js", "rooms.js", "land.js", "three.min.js", "onest.css")) and jarvis_tower.request("9 davhar 15x45 oron suuts web 3d", lambda ws: "oron suuts" in ws or "3d" in ws or "web" in ws)["floors"] == 9
         assert JarvisApp._clean_request("ene zasvar hiilgeheer text davhtsaj baina") and not JarvisApp._clean_request("2 davhar baishin zur") and jarvis_cad3d.request("plan.dwg-g 9 davhar bolgoj 3d bosgo", lambda ws: "3d" in ws or "bosgo" in ws)["file"] == "plan.dwg" and jarvis_cad3d.jarvis_cadroom.kind_of("Гал тогоо") == "kitchen"
         assert jarvis_health.request("autocad blender shalga")["parts"] == list(jarvis_health.PARTS) and not jarvis_health.request("autocad shalga") and jarvis_health.checks(["draw"])
+        assert jarvis_metal.request("24x12x6 aguulahiin sendvich havtangiin zurag zur", JarvisApp._has)["do"] == "draw" and not jarvis_metal.request("12x10 sendvich hanatai baishin zur", JarvisApp._has)
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     if "--health" in sys.argv:      # тусдаа процесс: AutoCAD, Blender хэсгийн шалгалт
