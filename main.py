@@ -49,6 +49,7 @@ import jarvis_finish
 import jarvis_facade
 import jarvis_house
 import jarvis_metal
+import jarvis_roofing
 import jarvis_cladding
 import jarvis_planner
 import jarvis_condo
@@ -100,7 +101,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "25.2"
+APP_VERSION = "25.3"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -298,6 +299,10 @@ ASSISTANT_PROMPT = (
     "subframe, fixing details, coloured 3D cutaway nodes, unfolded blanks and quantities; 'fasadiin tehnikiin zurag garga' does the same; 'beton hana' or 'toosgon hana' sets the wall; 'kassetiig 1200x600 bolgo', 'hanaig beton bolgo' change it. "
     "SANDWICH PANELS: '24x12x6 aguulahiin sendvich havtangiin zurag zur, 2 haalga 4x4, 6 tsonh 3x1' draws sandwich panel layouts, section, fixing details, cutting cards and "
     "quantities in AutoCAD plus an Excel list; 'sendvich havtangiin zurag gargaa' does it for the drawn plan, 'havtangiig bosoo bolgo' changes it. No load calculations. "
+    "ROOF SHEETS: '12x10 dorvon naluu deeveriin tomor zur' or, for the drawn plan, 'deevriin tehnikiin zurag garga' draws a separate AutoCAD set: coloured 3D view, roof plan, sheet layout with order "
+    "lengths, section, exploded build-up, fixing details, cut sheets and quantities for shed, gable, hip, pyramid, half-hip, mansard, A-frame, L-shaped, traditional Mongolian, dome and ger roofs in "
+    "corrugated, metal tile, standing seam or Decra. It is never added to the ordinary house plan; the plan shows only the roof shape and covering ('deeveriig dekra bolgo'). "
+    "'deeveriin helber haruul' and 'deeveriin material haruul' show numbered pictures. No load calculations. "
     "KITCHEN DRAWING: 'gal togoonii hemjeest 3d zurag zur' makes a dimensioned 3D drawing (PDF) of the kitchen in the drawn plan with every cabinet's size; "
     "'delgees 4 gal togoog hemjeest 3d zur' picks the wall by its elevation number. "
     "MATERIAL SHOPS: JARVIS itself reads the public pages of the saved Mongolian shop sites (" + ", ".join(jarvis_catalog.SITES) + ") and lists real boards, "
@@ -848,6 +853,7 @@ class JarvisApp:
         self.palettes = jarvis_palette.Palettes(DATA_DIR)      # хэрэглэгчийн өөрийн өнгө, материалын зохицол
         self.ideas = jarvis_ideas.Ideas(DATA_DIR)           # зургаас авсан, дугаартай дизайны санаа
         self._ceil_room = None  # хувилбарыг нь сүүлд харуулсан өрөөний бүс
+        self._roofs_at = 0      # дээврийн хэлбэр, материалын каталогоо сүүлд харуулсан цаг: "3-r helberiig songo"
         self._papers_at = 0     # обойны каталогоо сүүлд харуулсан цаг: "5-r oboig songo"
         self._walls_at, self._walls_room = 0, None      # ханын загвараа сүүлд харуулсан цаг, өрөө: "3-iig songo"
         self._ceil_shown = ()   # тэр үед харуулсан жагсаалтын түлхүүрүүд
@@ -2006,7 +2012,8 @@ class JarvisApp:
         if want and not (want["do"] == "reel" and jarvis_catalog.social_request(c, lambda ws: self._has(c, ws))):
             threading.Thread(target=self.rule_command, args=(want,), daemon=True).start()
             return
-        # Металл хавтангийн зураг: фасадын кассет, композит ("20x12x9 fasadiin kompozit havtangiin zurag zur") эсвэл сэндвич ("24x12x6 aguulahiin sendvich havtangiin zurag zur")
+        # Дээврийн төмөр ("12x10 dorvon naluu deeveriin tomor zur", "deevriin tehnikiin zurag garga", "deeveriin helber haruul"),
+        # металл хавтангийн зураг: фасадын кассет, композит ("20x12x9 fasadiin kompozit havtangiin zurag zur") эсвэл сэндвич ("24x12x6 aguulahiin sendvich havtangiin zurag zur")
         want = self._metal_want(c) if self.mode == "chat" and not self._is_capability_question(c) else None
         if want:
             if self._acad_job:
@@ -6029,11 +6036,45 @@ class JarvisApp:
 
     def _metal_want(self, c):
         """Металл хавтангийн хүсэлт: {"do", "mod"}. Засвар нь сүүлд зурсан төрөлд нь, "metal havtan" гэж ялгаагүй бол фасадынх."""
-        if self._metal and time.time() - self._metal["time"] < 3600:
+        if self._metal and time.time() - self._metal["time"] < 3600 and (self._last_plan or {}).get("time", 0) <= self._metal["time"]:      # дараа нь шинэ план зурсан бол засвар нь планых
             want = self._metal["mod"].request(c, self._has, True)
             if want and want["do"] == "edit":
                 return dict(want, mod=self._metal["mod"])
+        want = jarvis_roofing.request(c, self._has, False, time.time() - self._roofs_at < 900)
+        if want:
+            return dict(want, mod=jarvis_roofing)
         return next((dict(want, mod=m) for m in (jarvis_cladding, jarvis_metal) for want in [m.request(c, self._has)] if want), None)
+
+    def roof_catalog(self, what):
+        """Дээврийн хэлбэр эсвэл материалыг дугаартай зургаар харуулна."""
+        R, name = jarvis_roofing, "Дээврийн хэлбэрүүд" if what == "shape" else "Дээврийн материал"
+        try:
+            folder = Path.home() / "Pictures" / "JARVIS" / "deever"
+            folder.mkdir(parents=True, exist_ok=True)
+            pic = str(folder / ("deeveriin_helber.png" if what == "shape" else "deeveriin_material.png"))
+            (R.shapes_picture if what == "shape" else R.materials_picture)(pic)
+            self.last_found = pic
+            os.startfile(pic)
+            tail = f"\nЗураг: {pic}"
+        except Exception as e:
+            log(f"roof picture: {type(e).__name__}: {e}")
+            tail = "\n⚠️ Зургийг нь гаргаж чадсангүй, жагсаалтаас сонгоорой."
+        self._roofs_at = time.time()
+        self.reply(f"{name}:\n" + R.listing(what) + tail, raw=True, speak=f"{name}ээ гаргалаа. Дугаараар нь сонгоорой." if what == "shape" else "Дээврийн материалуудаа гаргалаа. Дугаараар нь сонгоорой.")
+
+    def roof_pick(self, command):
+        """Каталогоос сонгосон хэлбэр, хучилтыг зурсан айлын планд оруулна. План байхгүй бол False."""
+        R, last = jarvis_roofing, self._plan_from_open_drawing() or self._last_plan
+        if not last or not last.get("plan") or last["plan"].get("purpose", "house") != "house":
+            return False
+        got, other = R.for_plan(R.changes(command, self._has))
+        if other:
+            w, d = last["plan"]["w"], last["plan"]["d"]
+            self.reply(f"Айлын планд одоогоор хоёр, дөрвөн налуу, хавтгай дээвэр л орно, тиймээс {R.SHAPES[other][0]} дээврийг планд оруулсангүй. "
+                       f"Энэ хэлбэрийн дээврийн зургийг тусад нь гаргаж болно: \"{R.ORDER.index(other) + 1}-r helbereer {w:g}x{d:g} deeveriin tomor zur\".", raw=True)
+        if got:
+            self.acad_facade(command, {"do": "edit", "set": got})
+        return True
 
     def metal_command(self, command, want):
         """Металл хавтангийн иж бүрдэл (сэндвич эсвэл фасадын кассет): хэлсэн хэмжээгээр, эсвэл зурсан планаас. Үргэлж шинэ зурагт: планы DWG-д хүрэхгүй."""
@@ -6041,8 +6082,14 @@ class JarvisApp:
             self.reply("Үүнийг томчууд хийдэг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно.")
             return
         M, last, done = want["mod"], self._last_plan, False
+        if want["do"] == "show":
+            self.roof_catalog(want["what"])
+            return
+        if want["do"] == "pick" and self.roof_pick(command):
+            return
+        what = getattr(M, "WHAT", "Метал хавтангийн")
         self.last_app = "autocad"
-        self._acad_job = {"stage": "метал хавтангийн зургийг бэлдэж байна", "start": time.time()}
+        self._acad_job = {"stage": f"{what.lower()} зургийг бэлдэж байна", "start": time.time()}
         self.ui(lambda: self.set_hud("thinking"))
         try:
             if want["do"] == "edit":
@@ -6068,8 +6115,8 @@ class JarvisApp:
                 jarvis_acadpro.preview(dict(res, model=[o for sh in first for o in sh["ops"]], sheets=first), img)
                 text = M.describe(spec, res["metal"]["rows"])
                 self._append("📐 " + text.replace("\n", "\n   "))
-                self.reply("Хавтангийн хуваалт бэлэн боллоо. Цонхонд харж, засах зүйл байвал бичээрэй, эсвэл \"AutoCAD-д зурах\" товчийг дарна уу.",
-                           speak="Хавтангийн хуваалт бэлэн боллоо. Харж байгаад зөвшөөрнө үү.")
+                self.reply(f"{what} зураг бэлэн боллоо. Цонхонд харж, засах зүйл байвал бичээрэй, эсвэл \"AutoCAD-д зурах\" товчийг дарна уу.",
+                           speak=f"{what} зураг бэлэн боллоо. Харж байгаад зөвшөөрнө үү.")
                 action, change = self.plan_review({}, str(img), text, "📐 AutoCAD-д зурах", title=M.NAME, hint=M.HELP)
                 if action == "cancel":
                     self.reply("За, зурсангүй.")
@@ -6085,15 +6132,17 @@ class JarvisApp:
                 spec = M.change(spec, got)
             self._last_plan, self._acad_dir, self._acad_dxf = None, None, None      # хавтангийн зургийг айлын план гэж тэмдэглэхгүй
             try:
-                done = bool(self._checked_run(None, lambda p: res, "метал хавтангийн зураг", None, (command, (), False), False))
+                done = bool(self._checked_run(None, lambda p: res, f"{what.lower()} зураг", None, (command, (), False), False))
             finally:
                 self._last_plan = last
+            if M is jarvis_roofing and spec["src"] == "plan" and "cover" in spec["set"] and last and last.get("plan"):      # сонгосон хучилт дараагийн планд бичигдэнэ
+                last["plan"]["facade"] = dict(last["plan"].get("facade") or {}, cover=spec["cover"])
             self._metal = {"spec": spec, "time": time.time(), "mod": M}
             if done or self._acad_dxf:
                 path = Path(self._acad_dxf or self._acad_dir or self._acad_out_dir()) / M.XLSX
                 try:
                     M.write_xlsx(spec, res, path)
-                    self.reply(f"Хавтангийн түүвэр, материалын жагсаалт Excel-ээр: {path}\n" + M.HELP, speak="", raw=True)
+                    self.reply(f"{what} түүвэр, материалын жагсаалт Excel-ээр: {path}\n" + M.HELP, speak="", raw=True)
                 except Exception as e:
                     log(f"metal xlsx: {type(e).__name__}: {e}")
                     self.reply(f"⚠️ Excel түүврийг хадгалж чадсангүй: {str(e)[:150]}. Хүснэгтүүд зургийн сүүлийн хуудсанд бий.")
@@ -6102,7 +6151,7 @@ class JarvisApp:
         except Exception as e:
             log(f"metal error: {type(e).__name__}: {e}")
             self.note_gap("skill_error", f"metal: {str(e)[:300]}", command)
-            self.reply(f"Метал хавтангийн зургийг гаргаж чадсангүй: {type(e).__name__}: {str(e)[:200]}")
+            self.reply(f"{what} зургийг гаргаж чадсангүй: {type(e).__name__}: {str(e)[:200]}")
         finally:
             self._acad_job = None
             self.ui(lambda: self.set_hud("idle"))
@@ -11037,6 +11086,11 @@ if __name__ == "__main__":
         assert jarvis_cladding.request("fasadiin tehnikiin zurag garga", JarvisApp._has) == {"do": "draw"} and jarvis_cladding.changes("hanaig beton bolgo", JarvisApp._has) == {"wall": "conc"}
         assert not jarvis_cladding.request("24x12x6 aguulahiin sendvich havtangiin zurag zur", JarvisApp._has)
         assert jarvis_metal.request("24x12x6 aguulahiin sendvich havtangiin zurag zur", JarvisApp._has)["do"] == "draw" and not jarvis_metal.request("12x10 sendvich hanatai baishin zur", JarvisApp._has)
+        ask = lambda t, *a: (jarvis_roofing.request(t, JarvisApp._has, *a) or {}).get("do")
+        assert all(ask(t) == "draw" for t in ("deevriin tehnikiin zurag garga", "12x10 dorvon naluu deeveriin tomor zur", "дээврийн бүтээц задаргаа зураг гаргаж өг", "9x7 a frame deeveriin tomriin zurag gargaa"))
+        assert not any(ask(t) for t in ("12x10 dorvon naluu deevertei baishin zur", "deeveriig ulaan bolgo", "deeveriig dekra bolgo", "fasadiin tehnikiin zurag garga", "24x12x6 aguulahiin sendvich havtangiin zurag zur"))
+        assert jarvis_roofing.request("deeveriin helber haruul", JarvisApp._has) == {"do": "show", "what": "shape"} and ask("3-r helberiig songo", False, True) == "pick" and ask("deeveriig falts bolgo", True) == "edit"
+        assert jarvis_facade.request("deeveriig dekra bolgo", JarvisApp._has) == {"do": "edit", "set": {"cover": "decra"}}
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     if "--health" in sys.argv:      # тусдаа процесс: AutoCAD, Blender хэсгийн шалгалт
