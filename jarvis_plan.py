@@ -253,6 +253,10 @@ def normalize(plan):
         if ds:                                  # төлөвлөгчийн заасан дотор хаалга (jarvis_layout): хоёр өрөөний нэрээр
             out[-1]["doors"] = ds[:40]
     p["levels"] = out
+    if isinstance(plan.get("tech"), dict):     # барилгын хийц: СИП, ICF, модон каркас ... (jarvis_buildtech). Ханын зузаан нь хийцээс
+        import jarvis_buildtech
+        p["tech"] = plan["tech"]
+        jarvis_buildtech.fit(p)
     return p
 
 

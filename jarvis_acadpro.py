@@ -34,7 +34,9 @@ def is_steel(plan):
 
 def wall_t(plan):
     """(гадна, дотор) хананы зузаан, мм."""
-    return (SANDWICH_EXT, SANDWICH_INT) if is_steel(plan) else (EXT_WALL, INT_WALL)
+    if is_steel(plan):
+        return SANDWICH_EXT, SANDWICH_INT
+    return (round(plan["wall"] * 1000.0), INT_WALL) if plan.get("tech") else (EXT_WALL, INT_WALL)      # tech: jarvis_buildtech-ийн хийц
 WIN_H = 1500       # цонхны өндөр (жагсаалтад)
 DOOR_H = 2100      # хаалганы стандарт өндөр; хэрэглэгч өөрөөр хэлсэн бол plan["door_h"] (метр)
 
@@ -1243,6 +1245,9 @@ def build(plan, project="Орон сууцны байшин", sc=None, author="J
             if plan.get("purpose", "house") == "house":          # 4 талын фасад, өнгөт фасад, дээврийн план
                 import jarvis_facade
                 jarvis_facade.append(res, plan, project, author)
+                if plan.get("tech"):
+                    import jarvis_buildtech
+                    jarvis_buildtech.append(res, plan, project, author)
             return jarvis_house.append(res, plan, s, project, author)
         if plan.get("light"):
             jarvis_interior.home_sheets(res, plan, s, project, author)
