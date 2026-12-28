@@ -115,11 +115,19 @@ def valid(key):
     return kind in KINDS and color in COLORS
 
 
+def jarvis_roofing():
+    """Дээврийн хучилтын нэр, үг. Тэр модуль энэ файлыг импортолдог тул хэрэгтэй үед нь ачаална."""
+    import jarvis_roofing as R
+    return R
+
+
 def clean(spec):
     """plan["facade"]-ийг цэвэрлэнэ: танихгүй утгыг хаяна."""
     spec = spec if isinstance(spec, dict) else {}
     out = {"style": spec["style"]} if spec.get("style") in STYLES else {}
     out.update({r: spec[r] for r in ROLES if valid(spec.get(r))})
+    if jarvis_roofing().cover_name(spec.get("cover")):          # дээврийн хучилт: металл черепиц, фальц, декра ...
+        out["cover"] = spec["cover"]
     extra = [f for f in EXTRAS if f in (spec.get("extra") or [])] if isinstance(spec.get("extra"), (list, tuple)) else []
     if extra:
         out["extra"] = extra
@@ -997,15 +1005,24 @@ def _roof_sheet(plan, sc, x0):
     _, mats, _ = look(plan)
     kind = {"gable": "Хоёр талдаа налуу", "hip": "Дөрвөн талдаа налуу", "flat": "Хавтгай, цухуйсан ирмэгтэй" if o else "Хавтгай, парапеттай"}[g["kind"]]
     gut = {"gable": 2 * ((W if g["along"] == "x" else D) + 2 * o), "hip": 2 * (W + D + 4 * o), "flat": 0}[g["kind"]] / 1000
-    rows = [("Хэлбэр", kind), ("Өнгөлгөө", mat_name(mats["roof"]) if g["kind"] != "flat" else "Ус тусгаарлах мембран"),
-            ("Налуу", mark[2:]), ("Дээврийн гадаргуу", f"{area['roof']:.1f} м²"), ("Дээд түвшин", _fmt(g["top"])),
+    rows = [("Хэлбэр", kind), ("Өнгөлгөө", "Ус тусгаарлах мембран" if g["kind"] == "flat" else COLORS[mats["roof"].partition(":")[2]][0] if clean(plan.get("facade")).get("cover") in ("clay", "shingle") else mat_name(mats["roof"])),
+            ("Хучилт", cover_text(plan)), ("Налуу", mark[2:]), ("Дээврийн гадаргуу", f"{area['roof']:.1f} м²"), ("Дээд түвшин", _fmt(g["top"])),
             ("Цухуйлт", f"{o:.0f} мм" if o else "байхгүй")]
+    rows = [q for q in rows if q[1]]
     rows += [("Ус зайлуулах ховил", f"{gut:.1f} м")] if gut else []
     rows += [("Босоо хоолой" if gut else "Ус хүлээн авах цорго", f"{len(pipes)} ш")]
     y = PR._table(B, x0 + W + e + B.h(24), D + e, "Дээврийн үзүүлэлт", [("Үзүүлэлт", 46), ("Утга", 58)], rows)
     for i, t in enumerate(["Дээврийн даацын хийц, цасны ачааллыг", "конструкторын тооцоогоор батална.", "Цасны хориг, салхивчийн нүхийг ажлын зурагт гаргана."]):
         B.text("A-ANNO-TABL", t, (x0 + W + e + B.h(24), y - B.h(6 + 5 * i)), 2.5, align="l")
     return B
+
+
+def cover_text(plan):
+    """Планд бичих дээврийн хучилт: сонгосон нь, эсвэл хэлбэрт нь тохирох санал. Хавтгай дээвэрт хоосон."""
+    if roof_geo(plan)["kind"] == "flat":
+        return ""
+    R, key = jarvis_roofing(), clean(plan.get("facade")).get("cover")
+    return R.cover_name(key) if key else R.COVERS[R.from_plan(plan)["cover"]][0] + " (санал)"
 
 
 def _steps(a, b, step=600.0):
@@ -1197,13 +1214,16 @@ def parse(text, has):
         shape = next((k for k, ws in KIND_ROOF.items() if has(s, ws)), None) if role == "roof" else None
         if shape:
             out["shape"] = shape
+        cover = jarvis_roofing().cover_words(s, has) if role == "roof" else None
+        if cover:
+            out["cover"], kind = cover, None                  # "chuluun shirhegtei dekra": чулуу биш, хучилт
         if role and (color or kind) and not (kind == "metal" and role == "wall" and not color):
             home = {"roof": "metal", "frame": "metal", "door": "wood", "plinth": "stone", "accent": "wood", "wall": "plaster", "trim": "plaster"}[role]
             kind = kind if role in ("wall", "accent", "plinth", "door", "trim") and kind else home
             if role == "door" and color in ("black", "graphite", "grey", "white") and kind == "wood":
                 kind = "metal"
             out[role] = f"{kind}:{color or KINDS[kind][3]}"
-        if not color and not kind:
+        if not color and not kind and not cover:
             style = next((k for k, v in STYLES.items() if has(s, v[1])), None)
             if style:
                 out["style"] = style
@@ -1238,15 +1258,17 @@ def apply(plan, got):
     if shape:
         p["roof"] = shape
     if got:
-        spec = {} if "style" in got else clean(p.get("facade"))
+        spec = clean(p.get("facade"))
+        spec = {k: spec[k] for k in spec if k == "cover"} if "style" in got else spec
         p["facade"] = clean(dict(spec, **got))
     return p
 
 
 def describe(plan):
     style, mats, _ = look(plan)
-    return f"{STYLES[style][0]} хэв маяг: " + ", ".join(f"{ROLE_MN[r].lower()} {mat_name(mats[r]).lower()}" for r in used_roles(plan) if r != "frame")
+    return f"{STYLES[style][0]} хэв маяг: " + ", ".join(f"{ROLE_MN[r].lower()} {mat_name(mats[r]).lower()}" for r in used_roles(plan) if r != "frame") + (
+        f", дээврийн хучилт {cover_text(plan).lower()}" if cover_text(plan) else "")
 
 
 HELP = ("Гадна талыг ингэж өөрчилж болно: \"fasadiig toosgon bolgo\", \"deeveriig ulaan bolgo\", \"gadna hanaig saaral bolgo\", "
-        "\"fasadiig mongol heetei bolgo\". Хэв маяг: " + ", ".join(v[0].lower() for v in STYLES.values()) + ".")
+        "\"fasadiig mongol heetei bolgo\", \"deeveriig dekra bolgo\". Дээврийн техникийн зураг: \"deevriin tehnikiin zurag garga\". Хэв маяг: " + ", ".join(v[0].lower() for v in STYLES.values()) + ".")
