@@ -11,6 +11,7 @@ import math
 import re
 from pathlib import Path
 
+import jarvis_form as FM
 import jarvis_plan as P
 
 PHI = (1 + 5 ** 0.5) / 2
@@ -67,10 +68,11 @@ def _habit(n):
 def _net(r, W, D):
     """Цэвэр (өргөн, гүн)."""
     e = 0.02
-    x0 = r["x"] + (T if r["x"] < e else TI / 2)
-    y0 = r["y"] + (T if r["y"] < e else TI / 2)
-    x1 = r["x"] + r["w"] - (T if r["x"] + r["w"] > W - e else TI / 2)
-    y1 = r["y"] + r["d"] - (T if r["y"] + r["d"] > D - e else TI / 2)
+    own = {k: T if v is None else v for k, v in (r.get("edge") or {}).items()}      # хашаа руу харсан, айл хоорондын хана (jarvis_form)
+    x0 = r["x"] + own.get("left", T if r["x"] < e else TI / 2)
+    y0 = r["y"] + own.get("front", T if r["y"] < e else TI / 2)
+    x1 = r["x"] + r["w"] - own.get("right", T if r["x"] + r["w"] > W - e else TI / 2)
+    y1 = r["y"] + r["d"] - own.get("back", T if r["y"] + r["d"] > D - e else TI / 2)
     return max(0.0, x1 - x0), max(0.0, y1 - y0)
 
 
@@ -131,6 +133,8 @@ def _mean(v, empty=1.0):
 def score(plan):
     """{"total": 0-100, "parts": {түлхүүр: 0-1}, "facts": {түлхүүр: тайлбар}}. Аль ч айлын планд."""
     W, D, many = plan["w"], plan["d"], len(plan["levels"]) > 1
+    small = 0.55 if plan.get("form") in ("cabin", "aframe") else 1.0      # зуслангийн байшинд өрөө жижиг байж болно
+    gross = FM.area(plan) * len(plan["levels"])
     parts, facts = {}, {}
     # Хүрэх зам
     soft, hard = len(P.access_problems(plan, True)), len(P.access_problems(plan))
@@ -143,6 +147,7 @@ def score(plan):
             lo, a, b = _area_goal(r["name"])
             if not lo:
                 continue
+            lo, a = lo * small, a * small
             w, d = _net(r, W, D)
             q = w * d
             v.append(0.0 if q < lo else 0.6 + 0.4 * (q - lo) / max(0.1, a - lo) if q < a else 1.0 if q <= b else _clip(1 - 1.6 * (q - b) / b))
@@ -165,7 +170,7 @@ def score(plan):
     facts["sun"] = f"{n_hab} амьдрах өрөөний {south} нь өмнө цонхтой"
     # Коридорын хувь
     circ = sum(r["w"] * r["d"] for lv in plan["levels"] for r in lv["rooms"] if P.is_circulation(r["name"]))
-    share = circ / (W * D * len(plan["levels"]))
+    share = circ / gross
     ok, bad = (0.20, 0.36) if many else (0.15, 0.30)
     parts["flow"] = _clip((bad - share) / (bad - ok))
     facts["flow"] = f"{share * 100:.0f}%" + (" (шаттай)" if many else "")
@@ -229,7 +234,7 @@ def score(plan):
     parts["load"] = _mean(v)
     facts["load"] = f"хамгийн урт алслал {max(spans):.1f} м"
     # Агуулах
-    if W * D * len(plan["levels"]) >= STORE_FROM:
+    if gross >= STORE_FROM:
         names = [r["name"] for lv in plan["levels"] for r in lv["rooms"]]
         real, closet = any(_has(n, "хадгал", "агуулах", "гардероб") for n in names), any(_has(n, "хувцас") for n in names)
         parts["store"] = 1.0 if real else 0.5 if closet else 0.0
@@ -380,7 +385,7 @@ def _with_corridor(south, north, W, D, s, c, garage=False):
                 yield S + N + [dict(name="Коридор", x=round(a, 2), y=s, w=round(b - a, 2), d=c)]
 
 
-def _openings(rooms, W, D, ground):
+def _openings(rooms, W, D, ground, blind=(), door="front"):
     """Орох хаалга, цонх: амьдрах өрөөнд шалны ~1/7, өмнө талыг түрүүлж; нойтон, шатны өрөөнд жижиг."""
     ops = []
 
@@ -393,8 +398,15 @@ def _openings(rooms, W, D, ground):
         pos = (lo + hi - width) / 2 if at is None else min(max(at, lo), hi - width)
         ops.append(dict(type=kind, side=side, pos=round(pos, 2), width=width))
         return width
+    def outer(r):
+        """Гадна талууд; blind талд (хөрш айл) цонхгүй. Жигүүрийн гадна булангаас цонхыг холдуулна."""
+        out, own = [], {k for k, v in (r.get("edge") or {}).items() if v is None}
+        for s, a, b in P._outer_sides(r, W, D):
+            lo, hi = ("left", "right") if s in ("front", "back") else ("front", "back")
+            out.append((s, a + (0.35 if lo in own else 0), b - (0.35 if hi in own else 0)))
+        return [t for t in out if t[0] not in blind or t[0] == door and _has(r["name"], "үүдний")]
     for r in rooms:
-        sides = sorted(P._outer_sides(r, W, D), key=lambda t: ("front", "right", "left", "back").index(t[0]))
+        sides = sorted(outer(r), key=lambda t: ("front", "right", "left", "back").index(t[0]))
         w, d = _net(r, W, D)
         if _has(r["name"], "гараж"):
             s, a, b = sides[0]
@@ -402,7 +414,7 @@ def _openings(rooms, W, D, ground):
             ops.append(dict(type="garage", side=s, pos=round((a + b - T + TI / 2 - wdt) / 2, 2), width=wdt, height=P.GARAGE_H))
         elif ground and _has(r["name"], "үүдний"):
             for s, a, b in sides:
-                if s == "front":
+                if s == door:
                     add("door", s, a, b, 1.0)
         elif _habit(r["name"]) or _has(r["name"], "гал тогоо"):
             need = max(w * d / 7, r["w"] * r["d"] / 7.9) / WIN_H

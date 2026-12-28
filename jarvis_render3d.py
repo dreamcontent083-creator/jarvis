@@ -13,6 +13,7 @@ import jarvis_carpet as CP
 import jarvis_catalog as CT
 import jarvis_elev as EL
 import jarvis_finish as FN
+import jarvis_form as FM
 import jarvis_walls as WD
 import jarvis_fronts as FR
 import jarvis_harmony as HM
@@ -175,14 +176,15 @@ def _structure(plan, li, H):
     T, TI = PR.wall_t(plan)
     out = {"walls": [], "glass": [], "doors": [], "windows": []}
     top = min(EL.SILL + PR.WIN_H, EL.ceiling_z(plan) - 50)
-    geo = {"front": lambda a, z0, b, z1: (a, 0, z0, b, T, z1), "back": lambda a, z0, b, z1: (a, D - T, z0, b, D, z1),
-           "left": lambda a, z0, b, z1: (0, a, z0, T, b, z1), "right": lambda a, z0, b, z1: (W - T, a, z0, W, b, z1)}
+    k = 0           # хонхор хашаатай (Г, П хэлбэр) хэсгийн хана хүрээнээсээ хэдэн мм дотогш
+    geo = {"front": lambda a, z0, b, z1: (a, k, z0, b, k + T, z1), "back": lambda a, z0, b, z1: (a, D - k - T, z0, b, D - k, z1),
+           "left": lambda a, z0, b, z1: (k, a, z0, k + T, b, z1), "right": lambda a, z0, b, z1: (W - k - T, a, z0, W - k, b, z1)}
     for side, box in geo.items():
-        lo, hi = (0, W) if side in ("front", "back") else (T, D - T)
         holes = []
         for o in lv["openings"]:
             if o["side"] == side:
                 a, b = o["pos"] * 1000, (o["pos"] + o["width"]) * 1000
+                k = FM.wall_at(plan, side, o["pos"] + o["width"] / 2) * 1000
                 door = o["type"] in jarvis_plan.DOORS
                 look = WN.at(plan, li, o)
                 if look:
@@ -191,7 +193,15 @@ def _structure(plan, li, H):
                     continue
                 holes.append((a, 0 if door else EL.SILL, b, PR.opening_h(plan, (o["type"], 0)) if door else top))
                 out["doors" if door else "windows"].append({"box": [m(v) for v in box(*holes[-1])], "side": side, "ext": True})
-        out["walls"] += [[m(v) for v in box(*q)] for q in _solids(lo, 0, hi, H, holes)]
+        L = W if side in ("front", "back") else D
+        for a, b, deep in FM.segments(plan, side):
+            k, (a, b) = deep * 1000, (a * 1000, b * 1000)
+            if side in ("left", "right"):
+                a, b = max(a, T), min(b, L - T)
+            out["walls"] += [[m(v) for v in box(*q)] for q in _solids(a, 0, b, H, [h for h in holes if h[2] > a and h[0] < b])]
+    for y in plan.get("yards") or []:           # П хэлбэрийн хашааны хоёр хажуугийн хана
+        if y["x"] > 0.02 and y["x"] + y["w"] < plan["w"] - 0.02:
+            out["walls"] += [[m(v) for v in (c, y["y"] * 1000, 0, c + T, (y["y"] + y["d"]) * 1000, H)] for c in (y["x"] * 1000 - T, (y["x"] + y["w"]) * 1000)]
     walls, gaps = jarvis_plan.interior_walls(lv, plan["w"], plan["d"])
     rooms, glass = lv["rooms"], []
     for i, r in enumerate(rooms):

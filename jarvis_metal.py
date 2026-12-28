@@ -17,6 +17,7 @@ from datetime import date
 
 import jarvis_acadpro as PR
 import jarvis_facade as F
+import jarvis_form as FM
 
 HEALTH = [
     ("draw", "Метал хавтан, агуулах", "24x12x6 aguulahiin sendvich havtangiin zurag zur, 2 haalga 4x4, 6 tsonh 3x1", {"sheets": 7}),
@@ -214,6 +215,8 @@ def parse(text, has):
 
 def limits(S):
     """Зурах боломжгүй хэмжээ бол шалтгаан."""
+    if S.get("no"):
+        return S["no"]
     for v, lo, hi, name in ((S["L"], 2000, 200000, "урт"), (S["B"] or 3000, 2000, 100000, "өргөн"), (S["H"], 2000, 20000, "өндөр")):
         if not lo <= v <= hi:
             return f"Барилгын {name} {v / 1000:g} м байна. {lo // 1000}-{hi // 1000} м байх ёстой."
@@ -255,6 +258,8 @@ def from_plan(plan):
          "H": F.top_z(plan) + (F.PARAPET if g["kind"] == "flat" and not g["over"] else 0.0), "floors": [k * plan["storey"] * 1000 for k in range(1, len(plan["levels"]))],
          "assumed": [f"ханын хавтан {t} мм", f"дүүргэгч {CORES['mw'][0]}"], "dropped": [], "steel": steel, "plan_roof": g["kind"]}
     S["raw"] = {s: [{"type": "gate" if o["type"] == "garage" else o["type"], "u0": o["u0"], "u1": o["u1"], "z0": o["z0"], "z1": o["z1"]} for o in F.openings(plan, s)] for s in SIDES}
+    if FM.custom(plan) or plan.get("yards"):
+        S["no"] = f"{FM.MN.get(plan.get('form'), 'Ийм хэлбэртэй байшин')}гийн сэндвич хавтангийн хуваалтыг хараахан зурдаггүй. Энгийн 1, 2 налуу дээвэртэй байшинд зурна."
     return _shift_openings(S)
 
 

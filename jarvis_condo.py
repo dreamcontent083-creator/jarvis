@@ -406,7 +406,7 @@ def add_balcony(plan):
 
 # ---------- Тайлбар ----------
 def is_unit(plan):
-    return bool(plan) and plan.get("purpose") == "apartment" and len(plan["levels"]) == 1
+    return bool(plan) and plan.get("purpose") == "apartment" and (len(plan["levels"]) == 1 or plan.get("form") in ("duplex", "pent"))
 
 
 def view_of(plan):
@@ -421,6 +421,9 @@ def rooms_of(plan):
 
 def title(plan):
     n = rooms_of(plan)
+    if plan.get("form"):
+        import jarvis_form
+        return f"{jarvis_form.MN[plan['form']]}, {n} өрөө"
     return "Кондо, студи байр" if n == 1 else f"Кондо, {n} өрөө байр"
 
 

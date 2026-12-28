@@ -437,7 +437,8 @@ def type_key(plan, li, o):
 def opening_types(plan):
     """Бүх давхрын цонх, хаалгыг өргөнөөр нь бүлэглэж тэмдэг өгнө: {('window', 1500): 'Ц-1', ...}"""
     wins, doors, gates = set(), set(), set()
-    for li, lv in enumerate(plan["levels"]):
+    under = jarvis_plan.jarvis_form.basement(plan)
+    for li, lv in enumerate(plan["levels"] + (under["levels"] if under else [])):
         for o in lv["openings"]:
             if o["type"] == "garage":
                 gates.add(int(round(o["width"] * 1000)))
@@ -471,7 +472,10 @@ def net_rect(r, plan):
         if lo_side:
             return v + (T if v < e else TI / 2)
         return v - (T if v > edge_hi - e else TI / 2)
-    return (cut(x0, 0, W, True), cut(y0, 0, D, True), cut(x1, 0, W, False), cut(y1, 0, D, False))
+    edge = r.get("edge") or {}      # хашаа руу харсан гадна хана (None), айл хоорондын хана (м)
+    own = {k: T if v is None else v * 1000 for k, v in edge.items()}
+    return (x0 + own["left"] if "left" in own else cut(x0, 0, W, True), y0 + own["front"] if "front" in own else cut(y0, 0, D, True),
+            x1 - own["right"] if "right" in own else cut(x1, 0, W, False), y1 - own["back"] if "back" in own else cut(y1, 0, D, False))
 
 
 # ---------- Нэг давхар ----------
@@ -542,7 +546,7 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
                 "left": ((0, 0), (0, 1), D, (1, 0)), "right": ((W, 0), (0, 1), D, (-1, 0))}
     open_pts = {s: [] for s in side_geo}
     # Гадна хана: булангуудаар тасралтгүй, нүх хоорондын хэсэг бүр нэг контур
-    for pts in exterior_pieces(W, D, T, lv["openings"]):
+    for pts in form_pieces(plan, T, lv["openings"]) if plan.get("yards") else exterior_pieces(W, D, T, lv["openings"]):
         B.pl("A-WALL-EXT", [P(*p) for p in pts], hatch=hatch_ext)
     for side, ((sx, sy), (dx, dy), length, (nx, ny)) in side_geo.items():
         for o in lv["openings"]:
@@ -550,6 +554,8 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
                 continue
             a, b = o["pos"] * 1000, (o["pos"] + o["width"]) * 1000
             open_pts[side] += [a, b]
+            k = jarvis_plan.jarvis_form.wall_at(plan, side, (a + b) / 2000) * 1000        # Г, П хэлбэрийн хашаан доторх хана
+            sx, sy = side_geo[side][0][0] + nx * k, side_geo[side][0][1] + ny * k
             p0, p1 = (sx + dx * a, sy + dy * a), (sx + dx * b, sy + dy * b)
             mid = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
             tag = types.get(type_key(plan, li, o), "")
@@ -590,8 +596,10 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
         if q["li"] != li:
             continue
         a, b, e = q["pos"] * 1000, (q["pos"] + q["width"]) * 1000, q["depth"] * 1000
+        sunk = jarvis_plan.jarvis_form.wall_at(plan, q["side"], (a + b) / 2000) * 1000
 
         def Q(u, v):
+            v -= sunk
             return P(*{"front": (u, -v), "back": (u, D + v), "left": (-v, u), "right": (W + v, u)}[q["side"]])
         for k in (0.0, 60.0) if q["kind"] == "balcony" else (0.0,):
             B.pl("A-FLOR-STRS", [Q(a + k, 0), Q(a + k, e - k), Q(b - k, e - k), Q(b - k, 0)], closed=False)
@@ -608,10 +616,11 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
     for o, c, a, b in walls:
         c, a, b = c * 1000, a * 1000, b * 1000
         a, b = max(a, T), min(b, (W if o == "h" else D) - T)
+        half = jarvis_plan.jarvis_form.PARTY * 500 if o == "v" and any(abs(v * 1000 - c) < 20 for v in lv.get("party") or ()) else TI / 2
         holes = [(ga * 1000, gb * 1000) for go, gc, ga, gb in gaps if go == o and abs(gc * 1000 - c) < 20]
         for pa, pb in jarvis_plan._subtract(a, b, holes):
-            r = _rect(pa, c - TI / 2, pb, c + TI / 2) if o == "h" else _rect(c - TI / 2, pa, c + TI / 2, pb)
-            B.pl("A-WALL-INT", [P(*p) for p in r], hatch=hatch_int)
+            r = _rect(pa, c - half, pb, c + half) if o == "h" else _rect(c - half, pa, c + half, pb)
+            B.pl("A-WALL-INT" if half == TI / 2 else "A-WALL-EXT", [P(*p) for p in r], hatch=hatch_int if half == TI / 2 else hatch_ext)
     for _, _, (o, c, a, b), kind in jarvis_plan.passes(lv):       # арк, задгай: таазны доорх ирмэгийг тасархай шугамаар, урд нь тавилга тавихгүй
         c, a, b = c * 1000, a * 1000, b * 1000
         for k in (-TI / 2, TI / 2):
@@ -691,7 +700,7 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
     for n, r in enumerate(lv["rooms"]):
         nx0, ny0, nx1, ny1 = net_rect(r, plan)
         area = max(0.0, (nx1 - nx0) * (ny1 - ny0) / 1e6)
-        num = f"{li + 1}.{n + 1:02d}" if len(plan["levels"]) > 1 else f"{n + 1}"
+        num = f"{li + 1}.{n + 1:02d}" if len(plan["levels"]) > 1 else f"0.{n + 1:02d}" if "floor_z" in plan else f"{n + 1}"
         rooms.append((num, r["name"], area))
         rect = (ox + nx0, oy + ny0, ox + nx1, oy + ny1)
         B.room_rects = getattr(B, "room_rects", []) + [(rect, r, num, area)]
@@ -739,7 +748,7 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
                 else:
                     B.dim(P(base, a), P(base, b), P(off, (a + b) / 2), P(off - B.h(2.3), u) if moved else None)
     # Түвшний тэмдэг, хойд зүг, гарчиг
-    lvl = li * plan["storey"]
+    lvl = li * plan["storey"] + plan.get("floor_z", 0.0)
     spots = []
     for r in sorted(lv["rooms"], key=lambda r: -r["w"] * r["d"]):
         rx0, ry0, rx1, ry1 = net_rect(r, plan)
@@ -755,7 +764,7 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
         if not any(_overlap(box, b) for b in B.boxes + door_zones):
             spot = (x, y)
             break
-    _level(B, P(*spot), "±0.000" if lvl == 0 else f"+{lvl:.3f}")
+    _level(B, P(*spot), "±0.000" if lvl == 0 else f"{lvl:+.3f}")
     B.boxes.append((ox + spot[0], oy + spot[1], ox + spot[0] + B.h(14), oy + spot[1] + B.h(5)))
     name = title or (f"{li + 1}-р давхрын план" if len(plan["levels"]) > 1 else "План")
     tp = P(max(W / 2, B.h(26)), -B.h(52) - deck["front"])      # нарийн барилгад хойд зүгийн тэмдэгтэй давхцуулахгүй
@@ -847,6 +856,46 @@ def exterior_pieces(W, D, T, openings):
         o_pts = [outer(s0)] + [outer(c) for c in cs] + [outer(s1)]
         i_pts = [inner(s0)] + [inner(c) for c in cs] + [inner(s1)]
         out.append(o_pts + i_pts[::-1])
+    return out
+
+
+def form_pieces(plan, T, openings):
+    """exterior_pieces-ийн адил, Г, П хэлбэрийн хүрээгээр: нүх хоорондын хэсэг бүрийн гадна, дотор контур."""
+    F = jarvis_plan.jarvis_form
+    out_, W, D = [(x * 1000, y * 1000) for x, y in F.outline(plan)], plan["w"] * 1000, plan["d"] * 1000
+    in_ = F.inset(out_, T)
+    n, at = len(out_), [0.0]
+    for i in range(n):
+        at.append(at[-1] + math.dist(out_[i], out_[(i + 1) % n]))
+    total, holes = at[-1], []
+    for o in openings:
+        a, b = o["pos"] * 1000, (o["pos"] + o["width"]) * 1000
+        k, m = F.wall_at(plan, o["side"], (a + b) / 2000) * 1000, (a + b) / 2
+        x, y = {"front": (m, k), "back": (m, D - k), "left": (k, m), "right": (W - k, m)}[o["side"]]
+        for i in range(n):
+            (x0, y0), (x1, y1) = out_[i], out_[(i + 1) % n]
+            if min(x0, x1) - 1 <= x <= max(x0, x1) + 1 and min(y0, y1) - 1 <= y <= max(y0, y1) + 1 and ((abs(y0 - y1) < 1) == (o["side"] in ("front", "back"))):
+                c = at[i] + math.dist((x0, y0), (x, y))
+                holes.append((c - (b - a) / 2, c + (b - a) / 2))
+                break
+
+    def point(s, inner):
+        s %= total
+        i = next(i for i in range(n) if s <= at[i + 1] + 1e-6)
+        a, b = out_[i], out_[(i + 1) % n]
+        L = at[i + 1] - at[i]
+        ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+        x, y = a[0] + ux * (s - at[i]), a[1] + uy * (s - at[i])
+        return (x - uy * T, y + ux * T) if inner else (x, y)
+    holes.sort()
+    pieces = [(0.0, total)] if not holes else [(a1, b0) for (_, a1), (b0, _) in zip(holes, holes[1:] + [(holes[0][0] + total, 0)]) if b0 - a1 > 1]
+    out = []
+    for s0, s1 in pieces:
+        ks = [(at[i] + k * total, i) for k in (0, 1) for i in range(n) if s0 + 1 < at[i] + k * total < s1 - 1]
+        if holes:
+            out.append([point(s0, False)] + [out_[i] for _, i in ks] + [point(s1, False), point(s1, True)] + [in_[i] for _, i in reversed(ks)] + [point(s0, True)])
+        else:
+            out.append(out_ + out_[:1] + in_[:1] + in_[::-1])
     return out
 
 
@@ -1242,6 +1291,8 @@ def build(plan, project="Орон сууцны байшин", sc=None, author="J
             import jarvis_house
             if plan.get("purpose", "house") == "house":          # 4 талын фасад, өнгөт фасад, дээврийн план
                 import jarvis_facade
+                import jarvis_section
+                jarvis_section.append(res, plan, project, author)       # огтлол, зоорийн план: мансард, A-frame, зоорьтой, 3 давхар
                 jarvis_facade.append(res, plan, project, author)
             return jarvis_house.append(res, plan, s, project, author)
         if plan.get("light"):
@@ -1338,7 +1389,7 @@ def checks(plan, floors):
                 oy_ = min(r1["y"] + r1["d"], r2["y"] + r2["d"]) - max(r1["y"], r2["y"])
                 if ox_ > 0 and oy_ > 0:
                     over += ox_ * oy_
-        gap = plan["w"] * plan["d"] - (total - over)
+        gap = jarvis_plan.jarvis_form.area(plan) - (total - over)
         if over > 0.05:
             probs.append(f"{i + 1}-р давхарт өрөөнүүд {over:.1f} м² давхцсан")
         if gap > 0.05:
@@ -1377,6 +1428,9 @@ def checks(plan, floors):
                 if b0 < a1 + 0.3:
                     bad.append(f"{i + 1}-р давхар, {jarvis_plan.SIDE_MN[side]} тал: нүхнүүд хэт ойр")
             for a0, a1 in ops:
+                part = next(((p, q) for p, q, _k in jarvis_plan.jarvis_form.segments(plan, side) if p <= (a0 + a1) / 2 <= q), (0, length))
+                if a0 < part[0] or a1 > part[1]:
+                    bad.append(f"{i + 1}-р давхар, {jarvis_plan.SIDE_MN[side]} тал: жигүүрийн булантай давхцсан")
                 if a0 < wall_t(plan)[0] / 1000 + 0.1 or a1 > length - wall_t(plan)[0] / 1000 - 0.1:
                     bad.append(f"{i + 1}-р давхар, {jarvis_plan.SIDE_MN[side]} тал: булангийн ханатай давхцсан")
     add(not bad, "Цонх, хаалга давхцалгүй, булангаас зайтай", "; ".join(bad[:3]) or "зөв", warn=True)
@@ -1391,6 +1445,7 @@ def checks(plan, floors):
                 if o["type"] != "window":
                     continue
                 a, b = o["pos"], o["pos"] + o["width"]
+                lit = lit or any(s == o["side"] and a < q and b > p for s, p, q in r.get("out") or ())
                 if o["side"] == "front" and r["y"] < 0.01 and a < r["x"] + r["w"] and b > r["x"]:
                     lit = True
                 if o["side"] == "back" and r["y"] + r["d"] > plan["d"] - 0.01 and a < r["x"] + r["w"] and b > r["x"]:
@@ -1424,7 +1479,7 @@ def checks(plan, floors):
     # 9. Өрөөний талбайн нийлбэр зөв (цэвэр ≤ нийт)
     for i, (B, rooms) in enumerate(floors):
         net = sum(a for _, _, a in rooms)
-        gross = plan["w"] * plan["d"]
+        gross = jarvis_plan.jarvis_form.area(plan)
         add(0 < net < gross, f"{i + 1}-р давхрын талбайн нийлбэр", f"цэвэр {net:.1f} м², барилгын {gross:.1f} м²")
     # 10. Өрөө бүр нэг хаалгатай (коридор, танхимаас бусад), бүх өрөөнд орж болно
     bad = []

@@ -16,6 +16,7 @@ from datetime import date
 
 import jarvis_acadpro as PR
 import jarvis_facade as F
+import jarvis_form as FM
 import jarvis_iso as I
 import jarvis_metal as M
 
@@ -193,8 +194,19 @@ def from_plan(plan):
     """Зурсан планаас: гадна хэмжээ, дээврийн хэлбэр, налуу, цухуйлт нь фасадын зурагтай ижил."""
     g = F.roof_geo(plan)
     kind = {"gable": "gable", "hip": "hip"}.get(g["kind"], "flat")
+    if g["kind"] == "form":                 # мансард, A-frame; Г, П хэлбэрийнх шовх жигүүртэй тул энэ модулийн "ell"-ээс өөр
+        kind = plan["roof"] if plan["roof"] in SHAPES else "gable"
     S = _spec(L=plan["w"] * 1000.0, B=plan["d"] * 1000.0, src="plan", shape=kind, H=F.top_z(plan))
-    if kind != "flat":
+    if g["kind"] == "form":
+        S.update(H=g["form"]["base"] * 1000, over=g["over"], set=["over", "H"])
+        if plan.get("yards"):
+            S["no"] = "Г, П хэлбэрийн байшингийн дээврийн хуудасны хуваалтыг энэ хэсэг хараахан зурдаггүй. Дээврийн план, талбай, ендов нь байшингийн иж бүрдэлд бий."
+        elif kind == "aframe" and plan["w"] > plan["d"]:
+            S["no"] = "Энэ A-frame-ийн нуруу богино талынхаа дагуу тул хуудасны хуваалтыг хараахан зурдаггүй. Урт нь өргөнөөсөө их A-frame-д зурна."
+        elif kind == "mansard":
+            S["brk"] = (FM.TOP_Z - FM.KNEE) / math.tan(math.radians(FM.STEEP)) * 1000 + g["over"]
+            S["more"] = ["люкарн цонхны онгойлгыг хуудаснаас хасаагүй"] if FM.dormers(plan) else []
+    elif kind != "flat":
         S.update(deg=math.degrees(math.atan(g["slope"])), over=g["over"], drop=kind == "gable", set=["deg", "over", "H"])
     else:
         S["set"] = ["H"]
@@ -268,6 +280,8 @@ def _slope(S):
 
 
 def limits(S):
+    if S.get("no"):
+        return S["no"]
     if S["shape"] == "flat":
         return "Энэ байшин хавтгай дээвэртэй, түүнд профиль төмөр биш ус тусгаарлах мембран тавина. Налуу болгох бол хэлбэрийг нь хэлээрэй, жишээ нь \"dorvon naluu deeveriin tomor zur\"."
     if S["cover"] in OTHERS:
@@ -364,7 +378,7 @@ def facets(S):
         for name, q, ev in (("Урд налуу", (0, 0), (0, 1)), ("Ар налуу", (A, D), (0, -1))):
             out.append(_facet(name, q, ev, eave(c), c, ([(0, 0), (A, 0)], ["eave"]), ([(0, t), (A, t)], ["ridge"]), True, True))
     elif shape == "mansard":
-        r = min(max(D * 0.12, 700.0), 1300.0)
+        r = S.get("brk") or min(max(D * 0.12, 700.0), 1300.0)
         c, d = Curve(a0, a0, r), Curve(a1, a1, t - r)
         z = eave(c)
         for name, q, q2, ev in (("Урд", (0, 0), (0, r), (0, 1)), ("Ар", (A, D), (A, D - r), (0, -1))):

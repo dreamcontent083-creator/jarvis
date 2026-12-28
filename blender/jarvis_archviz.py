@@ -154,9 +154,17 @@ def texture(m, kind, color):
     nt.links.new(b.outputs["Fac"], bump.inputs["Height"]), nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
 
 
+def recess(plan, side, u):
+    """Г, П хэлбэрийн хонхор хашаанд хана гадна хүрээнээс хэдэн метр дотогш вэ."""
+    segs = ((plan.get("ext") or {}).get("form") or {}).get("segs") or {}
+    return next((k for a, b, k in segs.get(side, []) if a - 0.01 <= u <= b + 0.01), 0.0)
+
+
 def face_box(name, plan, side, a, b, z0, z1, out0, out1, material):
     """Ханын гадна нүүрнээс out0..out1 зайд гадагш байрлах хайрцаг. a, b: планы дагуух координат (урд/ар: x, зүүн/баруун: y)."""
     w, d = plan["w"], plan["d"]
+    r = recess(plan, side, (a + b) / 2)
+    out0, out1 = out0 - r, out1 - r
     if side == "front":
         return box(name, a, -out1, z0, b - a, out1 - out0, z1 - z0, material)
     if side == "back":
@@ -221,8 +229,9 @@ def rims(g):
     return bpy.data.materials.get(name) or mat(name, c, 0.55 if g["wood"] else 0.35 if g["mat"] == "pvc" else 0.42, 0.0 if g["wood"] or g["mat"] == "pvc" else 0.35)
 
 
-def wall_with_openings(name, side, w, d, t, z, h, openings, M, door_h=DOOR_H):
-    """Гадна хана: нүхний хоорондох хэсэг + цонхны доод/дээд хэсэг. Нүхэнд шил, хүрээ, хаалга."""
+def wall_with_openings(name, side, w, d, t, z, h, openings, M, door_h=DOOR_H, back=None):
+    """Гадна хана: нүхний хоорондох хэсэг + цонхны доод/дээд хэсэг. Нүхэнд шил, хүрээ, хаалга. back(u): өгвөл хана нь тусдаа (form_walls), зөвхөн нүхний хийцийг u цэгийн
+    ханын байрлалд тавина."""
     length = w if side in ("front", "back") else d
     ops = sorted([o for o in openings if o["side"] == side], key=lambda o: o["pos"])
     cuts, cur = [], 0.0
@@ -234,6 +243,10 @@ def wall_with_openings(name, side, w, d, t, z, h, openings, M, door_h=DOOR_H):
         cur = b
 
     def piece(a, b, z0, hh, material, depth=t, inset=0.0):
+        if back:
+            if material is M["wall"]:
+                return
+            inset += back((a + b) / 2)
         if side in ("left", "right") and material is M["wall"]:
             a, b = max(a, t), min(b, length - t)  # хажуу хана урд/ар ханын хооронд (давхцсан гадаргуу хар болдог)
         if b - a <= 0.001 or hh <= 0.001:
@@ -266,8 +279,9 @@ def wall_with_openings(name, side, w, d, t, z, h, openings, M, door_h=DOOR_H):
             piece(a, b, z, gh, M["frame"], depth=0.03, inset=t * 0.4 + 0.05)
         elif o.get("look"):            # загвар сонгосон цонх: рам, хуваалт, нуман орой (jarvis_window.scene)
             g = o["look"]
-            bot, rim, u0, on = z + g["sill"], rims(g), o["pos"], lambda u, v, k, side=side: {
-                "front": (u, k, v), "back": (u, d - k, v), "left": (k, u, v), "right": (w - k, u, v)}[side]
+            rec = back((a + b) / 2) if back else 0.0
+            bot, rim, u0, on = z + g["sill"], rims(g), o["pos"], lambda u, v, k, side=side, r=rec: {
+                "front": (u, r + k, v), "back": (u, d - r - k, v), "left": (r + k, u, v), "right": (w - r - k, u, v)}[side]
             piece(a, b, z, g["sill"], M["wall"])
             for p, q, hh in g["cuts"]:
                 piece(u0 + p, u0 + q, bot + hh, z + h - bot - hh, M["wall"])
@@ -295,6 +309,144 @@ def wall_with_openings(name, side, w, d, t, z, h, openings, M, door_h=DOOR_H):
             piece(a - 0.04, b + 0.04, bot - 0.04, 0.04, M["sill"], depth=t + 0.09, inset=-0.09)
         cur = b
     piece(cur, length, z, h, M["wall"])
+
+
+def prism(name, quads, material):
+    """quads: [(ойр 4 цэг, хол 4 цэг)] → нэг биет болгоно."""
+    v, f = [], []
+    for near, far in quads:
+        n, m = len(v), len(near)
+        v += list(near) + list(far)
+        f += [tuple(range(n, n + m)), tuple(range(n + 2 * m - 1, n + m - 1, -1))] + [(n + k, n + m + k, n + m + (k + 1) % m, n + (k + 1) % m) for k in range(m)]
+    ob = mesh(name, v, f, material)
+    fix_normals(ob)
+    return ob
+
+
+def fix_normals(ob):
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(ob.data)
+    bm.free()
+
+
+def form_wall(plan, side, k, line, holes, t, material, name="Хана"):
+    """Дурын контуртай хана (фронтон, люкарн): босоо зурваст хувааж нүхийг гаргана. line: [(планы дагуух, z)], holes: [(a, b, z0, z1)] ижил z-ээр."""
+    w, d = plan["w"], plan["d"]
+    xs = sorted({u for u, _ in line} | {min(max(v, min(u for u, _ in line)), max(u for u, _ in line)) for h in holes for v in h[:2]})
+    def span(u):                       # босоо шулуунтай огтлолцох доод, дээд z
+        zs = [a[1] + (b[1] - a[1]) * (u - a[0]) / (b[0] - a[0]) for a, b in zip(line, line[1:] + line[:1]) if min(a[0], b[0]) <= u <= max(a[0], b[0]) and abs(a[0] - b[0]) > 1e-9]
+        return (min(zs), max(zs)) if zs else (0.0, 0.0)
+    def at(u, z, q):
+        return {"front": (u, k + q, BASE + z), "back": (u, d - k - q, BASE + z), "left": (k + q, u, BASE + z), "right": (w - k - q, u, BASE + z)}[side]
+    quads = []
+    for p, q in zip(xs, xs[1:]):
+        if q - p < 1e-4:
+            continue
+        (l0, h0), (l1, h1) = span(p + 1e-5), span(q - 1e-5)
+        cur = (l0, l1)
+        for h in sorted((h for h in holes if h[0] < q - 0.002 and h[1] > p + 0.002), key=lambda h: h[2]):
+            if h[2] > max(cur) + 1e-3:
+                quads.append((cur, (min(h[2], h0), min(h[2], h1)), p, q))
+            cur = (max(cur[0], h[3]), max(cur[1], h[3]))
+        if h0 > cur[0] + 1e-3 or h1 > cur[1] + 1e-3:
+            quads.append((cur, (max(h0, cur[0]), max(h1, cur[1])), p, q))
+    prism(name, [([at(p, lo[0], 0), at(q, lo[1], 0), at(q, hi[1], 0), at(p, hi[0], 0)], [at(p, lo[0], t), at(q, lo[1], t), at(q, hi[1], t), at(p, hi[0], t)]) for lo, hi, p, q in quads], material)
+
+
+def form_roof(plan, M, form):
+    """Мансард, A-frame, Г, П дээвэр: jarvis_form.shell-ийн хавтгайнууд, люкарн, ховил."""
+    th = 0.18
+    for i, part in enumerate(form["parts"]):
+        v, f, ids = [], [], {}
+        for pts in part:
+            pts = [tuple(p) for p in pts]
+            a, b, c = pts[0], pts[1], pts[2]
+            up = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+            face = []
+            for p in (pts if up > 0 else pts[::-1]):
+                q = tuple(round(e, 3) for e in p)
+                if q not in ids:
+                    ids[q] = len(v)
+                    v.append((p[0], p[1], BASE + p[2]))
+                face.append(ids[q])
+            f.append(face)
+            if "seam" in M:
+                k = 0 if abs(b[0] - a[0]) > abs(b[1] - a[1]) else 1
+                run, rise = pts[3][1 - k] - pts[0][1 - k], pts[3][2] - pts[0][2]
+                nz, nh = abs(run) / math.hypot(run, rise), -math.copysign(rise, run) / math.hypot(run, rise)      # гадаргуугийн нормаль: дээш, гадагш
+                s0, s1 = min(p[k] for p in pts), max(p[k] for p in pts)
+                for n in range(math.ceil(s0 / 0.55 + 0.01), int(s1 / 0.55 - 0.01) + 1):
+                    s, hit = n * 0.55, []
+                    for p, q in zip(pts, pts[1:] + pts[:1]):
+                        if (p[k] - s) * (q[k] - s) < 0:
+                            e = (s - p[k]) / (q[k] - p[k])
+                            hit.append(tuple(p[c] + (q[c] - p[c]) * e for c in range(3)))
+                    if len(hit) == 2 and math.dist(*hit) > 0.15:
+                        rib = [[tuple(p[c] + (dx if c == k else nh * e if c == 1 - k else BASE + nz * e) for c in range(3)) for dx, e in ((-0.018, th - 0.01), (0.018, th - 0.01), (0.018, th + 0.05), (-0.018, th + 0.05))] for p in hit]
+                        prism("Нугалаас", [rib], M["seam"])
+        ob = mesh(f"Дээвэр {i + 1}", v, f, M["roof"])
+        m = ob.modifiers.new("th", "SOLIDIFY")
+        m.thickness, m.offset, m.use_even_offset = th, 1.0, True
+    for side, k, line in form["gables"]:
+        form_wall(plan, side, k, [tuple(p) for p in line], [], 0.25, M["gable"], "Фронтон")
+    for q in form["dormers"]:
+        side, a, b, z0, z1, u = (q[k] for k in ("side", "a", "b", "z0", "z1", "u"))
+        w, d = plan["w"], plan["d"]
+        at = {"front": lambda s, r, z: (s, r, BASE + z), "back": lambda s, r, z: (s, d - r, BASE + z), "left": lambda s, r, z: (r, s, BASE + z), "right": lambda s, r, z: (w - r, s, BASE + z)}[side]
+        full = [(0.0, z0), (0.0, z1), (u, z1)]
+        for s in (a, b - 0.1):
+            prism("Люкарны хажуу", [([at(s, r, z) for r, z in full], [at(s + 0.1, r, z) for r, z in full])], M["wall"])
+        cap = [(-0.15, z1), (u + 0.12, z1), (u + 0.12, z1 + 0.12), (-0.15, z1 + 0.12)]
+        prism("Люкарны дээвэр", [([at(a - 0.1, r, z) for r, z in cap], [at(b + 0.1, r, z) for r, z in cap])], M["roof"])
+    for p, q in form["gutters"]:
+        x, y, z = min(p[0], q[0]), min(p[1], q[1]), BASE + p[2]
+        if abs(p[0] - q[0]) > abs(p[1] - q[1]):
+            box("Ховил", x, y - (0.12 if y < plan["d"] / 2 else 0.0), z - 0.06, abs(p[0] - q[0]), 0.12, 0.14, M["frame"])
+        else:
+            box("Ховил", x - (0.12 if any(abs(x - e) < 0.02 for e in left_eaves(form)) else 0.0), y, z - 0.06, 0.12, abs(p[1] - q[1]), 0.14, M["frame"])
+
+
+def left_eaves(form):
+    """y дагуух карнизуудаас зүүн тийш харсан нь (ховил гадна талд нь байрлана)."""
+    out = []
+    for part in form["parts"]:
+        xs = [p[0] for pts in part for p in pts]
+        out.append(min(xs))
+    return out
+
+
+def form_body(plan, M, P, form):
+    """Мансард, A-frame, Г, П хэлбэрийн байшингийн хана, шал, суурь."""
+    w, d, sh, t = plan["w"], plan["d"], plan["storey"], plan["wall"]
+    for i, (x, y, bw, bd) in enumerate(form["blocks"]):
+        e = 0.15 - 0.002 * i                # хэсгүүдийн давхцсан гадаргуу нэг хавтгайд таарахгүй
+        box("Суурь", x - e, y - e, 0, bw + 2 * e, bd + 2 * e, BASE - 0.001 * i, M["plinth"])
+    for i, lv in enumerate(plan["levels"]):
+        z, one = BASE + i * sh, dict(plan, levels=[lv if k == i else {"openings": []} for k in range(len(plan["levels"]))])
+        for side, k, line in form["walls"][i]:
+            lo, hi = min(u for u, _ in line), max(u for u, _ in line)
+            form_wall(plan, side, k, [tuple(p) for p in line], [h for h in holes_of(one, side) if lo < (h[0] + h[1]) / 2 < hi and abs(recess(plan, side, (lo + hi) / 2) - k) < 0.02], t, M["wall"])
+        for side in ("front", "back", "left", "right"):
+            wall_with_openings(f"Нүх {i + 1} {side}", side, w, d, t, z, sh, lv["openings"], M, plan.get("door_h") or DOOR_H, back=lambda u, side=side: recess(plan, side, u))
+        fl = form["floors"][i]
+        for x, y, bw, bd in fl["floor"]:
+            box(f"Шал {i + 1}", x + t, y + t, z, bw - 2 * t, bd - 2 * t, 0.05, M["floor"])
+        for x, y, bw, bd in fl["ceil"]:
+            box(f"Тааз {i + 1}", x + t, y + t, z + sh - 0.22, bw - 2 * t, bd - 2 * t, 0.2, M["ceiling"])
+        for r in lv["rooms"]:
+            if not fl["sloped"]:
+                for x, y, ww, dd in ((r["x"], r["y"] + r["d"] - 0.06, r["w"], 0.12), (r["x"] + r["w"] - 0.06, r["y"], 0.12, r["d"])):
+                    x, ww = (x + t, ww - 2 * t) if ww > dd else (x, ww)                # гадна хананд хүрэхгүй
+                    y, dd = (y + t, dd - 2 * t) if dd > ww else (y, dd)
+                    if any(bx + t < x + ww / 2 < bx + bw - t and by + t < y + dd / 2 < by + bd - t for bx, by, bw, bd in form["blocks"]):
+                        box("Дотор хана", x, y, z, ww, dd, sh - 0.22, M["iwall"])
+            if P["interior"] and "агуулах" not in r["name"].lower():
+                bpy.ops.object.light_add(type="AREA", location=(r["x"] + r["w"] / 2, r["y"] + r["d"] / 2, z + (1.9 if fl["sloped"] else sh - 0.3)))
+                L = bpy.context.active_object
+                L.data.size, L.data.energy, L.data.color, L.data.shape = min(r["w"], r["d"]) * 0.4, P["interior"] * r["w"] * r["d"] / 6, (1.0, 0.72, 0.45), "SQUARE"
 
 
 def roof(plan, M, top):
@@ -375,8 +527,12 @@ def building(plan, M, P):
             if o["type"] == "door" and o["side"] == q["side"] and q["pos"] <= o["pos"] + o["width"] / 2 <= q["pos"] + q["width"]:
                 o["glass"] = True
     w, d, sh, t = plan["w"], plan["d"], plan["storey"], plan["wall"]
-    box("Суурь", -0.15, -0.15, 0, w + 0.3, d + 0.3, BASE, M["plinth"])
-    for i, lv in enumerate(plan["levels"]):
+    form = (plan.get("ext") or {}).get("form")
+    if form:
+        form_body(plan, M, P, form)
+    else:
+        box("Суурь", -0.15, -0.15, 0, w + 0.3, d + 0.3, BASE, M["plinth"])
+    for i, lv in enumerate(plan["levels"] if not form else []):
         z = BASE + i * sh
         for side in ("front", "back", "left", "right"):
             wall_with_openings(f"Хана {i + 1} {side}", side, w, d, t, z, sh, lv["openings"], M, plan.get("door_h") or DOOR_H)
@@ -398,7 +554,10 @@ def building(plan, M, P):
                 L.rotation_euler = (0, 0, 0)
                 L.data.shape = "SQUARE"
     top = BASE + plan["floors"] * sh
-    roof(plan, M, top)
+    if form:
+        form_roof(plan, M, form)
+    else:
+        roof(plan, M, top)
     dh = plan.get("door_h") or DOOR_H
     for op in plan["levels"][0]["openings"]:       # орох хаалга бүрт тавцан, гишгүүр, саравч; гаражид налуу зам
         c, side = op["pos"] + op["width"] / 2, op["side"]
@@ -430,7 +589,7 @@ def building(plan, M, P):
     ext = plan.get("ext")
     if ext:
         cladding(plan, M, ext)
-    if plan["roof"] != "flat":           # ус зайлуулах ховил, босоо хоолой
+    if plan["roof"] != "flat" and not form:           # ус зайлуулах ховил, босоо хоолой
         along_x = w >= d
         z = top - (OVER * min(min(w, d) * 0.35, 4.0) / (min(w, d) / 2) if plan["roof"] == "gable" else 0)
         sides = ("front", "back") if along_x and plan["roof"] == "gable" else ("left", "right") if plan["roof"] == "gable" else ("front", "back", "left", "right")
@@ -453,7 +612,7 @@ def landscape(plan, M, P, rng_seed=7, view="corner"):
     front_door = next((o for o in plan["levels"][0]["openings"] if o["type"] == "door" and o["side"] == "front"), None)
     garage = next((o for o in plan["levels"][0]["openings"] if o["type"] == "garage"), None)
     cx = front_door["pos"] + front_door["width"] / 2 if front_door else w / 2
-    box("Явган зам", cx - 0.7, -9, 0.0, 1.4, 7.6, 0.03, M["path"])
+    box("Явган зам", cx - 0.7, -9, 0.0, 1.4, 7.6 + recess(plan, "front", cx), 0.03, M["path"])
     if garage and garage["side"] == "front":
         box("Машины зам", garage["pos"] - 0.15, -14, 0.0, garage["width"] + 0.3, 11.1, 0.03, M["path"])
     else:
@@ -464,7 +623,7 @@ def landscape(plan, M, P, rng_seed=7, view="corner"):
         x = 0.5 + i * 1.3 + rnd.uniform(-0.2, 0.2)
         if abs(x - cx) < 1.6 or (garage and garage["side"] == "front" and garage["pos"] - 0.8 < x < garage["pos"] + garage["width"] + 0.8):
             continue
-        sphere("Бут", (x, -0.9 + rnd.uniform(-0.15, 0.15), 0.35), 0.45 + rnd.uniform(0, 0.2),
+        sphere("Бут", (x, recess(plan, "front", x) - 0.9 + rnd.uniform(-0.15, 0.15), 0.35), 0.45 + rnd.uniform(0, 0.2),
                M["snowtree"] if P["snow"] else M["bush"], 3, 0.8, displace=0.18)
     # мод
     spots = [(-5.5, 3.0), (-4.0, d + 3.5), (w + 6.5, d * 0.7), (w + 7.0, -4.5), (-8.0, -6.0), (w / 2 + 3.0, d + 7.5)]
@@ -531,7 +690,8 @@ def world(P):
 def camera(plan, view="corner", aspect=16 / 9):
     """Архитектурын камер: түвшин (босоо шугам шулуун), өндрийг shift-ээр тааруулна."""
     w, d = plan["w"], plan["d"]
-    top = BASE + plan["floors"] * plan["storey"] + min(min(w, d) * 0.35, 4.0)
+    form = (plan.get("ext") or {}).get("form")
+    top = BASE + (form["top"] if form else plan["floors"] * plan["storey"] + min(min(w, d) * 0.35, 4.0))
     cam = bpy.data.cameras.new("Камер")
     cam.lens = 24
     cam.sensor_width = 36
