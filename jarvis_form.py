@@ -18,6 +18,11 @@ A_DEG, A_KNEE = 60.0, 0.6
 OUT = {"mansard": 0.3, "aframe": 0.25}       # дээврийн цухуйлт
 OVER, ROOF_T = 0.5, 0.18
 SPECIAL = ("mansard", "aframe")
+HEALTH = [
+    ("draw", "Г хэлбэрийн байшин", "autocad deer g helberiin baishin zur", {"sheets": 15, "plan": "form yards"}),
+    ("draw", "П хэлбэрийн байшин", "autocad deer p helberiin baishin zur", {"sheets": 15, "plan": "form yards"}),
+]
+
 MN = {"mansard": "Мансардтай байшин", "cabin": "Зуслангийн жижиг байшин", "aframe": "A-frame байшин", "twin": "Хос айлын байшин (твин хаус)", "town": "Таунхаус",
       "ell": "Г хэлбэрийн байшин", "u": "П хэлбэрийн байшин", "duplex": "Хоёр түвшний кондо", "pent": "Пентхаус"}
 E = 0.02

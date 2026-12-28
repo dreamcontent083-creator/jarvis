@@ -141,6 +141,8 @@ def at(plan, li, o):
     mat = own.get("mat") or base.get("mat") or v["mat"]
     color = own.get("color") or base.get("color") or (v["color"] if mat == v["mat"] else MATS[mat][5])
     limit = P_ceiling(plan) - 50
+    if plan.get("roof") == "mansard" and li and li == len(plan["levels"]) - 1:
+        limit = min(limit, 2400)                # мансардын цонх люкарнд багтана (jarvis_form.dormers)
     sill = v["sill"]
     if sill < SILL and (kind in ("wet", "stairs", "service", "kitchen") or _key(li, o) in blocked(plan)):
         sill = SILL

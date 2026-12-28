@@ -262,7 +262,7 @@ class Box:
     def start(self, cmd):
         """after: суурь планыг нэг л удаа зуруулж, дараагийн шалгалт бүрд хуулбарыг нь өгнө."""
         a = self.app
-        a.last_app = None
+        a.last_app = a._metal = None       # өмнөх шалгалтын хавтан, дээврийн зураг үргэлжлэхгүй
         if cmd not in self.base:
             a._last_plan = None
             self.say(cmd)

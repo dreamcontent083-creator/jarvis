@@ -34,7 +34,9 @@ def is_steel(plan):
 
 def wall_t(plan):
     """(гадна, дотор) хананы зузаан, мм."""
-    return (SANDWICH_EXT, SANDWICH_INT) if is_steel(plan) else (EXT_WALL, INT_WALL)
+    if is_steel(plan):
+        return SANDWICH_EXT, SANDWICH_INT
+    return (round(plan["wall"] * 1000.0), INT_WALL) if plan.get("tech") else (EXT_WALL, INT_WALL)      # tech: jarvis_buildtech-ийн хийц
 WIN_H = 1500       # цонхны өндөр (жагсаалтад)
 DOOR_H = 2100      # хаалганы стандарт өндөр; хэрэглэгч өөрөөр хэлсэн бол plan["door_h"] (метр)
 
@@ -789,8 +791,6 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
     # Хүснэгтүүд баруун талд: хэмжээсийн хамгийн гадна эгнээнээс 8 мм зайтай (хуудсанд багтаахын тулд)
     tx = _bbox(B.ops)[2] + B.h(8)
     ty = oy + D + B.h(5)
-    ty = _table(B, tx, ty, "Өрөөний экспликаци", [("№", 12), ("Өрөөний нэр", 48), ("Талбай, м²", 22)],
-                [(n, nm, f"{a:.1f}") for n, nm, a in rooms] + [("", "Нийт", f"{sum(a for _, _, a in rooms):.1f}")])
     counts = {}
     for o in lv["openings"]:
         key = type_key(plan, li, o)
@@ -803,8 +803,14 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
         if key in counts:
             hgt = opening_h(plan, key)
             rows.append((tag, OPENING_MN[key[0]], f"{key[1]}x{hgt}", str(counts[key])))
+    rh = 7.0
+    if sc >= 100:                   # олон өрөөтэй (хос айл, таунхаус): мөрийг нарийсгаж хуудсанд багтаана
+        room = VIEW[3] - VIEW[1] - 24 - max(0.0, (_bbox(B.ops)[3] - ty) / sc)
+        rh = max(3.8, min(rh, room / (len(rooms) + len(rows) + 3)))
+    ty = _table(B, tx, ty, "Өрөөний экспликаци", [("№", 12), ("Өрөөний нэр", 48), ("Талбай, м²", 22)],
+                [(n, nm, f"{a:.1f}") for n, nm, a in rooms] + [("", "Нийт", f"{sum(a for _, _, a in rooms):.1f}")], row_mm=rh)
     ty = _table(B, tx, ty - B.h(10), "Цонх, хаалганы жагсаалт",
-                [("Тэмдэг", 16), ("Төрөл", 34 if any(k[0] == "garage" for k in counts) else 22), ("Хэмжээ, мм", 28), ("Тоо", 16)], rows)
+                [("Тэмдэг", 16), ("Төрөл", 34 if any(k[0] == "garage" for k in counts) else 22), ("Хэмжээ, мм", 28), ("Тоо", 16)], rows, row_mm=rh)
     if is_steel(plan):
         ty = _table(B, tx, ty - B.h(10), "Метал рам, хана", [("Тэмдэг", 16), ("Нэр", 38), ("Хэмжээ", 28)],
                     [("МК-1", "Метал багана", "инженер тогтооно"), ("СХ-1", "Гадна сэндвич хавтан", f"{SANDWICH_EXT:.0f} мм"),
@@ -1294,6 +1300,9 @@ def build(plan, project="Орон сууцны байшин", sc=None, author="J
                 import jarvis_section
                 jarvis_section.append(res, plan, project, author)       # огтлол, зоорийн план: мансард, A-frame, зоорьтой, 3 давхар
                 jarvis_facade.append(res, plan, project, author)
+                if plan.get("tech"):
+                    import jarvis_buildtech
+                    jarvis_buildtech.append(res, plan, project, author)
             return jarvis_house.append(res, plan, s, project, author)
         if plan.get("light"):
             jarvis_interior.home_sheets(res, plan, s, project, author)

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import jarvis_acadpro as PR
 import jarvis_facade as FC
+import jarvis_form as FM
 import jarvis_house as JH
 import jarvis_interior as JI
 import jarvis_cafe as JC
@@ -188,7 +189,7 @@ def data(plan, scs, credits=""):
     home = (plan.get("purpose") or "house") in ("house", "apartment", "dormitory")
     doors = [[o["side"], round(o["pos"] + o["width"] / 2 - (plan["w"] if o["side"] in ("front", "back") else plan["d"]) / 2, 2), o["type"]]
              for o in plan["levels"][0]["openings"] if o["type"] in jarvis_plan.DOORS]
-    return {"title": title(plan), "kind": KIND.get(plan.get("purpose") or "house", "барилга"), "w": plan["w"], "d": plan["d"], "storey": plan["storey"], "wall": plan["wall"],
+    return {"title": title(plan), "kind": KIND.get(plan.get("purpose") or "house", "барилга"), "w": plan["w"], "d": plan["d"], "gross": round(FM.area(plan), 2), "storey": plan["storey"], "wall": plan["wall"],
             "ceil": scs[0]["ceil"], "ext": not plan.get("blind"), "base": 0 if plan.get("blind") else BASE, "doors": doors,
             "beds": sum("унтлаг" in r["name"].lower() for lv in levels for r in lv["rooms"]) if home else 0, "credits": credits, "levels": levels}
 

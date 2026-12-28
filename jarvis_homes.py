@@ -23,8 +23,6 @@ HEALTH = [
     ("draw", "Хос айлын байшин", "autocad deer hos ailiin baishin zur", {"sheets": 15, "plan": "form party"}),
     ("draw", "Таунхаус", "autocad deer 4 ailiin taunhaus zur", {"sheets": 15, "plan": "form party"}),
     ("draw", "Зоорьтой байшин", "autocad deer 12x10 zooritoi baishin zur", {"sheets": 15, "plan": "basement"}),
-    ("draw", "Г хэлбэрийн байшин", "autocad deer g helberiin baishin zur", {"sheets": 15, "plan": "form yards"}),
-    ("draw", "П хэлбэрийн байшин", "autocad deer p helberiin baishin zur", {"sheets": 15, "plan": "form yards"}),
     ("draw", "3 давхар байшин", "autocad deer 3 davhar 12x10 baishin zur", {"sheets": 20}),
     ("draw", "Хоёр түвшний кондо", "autocad deer 2 tuvshnii condo zur", {"sheets": 10, "plan": "form"}),
     ("draw", "Пентхаус", "autocad deer penthouse zur", {"sheets": 10, "plan": "form"}),
@@ -464,7 +462,7 @@ def rowed(W, D, units=2, floors=2, beds=3, storey=3.0, top=3):
 
 
 def duplex(W, D, beds=3, pent=False, storey=3.0, top=3):
-    """2 түвшний кондо: доор өдрийн хэсэг, дээр унтлагын; орц ар талын нийтийн коридороос. Пентхаус: дээд давхарт, 3 талдаа цонхтой, том террастай, лифтний танхимтай."""
+    """2 түвшний кондо: доор өдрийн хэсэг, дээр унтлагын; орц ар талын нийтийн коридороос. Пентхаус: дээд давхарт, 3 талдаа цонхтой, том террастай."""
     hall = HALL
     low = set()
     for a in ((LIVE, KIT), (OPEN,), (LIVE, "Хоолны өрөө", KIT), (OPEN, "Ажлын өрөө"), (LIVE, KIT, "Ажлын өрөө")):
@@ -558,6 +556,8 @@ def start(text, size=None, floors=None, beds=None, storey=3.0, roof="gable", gar
             notes.append(f"Мансардыг {floors} бүтэн давхрын дээр нэмсэн: хажуу хана {FM.KNEE:g} м, доод налуу {FM.STEEP:.0f}°, хавтгай тааз 2.7 м.")
         elif said and said != floors and k not in ("three",):
             notes.append(f"{MN[k]}г {floors} {'түвшинтэй' if k in ('duplex', 'pent') else 'давхар'} зурлаа.")
+    if k in ("duplex", "pent"):
+        notes.append("Барилгын зураг байхгүй тул орцыг ар талын нийтийн коридороос гэж үзлээ. Лифт, зогсоол, доод давхрууд энэ зурагт ороогүй" + (", гадна рендерт пентхаус газар дээр тусдаа харагдана." if k == "pent" else "."))
     if q["base"] and k != "base":
         notes.append(f"{MN[k]}нд зоорийг хараахан хамт зурдаггүй тул зоорьгүй зурлаа.")
     if not items:

@@ -94,6 +94,10 @@ import jarvis_wallpaper
 import jarvis_carpet
 import jarvis_parquet
 import jarvis_walls
+import jarvis_buildtech
+import jarvis_buildheat
+import jarvis_hybrid
+import jarvis_technews
 import jarvis_window
 import subprocess
 import webbrowser
@@ -103,7 +107,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "25.3.1"
+APP_VERSION = "25.5"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -132,6 +136,7 @@ DEFAULT_CONFIG = {
     "wake_quiet_hours": "",
     "update_repo": "dreamcontent083-creator/jarvis",
     "auto_update_check": True,
+    "tech_news": True,  # барилгын шинэ технологийн мэдээг 7 хоногт нэг удаа шалгах эсэх
     "auto_health_check": True,  # шинэчлэлт бүрийн дараа AutoCAD, Blender хэсгээ өөрөө шалгах эсэх
     "tts_voice": "mn-MN-YesuiNeural",
     "brain_hud_v2": True,  # гол цонхны HUD-ын оронд 3D тархи (тусдаа thread-д зурна); False = дугуй HUD
@@ -305,6 +310,10 @@ ASSISTANT_PROMPT = (
     "lengths, section, exploded build-up, fixing details, cut sheets and quantities for shed, gable, hip, pyramid, half-hip, mansard, A-frame, L-shaped, traditional Mongolian, dome and ger roofs in "
     "corrugated, metal tile, standing seam or Decra. It is never added to the ordinary house plan; the plan shows only the roof shape and covering ('deeveriig dekra bolgo'). "
     "'deeveriin helber haruul' and 'deeveriin material haruul' show numbered pictures. No load calculations. "
+    "BUILDING TECHNOLOGY: '12x10 sip baishin zur' draws a full house set with that wall system: light block (hungun blok), polystyrene lego block, SIP, timber frame (modon karkas), ICF, cast concrete, or a hybrid of two "
+    "('hibrid baishin haruul', '12x10 2 davhar hibrid baishin zur'); 'icf hiitsiin zurag garga' draws its separate technical set with 3D, layers, joints and quantities; 'hanaa sip bolgo' changes the drawn plan; adding '-40 gradust' "
+    "uses thick insulation. 'dulaan aldagdal bod' gives heating kW at -40 C and compares all systems. 'sip baishin barih argachlal' gives building steps, also for brick, log, adobe and straw houses. 'shine tehnologi haruul' shows world news on "
+    "new building technology (checked weekly), 'shine tehnologi hai' checks now, 'shine material sanal bolgo' lists checked new materials. No load calculations. "
     "KITCHEN DRAWING: 'gal togoonii hemjeest 3d zurag zur' makes a dimensioned 3D drawing (PDF) of the kitchen in the drawn plan with every cabinet's size; "
     "'delgees 4 gal togoog hemjeest 3d zur' picks the wall by its elevation number. "
     "MATERIAL SHOPS: JARVIS itself reads the public pages of the saved Mongolian shop sites (" + ", ".join(jarvis_catalog.SITES) + ") and lists real boards, "
@@ -850,6 +859,9 @@ class JarvisApp:
         self.style_turn, self._auto_style = jarvis_styles.Rotation(DATA_DIR), None      # айлын шинэ зураг бүрд өөр хэв маяг
         self.house_looks = jarvis_housepic.Looks(DATA_DIR)  # зургаас авсан байшингийн хэв шинж, дугаартай
         self._house_look = None                             # яг одоо зурж буй байшинд хэрэглэх хэв шинж
+        self.tech_news = jarvis_technews.News(DATA_DIR)      # барилгын шинэ технологийн мэдээ
+        self._news_at = self._hiits_at = 0.0
+        self._news_busy = threading.Lock()
         self.rules = jarvis_rules.Rules(DATA_DIR)           # reels, хэрэглэгчийн үгнээс гаргасан, зөвшөөрсөн дизайны дүрэм
         self._reel = None                                   # нээлттэй "Reels-ээс сурах" цонх
         self.palettes = jarvis_palette.Palettes(DATA_DIR)      # хэрэглэгчийн өөрийн өнгө, материалын зохицол
@@ -912,6 +924,7 @@ class JarvisApp:
         if CONFIG.get("auto_update_check", True) and CONFIG.get("update_repo"):
             threading.Thread(target=lambda: (time.sleep(10), self.check_update(False)), daemon=True).start()
         threading.Thread(target=self._health_after_update, daemon=True).start()
+        threading.Thread(target=self._news_loop, daemon=True).start()
         if CONFIG.get("start_minimized", False) and not self.hidden_start:
             self.root.after(800, self.minimize_to_tray)
 
@@ -2013,6 +2026,9 @@ class JarvisApp:
         want = None if self.mode != "chat" or self._is_capability_question(c) and not jarvis_rules.link_of(said) else jarvis_rules.request(said, lambda ws: self._has(said.lower(), ws))
         if want and not (want["do"] == "reel" and jarvis_catalog.social_request(c, lambda ws: self._has(c, ws))):
             threading.Thread(target=self.rule_command, args=(want,), daemon=True).start()
+            return
+        # Хибрид, СИП, ICF ... хийц, барих аргачлал, шинэ технологийн мэдээ, дулаан алдагдал (jarvis_buildtech, jarvis_hybrid, jarvis_technews, jarvis_buildheat)
+        if self.mode == "chat" and self._tech_route(command, c):
             return
         # Дээврийн төмөр ("12x10 dorvon naluu deeveriin tomor zur", "deevriin tehnikiin zurag garga", "deeveriin helber haruul"),
         # металл хавтангийн зураг: фасадын кассет, композит ("20x12x9 fasadiin kompozit havtangiin zurag zur") эсвэл сэндвич ("24x12x6 aguulahiin sendvich havtangiin zurag zur")
@@ -5431,6 +5447,8 @@ class JarvisApp:
 
     def list_skills(self):
         items = self.skills.all()
+        self._append("🏠 Хибрид байшин (JARVIS-ийн бэлэн чадвар): хоёр хийцийг хослуулсан 4 төрлийн байшингийн зураг, зангилаа, шинэ материал, барих аргачлал\n"
+                     "     дуудах: hibrid baishin haruul, 12x10 2 davhar hibrid baishin zur, shine tehnologi haruul")
         if not items:
             self.reply("Одоогоор сурсан чадвар алга. Жишээ нь \"tsag agaar haruuldag skill sur\" гэж заагаад өгөөрэй. "
                        "Код бичих бол \"kod gorim\" гэж хэлээрэй.")
@@ -5888,7 +5906,7 @@ class JarvisApp:
                 continue
             if not steel:  # хүсээгүй метал рам, сэндвич ханыг AI дур мэдэн нэмэхээс сэргийлнэ
                 plan["structure"] = "masonry"
-            for k in ("accent", "decor", "light", "deskled", "barseat", "zones", "lamps", "ceilings", "sconces", "wallart", "products", "style", "furn", "door_h", "facade", "tones", "paints", "papers", "carpets", "parquet", "veneer", "bare", "decks", "blind", "windows", "isle", "form", "yards", "party", "basement"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
+            for k in ("accent", "decor", "light", "deskled", "barseat", "zones", "lamps", "ceilings", "sconces", "wallart", "products", "style", "furn", "door_h", "facade", "tones", "paints", "papers", "carpets", "parquet", "veneer", "bare", "decks", "blind", "windows", "isle", "tech", "form", "yards", "party", "basement"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
                 if current is not None and current.get(k) is not None:
                     plan[k] = current[k]
             if current is not None and current.get("roof") in ("mansard", "aframe"):
@@ -6044,12 +6062,244 @@ class JarvisApp:
         """Металл хавтангийн хүсэлт: {"do", "mod"}. Засвар нь сүүлд зурсан төрөлд нь, "metal havtan" гэж ялгаагүй бол фасадынх."""
         if self._metal and time.time() - self._metal["time"] < 3600 and (self._last_plan or {}).get("time", 0) <= self._metal["time"]:      # дараа нь шинэ план зурсан бол засвар нь планых
             want = self._metal["mod"].request(c, self._has, True)
-            if want and want["do"] == "edit":
+            if want and want["do"] == "edit" and want.get("kind") != "masonry" and not (self._metal["mod"] is jarvis_buildtech and self._last_plan and self._has(c, jarvis_buildtech.PLANW)):
                 return dict(want, mod=self._metal["mod"])
         want = jarvis_roofing.request(c, self._has, False, time.time() - self._roofs_at < 900)
         if want:
             return dict(want, mod=jarvis_roofing)
-        return next((dict(want, mod=m) for m in (jarvis_cladding, jarvis_metal) for want in [m.request(c, self._has)] if want), None)
+        return next((dict(want, mod=m) for m in (jarvis_buildtech, jarvis_cladding, jarvis_metal) for want in [m.request(c, self._has)] if want and (m is not jarvis_buildtech or want["do"] == "draw")), None)
+
+    # ---------- Барилгын технологи, хибрид байшин ----------
+    def _tech_route(self, command, c):
+        """Хийц, аргачлал, мэдээ, дулааны тооцооны команд бол ажиллуулаад True."""
+        now = time.time()
+        if self._is_capability_question(c) and not self._has(c, jarvis_buildtech.METHOD + jarvis_buildheat.HEATW):
+            return False
+        want = jarvis_technews.request(c, self._has, now - self._news_at < 900) or jarvis_buildheat.request(c, self._has)
+        if not want:
+            draws = self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + self.RENDER_WORDS + jarvis_dream.WORDS + jarvis_interior.OFFICE_WORDS + ["3d", "blender", "блендер", "web!", "вэб"])
+            if not draws and not jarvis_venue.request(c) and jarvis_buildtech.wants_house(c, self._has) and not jarvis_buildtech.request(c, self._has):
+                want = {"do": "house"}
+            else:
+                live = not (self._last_plan and self._has(c, jarvis_buildtech.PLANW)) and self._metal and self._metal["mod"] is jarvis_buildtech and now - self._metal["time"] < 3600 and (self._last_plan or {}).get("time", 0) <= self._metal["time"]
+                plan = (self._last_plan or {}).get("plan") or {}
+                house = self.last_app == "autocad" and bool(plan) and plan.get("purpose", "house") == "house"
+                want = jarvis_buildtech.request(c, self._has, house, now - self._hiits_at < 900)
+                if not want or want["do"] not in ("show", "edit") or want["do"] == "edit" and live and want.get("kind") != "masonry":
+                    return False
+        if want["do"] in ("house", "edit") and self._acad_job:
+            self.reply(f"Өмнөх ажил дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+            return True
+        threading.Thread(target=self.acad_command if want["do"] == "house" else self.tech_command, args=(command,) if want["do"] == "house" else (command, want), daemon=True).start()
+        return True
+
+    def _with_tech(self, plan, text):
+        """Планд хэлсэн хийцийг өгнө. Энэ давхарт тохирохгүй бол хэвээр буцаана."""
+        got = jarvis_buildtech.named_tech(text, self._has, plan)
+        if got is None or got and jarvis_buildtech.why_not(got["kind"], plan["floors"]):
+            return plan
+        out = {k: v for k, v in plan.items() if k != "tech"}
+        return jarvis_plan.normalize(dict(out, tech=got) if got else dict(out, wall=0.38))
+
+    @staticmethod
+    def _tech_text(plan):
+        got = plan.get("tech")
+        return f"Ханын хийцийг {jarvis_buildtech.tech(got['kind'])[0]} болголоо, гадна хана {plan['wall'] * 1000:.0f} мм" + (" (-40 °C-ийн горим)." if got.get("warm") else ".") if got else "Ханыг энгийн тоосгон хана болголоо."
+
+    def _tech_page(self, name, page, text, speak):
+        """HTML хуудсыг хадгалж нээгээд, товчийг нь чатад бичнэ."""
+        tail = ""
+        try:
+            folder = Path.home() / "Documents" / "JARVIS" / "barilga"
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / name
+            path.write_text(page, encoding="utf-8")
+            self.last_found = str(path)
+            os.startfile(str(path))
+            tail = f"\nБүтэн хуудас: {path}"
+        except Exception as e:
+            log(f"tech page: {type(e).__name__}: {e}")
+            tail = "\n⚠️ Хуудсыг нээж чадсангүй."
+        self.reply(text + tail, raw=True, speak=speak)
+
+    def tech_command(self, command, want):
+        """Хийцийн каталог, солих, аргачлал, шинэ технологийн мэдээ, дулааны тооцоо."""
+        if self.persona == "kiti":
+            self.reply("Үүнийг томчууд хийдэг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно.")
+            return
+        N, do = jarvis_technews, want["do"]
+        try:
+            if do in ("on", "off"):
+                CONFIG["tech_news"] = do == "on"
+                save_config()
+                self.reply("За, барилгын шинэ технологийг 7 хоногт нэг удаа шалгаж, шинэ зүйл гарвал мэдэгдэнэ." if do == "on" else
+                           "За, шинэ технологийг өөрөө шалгахаа болилоо. \"shine tehnologi hai\" гэвэл хүссэн үедээ шалгуулж болно.")
+            elif do == "show":
+                self._hiits_show(want.get("what") == "hybrid")
+            elif do == "edit":
+                self.acad_tech(command, want)
+            elif do == "heat":
+                self._heat(command)
+            elif do == "materials":
+                self._tech_page("shine_material.html", N.materials_page(), N.materials_text(), "Шинэ материалын саналаа гаргалаа.")
+            elif do == "how" and want.get("n"):
+                self._news_how(want["n"])
+            elif do == "how":
+                which = want["guide"] if N.keys(want["guide"]) else "all"
+                self._tech_page(f"argachlal_{which}.html", N.guide_page(which), N.guide_text(which), "Барих аргачлалыг гаргалаа.")
+            elif do == "check":
+                self.reply("Дэлхийн барилгын шинэ технологийн мэдээг шалгаж байна...")
+                try:
+                    fresh = self._news_check()
+                except OSError as e:
+                    self.reply(f"Шалгаж чадсангүй: {e}. Интернэтээ шалгаад дахин бичээрэй.")
+                    return
+                if fresh is None:
+                    self.reply("Яг одоо шалгаж байна, дуусмагц мэдэгдэнэ.")
+                elif fresh:
+                    self._news_show(f"{len(fresh)} шинэ мэдээ олдлоо.")
+                else:
+                    self.reply("Сүүлийн шалгалтаас хойш шинэ зүйл алга. Өмнөхийг \"shine tehnologi haruul\" гэж харна.")
+            else:
+                if not self.tech_news.items:
+                    self.reply("Хадгалсан мэдээ алга. Одоо шалгах бол \"shine tehnologi hai\", шалгасан материалын жагсаалтыг \"shine material sanal bolgo\" гэж бичээрэй.")
+                    return
+                self._news_show("Барилгын шинэ технологийн сүүлийн мэдээ.")
+        except Exception as e:
+            log(f"tech error: {type(e).__name__}: {e}")
+            self.note_gap("skill_error", f"tech: {str(e)[:300]}", command)
+            self.reply(f"Гаргаж чадсангүй: {type(e).__name__}: {str(e)[:200]}")
+
+    def _hiits_show(self, hybrid):
+        M, name = (jarvis_hybrid, "Хибрид байшингийн 4 хослол") if hybrid else (jarvis_buildtech, "Байшингийн ханын хийцүүд")
+        folder = Path.home() / "Pictures" / "JARVIS" / "hiits"
+        folder.mkdir(parents=True, exist_ok=True)
+        pic = str(folder / ("hibrid.png" if hybrid else "hiits.png"))
+        M.picture(pic)
+        self.last_found = pic
+        self._hiits_at = time.time()
+        os.startfile(pic)
+        self.reply(f"{name}:\n{M.listing()}\nЗураг: {pic}\n" + ("Зуруулах: \"12x10 2 davhar hibrid baishin zur\". Барих дараалал: \"hibrid baishin barih argachlal\". Шинэ материал: \"shine material sanal bolgo\"." if hybrid else
+                   "Зуруулах: \"12x10 sip baishin zur\". -40 °C-д хэдэн кВт халаалт хэрэгтэйг: \"hiitsuudiin dulaaniig haritsuul\"."), raw=True, speak=f"{name}ийг гаргалаа.")
+
+    def _heat(self, command):
+        """Зурсан план, эсвэл хэлсэн хэмжээний байшингийн дулаан алдагдал, хийцүүдийн харьцуулалт."""
+        B, spec, note = jarvis_buildheat, jarvis_buildtech.parse(command, self._has), ""
+        if spec is None:
+            found = self._plan_from_open_drawing() or self._last_plan
+            plan = (found or {}).get("plan")
+            if plan and plan.get("purpose", "house") == "house":
+                spec = jarvis_buildtech.from_plan(jarvis_plan.normalize(plan))
+            else:
+                spec = jarvis_buildtech.parse("12x10 1 davhar", self._has)
+                note = "Зурсан байшин алга тул жишээ болгож 12x10 м, 1 давхрыг тооцлоо. Өөрийнхөө хэмжээг хэлж болно: \"12x9 2 davhar dulaan aldagdal bod\".\n"
+        if not spec["kind"]:
+            got = jarvis_buildtech.named(command, self._has)
+            spec = jarvis_buildtech.change(spec, jarvis_buildtech.changes(command, self._has) if got and got != "masonry" else {"kind": "sip"})
+            note += "" if got and got != "masonry" else "Ханын хийцийг хэлээгүй тул СИП хавтангаар тооцлоо, бусдыг нь харьцуулсан хүснэгтээс харна уу.\n"
+        rows = B.compare(spec)
+        self._tech_page("dulaan_aldagdal.html", B.page(spec, rows), note + B.text(spec, rows), "Дулааны тооцоог гаргалаа.")
+
+    def acad_tech(self, command, want):
+        """"hanaa sip bolgo": зурсан айлын байшингийн ханын хийцийг сольж, зургийг шинэчилнэ."""
+        self.last_app = "autocad"
+        found = self._plan_from_open_drawing()
+        if found and (not self._last_plan or os.path.normcase(found["dwg"]) != os.path.normcase(str(self._last_plan.get("dwg")))):
+            self._last_plan = found
+        last = self._last_plan
+        if not last or not last.get("plan"):
+            self.reply("Хийцийг нь солих JARVIS-ийн зураг алга. Шинээр зуруулах бол \"12x10 sip baishin zur\" гэж бичээрэй.")
+            return False
+        old = jarvis_plan.normalize(last["plan"])
+        if old.get("purpose", "house") != "house" or old.get("structure") == "steel_sandwich":
+            self.reply("Ханын хийцийг одоогоор айлын байшинд солино. Энэ зургийг өөрчлөөгүй.")
+            return False
+        plan = self._with_tech(old, command)
+        if self._same_plan(plan, old):
+            self.reply((jarvis_buildtech.why_not(want.get("kind") or "sip", old["floors"]) or "Хана аль хэдийн ийм хийцтэй байна.") + " Зураг өөрчлөгдөөгүй.")
+            return False
+        self._acad_job = {"stage": "ханын хийцийг сольж байна", "start": time.time()}
+        self.reply("Ханын хийц, зузааныг сольж, холбоотой хуудсуудыг шинэчилж байна...")
+        self.ui(lambda: self.set_hud("thinking"))
+        ok = False
+        try:
+            self._last_plan = dict(last, plan=plan, time=time.time())
+            ok = bool(self._acad_pro(plan, "байшингийн иж бүрдэл, ханын хийц", self._home_name(plan), edit=dict(last, direct=True) if last.get("handles") else None, elevations=True,
+                                     asked=("ханын хийц", (), True), autofix=False, columns=self._acad_columns(last.get("command", ""), plan["storey"] * 1000)))
+            if ok:
+                self.reply(self._tech_text(plan) + (" Хийцийн бүрэн зураг: \"hiitsiin zurag garga\"." if plan.get("tech") else ""), raw=True)
+        except jarvis_acad.AcadError as e:
+            self.reply(f"Хийцийг сольж чадсангүй: {e}")
+        except Exception as e:
+            log(f"acad_tech: {e!r}")
+            self.reply(f"Хийцийг сольж чадсангүй: {type(e).__name__}: {e}")
+        finally:
+            if not ok:
+                self._last_plan = last
+            self._acad_job = None
+            self.ui(lambda: self.set_hud("idle"))
+        return ok
+
+    def _news_ai(self):
+        return (lambda p: self.ask_ai(p, system="You are a careful technical translator. Output only what is asked.")) if self._ai_attempts(False) else None
+
+    def _news_check(self):
+        """Эх сурвалжуудыг шалгаж шинэ мэдээг буцаана. Өөр шалгалт явж байвал None."""
+        if not self._news_busy.acquire(blocking=False):
+            return None
+        try:
+            def get(url):
+                req = urllib.request.Request(url, headers={"User-Agent": "JARVIS-desktop"})
+                with urllib.request.urlopen(req, timeout=30, context=_ssl_context()) as resp:
+                    return resp.read(jarvis_technews.MAX_BYTES + 1)
+            return self.tech_news.check(get, self._news_ai(), log=log)
+        finally:
+            self._news_busy.release()
+
+    def _news_show(self, head):
+        items = self.tech_news.ready(self._news_ai())
+        self._news_at = time.time()
+        text = jarvis_technews.news_text(items[:6])
+        if any(not i.get("mn") for i in items[:6]) and not self._ai_attempts(False):
+            text += "\nМонголоор орчуулахын тулд Тохиргоонд Gemini түлхүүрээ оруулаарай."
+        self._tech_page("shine_tehnologi.html", jarvis_technews.news_page(items), f"{head}\n{text}\nБарих аргыг нь: \"1-r tehnologiin argachlal\".", head)
+
+    def _news_how(self, n):
+        items = self.tech_news.items[:12]
+        if not 1 <= n <= len(items):
+            self.reply(f"{n}-р мэдээ алга. \"shine tehnologi haruul\" гэж дугаарыг нь хараарай.")
+            return
+        if not self._ai_attempts(False):
+            self.reply(f"Энэ технологийн аргачлалыг бичихэд AI түлхүүр хэрэгтэй. Эх мэдээ: {items[n - 1]['link']}", raw=True)
+            return
+        self.reply("Аргачлалыг бэлдэж байна...")
+        text = self.ask_ai(jarvis_technews.how_prompt(items[n - 1]), system="You are a careful building engineer writing for a layman.")
+        if text.startswith("AI ") and "\nДэлгэрэнгүй" in text:
+            self.reply(text)
+            return
+        self._tech_page("shine_tehnologi_argachlal.html", jarvis_technews.how_page(items[n - 1], text), text + "\n⚠️ Үүнийг AI бичсэн, шалгагдаагүй. Инженер, үйлдвэрлэгчийн зааврыг авна.", "Аргачлалыг бэлдлээ.")
+
+    def _news_loop(self):
+        """7 хоногт нэг удаа шалгана. Унтраалттай байж өнгөрөөсөн бол JARVIS асаад нэг минутын дараа шалгана."""
+        time.sleep(60)
+        while True:
+            try:
+                if CONFIG.get("tech_news", True) and self.tech_news.due():
+                    self._news_tell(self._news_check())
+            except Exception as e:          # интернэтгүй: дараагийн цагт дахин оролдоно
+                log(f"technews: {type(e).__name__}")
+            time.sleep(3600)
+
+    def _news_tell(self, fresh):
+        if not fresh:
+            return
+        first = (fresh[0].get("mn") or fresh[0])["title"]
+        self._append(f"📰 Барилгын шинэ технологи, {len(fresh)} мэдээ:\n" + jarvis_technews.news_text(fresh[:3]) + "\nБүгдийг харах: \"shine tehnologi haruul\".")
+        if self.tray is not None:
+            try:
+                self.tray.notify(f"Барилгын шинэ технологи: {first[:150]}", "JARVIS")
+            except Exception:
+                pass
 
     def roof_catalog(self, what):
         """Дээврийн хэлбэр эсвэл материалыг дугаартай зургаар харуулна."""
@@ -6152,6 +6402,8 @@ class JarvisApp:
                 except Exception as e:
                     log(f"metal xlsx: {type(e).__name__}: {e}")
                     self.reply(f"⚠️ Excel түүврийг хадгалж чадсангүй: {str(e)[:150]}. Хүснэгтүүд зургийн сүүлийн хуудсанд бий.")
+                if M is jarvis_buildtech and spec["kind"] in jarvis_hybrid.TECH:
+                    self.reply(jarvis_technews.suggest(spec["kind"]), speak="", raw=True)
         except jarvis_acad.AcadError as e:
             self.reply(str(e))
         except Exception as e:
@@ -6857,6 +7109,9 @@ class JarvisApp:
 
     def _acad_house(self, command, start=None, edit=None, direct=False, change=None, label=None, elevations=False):
         command = self._not_office(command)
+        tech = None
+        if start is None and not self._has(command.lower(), jarvis_interior.OFFICE_WORDS) and not jarvis_venue.request(command) and jarvis_buildtech.wants_house(command, self._has):
+            tech, command = command, jarvis_buildtech.drop_words(command)      # "karkas", "metal" үг сэндвич ханатай барилга болгохгүй
         if jarvis_acad.lt_only():
             raise jarvis_acad.AcadError(jarvis_acad.LT_MSG)
 
@@ -6870,7 +7125,7 @@ class JarvisApp:
                 return jarvis_interior.preview(plan, path, style=jarvis_arch.style_of(plan, command))
             return jarvis_acadpro.preview(jarvis_acadpro.build(plan, columns=cols), path, px=3)
         label = label or ("📐 Нээлттэй зураг дээр засах" if edit else "📐 AutoCAD-д зурах")
-        got = self._plan_loop(command, draw_label=label, render=render, start=start, review=not direct,
+        got = self._plan_loop(command, draw_label=label, render=render, start=start, review=not direct, tech=tech,
                               fix=lambda p: self._office_finish(command, self._force_structure(command, p) or p, new=start is None))
         if not got:
             return
@@ -6914,6 +7169,10 @@ class JarvisApp:
         done = self._acad_pro(plan, ("байрны" if jarvis_condo.is_unit(plan) else "байшингийн") + (" бүрэн иж бүрдэл" if full else " план"), project, columns=cols, edit=edit,
                               elevations=full or (elev and not jarvis_house.plan_only(command)), asked=asked)
         self._tell_products(done, plan)
+        kind = (plan.get("tech") or {}).get("kind")
+        if done and tech and kind:
+            self.reply(f"Ханын хийц: {jarvis_buildtech.tech(kind)[0]}, {plan['wall'] * 1000:.0f} мм. Хийцийн бүрэн зураг, материалын тоо: \"hiitsiin zurag garga\". "
+                       "Халаалтын кВт: \"dulaan aldagdal bod\"." + ("\n" + jarvis_technews.suggest(kind) if kind in jarvis_hybrid.TECH else ""), speak="", raw=True)
         self.reply("Зургийг засах бол шууд бичээрэй (жишээ: \"унтлагын өрөөнүүдийг 3 ортой болго\"), AutoCAD горимоос "
                    "гарах бол \"gar\" гэж бичнэ.", speak=False)
         return done
@@ -6990,7 +7249,7 @@ class JarvisApp:
         """Хоёр план зурагт ижил гарах эсэх (AI хүсэлтийг ойлгоогүй буцаавал "засварлалаа" гэж хэлэхгүйн тулд)."""
         def key(p):
             p = jarvis_plan.repair(jarvis_plan.normalize(p))[0]
-            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "barseat", "zones", "lamps", "ceilings", "sconces", "wallart", "products", "style", "furn", "door_h", "facade", "tones", "paints", "papers", "carpets", "parquet", "veneer", "bare", "decks", "blind", "windows", "isle", "form", "yards", "party", "basement")},
+            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "barseat", "zones", "lamps", "ceilings", "sconces", "wallart", "products", "style", "furn", "door_h", "facade", "tones", "paints", "papers", "carpets", "parquet", "veneer", "bare", "decks", "blind", "windows", "isle", "tech", "form", "yards", "party", "basement")},
                                [[sorted(json.dumps(x, sort_keys=True, ensure_ascii=False) for x in lv[k]) for k in ("rooms", "openings")]
                                 for lv in p["levels"]], [lv.get("passes") for lv in p["levels"]]], sort_keys=True, ensure_ascii=False)
         try:
@@ -9475,7 +9734,7 @@ class JarvisApp:
             plan = jarvis_window.apply(plan, want)
         return plan
 
-    def _plan_loop(self, command, draw_label="🏗 SketchUp-д зурах", render=None, start=None, fix=None, review=True):
+    def _plan_loop(self, command, draw_label="🏗 SketchUp-д зурах", render=None, start=None, fix=None, review=True, tech=None):
         """План гаргаж, хэрэглэгчээр харуулж засуулна. (plan, text, job) эсвэл цуцалбал None.
         start: засах гэж буй бэлэн план. fix: план бүрт хэрэглэгчийн шаардлагыг заавал тусгах функц."""
         has_ai = bool(self._ai_attempts(False))
@@ -9552,6 +9811,8 @@ class JarvisApp:
         if start is None:       # "har metall ramtai tsonhtoi": хувилбар бүрт
             plan = self._named_windows(command, plan)
             self._plan_variants = [self._named_windows(command, v) for v in self._plan_variants]
+        if tech:                # "sip baishin": ханын хийц, зузаан
+            plan, self._plan_variants = self._with_tech(plan, tech), [self._with_tech(v, tech) for v in self._plan_variants]
         job = datetime.now().strftime("house_%Y%m%d_%H%M%S")
         self._plan_changes = []      # цонхонд бичсэн өөрчлөлтүүд: хянагч эцсийн зургийг эдгээртэй тулгана
         improved = ready
@@ -9582,6 +9843,8 @@ class JarvisApp:
             img = (render or jarvis_plan.render_plan)(plan, pdir / f"{job}.png")
             (pdir / f"{job}.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
             text = jarvis_plan.summary(plan)
+            if plan.get("tech"):
+                text += f"\nХанын хийц: {jarvis_buildtech.tech(plan['tech']['kind'])[0]}, гадна хана {plan['wall'] * 1000:.0f} мм" + (", -40 °C-ийн горим." if plan["tech"].get("warm") else ".")
             if fixes:
                 text += "\nJARVIS автоматаар зассан: " + "; ".join(fixes) + "."
             if unresolved:
@@ -9647,6 +9910,15 @@ class JarvisApp:
                 self._plan_variants = [jarvis_plan.normalize(dict(v, door_h=plan["door_h"])) for v in self._plan_variants]
                 self._plan_changes.append(change)
                 self.reply(f"Бүх хаалганы өндрийг {plan['door_h'] * 1000:.0f} мм болголоо.")
+                continue
+            want = jarvis_buildtech.request(change, self._has) if action == "change" and plan.get("purpose", "house") == "house" else None
+            if want and want["do"] == "edit":
+                new = self._with_tech(plan, change)
+                if new.get("tech") == plan.get("tech"):
+                    self.reply(jarvis_buildtech.why_not(want.get("kind") or "sip", plan["floors"]) or "Хана аль хэдийн ийм хийцтэй байна.")
+                    continue
+                plan, self._plan_variants = new, [self._with_tech(v, change) for v in self._plan_variants]
+                self.reply(self._tech_text(plan))
                 continue
             req = jarvis_plan.pass_request(change, plan) if action == "change" else None
             if isinstance(req, tuple):
@@ -11138,7 +11410,7 @@ if __name__ == "__main__":
         assert jarvis_catalog.question("b2b-f.mn ene sitnaas havtan tatan avch baigaa yu", lambda ws: "havtan" in ws)["site"] == "b2b-f.mn" and jarvis_fronts.ROLES
         assert jarvis_palette.request("gal togoog travertin, tsars mod, huren gantig zohitsoloor hii")["parts"]["top"]["m"] == "emperador" and jarvis_palettewin.Window
         assert jarvis_rules.FIELDS.keys() == jarvis_rules.ROOMS.keys() and jarvis_rules.clean({"use": {"metal": "brass"}})
-        assert JarvisApp and jarvis_veneer.WOODS and jarvis_parquet.split("herring/120x600/oak/wood") and set(jarvis_parquet.CYCLE) <= set(jarvis_parquet.WOODS) and all(jarvis_carpet.split(f"50x50/one/one/loop/{c}") for q in jarvis_carpet.POOL.values() for v in q for c in v.split("+")) and SkillAPI and jarvis_files and jarvis_skills and jarvis_venue.WORDS and jarvis_shopsign.brand('"Bella" nertei butik') == "BELLA" and jarvis_shopsign.posters and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_walls.TYPES and set(jarvis_wallpaper.POOL) <= set(jarvis_interior.FINISH) and all(map(jarvis_wallpaper.split, sum(jarvis_wallpaper.POOL.values(), ()))) and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_layout.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_window.TYPES and set(jarvis_sconce.POOL) == set(jarvis_ceiling.POOL) and jarvis_kitchen3d.request("gal togoo 3d", lambda ws: "3d" in ws or "gal togoo" in ws) and all((jarvis_web3d.WEB / n).exists() for n in ("viewer.html", "tower.html", "tower.js", "rooms.js", "land.js", "three.min.js", "onest.css")) and jarvis_tower.request("9 davhar 15x45 oron suuts web 3d", lambda ws: "oron suuts" in ws or "3d" in ws or "web" in ws)["floors"] == 9
+        assert JarvisApp and jarvis_veneer.WOODS and jarvis_parquet.split("herring/120x600/oak/wood") and set(jarvis_parquet.CYCLE) <= set(jarvis_parquet.WOODS) and all(jarvis_carpet.split(f"50x50/one/one/loop/{c}") for q in jarvis_carpet.POOL.values() for v in q for c in v.split("+")) and SkillAPI and jarvis_files and jarvis_skills and jarvis_venue.WORDS and jarvis_shopsign.brand('"Bella" nertei butik') == "BELLA" and jarvis_shopsign.posters and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_walls.TYPES and set(jarvis_wallpaper.POOL) <= set(jarvis_interior.FINISH) and all(map(jarvis_wallpaper.split, sum(jarvis_wallpaper.POOL.values(), ()))) and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_layout.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_homes.request("penthouse zur")["kind"] == "pent" and jarvis_homes.request("12x10 zooritoi baishin zur")["base"] and jarvis_window.TYPES and set(jarvis_sconce.POOL) == set(jarvis_ceiling.POOL) and jarvis_kitchen3d.request("gal togoo 3d", lambda ws: "3d" in ws or "gal togoo" in ws) and all((jarvis_web3d.WEB / n).exists() for n in ("viewer.html", "tower.html", "tower.js", "rooms.js", "land.js", "three.min.js", "onest.css")) and jarvis_tower.request("9 davhar 15x45 oron suuts web 3d", lambda ws: "oron suuts" in ws or "3d" in ws or "web" in ws)["floors"] == 9
         assert JarvisApp._clean_request("ene zasvar hiilgeheer text davhtsaj baina") and not JarvisApp._clean_request("2 davhar baishin zur") and jarvis_cad3d.request("plan.dwg-g 9 davhar bolgoj 3d bosgo", lambda ws: "3d" in ws or "bosgo" in ws)["file"] == "plan.dwg" and jarvis_cad3d.jarvis_cadroom.kind_of("Гал тогоо") == "kitchen"
         assert jarvis_health.request("autocad blender shalga")["parts"] == list(jarvis_health.PARTS) and not jarvis_health.request("autocad shalga") and jarvis_health.checks(["draw"])
         assert jarvis_cladding.request("fasadiin metal havtangiin zurag gargaa", JarvisApp._has) and not jarvis_cladding.request("fasadiig metal havtan bolgo", JarvisApp._has)
@@ -11150,6 +11422,11 @@ if __name__ == "__main__":
         assert not any(ask(t) for t in ("12x10 dorvon naluu deevertei baishin zur", "deeveriig ulaan bolgo", "deeveriig dekra bolgo", "fasadiin tehnikiin zurag garga", "24x12x6 aguulahiin sendvich havtangiin zurag zur"))
         assert jarvis_roofing.request("deeveriin helber haruul", JarvisApp._has) == {"do": "show", "what": "shape"} and ask("3-r helberiig songo", False, True) == "pick" and ask("deeveriig falts bolgo", True) == "edit"
         assert jarvis_facade.request("deeveriig dekra bolgo", JarvisApp._has) == {"do": "edit", "set": {"cover": "decra"}}
+        tech = lambda t: (jarvis_buildtech.request(t, JarvisApp._has) or {}).get("do")
+        assert tech("12x10 2 davhar sip hiitsiin zurag zur") == "draw" and tech("hanaa icf bolgo") == "edit" and tech("hibrid baishin haruul") == "show" and not tech("gal togoonii metal havtan zur") and not tech("24x12 metal karkastai aguulah zur")
+        assert jarvis_buildtech.wants_house("12x10 sip baishin zur", JarvisApp._has) == "sip" and jarvis_buildtech.wants_house("12x10 2 davhar hibrid baishin zur", JarvisApp._has) == "concframe" and not jarvis_buildtech.wants_house("12x10 baishin zur", JarvisApp._has)
+        assert set(jarvis_technews.GUIDES) >= set(jarvis_buildtech.TECH) | set(jarvis_hybrid.TECH) and jarvis_technews.request("shine tehnologi haruul", JarvisApp._has) == {"do": "news"}
+        assert jarvis_buildheat.request("-40 gradust heden kvt halaalt heregtei", JarvisApp._has) and jarvis_buildheat.cold("sip baishin -40 gradust", JarvisApp._has) and not jarvis_buildheat.cold("12x40 baishin", JarvisApp._has)
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     if "--health" in sys.argv:      # тусдаа процесс: AutoCAD, Blender хэсгийн шалгалт
