@@ -101,6 +101,7 @@ def blocked(plan):
     if key in _cache:
         return _cache[key]
     import jarvis_acadpro as PR
+    import jarvis_form as FM
     import jarvis_light as LT
     out, _local.busy = set(), True
     try:
@@ -111,7 +112,8 @@ def blocked(plan):
             for o in lv["openings"]:
                 if o["type"] == "window":
                     a, b, t = o["pos"] * 1000 + 20, (o["pos"] + o["width"]) * 1000 - 20, T + 200
-                    z = {"front": (a, 0, b, t), "back": (a, D - t, b, D), "left": (0, a, t, b), "right": (W - t, a, W, b)}[o["side"]]
+                    k = FM.wall_at(plan, o["side"], o["pos"] + o["width"] / 2) * 1000
+                    z = {"front": (a, k, b, k + t), "back": (a, D - k - t, b, D - k), "left": (k, a, k + t, b), "right": (W - k - t, a, W - k, b)}[o["side"]]
                     if any(q[0] not in SOFT and PR._overlap(q[1], z) for q in B.items):
                         out.add(_key(li, o))
     finally:
@@ -139,6 +141,8 @@ def at(plan, li, o):
     mat = own.get("mat") or base.get("mat") or v["mat"]
     color = own.get("color") or base.get("color") or (v["color"] if mat == v["mat"] else MATS[mat][5])
     limit = P_ceiling(plan) - 50
+    if plan.get("roof") == "mansard" and li and li == len(plan["levels"]) - 1:
+        limit = min(limit, 2400)                # мансардын цонх люкарнд багтана (jarvis_form.dormers)
     sill = v["sill"]
     if sill < SILL and (kind in ("wet", "stairs", "service", "kitchen") or _key(li, o) in blocked(plan)):
         sill = SILL

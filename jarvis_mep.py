@@ -567,11 +567,11 @@ def water_sheets(plan, floors, x0):
                 rows.append((str(len(rows) + 1), "Өөх баригч (К3 шугамд)", str(sum(1 for *_, R, _, _ in todo if not any(
                     _is_sanitary(q) for q in R["group"]))), "Ø50", "0", "-", "-"))
             by = PR._table(D, x0 + 4 * sc, y, "Холболтын хүснэгт", [("№", 8), ("Хэрэгсэл", 62), ("Тоо", 12), ("Бохир", 16), ("h, мм", 14), ("Ус", 18),
-                                                                ("h, мм", 14)], rows)
+                                                                ("h, мм", 14)], rows, row_mm=min(7.0, 57 / (len(rows) + 1)) if not big else 7)
             m = lengths(found)
             rows = [(f"{ {K1: 'К1, К3' if food else 'К1', B1: 'В1', T3: 'Т3'}[a]}", f"{'PVC бохирын хоолой' if a == K1 else 'PP-R/PEX усны хоолой'} Ø{d}", f"{v:.1f} м")
                     for (a, d), v in sorted(m.items(), key=lambda kv: ([K1, B1, T3].index(kv[0][0]), -kv[0][1]))]
-            PR._table(D, x0 + 156 * sc, y, "Хоолойн урт (план дээр)", [("Систем", 16), ("Материал", 62), ("Урт", 18)], rows)
+            PR._table(D, x0 + 156 * sc, y, "Хоолойн урт (план дээр)", [("Систем", 16), ("Материал", 62), ("Урт", 18)], rows, row_mm=min(7.0, 57 / (len(rows) + 1)) if not big else 7)
             _legend(D, x0 + 262 * sc, y, food)
             own = plan.get("purpose", "house") == "house"
             for i, s in enumerate(("Налуу: Ø50 i=0.03, Ø110 i=0.02", "(СНиП 2.04.01-85*, гадаад жишиг).", "Урт: босоо хэсэг, холбох хэрэгсэл ороогүй.",

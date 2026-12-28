@@ -16,6 +16,7 @@ from datetime import date
 
 import jarvis_acadpro as PR
 import jarvis_facade as F
+import jarvis_form as FM
 import jarvis_iso as I
 import jarvis_metal as M
 
@@ -195,7 +196,15 @@ def from_plan(plan):
              roof="gable" if g["kind"] == "gable" else "eave" if g["over"] else "flat", H=F.top_z(plan) + (F.PARAPET if flat and not g["over"] else 0.0), more=[], set=[], asked=[], dropped=[],
              decks=len(plan.get("decks") or []), rooftype=g["kind"],
              ops={s: [{"type": "gate" if o["type"] == "garage" else o["type"], "u0": o["u0"], "u1": o["u1"], "z0": o["z0"], "z1": o["z1"]} for o in F.openings(plan, s)] for s in SIDES})
+    S["no"] = no_form(plan)
     return finish(S)
+
+
+def no_form(plan):
+    """Налуу хана, хонхор хашаатай байшинд хавтангийн хуваалт тэгш өнцөгт хананых шиг гарахгүй: шалтгааныг хэлнэ."""
+    if FM.custom(plan) or plan.get("yards"):
+        return f"{FM.MN.get(plan.get('form'), 'Ийм хэлбэртэй байшин')}гийн ханын хавтангийн хуваалтыг хараахан зурдаггүй. Фасад, дээврийн план нь байшингийн иж бүрдэлд бий."
+    return ""
 
 
 def finish(S):
@@ -234,6 +243,8 @@ def change(S, got):
 
 
 def limits(S):
+    if S.get("no"):
+        return S["no"]
     for v, lo, hi, name in ((S["L"], 2000, 200000, "урт"), (S["B"] or 3000, 2000, 200000, "өргөн"), (S["H"], 2000, 60000, "өндөр")):
         if not lo <= v <= hi:
             return f"Барилгын {name} {v / 1000:g} м байна. {lo // 1000}-{hi // 1000} м байх ёстой."

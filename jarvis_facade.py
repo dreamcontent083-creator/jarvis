@@ -10,6 +10,7 @@ import re
 from datetime import date
 
 import jarvis_acadpro as PR
+import jarvis_form as FM
 import jarvis_window as WN
 
 BASE = 300.0                 # суурийн өндөр (газраас шал хүртэл)
@@ -198,6 +199,10 @@ def win_h(plan):
 def roof_geo(plan):
     """Дээврийн геометр, мм. along: нуруу "x" эсвэл "y" дагуу; rise: хананы дээд ирмэгээс нуруу хүртэл; run: нуруунаас хана хүртэл."""
     W, D, kind = plan["w"] * 1000, plan["d"] * 1000, plan["roof"]
+    if FM.custom(plan):         # мансард, A-frame, Г, П хэлбэр: геометр нь jarvis_form-д
+        g = FM.roof(plan)
+        return {"kind": "form", "along": "x" if "front" in g["eaves"] else "y", "rise": (g["top"] - g["base"]) * 1000, "slope": g["slope"], "eave": g["eave"] * 1000,
+                "top": g["top"] * 1000 + ROOF_T, "over": g["over"] * 1000, "form": g}
     along, short = ("x", D) if W >= D else ("y", W)
     if kind == "flat" and "eaves" in look(plan)[2]:
         return {"kind": kind, "along": along, "rise": 0.0, "slope": 0.02, "eave": top_z(plan), "top": top_z(plan) + EAVE_T, "over": EAVE_OUT}
@@ -254,9 +259,11 @@ def zones(plan, side):
     L, ops, out = _len(plan, side), openings(plan, side), []
     top = roof_geo(plan)["eave"] if plan["roof"] != "flat" else top_z(plan)
     wins = [o for o in ops if o["type"] == "window"]
-    entry = next((o for o in ops if o["type"] == "door" and o["li"] == 0 and not o["deck"]), None)
-    bay = None
-    if entry and "entry" in flags:
+    doors = [o for o in ops if o["type"] == "door" and o["li"] == 0 and not o["deck"]]
+    if not plan.get("party"):           # хос айл, таунхаусанд айл бүрийн орц ижил онцлогдоно
+        doors = doors[:1]
+    bays = []
+    for entry in doors if "entry" in flags and plan["roof"] != "aframe" else []:
         def grow(items):
             a, b = entry["u0"] - 450, entry["u1"] + 450
             for _ in range(4):
@@ -273,14 +280,14 @@ def zones(plan, side):
                     a = max(a, o["u1"] + 100) if o["u1"] <= entry["u0"] else a
                     b = min(b, o["u0"] - 100) if o["u0"] >= entry["u1"] else b
             z1 = min(plan["storey"] * 1000, top)
-        bay = ("accent", a, 0.0, b, z1)
-        out.append(bay)
-    if "glazed" in flags and entry:         # орох хаалганы саравчнаас дээд цонх хүртэл шил
+        bays.append(("accent", a, 0.0, b, z1))
+        out.append(bays[-1])
+    for entry in doors if "glazed" in flags else []:         # орох хаалганы саравчнаас дээд цонх хүртэл шил
         hi = next((o for o in wins if o["li"] == 1 and abs(o["u0"] + o["u1"] - entry["u0"] - entry["u1"]) < 1200), None)
         if hi:
             out.append(("glass", hi["u0"], PR.door_h(plan) + CANOPY_UP + CANOPY_T, hi["u1"], hi["z0"]))
     if "strip" in flags and side == "front":        # цонх хоорондын хамгийн өргөн бүтэн хананд
-        busy = [(o["u0"], o["u1"]) for o in ops] + ([(bay[1], bay[3])] if bay else [])
+        busy = [(o["u0"], o["u1"]) for o in ops] + [(q[1], q[3]) for q in bays]
         free = [(a, b) for a, b in PR.jarvis_plan._subtract(0.0, L, [(a - 250, b + 250) for a, b in busy]) if b - a >= 900 and a > 1 and b < L - 1]
         if free:
             a, b = max(free, key=lambda t: min(t[1] - t[0], 2400.0) - abs(sum(t) / 2 - L * 0.3) / 1e4)
@@ -290,12 +297,12 @@ def zones(plan, side):
         for lo in wins:
             for hi in wins:
                 if hi["li"] == lo["li"] + 1 and abs(lo["u0"] + lo["u1"] - hi["u0"] - hi["u1"]) < 200:
-                    if not bay or lo["u0"] >= bay[3] or lo["u1"] <= bay[1]:
+                    if all(lo["u0"] >= q[3] or lo["u1"] <= q[1] for q in bays):
                         out.append(("accent", min(lo["u0"], hi["u0"]), lo["z1"], max(lo["u1"], hi["u1"]), hi["z0"]))
     if "band" in flags:
         for li in range(1, len(plan["levels"])):
             z = li * plan["storey"] * 1000
-            cuts = [(bay[1], bay[3])] if bay and bay[4] > z else []
+            cuts = [(q[1], q[3]) for q in bays if q[4] > z]
             for a, b in PR.jarvis_plan._subtract(0.0, L, cuts):
                 out.append(("trim", a, z - 150, b, z + 150))
     if "surround" in flags:
@@ -350,7 +357,7 @@ def _side_profile(plan, side):
     L, out = _len(plan, side), []
     near = {"front": ("left", "right"), "right": ("front", "back"), "back": ("right", "left"), "left": ("back", "front")}[side]
     for o in entries(plan) + [q for q in plan["levels"][0]["openings"] if q["type"] == "garage"]:
-        if o["side"] in near:
+        if o["side"] in near and FM.wall_at(plan, o["side"], o["pos"] + o["width"] / 2) < 0.1:
             left = o["side"] == near[0]
             out.append((o["type"], left, L))
     return out
@@ -366,6 +373,8 @@ def _roof_shapes(plan, side):
     """Тухайн талаас харагдах дээвэр: ([гүдгэр олон өнцөгт], [нугалаа шугам], frontal эсэх)."""
     g, L, T = roof_geo(plan), _len(plan, side), top_z(plan)
     o = g["over"]
+    if g["kind"] == "form":
+        return [pts for role, pts, _ in _form_faces(plan, side) if role == "roof"], [], False
     eaves = (side in ("front", "back")) == (g["along"] == "x")       # нуруутай параллель тал
     if g["kind"] == "flat" and o:
         return [PR._rect(-o, g["eave"], L + o, g["top"])], [], True
@@ -387,11 +396,128 @@ def _roof_shapes(plan, side):
 def _wall_top(plan, side):
     """Ханын харагдах дээд ирмэг (саравч, налуугийн доор)."""
     g = roof_geo(plan)
+    if g["kind"] == "form":
+        return max(0.0, g["eave"]) if side in g["form"]["eaves"] else g["form"]["base"] * 1000
     if g["kind"] == "flat":
         return g["eave"] if g["over"] else g["top"] - 80
     if g["kind"] == "gable" and (side in ("front", "back")) == (g["along"] == "x"):
         return g["eave"]
     return top_z(plan)
+
+
+def _form_faces(plan, side):
+    """Мансард, A-frame, Г, П дээврийн энэ талаас харагдах нүүрнүүд, холоос ойр руу: [(үүрэг, гүдгэр олон өнцөгт, гүн)], мм, гаднаас харсан координатаар."""
+    g, L, o = FM.roof(plan), _len(plan, side), []
+    W, D = plan["w"], plan["d"]
+    see = {"front": lambda p: (p[0], p[2], p[1]), "back": lambda p: (W - p[0], p[2], D - p[1]), "left": lambda p: (D - p[1], p[2], p[0]), "right": lambda p: (p[1], p[2], W - p[0])}[side]
+    out = []
+    for pts in g["planes"]:
+        q = [see(p) for p in pts]
+        flat = [(u * 1000, z * 1000) for u, z, _ in q]
+        s = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(flat, flat[1:] + flat[:1])) / 2
+        if abs(s) < 1000:               # ирмэгээрээ харагдана: дээврийн зузаан
+            ends = sorted({p for p in flat})
+            a, b = ends[0], ends[-1]
+            out.append(("roof", [a, b, (b[0], b[1] + ROOF_T), (a[0], a[1] + ROOF_T)], min(v for *_, v in q) - 0.01))
+        elif q[0][2] < q[2][2]:         # доод ирмэг нь ойр: энэ тал руу харсан налуу
+            out.append(("roof", flat, sum(v for *_, v in q) / len(q)))
+    for sd, pts in g["gables"]:
+        if sd == side:
+            q = [see(p) for p in pts]
+            out.append(("wall", [(u * 1000, z * 1000) for u, z, _ in q], q[0][2]))
+    return sorted(out, key=lambda t: -t[2])
+
+
+def _seen(a, b, hide):
+    """a-b хэрчмийн hide (гүдгэр олон өнцөгтүүд)-ээр халхлагдаагүй хэсгүүд."""
+    cut = []
+    for poly in hide:
+        s = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(poly, poly[1:] + poly[:1]))
+        lo, hi = 0.0, 1.0
+        for p, q in zip(poly, poly[1:] + poly[:1]):
+            nx, ny = (-(q[1] - p[1]), q[0] - p[0]) if s > 0 else (q[1] - p[1], -(q[0] - p[0]))
+            k = math.hypot(nx, ny) or 1.0
+            f0, f1 = (((v[0] - p[0]) * nx + (v[1] - p[1]) * ny) / k - 1.0 for v in (a, b))      # 1 мм дотогш: ирмэг дээрх шугам харагдана
+            if f0 < 0 and f1 < 0:
+                lo, hi = 1.0, 0.0
+                break
+            if f0 < 0:
+                lo = max(lo, f0 / (f0 - f1))
+            elif f1 < 0:
+                hi = min(hi, f0 / (f0 - f1))
+        if hi - lo > 1e-6:
+            cut.append((lo, hi))
+    at = lambda t: (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+    return [(at(p), at(q)) for p, q in PR.jarvis_plan._subtract(0.0, 1.0, sorted(cut)) if (q - p) * math.dist(a, b) > 5]
+
+
+def _minus(poly, hole):
+    """Гүдгэр олон өнцөгтөөс гүдгэр нүхийг хассан гүдгэр хэсгүүд (дүүргэлт давхарга дарааллаар орохоос сэргийлнэ)."""
+    def cut(ps, a, b, keep):
+        out, f = [], lambda p: ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) * keep
+        for p, q in zip(ps, ps[1:] + ps[:1]):
+            u, v = f(p), f(q)
+            if u >= 0:
+                out.append(p)
+            if u * v < 0:
+                out.append((p[0] + (q[0] - p[0]) * u / (u - v), p[1] + (q[1] - p[1]) * u / (u - v)))
+        return out
+    area = lambda ps: sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(ps, ps[1:] + ps[:1])) / 2
+    s, out, rest = 1 if area(hole) > 0 else -1, [], poly
+    for a, b in zip(hole, hole[1:] + hole[:1]):
+        if math.dist(a, b) < 1 or len(rest) < 3:
+            continue
+        out.append(cut(rest, a, b, -s))
+        rest = cut(rest, a, b, s)
+    if len(rest) < 3 or abs(area(rest)) < 1000:
+        return [poly]
+    return [p for p in out if len(p) > 2 and abs(area(p)) > 1000]
+
+
+def _dormers(plan, side):
+    """Мансардын люкарн энэ талаас: [(u0, z0, u1, z1)] мм; хажуугаас харагдах нь [[олон өнцөгт]]."""
+    L, face, prof = _len(plan, side), [], []
+    for q in FM.dormers(plan):
+        if q["side"] == side:
+            a, b = q["a"] * 1000, q["b"] * 1000
+            face.append(((L - b, q["z0"] * 1000, L - a, q["z1"] * 1000) if _flip(side) else (a, q["z0"] * 1000, b, q["z1"] * 1000)))
+        elif FM.roof(plan)["eaves"] == {"front", "back"} and side in ("left", "right") or FM.roof(plan)["eaves"] == {"left", "right"} and side in ("front", "back"):
+            near = {"right": "front", "left": "back", "front": "left", "back": "right"}[side] == q["side"]       # u = 0 талынх
+            P = [(0.0, q["z0"] * 1000), (0.0, q["z1"] * 1000), (q["u"] * 1000, q["z1"] * 1000)]
+            prof.append(P if near else [(L - u, z) for u, z in P])
+    return face, prof[:1] + [p for p in prof[1:] if p != prof[0]]
+
+
+def _draw_form(B, plan, side, fill, P, mats, gable_role):
+    """Дээврийн нүүрнүүд (холоос ойр руу), халхлагдсан шугамгүй."""
+    faces = _form_faces(plan, side)
+    dorm, cheeks = _dormers(plan, side)
+    over = [PR._rect(a - 100, z0, b + 100, z1 + 120) for a, z0, b, z1 in dorm]
+    lit = KINDS[mats["roof"].split(":")[0]][1] == "seam"
+    for pts in cheeks:
+        fill("wall", pts, dark=True)
+        B.pl("F-OPNG", [P(*p) for p in pts])
+    for i, (role, pts, _) in enumerate(faces):
+        hide = [q for _, q, _ in faces[i + 1:]] + over
+        parts = [pts]
+        for q in hide:
+            parts = [r for p in parts for r in _minus(p, q)]
+        for p in parts:
+            fill("roof" if role == "roof" else gable_role, p)
+        for a, b in zip(pts, pts[1:] + pts[:1]):
+            for p, q in _seen(a, b, hide):
+                B.line("F-OUTL" if role == "roof" else "F-OPNG", P(*p), P(*q))
+        zs, us = [z for _, z in pts], [u for u, _ in pts]
+        if role == "roof" and lit and max(us) - min(us) > 1500 and max(zs) - min(zs) > 400 and abs(zs[0] - zs[1]) < 1:
+            n = max(2, int((max(us) - min(us)) / max(500.0, 5 * B.sc)))
+            for k in range(1, n):
+                u = min(us) + (max(us) - min(us)) * k / n
+                at = [a[1] + (b[1] - a[1]) * (u - a[0]) / (b[0] - a[0]) for a, b in zip(pts, pts[1:] + pts[:1]) if min(a[0], b[0]) <= u < max(a[0], b[0])]
+                for p, q in _seen((u, min(at)), (u, max(at)), hide) if at else ():
+                    B.line("F-PATT", P(*p), P(*q))
+    for a, z0, b, z1 in dorm:
+        fill("wall", PR._rect(a, z0, b, z1)), B.pl("F-OPNG", [P(*p) for p in PR._rect(a, z0, b, z1)])
+        fill("roof", PR._rect(a - 100, z1, b + 100, z1 + 120)), B.pl("F-OUTL", [P(*p) for p in PR._rect(a - 100, z1, b + 100, z1 + 120)])
 
 
 def draw_face(B, plan, side, ox, oz, color=False, dims=True, numbers=None, trees=False):
@@ -436,7 +562,7 @@ def draw_face(B, plan, side, ox, oz, color=False, dims=True, numbers=None, trees
     faced, profile = _decks(plan, side)
     ch = PR.door_h(plan) + CANOPY_UP
     canopy = [(max(-300.0, (o["u0"] + o["u1"]) / 2 - 1300), ch, min(L + 300.0, (o["u0"] + o["u1"]) / 2 + 1300), ch + CANOPY_T) for o in doors]
-    shade = [] if gable or (g["kind"] == "flat" and not g["over"]) else [(0.0, wt - OVER, L, wt)]
+    shade = [] if gable or (g["kind"] == "flat" and not g["over"]) or g["kind"] == "form" and side not in g["form"]["eaves"] else [(0.0, wt - OVER, L, wt)]
     shade += [(a, z - SLAB_T - 700, b, z - SLAB_T) if k == "balcony" else (a, ch - 900, b, ch) for k, a, b, z in faced]
     shade += [(a, z0 - 700, b, z0) for a, z0, b, _ in canopy]
     if color:
@@ -449,6 +575,12 @@ def draw_face(B, plan, side, ox, oz, color=False, dims=True, numbers=None, trees
             s, m, r = g["slope"], L / 2, T + g["rise"]
             fill("accent" if "gable" in flags else "wall", [(0, T), (m, r), (m, r - 350), (350 / s, T)], dark=True)
             fill("accent" if "gable" in flags else "wall", [(m, r), (L, T), (L - 350 / s, T), (m, r - 350)], dark=True)
+    if g["kind"] == "form":
+        _draw_form(B, plan, side, fill, P, mats, "accent" if "gable" in flags else "wall")
+        low, front = _wall_top(plan, side), FM.segments(plan, side)
+        for (_, u, k0), (_, _, k1) in zip(front, front[1:]):          # жигүүрийн босоо ирмэг
+            u = L - u * 1000 if _flip(side) else u * 1000
+            line("F-OUTL", u, 0, u, low)
     # Цонх, хаалга
     for o in ops:
         a, b, z0, z1 = o["u0"], o["u1"], o["z0"], o["z1"]
@@ -548,15 +680,15 @@ def draw_face(B, plan, side, ox, oz, color=False, dims=True, numbers=None, trees
         fill(role, PR._rect(a, z0, b, z1)), rect("F-OUTL" if role in ("roof", "plinth") else "F-OPNG", a, z0, b, z1)
     # Дээвэр, хоолой
     shapes, _, seams = _roof_shapes(plan, side)
-    for s in shapes:
+    for s in shapes if g["kind"] != "form" else ():
         fill("roof", s)
         B.pl("F-OUTL", [P(*p) for p in s])
-    gutter = g["kind"] == "hip" or (g["kind"] == "gable" and not gable)
+    gutter = g["kind"] == "hip" or (g["kind"] == "gable" and not gable) or g["kind"] == "form" and plan["roof"] == "mansard" and side in g["form"]["eaves"]
     pipes = []
     if gutter:
         zg = g["eave"]
-        fill("frame", PR._rect(-OVER, zg - 60, L + OVER, zg + 60)), rect("F-OPNG", -OVER, zg - 60, L + OVER, zg + 60)
-        if side in ("front", "back") or g["kind"] == "gable":
+        fill("frame", PR._rect(-g["over"], zg - 60, L + g["over"], zg + 60)), rect("F-OPNG", -g["over"], zg - 60, L + g["over"], zg + 60)
+        if side in ("front", "back") or g["kind"] in ("gable", "form"):
             pipes = [(120.0, 220.0), (L - 220, L - 120)]
             for a, b in pipes:
                 if any(o["u0"] < b + 60 and o["u1"] > a - 60 for o in ops):
@@ -818,6 +950,13 @@ def quantities(plan):
             area["accent" if "gable" in flags else "wall"] += L * g["rise"] / 2
     area["plinth"] = 2 * (W + D) * BASE
     o = g["over"]
+    if g["kind"] == "form":
+        f = g["form"]
+        up = sum(FM.plane_area([p for p in pts]) for _, pts in f["gables"]) + sum((q["b"] - q["a"]) * (q["z1"] - q["z0"]) for q in FM.dormers(plan))
+        holes = sum((q["u1"] - q["u0"]) * (q["z1"] - q["z0"]) for sd in ORDER for q in openings(plan, sd)) / 1e6
+        area["wall"] = max(0.0, (FM.perimeter(plan) * f["base"] + up - holes) * 1e6 - area["accent"] - area["trim"])
+        area["plinth"], area["roof"] = FM.perimeter(plan) * BASE * 1000, FM.roof_area(plan) * 1e6
+        return {r: a / 1e6 for r, a in area.items()}, glass / 1e6
     flat = (W + 2 * o) * (D + 2 * o)
     area["roof"] = flat if g["kind"] == "flat" else flat * math.hypot(1, g["slope"])
     return {r: a / 1e6 for r, a in area.items()}, glass / 1e6
@@ -915,13 +1054,34 @@ def _roof_sheet(plan, sc, x0):
     def P(x, y):
         return (x0 + x, y)
     e = o or 60.0
-    B.pl("F-OUTL", [P(*p) for p in PR._rect(-e, -e, W + e, D + e)])
-    B.pl("F-PATT", [P(*p) for p in PR._rect(0, 0, W, D)])
+    form = g.get("form")
+    if form and plan.get("yards"):
+        ring = [(x * 1000, y * 1000) for x, y in FM.outline(plan)]
+        B.pl("F-OUTL", [P(*p) for p in FM.inset(ring, -e)]), B.pl("F-PATT", [P(*p) for p in ring])
+    else:
+        B.pl("F-OUTL", [P(*p) for p in PR._rect(-e, -e, W + e, D + e)])
+        B.pl("F-PATT", [P(*p) for p in PR._rect(0, 0, W, D)])
     pct, deg = g["slope"] * 100, math.degrees(math.atan(g["slope"]))
     mark = f"i={pct:.0f}%" + ("" if g["kind"] == "flat" else f" ({deg:.0f}°)")
     seams, arrows, pipes = [], [], []
     mx, my = W / 2, D / 2
-    if g["kind"] == "gable":
+    if plan["roof"] == "mansard":
+        mark = f"{FM.STEEP:.0f}°/{FM.UPPER:.0f}°"
+    if form:
+        for a, b in form["ridges"] + form["breaks"] + form["valleys"]:
+            B.line("F-OUTL", P(a[0] * 1000, a[1] * 1000), P(b[0] * 1000, b[1] * 1000))
+        for x, y, w, d, along, plain in FM.wings(plan):
+            x, y, w, d = (v * 1000 for v in (x, y, w, d))
+            if along == "x":
+                cx = x + w * (0.5 if not plan.get("yards") else 0.42)
+                arrows += [((cx, y + d / 2 - 500), (cx, y + 400)), ((cx, y + d / 2 + 500), (cx, y + d - 400))]
+            else:
+                cy = y + (d * 0.3 if "back" in plain else d * 0.7 if "front" in plain else d / 2)
+                arrows += [((x + w / 2 - 300, cy), (x + 300, cy)), ((x + w / 2 + 300, cy), (x + w - 300, cy))]
+        ring = FM.inset(FM.outline(plan), -(o - 60) / 1000)
+        if plan["roof"] != "aframe":
+            pipes = [(a * 1000, b * 1000) for a, b in ring]
+    elif g["kind"] == "gable":
         if g["along"] == "x":
             B.line("F-OUTL", P(-o, my), P(W + o, my))
             arrows = [((mx, my - 700), (mx, 500)), ((mx, my + 700), (mx, D - 500))]
@@ -975,6 +1135,12 @@ def _roof_sheet(plan, sc, x0):
         c, w = (o_["pos"] + o_["width"] / 2) * 1000, 1300
         q = {"front": (c - w, -CANOPY_OUT, c + w, -e), "back": (c - w, D + e, c + w, D + CANOPY_OUT),
              "left": (-CANOPY_OUT, c - w, -e, c + w), "right": (W + e, c - w, W + CANOPY_OUT, c + w)}[o_["side"]]
+        k = FM.wall_at(plan, o_["side"], c / 1000) * 1000        # хонхор хашаан дахь орц
+        if k:
+            lo_, hi_ = next((a * 1000, b * 1000) for a, b, _ in FM.segments(plan, o_["side"]) if a <= c / 1000 <= b)
+            dx, dy = {"front": (0, k), "back": (0, -k), "left": (k, 0), "right": (-k, 0)}[o_["side"]]
+            q = (q[0] + dx, q[1] + dy, q[2] + dx, q[3] + dy)
+            q = (max(q[0], lo_ + e * (lo_ > 1)), q[1], min(q[2], hi_ - e * (hi_ < W - 1)), q[3]) if dy else q
         B.pl("F-OPNG", [P(*p) for p in PR._rect(*q)])
         caps.append(q)
         B.text("F-IDEN", "Саравч", P((q[0] + q[2]) / 2, (q[1] + q[3]) / 2), 2.5 if o_["side"] in ("front", "back") else 1.8)
@@ -1003,14 +1169,15 @@ def _roof_sheet(plan, sc, x0):
     # Дээврийн үзүүлэлт
     area, _ = quantities(plan)
     _, mats, _ = look(plan)
-    kind = {"gable": "Хоёр талдаа налуу", "hip": "Дөрвөн талдаа налуу", "flat": "Хавтгай, цухуйсан ирмэгтэй" if o else "Хавтгай, парапеттай"}[g["kind"]]
-    gut = {"gable": 2 * ((W if g["along"] == "x" else D) + 2 * o), "hip": 2 * (W + D + 4 * o), "flat": 0}[g["kind"]] / 1000
+    kind = {"form": {"mansard": "Мансард, хоёр хугаралттай", "aframe": "A-frame, газар хүртэл налуу"}.get(plan["roof"], "Хоёр налуу, жигүүртэй (ендовтой)"), "gable": "Хоёр талдаа налуу", "hip": "Дөрвөн талдаа налуу", "flat": "Хавтгай, цухуйсан ирмэгтэй" if o else "Хавтгай, парапеттай"}[g["kind"]]
+    gut = {"form": sum(math.dist(a, b) for a, b in form["eaveline"]) * 1000 if form and plan["roof"] != "aframe" else 0, "gable": 2 * ((W if g["along"] == "x" else D) + 2 * o), "hip": 2 * (W + D + 4 * o), "flat": 0}[g["kind"]] / 1000
     rows = [("Хэлбэр", kind), ("Өнгөлгөө", "Ус тусгаарлах мембран" if g["kind"] == "flat" else COLORS[mats["roof"].partition(":")[2]][0] if clean(plan.get("facade")).get("cover") in ("clay", "shingle") else mat_name(mats["roof"])),
-            ("Хучилт", cover_text(plan)), ("Налуу", mark[2:]), ("Дээврийн гадаргуу", f"{area['roof']:.1f} м²"), ("Дээд түвшин", _fmt(g["top"])),
+            ("Хучилт", cover_text(plan)), ("Налуу", mark.replace("i=", "")), ("Дээврийн гадаргуу", f"{area['roof']:.1f} м²"), ("Дээд түвшин", _fmt(g["top"])),
             ("Цухуйлт", f"{o:.0f} мм" if o else "байхгүй")]
     rows = [q for q in rows if q[1]]
     rows += [("Ус зайлуулах ховил", f"{gut:.1f} м")] if gut else []
-    rows += [("Босоо хоолой" if gut else "Ус хүлээн авах цорго", f"{len(pipes)} ш")]
+    if plan["roof"] != "aframe":
+        rows += [("Босоо хоолой" if gut else "Ус хүлээн авах цорго", f"{len(pipes)} ш")]
     y = PR._table(B, x0 + W + e + B.h(24), D + e, "Дээврийн үзүүлэлт", [("Үзүүлэлт", 46), ("Утга", 58)], rows)
     for i, t in enumerate(["Дээврийн даацын хийц, цасны ачааллыг", "конструкторын тооцоогоор батална.", "Цасны хориг, салхивчийн нүхийг ажлын зурагт гаргана."]):
         B.text("A-ANNO-TABL", t, (x0 + W + e + B.h(24), y - B.h(6 + 5 * i)), 2.5, align="l")
@@ -1057,6 +1224,22 @@ def sheets(plan, x0=0.0):
     return out
 
 
+def _head(plan, side, o):
+    """Нүхний дээр байх дээд өндөр: хананы ирмэг, мансардын люкарн, фронтоны налуу."""
+    g = roof_geo(plan)
+    if g["kind"] != "form":
+        return _wall_top(plan, side)
+    if any(a <= o["u0"] and o["u1"] <= b and z1 >= o["z1"] for a, _, b, z1 in _dormers(plan, side)[0]):
+        return 1e9
+    best = _wall_top(plan, side)
+    for role, pts, _ in _form_faces(plan, side):
+        if role == "wall" and min(u for u, _ in pts) <= o["u0"] and max(u for u, _ in pts) >= o["u1"]:
+            line = [(p, q) for p, q in zip(pts, pts[1:]) if abs(p[0] - q[0]) > 1]
+            m = min(max(p[1] + (q[1] - p[1]) * (u - p[0]) / (q[0] - p[0]) for p, q in line if min(p[0], q[0]) <= u <= max(p[0], q[0])) for u in (o["u0"], o["u1"]))
+            best = max(best, m)
+    return best
+
+
 def checks(plan):
     rows = []
     up = [(li, o, s) for s in ORDER for li in range(1, len(plan["levels"])) for o in openings(plan, s) if o["type"] == "window" and o["li"] == li]
@@ -1065,9 +1248,9 @@ def checks(plan):
         off = [s for li, o, s in up if low[(s, li - 1)] and not any(abs(o["u0"] + o["u1"] - q["u0"] - q["u1"]) < 200 for q in low[(s, li - 1)])]
         rows.append(("warn" if off else "pass", "Дээд, доод давхрын цонх нэг босоо тэнхлэгт",
                      f"{len(up) - len(off)}/{len(up)}" + (f", {', '.join(sorted({SIDE_MN[s] for s in off}))} талд зөрсөн. Засах: \"fasadiin tsonhiig tegshle\"" if off else "")))
-    blank = [SIDE_MN[s] for s, v in glazing(plan).items() if v < 0.03]
+    blank = [SIDE_MN[s] for s, v in glazing(plan).items() if v < 0.03 and not (plan["roof"] == "aframe" and s in ("left", "right"))]
     rows.append(("warn" if blank else "pass", "Цонхгүй бүтэн хана алга", f"{', '.join(blank)} тал бараг цонхгүй" if blank else "4 талдаа цонхтой"))
-    bad = [o for s in ORDER for o in openings(plan, s) if o["z1"] > _wall_top(plan, s) + 1]
+    bad = [o for s in ORDER for o in openings(plan, s) if o["z1"] > _head(plan, s, o) + 1]
     rows.append(("fail" if bad else "pass", "Цонх, хаалга дээврийн цухуйлтын доор багтсан", f"{len(bad)} нүх гарсан" if bad else "багтсан"))
     return rows
 
@@ -1183,7 +1366,12 @@ def scene3d(plan):
             q = _clip((a, z0, b, z1), (0, 0, L, top(plan, side)))
             if q:
                 a, b = (L - q[2], L - q[0]) if _flip(side) else (q[0], q[2])
-                out["zones"].append([side, role] + [round(v / 1000, 3) for v in (a, q[1], b, q[3])])
+                for s0, s1, _ in FM.segments(plan, side):           # хонхор хашаатай тал: ханын хэсэг бүрт тусад нь
+                    u, v = max(a / 1000, s0), min(b / 1000, s1)
+                    if v - u > 0.02:
+                        out["zones"].append([side, role] + [round(e, 3) for e in (u, q[1] / 1000, v, q[3] / 1000)])
+    if FM.custom(plan):
+        out["form"] = FM.scene(plan, plan["wall"])
     out["looks"] = [[li, k, WN.scene(s)] for li, lv in enumerate(plan["levels"]) for k, o in enumerate(lv["openings"]) for s in [WN.at(plan, li, o)] if s]
     return out
 

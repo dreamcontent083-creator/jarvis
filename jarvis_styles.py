@@ -480,7 +480,7 @@ class Rotation:
 
     def next(self, plan, avoid=None):
         """Хэв маягийн түлхүүр: талбайд нь тохирохоос хамгийн удаан хэрэглээгүй нь. Анхны удаад дарааллаар нь. avoid: одоогийнх нь."""
-        area = plan["w"] * plan["d"] * len(plan.get("levels") or [1])
+        area = (plan["w"] * plan["d"] - sum(q["w"] * q["d"] for q in plan.get("yards") or [])) * len(plan.get("levels") or [1])
         used = self._read()
         last = {k: i for i, k in enumerate(used)}
         pool = POOLS.get(plan.get("purpose", "house"), HOME_POOL)

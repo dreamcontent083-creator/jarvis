@@ -19,6 +19,7 @@ from datetime import date
 
 import jarvis_acadpro as PR
 import jarvis_facade as F
+import jarvis_form as FM
 import jarvis_iso as I
 import jarvis_metal as M
 
@@ -351,6 +352,9 @@ def limits(S):
         return "Ямар хийцээр зурахыг хэлээгүй байна: " + ", ".join(v[0] for v in TECH.values()) + ", эсвэл хибрид."
     if S["plan"].get("purpose", "house") != "house":
         return "Хийцийн зургийг одоогоор айлын байшинд гаргадаг."
+    if FM.custom(S["plan"]) or S["plan"].get("yards") or S["plan"].get("basement"):
+        return (f"{FM.MN.get(S['plan'].get('form'), 'Зоорьтой байшин')}: хийцийн угсралтын зургийг хараахан гаргадаггүй. Хийцийг планд сольж болно (\"hanaa sip bolgo\"): "
+                "ханын зузаан, үе давхаргын хуудас нь иж бүрдэлд орно.")
     return why_not(S["kind"], S["n"])
 
 

@@ -6,6 +6,7 @@
 import re
 
 import jarvis_facade as F
+import jarvis_form as FM
 import jarvis_window as WN
 
 BASE = F.BASE / 1000
@@ -38,7 +39,8 @@ def materials(plan):
 
 def _place(plan, side, a, b, z0, z1, v0, v1):
     """Талын координат (a-b планы дагуу, v ханын гадна нүүрнээс гадагш +) → (x, y, z, w, d, h)."""
-    W, D = plan["w"], plan["d"]
+    W, D, k = plan["w"], plan["d"], FM.wall_at(plan, side, (a + b) / 2)
+    v0, v1 = v0 - k, v1 - k                     # Г, П хэлбэрийн хонхор хашаан дахь хана
     x, y, w, d = {"front": (a, -v1, b - a, v1 - v0), "back": (a, D + v0, b - a, v1 - v0), "left": (-v1, a, v1 - v0, b - a), "right": (W + v0, a, v1 - v0, b - a)}[side]
     return x, y, z0, w, d, z1 - z0
 
@@ -64,6 +66,8 @@ def _ops(plan, side):
 
 def walls(plan, li, side):
     """Нэг давхрын нэг талын хана, жинхэнэ нүхтэй."""
+    if FM.custom(plan) or plan.get("yards"):
+        return "\n".join(form_wall(plan, li, *q) for q in FM.walls(plan, li, plan["wall"]) if q[0] == side)
     W, D, t, sh = plan["w"], plan["d"], plan["wall"], plan["storey"]
     z0, z1 = BASE + li * sh, BASE + (li + 1) * sh
     a0, a1 = (0.0, W) if side in ("front", "back") else (t, D - t)      # булан давхцахгүй
@@ -89,6 +93,101 @@ def walls(plan, li, side):
     return f"JarvisSU.sheet(e, {poly(line)}, [{cut}], {into}, {t}, f_wall)"
 
 
+def _poly(side, at, pts):
+    """Талын хавтгай дээрх [(планы дагуух, z)] → SketchUp-ийн цэгүүд."""
+    return "[" + ", ".join(f"[{u:.3f}, {at:.3f}, {z:.3f}]" if side in ("front", "back") else f"[{at:.3f}, {u:.3f}, {z:.3f}]" for u, z in pts) + "]"
+
+
+INTO = {"front": "0, 1", "back": "0, -1", "left": "1, 0", "right": "-1, 0"}
+
+
+def form_wall(plan, li, side, k, line):
+    """Мансард, A-frame, Г, П хэлбэрийн хананы хэсэг: фронтон, люкарны нүүр, хонхор булан контуртаа орсон."""
+    lo, hi, z0 = min(u for u, _ in line), max(u for u, _ in line), li * plan["storey"]
+    doors, holes = [], []
+    for kind, n, a, b, p, q, win in _ops(plan, side) if abs(FM.wall_at(plan, side, (lo + hi) / 2) - k) < 0.02 else ():
+        if n != li or not lo < (a + b) / 2 < hi:
+            continue
+        p, q = p - BASE, q - BASE
+        if win and win["geom"]["ring"]:
+            holes.append([(a + u / 1000, p + v / 1000) for u, v in win["geom"]["line"]])
+        elif p < z0 + 0.02:
+            doors.append((max(a, lo + 0.02), min(b, hi - 0.02), q))
+        else:
+            holes.append([(a, p), (b, p), (b, q), (a, q)])
+    out = []
+    for p, q in zip(line, line[1:] + line[:1]):
+        out.append(p)
+        if abs(p[1] - z0) < 1e-6 and abs(q[1] - z0) < 1e-6:               # шалны шугам: хаалганы нүх
+            fwd = q[0] > p[0]
+            for a, b, h in sorted(doors, reverse=not fwd):
+                a, b = (a, b) if fwd else (b, a)
+                out += [(a, z0), (a, h), (b, h), (b, z0)]
+    at = {"front": k, "back": plan["d"] - k, "left": k, "right": plan["w"] - k}[side]
+    up = lambda pts: _poly(side, at, [(u, z + BASE) for u, z in pts])
+    return f"JarvisSU.sheet(e, {up(out)}, [{', '.join(up(h) for h in holes)}], {INTO[side]}, {plan['wall']}, f_wall)"
+
+
+def form_roof(plan):
+    """Мансард, A-frame, Г, П дээвэр: налуу бүр, фронтон, люкарн, ховил."""
+    s, t = FM.shell(plan), 0.1
+    out = ["rf = ents.add_group\nrf.name = 'Дээвэр'\nre = rf.entities"]
+    for part in s["parts"]:
+        quads = ", ".join("[" + ", ".join(f"[{x:.3f}, {y:.3f}, {z + BASE + 0.03:.3f}]" for x, y, z in p) + "]" for p in part if len({(round(x, 3), round(y, 3)) for x, y, _ in p}) == 4)
+        out.append(f"[{quads}].each {{ |q| re.add_face(q.map {{ |p| JarvisSU.pt(*p) }}) }}")
+    out.append("rf.material = f_roof")
+    for side, k, line in s["gables"]:
+        at = {"front": k, "back": plan["d"] - k, "left": k, "right": plan["w"] - k}[side]
+        out.append(f"JarvisSU.sheet(ents, {_poly(side, at, [(u, z + BASE) for u, z in line])}, [], {INTO[side]}, {t}, f_wall, 'Фронтон')")
+    for q in s["dormers"]:
+        side = q["side"]
+        L = plan["d"] if side in ("front", "back") else plan["w"]
+        at = (lambda r: r) if side in ("front", "left") else (lambda r: L - r)
+        other, into = ("left", "1, 0") if side in ("front", "back") else ("front", "0, 1")
+        for u in (q["a"], q["b"] - t):
+            out.append(f"JarvisSU.sheet(ents, {_poly(other, u, [(at(r), z + BASE) for r, z in ((0.0, q['z0']), (0.0, q['z1']), (q['u'], q['z1']))])}, [], {into}, {t}, f_wall, 'Люкарны хажуу')")
+        cap = [(-0.15, q["z1"]), (q["u"] + 0.1, q["z1"]), (q["u"] + 0.1, q["z1"] + 0.1), (-0.15, q["z1"] + 0.1)]
+        out.append(f"JarvisSU.sheet(ents, {_poly(other, q['a'] - 0.1, [(at(r), z + BASE) for r, z in cap])}, [], {into}, {q['b'] - q['a'] + 0.2:.3f}, f_roof, 'Люкарны дээвэр')")
+    return "\n".join(out)
+
+
+def low_wall(plan, li, o, c, a, b, it, z, top):
+    """Налуу таазтай давхрын дотор хана: дээд ирмэг нь налуугаар тайрагдана. z: шалны түвшин, top: хавтгай таазны өндөр шалнаас."""
+    x_way = "left" in FM.slope_sides(plan, li)
+    N, t = plan["w"] if x_way else plan["d"], plan["wall"]
+    lim = lambda v: min(top, FM.clear(plan, li, max(0.0, min(v, N - v) - t)))
+    if (o == "v") == x_way:                                   # карнизтай параллель
+        h = lim(c)
+        pts = [(a, 0), (b, 0), (b, h), (a, h)] if h > 0.2 else []
+    else:
+        k = t + FM.reach(plan, li, top)
+        z_ = t + FM.reach(plan, li, 0.15)
+        a, b = max(a, z_), min(b, N - z_)
+        vs = sorted({a, b} | {v for v in (k, N - k) if a < v < b})
+        pts = [(a, 0), (b, 0)] + [(v, lim(v)) for v in reversed(vs)] if b - a > 0.1 else []
+    side, into = ("front", "0, 1") if o == "h" else ("left", "1, 0")
+    return [f"JarvisSU.sheet(e, {_poly(side, c - it / 2, [(u, z + h) for u, h in pts])}, [], {into}, {it}, iwall)"] if pts else []
+
+
+def basement(plan):
+    """Зоорийн давхар: шал, гадна ба дотор хана, шат. Газрын түвшнээс доош."""
+    q, t, P = FM.basement(plan), plan["wall"], F.PR.jarvis_plan
+    W, D, h, it = plan["w"], plan["d"], q["storey"], 0.12
+    z = BASE - h
+    b = ["gb = ents.add_group\ngb.name = 'Зоорь'\ne = gb.entities", f"JarvisSU.box(e, 0, 0, {z - 0.2:.3f}, {W}, {D}, 0.2, slab, 'Зоорийн шал')"]
+    for x, y, w, d in ((0, 0, W, t), (0, D - t, W, t), (0, t, t, D - 2 * t), (W - t, t, t, D - 2 * t)):
+        b.append(f"JarvisSU.box(e, {x:.3f}, {y:.3f}, {z:.3f}, {w:.3f}, {d:.3f}, {-z:.3f}, wall, 'Зоорийн хана')")
+    lines, gaps = P.interior_walls(q["levels"][0], W, D)
+    dh = min(plan.get("door_h") or 2.1, h - 0.4)
+    for o, c, a, bb in lines:
+        holes = [(ga, gb) for go, gc, ga, gb in gaps if go == o and abs(gc - c) < 0.05]
+        a, bb = max(a, t), min(bb, (W if o == "h" else D) - t)
+        for pa, pb, z0 in [(*s, 0.0) for s in P._subtract(a, bb, holes)] + [(ga, gb, dh) for ga, gb in holes]:
+            x, y, w, d = (pa, c - it / 2, pb - pa, it) if o == "h" else (c - it / 2, pa, it, pb - pa)
+            b.append(f"JarvisSU.box(e, {x:.3f}, {y:.3f}, {z + z0:.3f}, {w:.3f}, {d:.3f}, {-z - z0:.3f}, iwall)")
+    return "\n".join(b)
+
+
 def _window(plan, side, a, z0, s):
     """Загвар сонгосон цонх: рам, хуваалт, нуман хүрээ, шил. Рамын материал нэртэй тул V-Ray, Enscape-д нэг дор солигдоно."""
     name = f"JARVIS Цонхны рам - {WN.rim_name(s)}" + (" (Metal)" if s["mat"] in ("steel", "alu") else "")
@@ -98,7 +197,8 @@ def _window(plan, side, a, z0, s):
         d = 0.015 if min(u1 - u0, v1 - v0) < s["frame"] - 1 else 0.0      # хуваалт хүрээнээсээ бага зэрэг шигтгээтэй
         out += _box(plan, side, a + m(u0), a + m(u1), z0 + m(v0), z0 + m(v1), -0.15 + d, -0.07 - d, "rim", into="g")
     flat = side in ("front", "back")
-    at = lambda v: {"front": -v, "back": plan["d"] + v, "left": -v, "right": plan["w"] + v}[side]
+    k = FM.wall_at(plan, side, a + m(s["geom"]["bars"][0][0]) + 0.05) if s["geom"]["bars"] else FM.wall_at(plan, side, a + 0.05)
+    at = lambda v: {"front": k - v, "back": plan["d"] - k + v, "left": k - v, "right": plan["w"] - k + v}[side]
     into = {"front": "0, 1", "back": "0, -1", "left": "1, 0", "right": "-1, 0"}[side]
     poly = lambda pts, v: "[" + ", ".join(f"[{a + m(u):.3f}, {at(v):.3f}, {z0 + m(z):.3f}]" if flat else f"[{at(v):.3f}, {a + m(u):.3f}, {z0 + m(z):.3f}]" for u, z in pts) + "]"
     if s["geom"]["ring"]:

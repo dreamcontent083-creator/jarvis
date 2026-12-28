@@ -112,7 +112,7 @@ const src=id=>'data:image/jpeg;base64,'+$('#'+id).textContent.trim();
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const base0=l=>BASE+l*D.storey+.02;
 const names=D.levels.map((_,i)=>N>1?i+1+'-р давхар':'План');
-const gross=D.w*D.d;
+const gross=D.gross||D.w*D.d;
 let yard,level=FIRST,room=null,hot=null,cut=true,dims=false,ready=false;
 
 /* ---------- 3D ---------- */
