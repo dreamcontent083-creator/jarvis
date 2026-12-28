@@ -3221,6 +3221,8 @@ def device(cpu=False):
 
 QUALITY = "good"
 SIZES = {"preview": (960, 540, 64), "good": (1920, 1080, 128), "final": (2560, 1440, 512)}
+if os.environ.get("JARVIS_CHECK"):      # jarvis_health-ийн шалгалт: зураг гарч байгааг л харна
+    SIZES = dict.fromkeys(SIZES, (384, 216, 8))
 
 
 def setup(quality):

@@ -27,6 +27,9 @@ SOFT = ("fabric", "velvet", "linen", "boucle", "leather", "sheer")
 ROOF = ("Ховил", "Хоолой", "Босоо", "Дээвэр", "Дээврийн", "Фронтон", "Нугалаас", "Парапет", "Малгай", "Цухуйлт")
 TEX = 512                                                   # загварын зургийн дээд хэмжээ
 AO = 2048
+BAKE = (48, 32)                                             # сүүдэр шатаах түүвэр: том гадаргуу, бусад
+if os.environ.get("JARVIS_CHECK"):                          # jarvis_health-ийн шалгалт
+    PANO, AO, BAKE = dict.fromkeys(PANO, (512, 256, 8)), 512, (4, 4)
 
 
 # ---------------------------------------------------------------- материал
@@ -278,7 +281,7 @@ def bake(parts, png):
             n = m.node_tree.nodes.new("ShaderNodeTexImage")
             n.image, m.node_tree.nodes.active = img, n
             nodes.append((m, n))
-        cy.samples = 48
+        cy.samples = BAKE[0]
         bpy.ops.object.bake(type="AO", margin=8)
         px = np.empty(AO * AO * 4, np.float32)
         img.pixels.foreach_get(px)
@@ -289,7 +292,7 @@ def bake(parts, png):
         save(img, png, 76)
         for m, n in nodes:
             m.node_tree.nodes.remove(n)
-    cy.samples = 32
+    cy.samples = BAKE[1]
     for (_, kind), o in parts.items():
         if kind in ("furn", "model"):
             me = o.data

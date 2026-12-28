@@ -601,6 +601,12 @@ def new_document(app):
     """Шинэ зураг нээгээд, AutoCAD чөлөөлөгдтөл хүлээж, ActiveDocument-ийг дахин авна."""
     docs = get(app, "Documents")
     before = get(docs, "Count")
+    was = set()
+    for i in range(int(before)):
+        try:
+            was.add(str(get(call(docs, "Item", i), "Name")))
+        except AcadError:
+            continue
     call(docs, "Add")
     wait_idle(app, 60)
     doc, last = None, None
@@ -617,6 +623,8 @@ def new_document(app):
         time.sleep(0.5)
     if doc is None:
         raise last or AcadError("Шинэ зураг нээгдсэнгүй.")
+    if get(docs, "Count") <= before and str(get(doc, "Name")) in was:      # хэрэглэгчийн нээлттэй зураг: дээр нь зурж болохгүй
+        raise AcadError("AutoCAD шинэ зураг нээсэнгүй. Таны нээлттэй зурагт хүрээгүй.")
     try:
         call(doc, "SetVariable", "INSUNITS", 4)  # мм
     except AcadError:

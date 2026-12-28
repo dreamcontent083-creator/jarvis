@@ -267,6 +267,8 @@ def render_to(path):
         add_camera()
     scene.render.image_settings.file_format = "PNG"
     scene.render.filepath = path
+    if os.environ.get("JARVIS_CHECK"):      # jarvis_health-ийн шалгалт
+        scene.render.resolution_percentage = 25
     bpy.ops.render.render(write_still=True)
 
 

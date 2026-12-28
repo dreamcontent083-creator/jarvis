@@ -14,6 +14,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import jarvis_acadpro as PR
+import jarvis_arch
 import jarvis_cafe as JC
 import jarvis_elev as EL
 import jarvis_finish as FN
@@ -27,6 +28,7 @@ import jarvis_sconce as SC
 import jarvis_mep as MEP
 import jarvis_plan
 import jarvis_shop as SH
+import jarvis_veneer as VN
 
 ROUNDS = 2          # засварын дээд тоо
 BATCH = 3           # нэг AI дуудлагад өгөх хуудас
@@ -102,7 +104,7 @@ def wishes(command, has, changes=(), edit=False):
         if tone and tone.get("key"):
             out["ceiling"] = tone["key"]
         art = WD.request(c, lambda ws: has(c, ws)) or WD.named(c, lambda ws: has(c, ws))
-        if art and art.get("key"):
+        if art and art.get("key") and not (art["key"] == "concrete" and jarvis_arch.CONCRETE_RE.search(c)):      # "beton taaz hanatai": ил бетон бүтээц, хавтан загвар биш
             out["wall"] = art["key"]
         req = FN.parse(re.sub(r"\d+\s*[*xх×]\s*\d+", " ", c), lambda ws: has(c, ws))
         if not req:
@@ -110,6 +112,9 @@ def wishes(command, has, changes=(), edit=False):
         for k in ("decor", "light", "deskled"):
             if req[k] is not None:
                 out[k] = req[k]
+        tint = VN.request(c, lambda ws: has(c, ws)) if edit else None
+        if tint and tint["do"] == "set" and not tint["add"]:       # "modon haniig tsaivar bolgo": байгаа модныхоо өнгийг л сольж байна
+            req["add"] = [f for f in req["add"] if f.split(":")[0] != tint["mat"]]
         out["finish"] = [f for f in out["finish"] if f.split(":")[0] not in req["remove"]] + [f for f in req["add"] if f not in out["finish"]]
 
     c = (command or "").lower()

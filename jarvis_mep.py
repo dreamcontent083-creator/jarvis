@@ -649,7 +649,7 @@ def loads(plan, floors, panels):
             if kind == "open":
                 add("printer", num, max(1, math.ceil(pts / 30)))
             if kind == "server":
-                add("rack", num, max(1, inside.count("_rack")))
+                add("rack", num, inside.count("_rack") if food else max(1, inside.count("_rack")))      # баар, рестораны техникийн өрөө сервергүй
             if kind == "wc" and "boiler" not in n:
                 add("boiler", num)
     if plan.get("light"):
