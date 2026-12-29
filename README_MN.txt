@@ -1,10 +1,10 @@
-JARVIS AI - Ultimate Desktop v25.7 (Windows 10/11)
+JARVIS AI - Ultimate Desktop v25.8 (Windows 10/11)
 
 СУУЛГАХ (run_jarvis.bat дутуу сангуудыг өөрөө суулгадаг болсон):
 1. Python 3.9+ (3.11 эсвэл 3.12 хамгийн тохиромжтой) суулгасан байх. install.bat байгаа Python-ийг өөрөө олно.
 2. ZIP файлыг задлана (хуучин хувилбарын хавтсыг устгах эсвэл нэрийг нь өөрчлөх).
 3. install.bat дээр давхар дарна (шинэ сангууд нэмэгдсэн тул заавал дахин ажиллуулна).
-4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v25.7" гэж гарна.
+4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v25.8" гэж гарна.
 5. ⚙ Тохиргоо хэсэгт Gemini түлхүүрээ оруулна (монгол хэлэнд хамгийн сайн, үнэгүй):
    https://aistudio.google.com/apikey → Google бүртгэлээр нэвтрэх → "Create API key" → AIza... түлхүүрийг хуулна.
    NVIDIA түлхүүр (nvapi-...) нөөц болж ажиллана: Gemini хариулахгүй бол NVIDIA руу автоматаар шилжинэ.
@@ -254,6 +254,9 @@ AutoCAD (v17.0, бүтэн AutoCAD 2022+; LT-г гаднаас удирдах б
   каркасын план (муруй захын дам нуруу, дугуй нүхтэй), 2 огтлол, М 1:10 зангилаа, төмрийн түүвэр, 12 м саваагаар захиалга, Excel. Командад нэмж болно: "tsuhuilt 2 m", "bulangiin radius 3 m",
   "5 dugui nuh", "davhriin undur 3.6", "baganiin alham 4 m". Дараа нь "2 davhar bolgo", "tsuhuiltiig 2 m bolgo", "g helbertei bolgo", "baganiig 200 bolgo", "dam nuruug 360 bolgo" гэж засна.
   Рендер: "karkasiin render hii" нүцгэн каркас, "modon ongolgootoi render hii" бэлэн байшин ("har modon", "tsagaan", "saaral" өнгөлгөөтэй). Профиль нь урьдчилсан: инженер заавал тооцож батална.
+  v25.8: "16x12 bolgo", "dugui bish dorvoljin" гэж засна. Хэлсэн хэмжээг өөрчлөхгүй: 14x10 дугуй гэвэл 14x10 зууван болгоод хэлнэ, бүтэн тойрог бол 12x12 гэнэ. Рендер харсны дараа зассан бол шинэ рендер гаргана,
+  Дөрвөлжин (шулуун, шилжсэн) загварт дугуй зүйл байхгүй: дээврийн цонхгүй, шатны нүх нь тэгш өнцөгт. Хэрэгтэй бол "4 dugui nuh bolgo" гэж нэмнэ.
+  "metal karkasiin zurag zur" гэвэл түүнийгээ AutoCAD-д зурна. Каркасын хэд хэдэн командыг мөр мөрөөр нэг дор бичиж болно: дарааллаар нь хийнэ.
   "metal karkastai baishin" гэж хэлэхэд энэ чадвар ажиллана. Агуулах, сэндвич ханатай барилгын план өмнөх шигээ гарна.
 - ДЭЭВРИЙН ТӨМРИЙН ТЕХНИКИЙН ЗУРАГ (v25.3): "deeveriin helber haruul" 11 хэлбэрийг, "deeveriin material haruul" 10 материалыг дугаартай зургаар харуулна.
   Зурах: "12x10 dorvon naluu deeveriin tomor zur", "9x7 a frame deeveriin tomriin zurag gargaa", "14x8 g helberiin deeveriin tomor zur, jiguur 6x4", "10x8 hoyor naluu dekra deeveriin tehnikiin zurag garga".
