@@ -92,9 +92,13 @@ def fix_crlf(path):
         pass
 
 
-def _fhash(path):
+def _hash(raw):
     import hashlib
-    return hashlib.sha256(Path(path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()[:20]
+    return hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()[:20]
+
+
+def _fhash(path):
+    return _hash(Path(path).read_bytes())
 
 
 def load_known(root):
@@ -269,7 +273,44 @@ def guard(app_dir):
     return "pending"
 
 
+# ---------- Хөгжүүлэлтэд: known_files.json-ийг шинэчлэх (python jarvis_update.py --known) ----------
+def update_known(root):
+    """Одоогийн болон main дээр аль хэдийн гарсан файл бүрийн hash-ийг known_files.json-д нэмнэ (хуучныг хасахгүй).
+    Өмнөх хувилбарт орхигдсон hash, мөн merge зөрчилтэй known_files.json ч ингэж нөхөгдөнө. Буцаах: нэмсэн (файл, hash)."""
+    root = Path(root)
+    name = "known_files.json"
+
+    def git(*args):
+        return subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=str(root), capture_output=True, check=True).stdout
+
+    known = {}
+
+    def merge(raw):
+        for rel, hashes in json.loads(raw).items():
+            known.setdefault(rel, set()).update(hashes)
+
+    for ref in ("origin/main", "HEAD"):
+        merge(git("show", f"{ref}:{name}"))
+    try:
+        merge((root / name).read_text(encoding="utf-8"))
+    except ValueError:
+        pass  # merge зөрчилтэй: хоёр талынх нь дээр уншигдсан
+    before = {(rel, h) for rel, hashes in known.items() for h in hashes}
+    for rel in git("ls-files", "-z", "--cached", "--others", "--exclude-standard").decode("utf-8").split("\0"):
+        if rel and rel != name and (root / rel).is_file():
+            known.setdefault(rel, set()).add(_fhash(root / rel))
+    for rel in git("ls-tree", "-r", "-z", "--name-only", "origin/main").decode("utf-8").split("\0"):
+        if rel and rel != name:
+            known.setdefault(rel, set()).add(_hash(git("show", f"origin/main:{rel}")))
+    (root / name).write_text(json.dumps({k: sorted(known[k]) for k in sorted(known)}, ensure_ascii=False,
+                                        separators=(",", ":")), encoding="utf-8", newline="\n")
+    return sorted({(rel, h) for rel, hashes in known.items() for h in hashes} - before)
+
+
 if __name__ == "__main__":
+    if "--known" in sys.argv:
+        for item in update_known(Path(__file__).resolve().parent):
+            print("+", *item)
     if "--guard" in sys.argv:
         result = guard(Path(__file__).resolve().parent)
         sys.exit(3 if result == "rolled_back" else 0)
