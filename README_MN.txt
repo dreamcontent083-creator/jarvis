@@ -1,10 +1,10 @@
-JARVIS AI - Ultimate Desktop v25.8 (Windows 10/11)
+JARVIS AI - Ultimate Desktop v25.9 (Windows 10/11)
 
 СУУЛГАХ (run_jarvis.bat дутуу сангуудыг өөрөө суулгадаг болсон):
 1. Python 3.9+ (3.11 эсвэл 3.12 хамгийн тохиромжтой) суулгасан байх. install.bat байгаа Python-ийг өөрөө олно.
 2. ZIP файлыг задлана (хуучин хувилбарын хавтсыг устгах эсвэл нэрийг нь өөрчлөх).
 3. install.bat дээр давхар дарна (шинэ сангууд нэмэгдсэн тул заавал дахин ажиллуулна).
-4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v25.8" гэж гарна.
+4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v25.9" гэж гарна.
 5. ⚙ Тохиргоо хэсэгт Gemini түлхүүрээ оруулна (монгол хэлэнд хамгийн сайн, үнэгүй):
    https://aistudio.google.com/apikey → Google бүртгэлээр нэвтрэх → "Create API key" → AIza... түлхүүрийг хуулна.
    NVIDIA түлхүүр (nvapi-...) нөөц болж ажиллана: Gemini хариулахгүй бол NVIDIA руу автоматаар шилжинэ.
@@ -258,6 +258,13 @@ AutoCAD (v17.0, бүтэн AutoCAD 2022+; LT-г гаднаас удирдах б
   Дөрвөлжин (шулуун, шилжсэн) загварт дугуй зүйл байхгүй: дээврийн цонхгүй, шатны нүх нь тэгш өнцөгт. Хэрэгтэй бол "4 dugui nuh bolgo" гэж нэмнэ.
   "metal karkasiin zurag zur" гэвэл түүнийгээ AutoCAD-д зурна. Каркасын хэд хэдэн командыг мөр мөрөөр нэг дор бичиж болно: дарааллаар нь хийнэ.
   "metal karkastai baishin" гэж хэлэхэд энэ чадвар ажиллана. Агуулах, сэндвич ханатай барилгын план өмнөх шигээ гарна.
+- ХӨНГӨН ГАН КАРКАС, LGS БАЙШИН (v25.9): "14x11 hungun gan karkas baishin zur", "12x8 dorvoljin lgs baishin zur". Нимгэн цайрдсан C, U профилийн ойрхон босоо, фермэн дээвэр. 5x4-40x30 м, 1-3 давхар, 7 хэлбэр:
+  огтлолцсон хос налуу, хос налуу, Г, Т, дөрвөн налуу, нэг налуу, дөрвөлжин (хавтгай дээвэртэй). "lgs zagvar haruul" дугаартай зургаар харуулна, "7-r zagvaraar 12x8 lgs baishin zur" дугаараар сонгоно.
+  Гарах зүйл: 3D, ханын босооны план, шалны дам нуруу, фермийн план, огтлол, хана самбар ба ферм бүрийн зураг, М 1:10 зангилаа, захиалгын түүвэр, шураг, анкер, ханын материал, Excel.
+  Засах: "dorvoljin bolgo", "2 davhar bolgo", "16x12 bolgo", "naluu 35 gradus bolgo", "alham 400 bolgo", "tsuhuilt 600 bolgo", "tsonh 1.8x1.5 bolgo", "profiliig 150 bolgo".
+  Гадна хана гаднаас дотогш: чулуу, шавардлага, хөөс, чийг тусгаарлагч, OSB, ган каркас (хооронд нь эрдэс хөвөн), уурын хаалт, OSB, гипс, замаск, обой. Дулаан R ба -40° дэх чийг хуримтлалыг шалгаж бичнэ.
+  Хана солих: "dulaalgiig huvun bolgo", "dulaalga 150 mm bolgo", "gadnaa shavardlaga bolgo", "facade modon ongolgoo bolgo", "dotor budag bolgo", "-40 gradust dulaan hana bolgo".
+  Рендер: "lgs karkasiin render hii" нүцгэн каркас, "ongolgootoi render hii" бэлэн байшин. Профиль нь урьдчилсан: инженер заавал тооцож батална.
 - ДЭЭВРИЙН ТӨМРИЙН ТЕХНИКИЙН ЗУРАГ (v25.3): "deeveriin helber haruul" 11 хэлбэрийг, "deeveriin material haruul" 10 материалыг дугаартай зургаар харуулна.
   Зурах: "12x10 dorvon naluu deeveriin tomor zur", "9x7 a frame deeveriin tomriin zurag gargaa", "14x8 g helberiin deeveriin tomor zur, jiguur 6x4", "10x8 hoyor naluu dekra deeveriin tehnikiin zurag garga".
   Хэлбэр: нэг, хоёр, дөрвөн налуу, майхан, хагас дөрвөн налуу, мансард, A-frame, Г хэлбэр, үндэсний уламжлалт, бөмбөгөр, гэр. Төмөр: профиль С-21, МП-20, НС-35, Н-60, Н-75, металл черепиц, фальц, Декра.

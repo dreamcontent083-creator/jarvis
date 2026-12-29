@@ -98,6 +98,7 @@ import jarvis_buildtech
 import jarvis_buildheat
 import jarvis_hybrid
 import jarvis_frame
+import jarvis_lgs
 import jarvis_technews
 import jarvis_window
 import subprocess
@@ -108,7 +109,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "25.8"
+APP_VERSION = "25.9"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -318,6 +319,9 @@ ASSISTANT_PROMPT = (
     "STEEL FRAME HOUSE: '14x10 3 davhar metal karkas baishin zur' designs a steel frame house of any size from 6x6 to 60x40 m, 1-5 storeys, in 7 forms (curved corners, straight, oval, round, slanted, L-shaped, shifted "
     "storeys) with overhanging storeys, rolled edge beams and round openings: 3D, column plan, framing plan per storey, sections, joints, steel schedule and Excel; 'metal karkasiin zagvar haruul' shows the forms, "
     "'tsuhuiltiig 2 m bolgo' or 'dugui nuhiig 5 bolgo' changes it, 'karkasiin render hii' and 'modon ongolgootoi render hii' render it. Profiles are preliminary; an engineer must verify them. "
+    "LIGHT GAUGE STEEL HOUSE (LGS, thin galvanised C and U profiles, closely spaced studs, roof trusses): '14x11 hungun gan karkas baishin zur' or '12x8 dorvoljin lgs baishin zur' draws any size from 5x4 to 40x30 m, 1-3 storeys, "
+    "in 7 forms (crossed gables, gable, L, T, hip, single slope, flat-roofed rectangle): 3D, stud plan, joists, trusses, section, each wall panel and truss, details, schedules, Excel, and the outer wall build-up with R value and a "
+    "condensation check at -40 C. 'lgs zagvar haruul' shows the forms; 'dorvoljin bolgo', 'alham 400 bolgo', 'dulaalgiig huvun bolgo', 'facade modon ongolgoo bolgo' change it; 'lgs karkasiin render hii', 'ongolgootoi render hii' render it. "
     "KITCHEN DRAWING: 'gal togoonii hemjeest 3d zurag zur' makes a dimensioned 3D drawing (PDF) of the kitchen in the drawn plan with every cabinet's size; "
     "'delgees 4 gal togoog hemjeest 3d zur' picks the wall by its elevation number. "
     "MATERIAL SHOPS: JARVIS itself reads the public pages of the saved Mongolian shop sites (" + ", ".join(jarvis_catalog.SITES) + ") and lists real boards, "
@@ -5469,7 +5473,9 @@ class JarvisApp:
         self._append("🏠 Хибрид байшин (JARVIS-ийн бэлэн чадвар): хоёр хийцийг хослуулсан 4 төрлийн байшингийн зураг, зангилаа, шинэ материал, барих аргачлал\n"
                      "     дуудах: hibrid baishin haruul, 12x10 2 davhar hibrid baishin zur, shine tehnologi haruul\n"
                      "🏗 Метал каркас байшин (JARVIS-ийн бэлэн чадвар): дурын хэмжээ, 7 загварын төмөр каркасын 3D, план, огтлол, зангилаа, төмрийн жагсаалт, рендер\n"
-                     "     дуудах: metal karkasiin zagvar haruul, 14x10 3 davhar metal karkas baishin zur, karkasiin render hii")
+                     "     дуудах: metal karkasiin zagvar haruul, 14x10 3 davhar metal karkas baishin zur, karkasiin render hii\n"
+                     "🔩 Хөнгөн ган каркас, LGS байшин (JARVIS-ийн бэлэн чадвар): ойрхон босоо, фермэн дээвэр, 7 хэлбэр, ханын давхарга, түүвэр, рендер\n"
+                     "     дуудах: lgs zagvar haruul, 14x11 hungun gan karkas baishin zur, 12x8 dorvoljin lgs baishin zur")
         if not items:
             self.reply("Одоогоор сурсан чадвар алга. Жишээ нь \"tsag agaar haruuldag skill sur\" гэж заагаад өгөөрэй. "
                        "Код бичих бол \"kod gorim\" гэж хэлээрэй.")
@@ -6081,22 +6087,29 @@ class JarvisApp:
 
     def _frame_want(self, c):
         """Метал каркас байшингийн хүсэлт. Засвар, "render hii" нь сүүлд зурсан каркаст, дараа нь шинэ план зураагүй бол."""
-        live = bool(self._metal and self._metal["mod"] is jarvis_frame and time.time() - self._metal["time"] < 3600 and (self._last_plan or {}).get("time", 0) <= self._metal["time"])
-        want = jarvis_frame.request(c, self._has, live)
-        if want and live and want["do"] == "draw" and not set(jarvis_frame.changes(c, self._has)) & {"L", "kind", "n"}:      # "metal karkasiin zurag zur": сүүлд ярьсан байшингаа
-            return {"do": "edit", "draw": True}
-        if want and want["do"] == "edit" and self._metal.get("render"):      # сүүлд рендер харсан: зассаныг нь рендерээр харуулна
-            return {"do": "render", "what": self._metal["render"], "edit": True}
-        return want
+        live = self._metal["mod"] if self._metal and time.time() - self._metal["time"] < 3600 and (self._last_plan or {}).get("time", 0) <= self._metal["time"] else None
+        K, want = self._frame_ask(c, live)
+        if not want:
+            return None
+        if K is live and want["do"] == "draw" and not set(K.changes(c, self._has)) & {"L", "kind", "n"}:      # "metal karkasiin zurag zur": сүүлд ярьсан байшингаа
+            return {"do": "edit", "draw": True, "mod": K}
+        if want["do"] == "edit" and self._metal.get("render"):      # сүүлд рендер харсан: зассаныг нь рендерээр харуулна
+            return {"do": "render", "what": self._metal["render"], "edit": True, "mod": K}
+        return dict(want, mod=K)
+
+    def _frame_ask(self, c, live):
+        """(модуль, хүсэлт): хөнгөн ган каркас ("lgs", "hungun gan") эхэлж, бусад нь том дам нуруутай метал каркас. live: сүүлд зурсан модуль."""
+        return next(((K, want) for K in (jarvis_lgs, jarvis_frame) for want in [K.request(c, self._has, live is K)] if want), (None, None))
 
     def _frame_lines(self, command):
         """Нэг дор бичсэн олон мөр: ([команд], [ойлгоогүй мөр]). Каркасын команд хоёроос цөөн бол None, өмнөх шигээ нэг команд гэж үзнэ."""
         rows = [re.sub(r"(?i)^\s*(?:you|та)\s*:\s*", "", x).strip(" \t\"'•-") for x in command.splitlines()]
-        good, bad, live = [], [], self._frame_want("render hii") is not None
+        good, bad, live = [], [], (self._frame_want("render hii") or {}).get("mod")
         for x in filter(None, rows):
-            if not self._is_capability_question(x.lower()) and jarvis_frame.request(x.lower(), self._has, live):
+            K = None if self._is_capability_question(x.lower()) else self._frame_ask(x.lower(), live)[0]
+            if K:
                 good.append(x)
-                live = True
+                live = K
             else:
                 bad.append(x)
         return (good, bad) if len(good) > 1 else None
@@ -6114,17 +6127,18 @@ class JarvisApp:
                 return
 
     def frame_run(self, command, want):
-        (self.frame_render if want["do"] == "render" else self.metal_command)(command, dict(want, mod=jarvis_frame))
+        (self.frame_render if want["do"] == "render" else self.metal_command)(command, want)
 
-    def frame_catalog(self):
-        """Метал каркасын загваруудыг дугаартай зургаар."""
+    def frame_catalog(self, K):
+        """Каркасын загваруудыг дугаартай зургаар."""
         folder = Path.home() / "Pictures" / "JARVIS" / "karkas"
         folder.mkdir(parents=True, exist_ok=True)
-        pic = str(folder / "karkasiin_zagvar.png")
-        jarvis_frame.picture(pic)
+        pic = str(folder / ("lgs_zagvar.png" if K is jarvis_lgs else "karkasiin_zagvar.png"))
+        K.picture(pic)
         self.last_found = pic
         os.startfile(pic)
-        self.reply(f"Метал каркас байшингийн загварууд:\n{jarvis_frame.listing()}\nЗураг: {pic}\nЗуруулах: \"14x10 3 davhar metal karkas baishin zur\" эсвэл \"4-r zagvaraar 12x12 metal karkas baishin zur\".", raw=True, speak="Метал каркасын загваруудаа гаргалаа.")
+        how = "\"14x11 hungun gan karkas baishin zur\" эсвэл \"7-r zagvaraar 12x8 lgs baishin zur\"" if K is jarvis_lgs else "\"14x10 3 davhar metal karkas baishin zur\" эсвэл \"4-r zagvaraar 12x12 metal karkas baishin zur\""
+        self.reply(f"{K.NAME}гийн загварууд:\n{K.listing()}\nЗураг: {pic}\nЗуруулах: {how}.", raw=True, speak=f"{K.WHAT} загваруудаа гаргалаа.")
 
     def frame_render(self, command, want):
         """Каркас ба өнгөлгөөтэй байшингийн рендер: командад хэмжээ байвал түүгээр, үгүй бол сүүлд зурсан каркасаас."""
@@ -6134,7 +6148,7 @@ class JarvisApp:
         if self._rendering:
             self.reply("Өмнөх рендер дуусаагүй байна. Дуусмагц дахин бичээрэй.")
             return
-        K, c, spec = jarvis_frame, command.lower(), None
+        K, c, spec = want["mod"], command.lower(), None
         blender = self._find_program("blender")
         if not blender:
             self.reply("Blender олдсонгүй. Тохиргоонд blender.exe-ийн замыг оруулаарай эсвэл blender.org-оос суулгаарай.")
@@ -6165,7 +6179,7 @@ class JarvisApp:
             done = []
             for m in modes:
                 out = out_dir / f"karkas_{m}_{datetime.now():%Y%m%d_%H%M%S}.png"
-                p = subprocess.run([blender, "-b", "--factory-startup", "-P", str(BASE_DIR / "blender" / "jarvis_frame.py"), "--", str(job), str(out), m, preset, quality], capture_output=True, text=True, encoding="utf-8",
+                p = subprocess.run([blender, "-b", "--factory-startup", "-P", str(BASE_DIR / "blender" / getattr(K, "SCRIPT", "jarvis_frame.py")), "--", str(job), str(out), m, preset, quality], capture_output=True, text=True, encoding="utf-8",
                                    errors="replace", timeout=1200 if quality == "preview" else 5400, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 if p.returncode or not out.exists():
                     raise RuntimeError("Blender: " + (p.stderr or p.stdout or "").strip()[-300:])
@@ -6174,7 +6188,7 @@ class JarvisApp:
                 os.startfile(str(out))
             self._metal = {"spec": spec, "time": time.time(), "mod": K, "render": want["what"]}
             self.last_app = "autocad"
-            self.reply("Рендер бэлэн:\n" + "\n".join(done) + ("\nӨндөр чанараар: \"karkasiin render hii etssiin chanar\". Засах бол: \"16x12 bolgo\", \"dorvoljin bolgo\". AutoCAD зураг: \"metal karkasiin zurag zur\"." if quality == "preview" else ""), raw=True, speak="Рендер бэлэн боллоо.")
+            self.reply("Рендер бэлэн:\n" + "\n".join(done) + ("\nӨндөр чанараар: \"karkasiin render hii etssiin chanar\". Засах бол: \"16x12 bolgo\", \"dorvoljin bolgo\". AutoCAD зураг: \"" + ("lgs" if K is jarvis_lgs else "metal") + " karkasiin zurag zur\"." if quality == "preview" else ""), raw=True, speak="Рендер бэлэн боллоо.")
         except subprocess.TimeoutExpired:
             self.reply("Рендер хэт удаан байсан тул зогсоолоо.")
         except Exception as e:
@@ -6466,7 +6480,7 @@ class JarvisApp:
             return
         M, last, done = want["mod"], self._last_plan, False
         if want["do"] == "show":
-            self.frame_catalog() if M is jarvis_frame else self.roof_catalog(want["what"])
+            self.frame_catalog(M) if M in (jarvis_frame, jarvis_lgs) else self.roof_catalog(want["what"])
             return
         if want["do"] == "pick" and self.roof_pick(command):
             return
@@ -11562,6 +11576,16 @@ if __name__ == "__main__":
         for t, L, k in (("dugui helbertei bolgo", 14000, "oval"), ("dugui bish dorjoljin", 14000, "box"), ("12x12 dugui helbertei bolgo", 12000, "round")):
             kar = jarvis_frame.change(kar, jarvis_frame.changes(t, JarvisApp._has))
             assert (kar["L"], kar["kind"], kar["n"]) == (L, k, 3), (t, kar)
+        lgs = lambda t, *a: (jarvis_lgs.request(t, JarvisApp._has, *a) or {}).get("do")
+        assert all(lgs(t) == "draw" for t in ("14x11 hungun gan karkas baishin zur", "12x8 dorvoljin lgs baishin zur", "хөнгөн ган каркастай 10х8 байшин зур", "lgs baishin zur")) and lgs("lgs zagvar haruul") == "show" and lgs("lgs baishin 12x9 render hii") == "render"
+        assert not any(lgs(t, live) for live in (False, True) for t in ("14x10 3 davhar metal karkas baishin zur", "12x10 baishin zur", "12x10 modon karkas baishin zur", "24x12x6 aguulahiin sendvich havtangiin zurag zur", "zochnii oroonii render hii", "deeveriig dekra bolgo"))
+        assert all(lgs(t, True) == "edit" for t in ("dulaalgiig huvun bolgo", "2 davhar bolgo", "dorvoljin bolgo", "naluu 35 gradus bolgo", "alham 400 bolgo", "16x12 bolgo")) and not lgs("dulaalgiig huvun bolgo") and not lgs("2 davhar bolgo")
+        lg = jarvis_lgs.parse("14x11 hungun gan karkas baishin zur", JarvisApp._has)
+        for t, L, k in (("dorvoljin bolgo", 14000, "box"), ("16x9 dorvon naluu bolgo", 16000, "hip")):
+            lg = jarvis_lgs.change(lg, jarvis_lgs.changes(t, JarvisApp._has))
+            assert (lg["L"], lg["kind"]) == (L, k), (t, lg)
+        wall = lambda t: [m for m, _ in jarvis_lgs.W_.rows(jarvis_lgs.change(lg, jarvis_lgs.changes(t, JarvisApp._has))["wall"], 100, 600)]
+        assert wall("2 davhar bolgo")[:6] == ["stone", "render", "eps", "wrb", "osb", "stud"] and "wool" in wall("dulaalgiig huvun bolgo") and "eps" not in wall("modon ongolgoo bolgo")
         assert set(jarvis_technews.GUIDES) >= set(jarvis_buildtech.TECH) | set(jarvis_hybrid.TECH) and jarvis_technews.request("shine tehnologi haruul", JarvisApp._has) == {"do": "news"}
         assert jarvis_buildheat.request("-40 gradust heden kvt halaalt heregtei", JarvisApp._has) and jarvis_buildheat.cold("sip baishin -40 gradust", JarvisApp._has) and not jarvis_buildheat.cold("12x40 baishin", JarvisApp._has)
         print("SELFTEST OK", APP_VERSION)

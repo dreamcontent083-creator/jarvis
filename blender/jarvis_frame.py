@@ -405,7 +405,7 @@ def window_glass():
     return m
 
 
-def camera(S, mode, aspect=16 / 9):
+def camera(S, mode, aspect=16 / 9, rise=0.42):
     """frame: дээрээс ташуу, каркас бүхэлдээ. house: хүний нүдний өндрөөс, босоо шугам шулуун."""
     from mathutils import Vector
     L, B, top = S["L"], S["B"], S["n"] * S["H"] + 0.4
@@ -420,7 +420,7 @@ def camera(S, mode, aspect=16 / 9):
     pts = [Vector((x, y, z)) for x in (0, L) for y in (0, B) for z in (GROUND, top)]
     if mode == "frame":
         cam.lens = 32
-        d = Vector((-0.52, -0.85, 0.42)).normalized()
+        d = Vector((-0.52, -0.85, rise)).normalized()
     else:
         cam.lens = 26
         d = Vector((0.50, -0.866, 0)).normalized()
