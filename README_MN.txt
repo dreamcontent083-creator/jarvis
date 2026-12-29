@@ -1,10 +1,10 @@
-JARVIS AI - Ultimate Desktop v25.6 (Windows 10/11)
+JARVIS AI - Ultimate Desktop v25.7 (Windows 10/11)
 
 СУУЛГАХ (run_jarvis.bat дутуу сангуудыг өөрөө суулгадаг болсон):
 1. Python 3.9+ (3.11 эсвэл 3.12 хамгийн тохиромжтой) суулгасан байх. install.bat байгаа Python-ийг өөрөө олно.
 2. ZIP файлыг задлана (хуучин хувилбарын хавтсыг устгах эсвэл нэрийг нь өөрчлөх).
 3. install.bat дээр давхар дарна (шинэ сангууд нэмэгдсэн тул заавал дахин ажиллуулна).
-4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v25.6" гэж гарна.
+4. run_jarvis.bat ажиллуулна. Цонхны гарчиг дээр "v25.7" гэж гарна.
 5. ⚙ Тохиргоо хэсэгт Gemini түлхүүрээ оруулна (монгол хэлэнд хамгийн сайн, үнэгүй):
    https://aistudio.google.com/apikey → Google бүртгэлээр нэвтрэх → "Create API key" → AIza... түлхүүрийг хуулна.
    NVIDIA түлхүүр (nvapi-...) нөөц болж ажиллана: Gemini хариулахгүй бол NVIDIA руу автоматаар шилжинэ.
@@ -249,6 +249,12 @@ AutoCAD (v17.0, бүтэн AutoCAD 2022+; LT-г гаднаас удирдах б
 - БАРИХ АРГАЧЛАЛ (v25.4): "sip baishin barih argachlal", "hibrid baishin barih argachlal", "huuchin tehnologi argachlal" (шавар, тоосго, дүнз, сүрэл).
 - ШИНЭ ТЕХНОЛОГИЙН МЭДЭЭ (v25.4): 7 хоногт нэг удаа (өнгөрөөсөн бол асахад) дэлхийн мэдээг шалгаж монголоор мэдэгдэнэ. "shine tehnologi haruul", "shine tehnologi hai", "1-r tehnologiin argachlal",
   "shine material sanal bolgo". Унтраах: "shine tehnologiin medee bolio". Монгол орчуулгад Gemini түлхүүр хэрэгтэй.
+- МЕТАЛ КАРКАС БАЙШИН (v25.7): "14x10 3 davhar metal karkas baishin zur". Дурын хэмжээ (6x6-60x40 м), 1-5 давхар, 7 загвар: муруй булантай, шулуун, зууван, дугуй, ташуу, Г хэлбэр, шилжсэн давхар.
+  "metal karkasiin zagvar haruul" загваруудыг дугаартай зургаар харуулна, "4-r zagvaraar 12x12 metal karkas baishin zur" дугаараар нь сонгоно. Гарах зүйл: каркасын 3D, баганын план, давхар бүрийн
+  каркасын план (муруй захын дам нуруу, дугуй нүхтэй), 2 огтлол, М 1:10 зангилаа, төмрийн түүвэр, 12 м саваагаар захиалга, Excel. Командад нэмж болно: "tsuhuilt 2 m", "bulangiin radius 3 m",
+  "5 dugui nuh", "davhriin undur 3.6", "baganiin alham 4 m". Дараа нь "2 davhar bolgo", "tsuhuiltiig 2 m bolgo", "g helbertei bolgo", "baganiig 200 bolgo", "dam nuruug 360 bolgo" гэж засна.
+  Рендер: "karkasiin render hii" нүцгэн каркас, "modon ongolgootoi render hii" бэлэн байшин ("har modon", "tsagaan", "saaral" өнгөлгөөтэй). Профиль нь урьдчилсан: инженер заавал тооцож батална.
+  "metal karkastai baishin" гэж хэлэхэд энэ чадвар ажиллана. Агуулах, сэндвич ханатай барилгын план өмнөх шигээ гарна.
 - ДЭЭВРИЙН ТӨМРИЙН ТЕХНИКИЙН ЗУРАГ (v25.3): "deeveriin helber haruul" 11 хэлбэрийг, "deeveriin material haruul" 10 материалыг дугаартай зургаар харуулна.
   Зурах: "12x10 dorvon naluu deeveriin tomor zur", "9x7 a frame deeveriin tomriin zurag gargaa", "14x8 g helberiin deeveriin tomor zur, jiguur 6x4", "10x8 hoyor naluu dekra deeveriin tehnikiin zurag garga".
   Хэлбэр: нэг, хоёр, дөрвөн налуу, майхан, хагас дөрвөн налуу, мансард, A-frame, Г хэлбэр, үндэсний уламжлалт, бөмбөгөр, гэр. Төмөр: профиль С-21, МП-20, НС-35, Н-60, Н-75, металл черепиц, фальц, Декра.
