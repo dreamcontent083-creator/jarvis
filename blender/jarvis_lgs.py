@@ -259,9 +259,9 @@ def surroundings(S, M, P, mode):
         path = (x - 0.9, x + 0.9)
         A.box("Явган зам", path[0], y0 - 14, GROUND, 1.8, y - y0 + 14, 0.04, M["path"])
     if mode == "house":
-        for D in [Side(W, S["storeys"][0], S["skin"]) for W in S["walls"] if W["z"] < 0.01]:      # ус зайлуулах хаяавч
+        for i, D in enumerate(Side(W, S["storeys"][0], S["skin"]) for W in S["walls"] if W["z"] < 0.01):      # ус зайлуулах хаяавч; дотор буланд давхцах тул өндөр нь ялимгүй зөрнө
             b = Solid("Хаяавч", M["path"])
-            D.box(b, -0.8 if D.ext[0] else 0.0, D.len, 0.0, 0.8, GROUND - 0.02, GROUND + 0.03)
+            D.box(b, -0.8 if D.ext[0] else 0.0, D.len, 0.0, 0.8, GROUND - 0.02, GROUND + 0.03 + i * 0.001)
             b.done()
     if P["snow"]:
         return
