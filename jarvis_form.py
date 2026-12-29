@@ -62,15 +62,19 @@ def basement(plan):
     b = plan.get("basement")
     if not b:
         return None
-    q = {k: v for k, v in plan.items() if k not in ("basement", "decks", "facade", "windows", "form")}
-    return dict(q, floors=1, storey=b["h"], roof="flat", floor_z=-b["h"], levels=[{"rooms": b["rooms"], "openings": b["windows"]}])
+    own = ("basement", "decks", "facade", "windows", "form", "accent", "decor", "wallart", "papers", "paints", "carpets", "parquet", "veneer", "tones", "sconces", "isle", "zones", "deskled", "furn")
+    q = {k: v for k, v in plan.items() if k not in own}         # давхар, өрөөний дугаараар бичигдсэн чимэглэл зоорьд хамаарахгүй
+    return dict(q, main=plan, floors=1, storey=b["h"], roof="flat", floor_z=-b["h"], levels=[{"rooms": b["rooms"], "openings": b["windows"]}])
 
 
 def mark(plan):
     """Давхар, өрөө бүрт хашаа, дундын ханын мэдээллийг тавина: _outer_sides, interior_walls, net_rect үүнийг уншина."""
     ys, party, W, D = plan.get("yards") or [], plan.get("party") or [], plan["w"], plan["d"]
-    for lv in plan["levels"]:
-        lv.pop("void", None), lv.pop("party", None)
+    for li, lv in enumerate(plan["levels"]):
+        lv.pop("void", None), lv.pop("party", None), lv.pop("lean", None)
+        low = slope_sides(plan, li) if plan.get("roof") in ("mansard", "aframe") else ()
+        if low:                                           # хаалга багтах өндөр эхлэх зай, гадна ирмэгээс
+            lv["lean"] = ["v" if "front" in low else "h", round(0.38 + reach(plan, li, 2.15), 2)]
         for r in lv["rooms"]:
             r.pop("out", None), r.pop("edge", None)
         if not ys and not party:
@@ -353,7 +357,79 @@ def reach(plan, li, h):
     return max(0.0, (h - KNEE) / math.tan(math.radians(STEEP)))
 
 
+def lowest(plan, li, box, T=0.38):
+    """Барилгын координаттай (м) хүрээн доторх хамгийн нам цэвэр өндөр; налуугүй давхарт хавтгай тааз."""
+    sides = slope_sides(plan, li)
+    if not sides:
+        return plan["storey"] - 0.3
+    L, k = (plan["w"], 0) if sides[0] == "left" else (plan["d"], 1)
+    return clear(plan, li, max(0.0, min(box[k], L - box[k + 2]) - T))
+
+
+def slopes(plan, li, T=0.38):
+    """Дотор талаас харагдах налуу тааз: [[(x, y, z), ...]] олон өнцөгтүүд (м, тухайн давхрын шалнаас); люкарны дээвэр, хажуугийн хацар орно."""
+    sides = slope_sides(plan, li)
+    if not sides:
+        return []
+    top, W, D = plan["storey"] - 0.3, plan["w"], plan["d"]
+    tan, z0 = (math.tan(math.radians(A_DEG)), A_KNEE - li * plan["storey"]) if plan["roof"] == "aframe" else (math.tan(math.radians(STEEP)), KNEE)
+    u = lambda z: max(0.0, (z - z0) / tan)
+    out = []
+    for side in sides:
+        at = {"front": lambda s, v, z: (s, T + v, z), "back": lambda s, v, z: (s, D - T - v, z), "left": lambda s, v, z: (T + v, s, z), "right": lambda s, v, z: (W - T - v, s, z)}[side]
+        low, base = max(0.0, z0), u(max(0.0, z0))
+        hole = sorted((max(q["a"], T), min(q["b"], (W if side in ("front", "back") else D) - T), q["z1"] - li * plan["storey"]) for q in dormers(plan) if q["side"] == side)
+        x = T
+        for a, b, z1 in hole + [((W if side in ("front", "back") else D) - T, None, 0)]:
+            if a - x > 0.01:
+                out.append([at(x, base, low), at(a, base, low), at(a, u(top), top), at(x, u(top), top)])
+            if b is None:
+                break
+            z1 = min(z1, top)
+            out.append([at(a, 0, z1), at(b, 0, z1), at(b, u(z1), z1), at(a, u(z1), z1)])              # люкарны тааз
+            out += [[at(s, 0, low), at(s, u(z1), z1), at(s, 0, z1)] for s in (a, b)]                   # хоёр хацар
+            if top - z1 > 0.01:
+                out.append([at(a, u(z1), z1), at(b, u(z1), z1), at(b, u(top), top), at(a, u(top), top)])
+            x = b
+    return out
+
+
+def wall_top(plan, li, r, side, T=0.38, TI=0.12):
+    """Өрөөний нэг ханын дээд шугам налуу таазтай давхарт: [(барилгын координат ханын дагуу, өндөр)] м, дараалсан; бүтэн өндөр бол []."""
+    sides = slope_sides(plan, li)
+    if not sides:
+        return []
+    k = 0 if side in ("front", "back") else 1                 # ханын дагуух тэнхлэг
+    L, D = ((plan["w"], plan["d"]), (plan["d"], plan["w"]))[k]
+    p, s = ((r["x"], r["w"]), (r["y"], r["d"]))[k]
+    a, b = max(p + TI / 2, T), min(p + s - TI / 2, L - T)
+    top = plan["storey"] - 0.3
+    if side not in sides and ("left" in sides) == (k == 0):   # фронтон тал, хөндлөн хана: налуугаар тайрагдана
+        e = reach(plan, li, top)
+        us = sorted({a, b} | {v for v in (T + e, L - T - e, L / 2, T + reach(plan, li, 0.0), L - T - reach(plan, li, 0.0)) if a < v < b})
+        pts = [(v, max(0.0, clear(plan, li, min(v, L - v) - T))) for v in us]
+    else:
+        q, w = ((r["y"], r["d"]), (r["x"], r["w"]))[k]
+        c = max(T, q + TI / 2) if side in ("front", "left") else min(D - T, q + w - TI / 2)
+        z = max(0.0, clear(plan, li, max(0.0, min(c, D - c) - T)))
+        pts = [(a, z)]
+        for d in sorted((d for d in dormers(plan) if d["side"] == side and side in sides and min(c, D - c) - T < 0.05), key=lambda d: d["a"]):
+            g, h, t = max(a, d["a"]), min(b, d["b"]), min(top, d["z1"] - li * plan["storey"])
+            pts += [(g, z), (g, t), (h, t), (h, z)] if h > g else []
+        pts.append((b, z))
+    return pts if min(z for _, z in pts) < top - 0.01 else []
+
+
 LIVE_H, LOW_H, WALK_H = 2.7, 1.5, 1.9        # БНбД 31-01-22, 5.8: амьдрах өрөө ≥2.7 м (I, II бүс), налуу таазтай өрөөнд талбайн ≤50%-д намхан байж болно
+
+
+def hatch(plan, li, o, c, dh, T=0.38, TI=0.12):
+    """Дотор ханын хаалганы өндөр, м: налуу доорх агуулахын хананд 2.1 м багтахгүй бол нам люк."""
+    sides = slope_sides(plan, li)
+    if not sides or (o == "h") != ("front" in sides):
+        return dh
+    L = plan["d"] if o == "h" else plan["w"]
+    return min(dh, math.floor((clear(plan, li, max(0.0, min(c, L - c) - TI / 2 - T)) - 0.05) * 20) / 20)
 
 
 def headroom(plan, li, T=0.38, TI=0.12):

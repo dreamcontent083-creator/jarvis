@@ -85,6 +85,13 @@ def room_walls(B, plan, lv, idx, rect):
                   "front": (nx1 - b, nx1 - a), "left": (a - ny0, b - ny0)}[side]
         return max(0.0, lo), min(L[side], hi)
 
+    for s in ORDER:                                    # мансард, A-frame: налуу таазны шугам (u, z), мм
+        top = jarvis_plan.jarvis_form.wall_top(plan, li, r, s, *(t / 1000 for t in PR.wall_t(plan)))
+        if top:
+            lean = [(span(s, p * 1000, p * 1000), z * 1000) for p, z in top]
+            out[s]["lean"] = [(min(max(q[0], 0.0), L[s]), z) for q, z in (lean if s in ("back", "left") else lean[::-1])]
+            out[s]["eave"] = s in jarvis_plan.jarvis_form.slope_sides(plan, li)
+
     def wall_of(o, c):
         if o == "v":
             return "left" if abs(c - r["x"]) < 0.06 else "right"
@@ -102,6 +109,7 @@ def room_walls(B, plan, lv, idx, rect):
         if idx in (i, j):
             s = wall_of(o, c)
             out[s]["open"].append(("door",) + span(s, a * 1000, b * 1000))
+            out[s]["door_h"] = min(out[s]["door_h"], round(1000 * jarvis_plan.jarvis_form.hatch(plan, li, o, c, PR.door_h(plan) / 1000, PR.wall_t(plan)[0] / 1000)))
     for i, j, (o, c, a, b) in jarvis_plan.open_links(lv):      # залгаа коридор: ханагүй задгай
         if idx in (i, j):
             s = wall_of(o, c)
@@ -438,12 +446,40 @@ def _item(D, name, a, b, face, w, ceil):
         pl(b - 80, 0, b - 40, 710)
 
 
+def over(w, L, ceil):
+    """Налуу таазнаас дээш, ханын хээ, чимэглэл орохгүй хэсэг: 100 мм алхамтай нарийн хүрээнүүд."""
+    lean, out = w.get("lean"), []
+    if not lean:
+        return out
+    n = max(1, round(L / 100))
+    for k in range(n):
+        a, b = L * k / n, L * (k + 1) / n
+        z = min(lean_at(lean, a + 1), lean_at(lean, b - 1))
+        if z < ceil - 5:
+            out.append((a, z, b, ceil))
+    return out
+
+
+def lean_at(lean, u):
+    """Налуу таазны өндөр ханын u цэгт, мм."""
+    for (a, p), (b, q) in zip(lean, lean[1:]):
+        if a <= u <= b and b - a > 0.01:
+            return p + (q - p) * (u - a) / (b - a)
+    return min(z for _, z in lean)
+
+
 def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=(), dims=None, hung=(), plan=None):
     """Нэг ханын дэлгээс: (x, y) = шалны зүүн доод цэг. mat: онцлох ханын материал, art: чимэглэл (jarvis_finish),
     lamps: хананд тусах гэрэл (jarvis_light.on_wall), hung: өрөөнд унжсан гэрлүүд (jarvis_light.hung_on)."""
     S = D.sub(x, y)
     L = w["L"]
-    S.pl("A-WALL-EXT", _rc(0, 0, L, ceil))
+    lean = w.get("lean")
+    if lean and not w.get("eave"):                    # налуугаар тайрагдсан хана
+        S.pl("A-WALL-EXT", [(0, 0), (L, 0)] + lean[::-1])
+    else:
+        S.pl("A-WALL-EXT", _rc(0, 0, L, ceil))
+        for p, q in zip(lean or [], (lean or [])[1:]):
+            S.line("A-WALL-EXT", p, q)
     doors = [(a, b) for t, a, b in w["open"] if t in jarvis_plan.DOORS]
     holes = [(a, b) for t, a, b in w["open"] if t == "pass"]
     # шалны хөвөө (плинтус): хаалга, шил, хана дагуух хавтангаас бусад хэсэгт
@@ -457,7 +493,7 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
             n = max(1, int(round((q - p) / 1200)))
             for k in range(1, n):
                 S.line("A-GLAZ", (p + (q - p) * k / n, 80), (p + (q - p) * k / n, ceil - 60))
-    zs, door_h = {0, ceil}, w.get("door_h", PR.DOOR_H)
+    zs, door_h = {0, ceil} | ({min(z for _, z in lean)} if lean and w.get("eave") else set()), w.get("door_h", PR.DOOR_H)
     for t, a, b in w["open"]:
         if t == "window" and w["win"].get((a, b)):
             s = w["win"][(a, b)]
@@ -494,6 +530,8 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
             S.circle("A-DOOR", (b - 130, 1000), 25)
     if not any(t == "window" for t, _, _ in w["open"]) and doors:
         zs.add(door_h)
+        if door_h < 1900:                              # налуу доорх агуулахын нам хаалга
+            S.text(T_, "Люк", ((doors[0][0] + doors[0][1]) / 2, door_h / 2), 2.0)
     solid = [(a, 0, b, ceil if t == "pass" else w.get("garage_h", 2200) if t == "garage" else door_h) if t != "window" else (a - 50, max(0, _sill(w, a, b) - 30), b + 50, w["win"][(a, b)]["top"] if (a, b) in w["win"] else min(SILL + PR.WIN_H, ceil - 50))
              for t, a, b in w["open"]]          # онцлох ханын хээ эдгээрийн цаагуур орохгүй
     for name, a, b, face in w["items"]:
@@ -504,7 +542,7 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
             solid.append((q[0] - x, q[1] - y, q[2] - x, q[3] - y))
     FR.draw(S, w)
     if wet:
-        for a, b in jarvis_plan._subtract(0, L, [(p, q) for _, p, q in w["open"]]):
+        for a, b in jarvis_plan._subtract(0, L, [(p, q) for _, p, q in w["open"]] + ([] if w.get("eave") else [(p, q) for p, z, q, _ in over(w, L, ceil) if z < TILE_Z])):
             S.line("I-FLOR-PATT", (a, TILE_Z), (b, TILE_Z))
         zs.add(TILE_Z)
     for u, z, what in dev:
@@ -514,6 +552,7 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
         else:
             S.pl(E_, _rc(u - 40, z - 40, u + 40, z + 40))
     h = D.h
+    solid += over(w, L, ceil)
     if art:
         FN.draw_art(S, art)
         solid += [(a, z0 - h(2.8), b, z1) for _, a, z0, b, z1 in art]
@@ -527,7 +566,7 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
         FN.pattern(S, mat, L, ceil, solid, D.sc, dims, w.get("design"), plan)
     if w.get("paper") and (not mat or w.get("design")):   # обой: хээ, рулоны заадас; загвартай хананд хажуугийн үлдсэн хэсэгт
         PP.draw(S, w["paper"], L, ceil, solid + [(a, 0, b, ceil) for a, b in list(w["glass"]) + (WD.spans(w["design"]) if mat else [])], D.sc)
-    S.text(T_, tag, (h(1.5), ceil - h(2.6)), 2.0, "l")
+    S.text(T_, tag, (h(1.5) + (0 if not lean or w.get("eave") else next((u for u in range(0, int(L), 50) if lean_at(lean, u) > ceil - 5), 0)), ceil - h(2.6)), 2.0, "l")
     S.text(T_, title[0], (0, ceil + h(7.5)), 3.0, "l")
     S.text(T_, title[1], (0, ceil + h(3)), 2.2, "l")
     # түвшний тэмдэг: шал, тааз
@@ -558,16 +597,17 @@ def quantities(w, wet, ceil, mat=None, paint="ХӨ-1"):
     def holes(z0, z1):
         n = sum((b - a) * max(0, min(z1, w.get("garage_h", 2200) if t == "garage" else door_h) - z0) for t, a, b in w["open"] if t in jarvis_plan.DOORS)
         return n + sum((b - a) * max(0, min(z1, top) - max(z0, SILL)) for t, a, b in w["open"] if t == "window" and (a, b) not in w["win"]) + sum(WN.hole(s, z0, z1) for s in w["win"].values())
+    cut = lambda z0, z1: sum((b - a) * max(0, z1 - max(z, z0)) for a, z, b, _ in over(w, L, ceil)) if not w.get("eave") else 0       # налуугаар тайрагдсан хэсэг; карнизын талд налуу нь өөрөө будагдана
     glass = sum(b - a for a, b in w["glass"])
     in_glass = sum(max(0, min(b, q) - max(a, p)) for a, b in doors for p, q in w["glass"])
     out = {}
     if glass:
         out["ХӨ-3"] = glass * ceil - in_glass * door_h
     if wet:
-        out["ХӨ-2"] = L * TILE_Z - holes(0, TILE_Z)
-        out["ХӨ-1"] = L * (ceil - TILE_Z) - holes(TILE_Z, ceil)
+        out["ХӨ-2"] = L * TILE_Z - holes(0, TILE_Z) - cut(0, TILE_Z)
+        out["ХӨ-1"] = L * (ceil - TILE_Z) - holes(TILE_Z, ceil) - cut(TILE_Z, ceil)
     else:
-        out["ХӨ-1"] = (L - glass) * ceil - holes(0, ceil) + in_glass * door_h
+        out["ХӨ-1"] = (L - glass) * ceil - holes(0, ceil) - cut(0, ceil) + in_glass * door_h
         out["ПЛ-1"] = sum(b - a for a, b in jarvis_plan._subtract(0, w["L"], doors + [(a, b) for t, a, b in w["open"] if t == "pass"] + [q for q, s in w["win"].items() if s["sill"] < 100] + list(w["glass"]))) * 1000
     if mat and "ХӨ-1" in out:      # онцлох хана: будгийн оронд хавтан
         whole, part = out.pop("ХӨ-1"), WD.area(w["design"]) if w.get("design") else None
@@ -640,6 +680,12 @@ def collect(plan, furniture_fn=None):
                             "wall": w, "dev": [(u, z, t) for q, u, z, t in dev if q == s], "wet": wet, "tag": tag, "paint": paint})
     FN.choose(plan, out)
     FN.hang(plan, out, ceiling_z(plan))
+    for t in out:                                      # налууд багтахгүй зураг, унтраалга, залгуур
+        lean = t["wall"].get("lean")
+        if lean:
+            fits = lambda a, b, z: min(lean_at(lean, u) for u in (a, (a + b) / 2, b)) > z + 40
+            t["art"] = [q for q in t.get("art", []) if fits(q[1], q[3], q[4])]
+            t["dev"] = [(u, z, k) for u, z, k in t["dev"] if fits(u - 45, u + 45, z + 45)]
     FR.mark(plan, out, ceiling_z(plan))
     return out
 
