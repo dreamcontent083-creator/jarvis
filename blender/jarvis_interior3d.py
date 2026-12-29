@@ -3432,6 +3432,10 @@ def build(scene):
     M.MODELS.update(scene.get("models") or {})
     bpy.ops.wm.read_factory_settings(use_empty=True)
     structure()
+    for q in S.get("slopes") or []:                       # мансард, A-frame: налуу тааз, люкарны хацар
+        a, b, c = q[0], q[1], q[-1]
+        e, f = [[(v[i] - a[i]) / max(math.dist(v, a), 1e-6) for i in range(3)] for v in (b, c)]
+        poly("paint:" + P["ceil"], [tuple(p) for p in q], [tuple(sum((p[i] - a[i]) * d[i] for i in range(3)) for d in (e, f)) for p in q])
     for room in S["rooms"]:
         enter(room)
         floors(room)

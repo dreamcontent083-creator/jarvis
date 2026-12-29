@@ -22,17 +22,23 @@ HEALTH = [
     ("draw", "A-frame байшин", "autocad deer 9x11 a frame baishin zur", {"sheets": 12, "plan": "form"}),
     ("draw", "Хос айлын байшин", "autocad deer hos ailiin baishin zur", {"sheets": 15, "plan": "form party"}),
     ("draw", "Таунхаус", "autocad deer 4 ailiin taunhaus zur", {"sheets": 15, "plan": "form party"}),
-    ("draw", "Зоорьтой байшин", "autocad deer 12x10 zooritoi baishin zur", {"sheets": 15, "plan": "basement"}),
+    ("draw", "Зоорьтой байшин", "autocad deer 12x10 zooritoi baishin zur", {"sheets": 15, "plan": "basement", "names": ("Зоорийн план", "Зоорийн тавилга", "Зоорийн шал", "Зоорийн тааз, гэрэл", "Зоорийн залгуур", "байгуулалт")}),
+    ("draw", "Хос айл, айл бүр гаражтай", "autocad deer hos ailiin garajtai baishin zur", {"sheets": 15, "rooms": ("Гараж",)}),
+    ("draw", "Г хэлбэрийн гаражтай байшин", "autocad deer g helberiin garajtai baishin zur", {"sheets": 15, "rooms": ("Гараж",)}),
+    ("draw", "3 давхар гаражтай байшин", "autocad deer 3 davhar garajtai baishin zur", {"sheets": 20, "rooms": ("Гараж",)}),
+    ("draw", "Зоорьтой, гаражтай байшин", "autocad deer zooritoi garajtai baishin zur", {"sheets": 20, "rooms": ("Гараж",), "names": ("Зоорийн тавилга",)}),
     ("draw", "3 давхар байшин", "autocad deer 3 davhar 12x10 baishin zur", {"sheets": 20}),
     ("draw", "Хоёр түвшний кондо", "autocad deer 2 tuvshnii condo zur", {"sheets": 10, "plan": "form"}),
     ("draw", "Пентхаус", "autocad deer penthouse zur", {"sheets": 10, "plan": "form"}),
     ("blender", "Мансардтай байшингийн гадна рендер", "gadna talaas render hii", {"after": "autocad deer mansardtai 11x9 baishin zur", "files": "png"}),
+    ("blender", "Мансардын налуу таазтай өрөөний рендер", "untlagiin oroonii render hii turgen", {"after": "autocad deer mansardtai 11x9 baishin zur", "files": "png"}),
+    ("blender", "A-frame-ийн дотор рендер", "zochnii oroonii render hii turgen", {"after": "autocad deer 9x11 a frame baishin zur", "files": "png"}),
     ("blender", "Г хэлбэрийн байшингийн гадна рендер", "gadna talaas render hii", {"after": "autocad deer g helberiin baishin zur", "files": "png"}),
 ]
 
 HALL, LIVE, KIT, OPEN = "Үүдний танхим", "Зочны өрөө", "Гал тогоо", N.OPEN
 WC, BATH, TECH, STORE, BED, MASTER = "Ариун цэврийн өрөө", "Угаалгын өрөө", "Техникийн өрөө", "Хадгалах өрөө", "Унтлагын өрөө", "Мастер унтлагын өрөө"
-LOW = "Налуу доорх агуулах"
+LOW, GARAGE = "Налуу доорх агуулах", "Гараж"
 T, TI = N.T, N.TI
 _NUM = dict(N._NUM, зургаан=6, zurgaan=6)
 _N = r"(?<![\w.,])(\d+|" + "|".join(_NUM) + r")"
@@ -82,6 +88,8 @@ def strip_known(text):
     t = " ".join(str(text).lower().split())
     for _, w in WORDS:
         t = re.sub(w + r"[\w-]*", " ", t)
+    if (request(text) or {}).get("kind") in ("pent", "duplex"):       # лифт, зогсоолын санал тусдаа хуудсанд гардаг (jarvis_lobby)
+        t = re.sub(r"(?:лифт|lift|зогсоол|zogsool)\w*", " ", t)
     return re.sub("(?:" + BASE_W + r")\w*", " ", t)
 
 
@@ -107,22 +115,25 @@ def _top(found, n):
     return N._best(found, n)
 
 
-def engine(W, D, programs, form, storey=3.0, roof="gable", top=3, skip=(), door="front", stairs=True, dress=None, keep=4, kits=(3.3, 3.0), under=None, ends="", **more):
+def engine(W, D, programs, form, storey=3.0, roof="gable", top=3, skip=(), door="front", stairs=True, dress=None, keep=4, kits=(3.3, 3.0), under=None, ends="", garage=0, **more):
     """Коридортой схемийг давхар бүрт нь programs-аар бөглөнө. programs: [{(өмнө, хойд)}] давхраар. dress(rooms, s, c, li): жигүүр залгаж өрөөнүүдийг буцаана (үгүй бол None).
     under: зоорийн бүрдэл. ends: коридор хүрэх ёстой үзүүр ("L", "R")."""
     need = N.stair_need(storey)[1] + T + TI / 2
-    found = {}
+    found, gw = {}, N._garage_w(garage)             # гараж 1-р давхрын баруун захад, дээр нь өрөөнүүд үргэлжилнэ
+    inner, box = round(W - gw, 2), (gw, 6.4) if garage else None
+    if garage and inner < 8.5:
+        return []
     for kit in kits:
         for s, c in N._depths(D, need if stairs else None):
             n = round(D - s - c, 2)
             if stairs and n < 2.4:
                 continue
             sw = 2.5 if n >= need - 0.01 else round(need + 0.1, 1)
-            spots = sorted({round(x, 1) for x in [0.0, W - sw, (W - sw) / 2] + [float(k) for k in range(2, int(W - sw - 1))]}) if stairs else [None]
+            spots = sorted({round(x, 1) for x in [0.0, inner - sw, (inner - sw) / 2] + [float(k) for k in range(2, int(inner - sw - 1))]}) if stairs else [None]
             for x in spots:
                 per = []
                 for li, prog in enumerate(programs + ([under] if under else [])):
-                    got = N._search(prog, W, D, s, c, W, None, None if x is None else (x, sw), 60 if ends else keep, kit)
+                    got = N._search(prog, W if li else inner, D, s, c, W, None if li else box, None if x is None else (x, sw), 60 if ends else 40 if under and li == len(programs) else keep, kit)
                     if ends:
                         cor = lambda rs: next(r for r in rs if r["name"] == "Коридор")
                         got = [rs for rs in got if ("L" not in ends or cor(rs)["x"] < 0.01) and ("R" not in ends or cor(rs)["x"] + cor(rs)["w"] > W - 0.01)][:keep]
@@ -133,10 +144,15 @@ def engine(W, D, programs, form, storey=3.0, roof="gable", top=3, skip=(), door=
                         break
                 if len(per) < len(programs) + bool(under) or not all(per):
                     continue
-                for combo in itertools.islice(itertools.product(*per), 40):
+                combos = itertools.product(*per)
+                if under:                             # зоорийн угаалгын өрөө 1-р давхрын нойтон өрөөн дор: бохирын босоо хоолой нэг шугамд
+                    combos = (up + (min(per[-1], key=lambda rs: _wet_gap(up[0], rs)),) for up in itertools.product(*per[:-1]))
+                for combo in itertools.islice(combos, 40):
                     extra = dict(more)
                     levels = list(combo)
                     if under:
+                        if garage:                    # зуух зоорьд: гаражийн ардах өрөө агуулах болно
+                            levels[0] = [dict(r, name="Агуулах") if r["name"] == TECH else r for r in levels[0]]
                         extra["basement"] = {"h": 2.7, "rooms": levels.pop(), "windows": []}
                     WW = max(r["x"] + r["w"] for r in levels[0])
                     DD = max(r["y"] + r["d"] for r in levels[0])
@@ -146,6 +162,13 @@ def engine(W, D, programs, form, storey=3.0, roof="gable", top=3, skip=(), door=
         if found and max(q["total"] for _, q in found.values()) >= 88:
             break
     return _top(found, top)
+
+
+def _wet_gap(top, low):
+    """Доод давхрын нойтон өрөөнөөс дээдийн хамгийн ойр нойтон өрөө хүртэл, м (өрөөний төвөөр)."""
+    mid = lambda rs: [(r["x"] + r["w"] / 2, r["y"] + r["d"] / 2) for r in rs if P._kind(r["name"]) == "wet"]
+    a, b = mid(top), mid(low)
+    return max((min(math.dist(p, q) for p in a) for q in b), default=0) if a else 0
 
 
 def _night(beds, extra=False):
@@ -161,19 +184,19 @@ def _night(beds, extra=False):
 
 
 # ---------- Төрлүүд ----------
-def three(W, D, beds=5, storey=3.0, roof="gable", top=3, office=False):
+def three(W, D, beds=5, storey=3.0, roof="gable", top=3, office=False, garage=0):
     beds = max(2, min(8, beds))
     down = 1 if beds >= 6 else 0
     up2 = max(1, (beds - down) // 2)
     up1 = max(1, beds - down - up2)
-    low, _ = N._programs(2, 4 if down else 3, office, 0, 1 if W < 11 or D < 10 else 0)
-    return engine(W, D, [low, _night(up1), _night(up2)], None, storey, roof, top, keep=3)
+    low, _ = N._programs(2, 4 if down else 3, office, garage, 1 if W - N._garage_w(garage) < 11 or D < 10 else 0)
+    return engine(W, D, [low, _night(up1), _night(up2)], None, storey, roof, top, keep=3, garage=garage)
 
 
 def mansard(W, D, floors=1, beds=3, storey=3.0, top=3, garage=0):
     """floors: мансардаас доош давхрын тоо."""
     if floors >= 2:
-        items = three(W, D, beds, storey, "gable", top + 2)
+        items = three(W, D, beds, storey, "gable", top + 2, garage=garage)
     else:
         items = N.design(W, D, 2, beds, storey=storey, garage=garage, top=top + 2)
     out = []
@@ -194,27 +217,31 @@ def _checked(items):
     return [(p, q) for *_, p, q in sorted(out, key=lambda t: t[:2])]
 
 
-def based(W, D, floors=1, beds=3, storey=3.0, roof="gable", top=3):
+def based(W, D, floors=1, beds=3, storey=3.0, roof="gable", top=3, garage=0):
     """Зоорьтой 1-2 давхар байшин. Зоорьт амьдрах өрөө тавихгүй (БНбД 31-01-22, 5.5)."""
     gym = "Спортын өрөө"
     under = {((gym, "Агуулах"), (TECH, STORE)), ((gym, "Агуулах"), (TECH, "Угаалгын өрөө")), (("Агуулах", gym), (TECH, "Угаалгын өрөө", STORE)), ((gym, "Агуулах"), (TECH, "Угаалгын өрөө", STORE))}
     if floors == 1:
         low = set()
         for sm in (0, 1, 2):
-            low |= {(a, b) for a, b in N._programs(1, beds, False, 0, sm)[0] if len(b) <= 5}
-        return engine(W, D, [low], None, storey, roof, top, under=under, keep=6)
-    low, _ = N._programs(2, beds, False, 0, 1 if W < 11 or D < 10 else 0)
-    return engine(W, D, [low, _night(beds - (1 if beds >= 4 else 0))], None, storey, roof, top, under=under)
+            low |= {(a, b) for a, b in N._programs(1, beds, False, garage, sm)[0] if len(b) <= 5}
+        return engine(W, D, [low], None, storey, roof, top, under=under, keep=6, garage=garage)
+    low, _ = N._programs(2, beds, False, garage, 1 if W - N._garage_w(garage) < 11 or D < 10 else 0)
+    return engine(W, D, [low, _night(beds - (1 if beds >= 4 else 0))], None, storey, roof, top, under=under, garage=garage)
 
 
-def _column(ww, top_y, dw, s, c, Dm, beds, li):
+def _column(ww, top_y, dw, s, c, Dm, beds, li, garage=False):
     """Жигүүрийн багана, баруун гар тал (x = 0..ww): коридорын салаа зүүн (хашаа) талдаа. Унтлагын өрөөний тоо тохирохгүй бол None."""
     y1 = round(dw + s + c, 2)                 # коридорын дээд ирмэг
     end = 3.7 if dw >= 3.7 else dw if dw >= 3.2 else 3.4
+    if garage and not li:                     # жигүүрийн үзүүрт гараж, хашааны талд гарах коридороор гэрт орно
+        end = 6.2
     leg, side = N.LEG, round(ww - N.LEG, 2)
-    rooms = [dict(name=MASTER if not li else BED, x=0.0, y=0.0, w=ww, d=end), dict(name="Коридор", x=0.0, y=end, w=leg, d=round(y1 - end, 2))]
-    rooms.append(dict(name=BED, x=0.0, y=y1, w=ww, d=round(dw + Dm - y1, 2)))
+    rooms = [dict(name=(GARAGE if garage else MASTER) if not li else BED, x=0.0, y=0.0, w=ww, d=end), dict(name="Коридор", x=0.0, y=end, w=leg, d=round(y1 - end, 2))]
+    rooms.append(dict(name=MASTER if garage and not li else BED, x=0.0, y=y1, w=ww, d=round(dw + Dm - y1, 2)))
     y, rest = end, round(y1 - end, 2)
+    if rest < 2.2:
+        return None
     rooms.append(dict(name=BATH, x=leg, y=y, w=side, d=2.2))
     rest, y = round(rest - 2.2, 2), round(y + 2.2, 2)
     if beds >= 3:
@@ -223,8 +250,10 @@ def _column(ww, top_y, dw, s, c, Dm, beds, li):
         extra = 1.6 if rest >= 5.2 else 0.0
         rooms.append(dict(name=BED, x=leg, y=y, w=side, d=round(rest - extra, 2)))
         y, rest = round(y + rest - extra, 2), extra
+    if rest * side > 13:                      # дэндүү том хувцасны өрөө: ийм урт жигүүрт унтлагын өрөө нэмсэн хувилбарыг авна
+        return None
     if rest >= 1.4:
-        rooms.append(dict(name="Хувцасны өрөө", x=leg, y=y, w=side, d=rest))
+        rooms.append(dict(name=TECH if garage and not li else "Хувцасны өрөө", x=leg, y=y, w=side, d=rest))
     elif rest > 0.01:
         rooms[-1]["d"] = round(rooms[-1]["d"] + rest, 2)
     if rooms[2]["d"] < 3.0:
@@ -236,21 +265,25 @@ def _mirror(rooms, W):
     return [dict(r, x=round(W - r["x"] - r["w"], 2)) for r in rooms]
 
 
-def winged(W, D, u=False, floors=1, beds=3, storey=3.0, top=3):
+def winged(W, D, u=False, floors=1, beds=3, storey=3.0, top=3, garage=0):
     """Г (нэг жигүүр), П (хоёр жигүүр) хэлбэр. Хашаа урагшаа, наранд; орох хаалга хашаанаас, унтлагын өрөөнүүд жигүүрт."""
     best = []
     sides = 2 if u else 1
-    for ww in (4.4, 4.8, 5.2):
-        inner = round(W - sides * ww, 2)
+    for ww in (4.4, 4.8, 5.2) if garage < 2 else (6.8, 7.2):
+        w2 = 4.6 if garage > 1 else ww                       # П хэлбэрийн гаражгүй жигүүр
+        inner = round(W - ww - (w2 if u else 0), 2)
         if inner < 7.2 or inner > 16:
             continue
         for Dm in (8.0, 8.6, 9.2):
             dw = round(D - Dm, 2)
             if not 2.6 <= dw <= 9:
                 continue
-            per = beds if not u else None
-            col_beds = [min(3, per)] if not u else ([3, 2] if beds >= 5 else [2, 2])
-            left_over = max(0, beds - sum(max(2, b) for b in col_beds))
+            col_beds = [min(3, beds)] if not u else ([3, 2] if beds >= 5 else [2, 2])
+            if garage and floors == 1:                       # гараж нэг унтлагын өрөөний байрыг эзэлнэ: дунд хэсэг эсвэл жигүүрт нэмнэ
+                col_beds = [3 if dw >= 5.6 and beds > (2 if not u else 3) else 2] + col_beds[1:]
+                if u and dw >= 5 and beds > 3:
+                    col_beds[1] = 3
+            left_over = max(0, beds - sum(max(2, b) for b in col_beds) + (1 if garage and floors == 1 else 0))
             low = set()
             if floors == 1:
                 for sm in (0, 1, 2):
@@ -265,22 +298,22 @@ def winged(W, D, u=False, floors=1, beds=3, storey=3.0, top=3):
                 if beds > 4:
                     col_beds = [3] * len(col_beds) if not u else col_beds
 
-            def dress(rooms, s, c, li, ww=ww, Dm=Dm, dw=dw, inner=inner, cb=col_beds):
-                dx = ww if u else 0.0
-                out = [dict(r, x=round(r["x"] + dx, 2), y=round(r["y"] + dw, 2)) for r in rooms]
-                col = _column(ww, D, dw, s, c, Dm, cb[0], li)
+            def dress(rooms, s, c, li, ww=ww, w2=w2, Dm=Dm, dw=dw, inner=inner, cb=col_beds):
+                dx = w2 if u else 0.0
+                out = [dict(r, x=round(r["x"] + dx, 2), y=round(r["y"] + dw, 2), name=BED if garage and r["name"] == MASTER else r["name"]) for r in rooms]
+                col = _column(ww, D, dw, s, c, Dm, cb[0], li, bool(garage))
                 if not col:
                     return None
                 out += [dict(r, x=round(r["x"] + dx + inner, 2)) for r in col]
                 if u:
-                    two = _column(ww, D, dw, s, c, Dm, cb[1], li)
+                    two = _column(w2, D, dw, s, c, Dm, cb[1], li)
                     if not two:
                         return None
                     if not li:
                         two[0] = dict(two[0], name=BED)
-                    out += _mirror(two, ww)
+                    out += _mirror(two, w2)
                 return out
-            yard = [dict(x=ww if u else 0.0, y=0.0, w=inner, d=dw)]
+            yard = [dict(x=w2 if u else 0.0, y=0.0, w=inner, d=dw)]
             got = engine(inner, Dm, progs, "u" if u else "ell", storey, "gable", top, stairs=floors > 1, dress=dress, keep=5, ends="LR" if u else "R", yards=yard)
             best += got
     for p, _ in best:                             # Г хэлбэрт жигүүрийн коридорт хашаа руу харсан цонх
@@ -429,22 +462,45 @@ def narrow(w, D, floors=2):
     return out
 
 
-def rowed(W, D, units=2, floors=2, beds=3, storey=3.0, top=3):
+def narrow_garage(w, D):
+    """Гаражтай нарийн нэгж, 3 давхар: доор танхим, гараж, ажлын өрөө; 2-р давхарт гал тогоо, зочны өрөө; дээр унтлагын."""
+    R = lambda n, x, y, ww, d: dict(name=n, x=round(x, 2), y=round(y, 2), w=round(ww, 2), d=round(d, 2))
+    out = []
+    for s in (2.5, 2.6):
+        h, b, g = D - 4.4, w - s, 5.9
+        if b < 3.9 or h - g < 1.2:
+            continue
+        lows = [[R(HALL, 0, 0, s, h), R("Шат", 0, h, s, 4.4), R(GARAGE, s, 0, b, g), R("Ажлын өрөө", s, g, b, D - g)]]
+        if h - g - 1.6 >= 1.2:
+            lows.insert(0, lows[0][:3] + [R(WC, s, g, 1.7, 1.6), R(TECH, s + 1.7, g, b - 1.7, 1.6), R("Ажлын өрөө", s, g + 1.6, b, D - g - 1.6)])
+        for f in (round(h - 1.3, 2), round(h - 1.8, 2)):
+            day = [R(WC, 0, 0, s, 2.0), R("Коридор", 0, 2.0, s, h - 2.0), R("Шат", 0, h, s, 4.4), R("Гал тогоо", s, 0, b, f), R(LIVE, s, f, b, D - f)]
+            for low in lows:
+                for one in narrow(w, D, 2):
+                    if abs(one[1][2]["w"] - s) < 0.01 and abs(one[1][2]["d"] - 4.3) > 0.1:
+                        up = [dict(r, y=h, d=4.4) if r["name"] == "Шат" else dict(r, d=round(h - r["y"], 2)) if r["name"] == "Коридор" else r for r in one[1]]
+                        out.append([low, day, up])
+    return out[:18]
+
+
+def rowed(W, D, units=2, floors=2, beds=3, storey=3.0, top=3, garage=0):
     """Хос айл (units = 2), таунхаус: айл бүр урд талдаа өөрийн орох хаалгатай, хооронд нь дундын хана. Хос айлд хоёр тал толин тусгал."""
     u, form = round(W / units, 2), "twin" if units == 2 else "town"
     party = [round(u * k, 2) for k in range(1, units)]
     singles = []
-    if units == 2 and u >= 8.5 and D <= 13:
+    if units == 2 and u - N._garage_w(garage) >= 8.5 and D <= 13:
         if floors == 1:
             low = set()
             for sm in (0, 1, 2):
-                low |= N._programs(1, min(beds, 3), False, 0, sm)[0]
+                low |= N._programs(1, min(beds, 3), False, garage, sm)[0]
             progs = [low]
         else:
             down = 1 if beds >= 4 else 0
-            progs = [N._programs(2, 4 if down else 3, False, 0, 1 if u < 11 or D < 10 else 0)[0]] + [_night(max(1, beds - down))] * (floors - 1)
-        singles = [[lv["rooms"] for lv in p["levels"]] for p, _ in engine(u, D, progs, None, storey, top=4, stairs=floors > 1, skip=("right",), keep=5)]
-    elif floors > 1:
+            progs = [N._programs(2, 4 if down else 3, False, garage, 1 if u - N._garage_w(garage) < 11 or D < 10 else 0)[0]] + [_night(max(1, beds - down))] * (floors - 1)
+        singles = [[lv["rooms"] for lv in p["levels"]] for p, _ in engine(u, D, progs, None, storey, top=4, stairs=floors > 1, skip=("right",), keep=5, garage=garage)]
+    elif garage and floors > 2:
+        singles = narrow_garage(u, D)
+    elif floors > 1 and not garage:
         singles = narrow(u, D, floors)
     found = {}
     for n, one in enumerate(singles):
@@ -515,6 +571,15 @@ LIMIT = {"mansard": "мансардтай байшин урт 8.5-24 м, бог�
 MN = dict(FM.MN, three="3 давхар байшин", base="Зоорьтой байшин")
 
 
+def _default(k, beds, floors, garage=0):
+    """Хэмжээ хэлээгүй үеийн (урт, өргөн); гаражтай бол түүний өргөн, гүнийг нэмнэ."""
+    w, d = DEFAULT[k](beds, floors)
+    if not garage:
+        return w, d
+    gw = N._garage_w(garage)
+    return {"twin": (w + 2 * gw, max(d, 10.0)), "ell": (w + (2.4 if garage > 1 else 0), 14.0), "u": (w + (2.4 if garage > 1 else 0), 14.0)}.get(k, (w + gw, d))
+
+
 def start(text, size=None, floors=None, beds=None, storey=3.0, roof="gable", garage=0):
     """Төрөл хэлсэн хүсэлт → {"kind", "items": [(план, оноо)], "notes": [хэлэх зүйл], "size"}; энэ модулийн төрөл биш бол None.
     size: хэлсэн (урт, өргөн); floors, beds: хэлсэн бол тоо, үгүй бол None."""
@@ -530,37 +595,48 @@ def start(text, size=None, floors=None, beds=None, storey=3.0, roof="gable", gar
         if units != n:
             notes.append(f"Таунхаусыг 3-6 айлаар зурдаг тул {units} айлаар зурлаа.")
         floors = max(2, min(3, floors or 2))
-        w, d = size or (units * 6.6, 11.5)
-        items = rowed(max(w, d), min(w, d), units, floors, beds or 3, storey) if size else rowed(w, d, units, floors, beds or 3, storey)
+        if garage and floors < 3:
+            floors = 3
+            notes.append("Гаражтай таунхаус нарийн тул доод давхрыг гараж, танхим эзэлнэ. Иймээс 3 давхар зурлаа.")
+        if garage > 1:
+            garage = 1
+            notes.append("Таунхаусын айл бүрд 1 машины гараж багтана.")
+        w, d = size or (units * (6.8 if garage else 6.6), 12.6 if garage else 11.5)
+        items = rowed(max(w, d), min(w, d), units, floors, beds or 3, storey, garage=garage)
         size_ = (max(w, d), min(w, d))
     else:
         floors = {"mansard": max(1, min(2, floors or 1)), "cabin": 1, "aframe": 1, "three": 3, "duplex": 2, "pent": 2}.get(k, max(1, min({"twin": 3}.get(k, 2), floors or (2 if k == "twin" else 1))))
         beds = beds if beds is not None else {"cabin": 1, "aframe": 1, "ell": 3, "u": 4, "three": 5, "duplex": 3, "pent": 3}.get(k, 3)
         if k == "cabin" and size and beds0 is None:
             beds = 0 if size[0] * size[1] < 32 else 1 if size[0] * size[1] < 50 else 2
-        w, d = size or DEFAULT[k](beds, floors)
+        garage = min(garage, 2)
+        if garage and k in ("cabin", "aframe", "duplex", "pent"):
+            if k in ("cabin", "aframe"):
+                notes.append(f"{MN[k]}г гаражгүй зурлаа: жижиг суурьт гараж багтахгүй. Машиныг хашаанд, тусдаа саравчинд тавина.")
+            garage = 0
+        w, d = size or _default(k, beds, floors, garage)
         size_ = (max(w, d), min(w, d)) if k != "aframe" else (min(w, d), max(w, d))
         W, D = size_
         make = {"mansard": lambda b: mansard(W, D, floors, b, storey, garage=garage), "cabin": lambda b: cabin(W, D, min(2, b), storey, roof) or cabin(D, W, min(2, b), storey, roof), "aframe": lambda b: aframe(W, D, b),
-                "twin": lambda b: rowed(W, D, 2, floors, b, storey), "ell": lambda b: winged(W, D, False, floors, b, storey), "u": lambda b: winged(W, D, True, floors, b, storey),
-                "three": lambda b: three(W, D, b, storey, roof), "base": lambda b: based(W, D, floors, b, storey, roof), "duplex": lambda b: duplex(W, D, max(1, min(4, b))), "pent": lambda b: duplex(W, D, max(1, min(5, b)), True)}[k]
+                "twin": lambda b: rowed(W, D, 2, floors, b, storey, garage=garage), "ell": lambda b: winged(W, D, False, floors, b, storey, garage=garage), "u": lambda b: winged(W, D, True, floors, b, storey, garage=garage),
+                "three": lambda b: three(W, D, b, storey, roof, garage=garage), "base": lambda b: based(W, D, floors, b, storey, roof, garage=garage), "duplex": lambda b: duplex(W, D, max(1, min(4, b))), "pent": lambda b: duplex(W, D, max(1, min(5, b)), True)}[k]
         items = make(beds)
         if not items and beds0 is None:            # өрөөний тоог JARVIS сонгосон: өөрөөр үзнэ
             for b in [b for b in (beds - 1, beds + 1, beds - 2) if b >= 1]:
                 items = make(b)
                 if items:
                     break
-        if garage and k != "mansard":
-            notes.append(f"{MN[k]}нд гаражийг хараахан хамт зурдаггүй тул гаражгүй зурлаа.")
+        if garage and k == "base":
+            notes.append("Зоорь гаражийн доор ч үргэлжилнэ: гаражийн доорх хучилтыг машины ачаанд инженер тооцно.")
         if k == "mansard":
             notes.append(f"Мансардыг {floors} бүтэн давхрын дээр нэмсэн: хажуу хана {FM.KNEE:g} м, доод налуу {FM.STEEP:.0f}°, хавтгай тааз 2.7 м.")
         elif said and said != floors and k not in ("three",):
             notes.append(f"{MN[k]}г {floors} {'түвшинтэй' if k in ('duplex', 'pent') else 'давхар'} зурлаа.")
     if k in ("duplex", "pent"):
-        notes.append("Барилгын зураг байхгүй тул орцыг ар талын нийтийн коридороос гэж үзлээ. Лифт, зогсоол, доод давхрууд энэ зурагт ороогүй" + (", гадна рендерт пентхаус газар дээр тусдаа харагдана." if k == "pent" else "."))
+        notes.append("Барилгын зураг байхгүй тул орцыг ар талын нийтийн коридороос гэж үзлээ. Лифт, гарцын шат, коридор, айлын " + ("2 зогсоолыг" if k == "pent" else "зогсоолыг") + " санал болгож тусдаа хуудсанд зурна, доод давхрууд энэ зурагт ороогүй" + (", гадна рендерт пентхаус газар дээр тусдаа харагдана." if k == "pent" else "."))
     if q["base"] and k != "base":
         notes.append(f"{MN[k]}нд зоорийг хараахан хамт зурдаггүй тул зоорьгүй зурлаа.")
     if not items:
-        fit = {"town": (26.4, 11.5)}.get(k) or DEFAULT[k](beds or 3, floors)
+        fit = {"town": (27.2, 12.6) if garage else (26.4, 11.5)}.get(k) or _default(k, beds or 3, floors, garage)
         notes.append(f"Энэ хэмжээ, өрөөнд шаардлага хангасан план олдсонгүй. Боломжтой хэмжээ: {LIMIT[k]}. Жишээ нь {fit[0]:g}x{fit[1]:g} м.")
     return {"kind": k, "items": items, "notes": notes, "size": size_, "beds": beds, "floors": floors}

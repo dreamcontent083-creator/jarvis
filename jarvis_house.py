@@ -5,6 +5,7 @@
 Тавилгын байрлал бүх хуудсанд нэг: jarvis_light.furniture_fn айлд энэ модулийн furniture-ийг өгдөг.
 Цахилгаан, ус, бохирын эцсийн тооцоог эрх бүхий инженер хийж батална.
 """
+import itertools
 import math
 import re
 from datetime import date
@@ -13,6 +14,7 @@ import jarvis_acadpro as PR
 import jarvis_arch as AR
 import jarvis_elev as EL
 import jarvis_finish as FN
+import jarvis_form as FM
 import jarvis_interior as JI
 import jarvis_kitchen as KT
 import jarvis_light as LT
@@ -77,6 +79,18 @@ def _tank(L, D):
     return [("circle", (L / 2, D / 2), min(L, D) / 2 - 10), ("circle", (L / 2, D / 2), min(L, D) / 2 - 70)]
 
 
+def _treadmill(L, D):
+    return [("pl", PR._rect(0, 0, L, D)), ("pl", PR._rect(110, 350, L - 110, D - 60)), ("line", (0, 300), (L, 300))]
+
+
+def _weights(L, D):
+    return [("pl", PR._rect(0, 0, L, D))] + [("circle", (L * k / 6, D / 2), 90) for k in range(1, 6)] + [("line", (L / 6, D / 2), (L * 5 / 6, D / 2))]
+
+
+def _mat(L, D):
+    return [("pl", PR._rect(0, 0, L, D)), ("line", (120, 0), (120, D))]
+
+
 def _island(L, D, r=300):
     """Арал: дугуй булантай тавцан. D=1300 бол 900 гүн, цаад талдаа барын сандалтай; D=800 бол сандалгүй. v=0 нь гал тогооны тал."""
     n, d = max(2, int(L // 600)), KT.island_top(D)
@@ -99,7 +113,7 @@ def _washer(L, D):
 NAMES = {
     "_bed": "Ор, матрастай", "_nightstand": "Орны шүүгээ", "_wardrobe": "Хувцасны шүүгээ, h=2100", "_sofa_set": "Буйдан, намхан ширээтэй",
     "_armchair": "Түшлэгтэй сандал", "_tv": "ТВ тавиур, дэлгэцтэй", "_kitchen": "Гал тогооны тавцан, плитатай", "_dining": "Хоолны ширээ, 6 сандалтай",
-    "_desk": "Ажлын ширээ, сандалтай", "_bench": "Гутлын суудал, тавиуртай", "_boiler": "Халаалтын зуух", "_tank": "Ус халаагуур, босоо",
+    "_desk": "Ажлын ширээ, сандалтай", "_bench": "Гутлын суудал, тавиуртай", "_treadmill": "Гүйлтийн зам", "_weights": "Гантель, штангны тавиур", "_mat": "Дасгалын дэвсгэр", "_boiler": "Халаалтын зуух", "_tank": "Ус халаагуур, босоо",
     "_washer": "Угаалгын машин", "_island": "Гал тогооны арал", "_shower": "Шүршүүрийн кабин", "_bath": "Угаалгын онгоц", "_car": "Машины зогсоол",
 }
 JI.FURN_MN.update({k: v for k, v in NAMES.items() if k not in JI.FURN_MN})
@@ -138,6 +152,9 @@ def _landings(B, rect):
     return out
 
 
+HIGH = {"_shelf": 1900, "_rack": 1900, "_wardrobe": 2100, "_fridge": 1850, "_kitchen": 2150, "_tv": 1550, "_boiler": 1450, "_tank": 1550, "_shower": 2000, "_toilet": 1200, "_basin": 1900, "_bath": 1000}      # налуу таазны доорх шаардлагатай өндөр, мм
+
+
 class _Room:
     """Нэг өрөөний тавилгыг дарааллаар нь тавина: биет нь бие биетэй, хаалгатай, өмнөх ашиглах зайтай давхцахгүй."""
 
@@ -146,10 +163,15 @@ class _Room:
         B.now = room
         self.doors = _landings(B, rect)
         self.hard = list(B.doorz) + list(B.keep) + self.doors      # бичгийн хүрээг оруулахгүй: масштабаас хамаарч тавилга өөрчлөгдөх ёсгүй
-        self.solid, self.use = [], []
+        self.solid, self.use, self.high = [], [], 900
+        nx0, ny0, _, _ = PR.net_rect(room, B.plan)
+        li, (ox, oy), T = next(k for k, lv in enumerate(B.plan["levels"]) if lv is B.plan_lv), (rect[0] - nx0, rect[1] - ny0), PR.wall_t(B.plan)[0] / 1000
+        self.low = (lambda q: 1000 * FM.lowest(B.plan, li, ((q[0] - ox) / 1000, (q[1] - oy) / 1000, (q[2] - ox) / 1000, (q[3] - oy) / 1000), T)) if FM.slope_sides(B.plan, li) else None
 
     def ok(self, box, use, tall):
         x0, y0, x1, y1 = self.rect
+        if self.low and self.low(box) < self.high:        # налуу таазны доор багтахгүй
+            return False
         return x0 - 1 <= box[0] and y0 - 1 <= box[1] and box[2] <= x1 + 1 and box[3] <= y1 + 1 and \
             x0 - 1 <= use[0] and y0 - 1 <= use[1] and use[2] <= x1 + 1 and use[3] <= y1 + 1 and \
             not any(PR._overlap(box, z) for z in self.hard + self.solid + self.use + (self.B.winz if tall else [])) and \
@@ -196,7 +218,9 @@ class _Room:
         """Хананд наасан тавилга: багтах хамгийн том хэмжээ, оноо хамгийн өндөр байр. (тал, хүрээ) эсвэл None. window: цонхны доор байж болох эсэх."""
         tall = not window or fn.__name__ in EL.TALL or fn is PR._bed
         for L, D in sizes:
+            self.high = HIGH.get(fn.__name__, 900)
             got = self.spots(L, D, clear, tall, sides, side_gap)
+            self.high = 900
             if got:
                 side, _, box = max(got, key=lambda t: (score or self.corner)(*t))
                 return side, self.draw(side, box, fn, L, D, clear)
@@ -257,7 +281,7 @@ def _living(R, area, family=False, away=None):
                 if c < 0 or c + tl > along or depth < 1900 + 450 + 500:
                     continue
                 tv = _box(R.rect, opp[side], c, tl, 450)
-                if R.ok(tv, tv, False) and not PR._overlap(tv, box):
+                if R.ok(tv, tv, False) and (not R.low or R.low(tv) >= HIGH["_tv"]) and not PR._overlap(tv, box):
                     window = any(PR._overlap(tv, w) for w in R.B.winz)
                     key = (L + tl) / 2000 + R.middle(side, s, box) - 1.5 * window - max(0, depth - 5200) / 1500 + (math.dist(JI._center(box), away) / 1000 if away else 0)
                     if best is None or key > best[0]:
@@ -489,6 +513,24 @@ def _kitchen(R, area, name, extras=True):
         R.free(PR._dining, [(2400, 1900)]) or R.free(JI._round_table, [(1700, 1700), (1500, 1500)])
 
 
+def _under_slope(R, items, zones):
+    """Налуу таазтай угаалгын өрөө: өндөр хэрэгслийг өндөр талд. Бүгд багтах хүртэл дарааллыг сольж, дараа нь өндрийн шаардлагыг сулруулна."""
+    B = R.B
+    lists = (B.ops, B.items, B.boxes, B.furn)
+    size = [len(v) for v in lists]
+    for k in (1.0, 0.85, 0.7, 0.6, 0.0):
+        for order in itertools.permutations(items):
+            B.under = lambda q, name: R.low(q) < (k if k == 0 or name != "_shower" else max(k, 0.95)) * HIGH.get(name, 900)
+            got = PR._place_items(B, R.rect, order, zones)
+            B.under = None
+            if len(got) == len(items) or k == 0:
+                return
+            for v, n in zip(lists, size):
+                del v[n:]
+            for q in got:
+                B.sides.pop(q, None)
+
+
 def furniture(B, rect, room, door_zones):
     """floor_ops-ийн furniture_fn: айлын өрөөний төрлөөр. True = тавьсан; үгүй бол jarvis_acadpro-ийн ердийн тавилга."""
     if room.get("beds"):
@@ -500,7 +542,11 @@ def furniture(B, rect, room, door_zones):
     if any(PR._fold(w) in n for w in AR.WET):
         home = B.plan.get("purpose", "house") in FULL
         zones = [z for z in door_zones if not home or z not in B.winz]      # суултуур, угаалтуур цонхны доор байж болно
-        PR._place_items(B, rect, PR._furniture_for(room["name"], 0, home), zones + R.doors)
+        items = PR._furniture_for(room["name"], 0, home)
+        if R.low:
+            _under_slope(R, items, zones + R.doors)
+        else:
+            PR._place_items(B, rect, items, zones + R.doors)
         R.solid += [b for b in B.furn if PR._overlap(b, rect)]
         if has("угаалг") and area > 4.5:
             R.wall(_washer, [(600, 600)], 600)
@@ -533,6 +579,9 @@ def furniture(B, rect, room, door_zones):
         eat = has("гэр бүл") or any(k in PR._fold(r["name"]) for r in B.plan_lv["rooms"] for k in ("хоолн", "тогоо") if k == "хоолн" or r["w"] * r["d"] > 11)
         if area > 30 and not eat:
             R.free(PR._dining, [(2400, 1900)])
+    elif has("спорт", "фитнес"):
+        for fn, ls, gap in ((_treadmill, [(800, 1900)], 600), (_weights, [(1500, 600), (1200, 600)], 1200), (_mat, [(1800, 700)], 0)):
+            R.wall(fn, ls, gap)
     elif has("ажлын", "номын", "кабинет", "ajlin"):
         R.wall(PR._desk, [(1600, 700), (1400, 700), (1200, 600)], 900, lambda side, s, b: R.corner(side, s, b) + 1.0 * any(PR._overlap(b, w) for w in B.winz))
         R.wall(JI._shelf, [(1800, 400), (1200, 400), (900, 400)])
@@ -557,21 +606,40 @@ def _floors(plan, sc=100):
     return [PR.floor_ops(plan, i, sc, types, grid=grid, furniture_fn=LT.furniture_fn(plan), tables=False)[0] for i in range(len(plan["levels"]))]
 
 
+def _under(plan):
+    """Зоорийн давхрын тавилгатай зураг, зоорьгүй бол []."""
+    return _floors(FM.basement(plan)) if plan.get("basement") else []
+
+
+def whole(plan):
+    """Цахилгаан, усны тооцооны бүх давхар доороос дээш: зоорь, дараа нь 1, 2-р давхар. Зоорийн планаас дуудахад ч бүтэн байшинг авна."""
+    plan = plan.get("main") or plan
+    return plan, _under(plan) + _floors(plan)
+
+
+def _floor_names(floors, short="давхар"):
+    """Давхар бүрийн нэр: ["Зоорь", "1-р давхар", ...]; ганц давхарт [""]."""
+    if len(floors) < 2:
+        return [""]
+    down = "floor_z" in floors[0].plan
+    return ["зоорь" if down and not k else f"{k + (0 if down else 1)}-р {short}" for k in range(len(floors))]
+
+
 def _in(B, rect):
     return [q[0] for q in B.items if PR._overlap(q[1], rect)]
 
 
 def rooms_power(plan, floors):
     """Өрөө бүрийн цахилгаан: [{'level','num','kind','sockets','light','items'}] (шат, коридорыг оруулаад)."""
-    lit = {(r["level"], r["idx"]): sum(LT.FIX[c][1] for c, *_ in r["fix"]) + sum(LT.FIX[c][1] * math.dist(q[:2], q[2:]) / 1000 for c, _, *q in r["strips"])
-           for r in LT.design(plan)} if plan.get("light") else {}
-    out = []
+    lit = {(p is not plan, r["level"], r["idx"]): sum(LT.FIX[c][1] for c, *_ in r["fix"]) + sum(LT.FIX[c][1] * math.dist(q[:2], q[2:]) / 1000 for c, _, *q in r["strips"])
+           for p in [plan] + [B.plan for B in floors if "floor_z" in B.plan] for r in LT.design(p)} if plan.get("light") else {}
+    out, down = [], bool(floors) and "floor_z" in floors[0].plan
     for li, B in enumerate(floors):
         for idx, (rect, r, num, _) in enumerate(B.room_rects):
             kind, items = EL._kind(r["name"]), _in(B, rect)
-            dev = EL.devices(EL.room_walls(B, plan, B.plan_lv, idx, rect), kind)
+            dev = EL.devices(EL.room_walls(B, B.plan, B.plan_lv, idx, rect), kind)
             n = sum(1 for *_, what in dev if what == "socket") - sum(items.count(k) for k in EL.POINTS)
-            w = lit[(li, idx)] if lit else (10 if kind in ("wc", "server") else 36 * len(LT.panel_spots(rect, kind)))
+            w = lit[(down and not li, 0 if down and not li else li - down, idx)] if lit else (10 if kind in ("wc", "server") else 36 * len(LT.panel_spots(rect, kind)))
             out.append({"level": li, "num": num, "kind": kind, "sockets": max(0, n), "light": w, "items": items})
     return out
 
@@ -607,7 +675,7 @@ def home_loads(plan, floors):
     if at:
         add("boiler", at["num"])
     if plan.get("light"):
-        for room in LT.design(plan):
+        for room in LT.design(plan) + (LT.design(FM.basement(plan)) if plan.get("basement") else []):
             for k, q in LT.counts([room]).items():
                 add("panel" if k == "ГЛ" else "lt_" + k, room["num"], q)
         for k in LT.LINEAR:
@@ -619,7 +687,7 @@ def home_loads(plan, floors):
 def circuits(plan, floors):
     """Бүлэг шугам: [{'name', 'w', 'rooms': [№], 'what': 'light'|'socket'|'own'}]. Залгуурын план ба чадлын жагсаалтад нэг дугаар."""
     rows, W = rooms_power(plan, floors), lambda k: MEP.WATT[k][1]
-    many = len(floors) > 1
+    names, brief = ([", " + s if s else "" for s in _floor_names(floors, t)] for t in ("давхар", "дав."))
     out = []
 
     def put(name, w, rooms, what):
@@ -630,13 +698,13 @@ def circuits(plan, floors):
         cur, w = [], 0
         for r in own:
             if cur and w + r["light"] > MEP.GROUP_W:
-                put("Гэрэл" + (f", {li + 1}-р давхар" if many else ""), w, cur, "light")
+                put("Гэрэл" + names[li], w, cur, "light")
                 cur, w = [], 0
             cur, w = cur + [r["num"]], w + r["light"]
-        put("Гэрэл" + (f", {li + 1}-р давхар" if many else ""), w, cur, "light")
+        put("Гэрэл" + names[li], w, cur, "light")
     for li in range(len(floors)):
         cur, k, tv = [], 0, 0
-        name = "Залгуур" + (f", {li + 1}-р дав." if many else "")
+        name = "Залгуур" + brief[li]
         for r in rows:
             q = r["sockets"] + r["items"].count("_tv")
             if r["level"] != li or r["kind"] == "wc" or "_kitchen" in r["items"] or not q:
@@ -717,10 +785,10 @@ def _power_overlay(B, P, rects, door_zones):
             p = EL.world(rect, side, u)
             B.boxes.append((p[0] - 130, p[1] - 130, p[0] + 130, p[1] + 130))
     li = next(i for i, v in enumerate(plan["levels"]) if v is B.plan_lv)
-    if li == 0:
+    if li == 0 and "main" not in plan:
         _board(B, rects)
     own = {}
-    for i, c in enumerate(circuits(plan, _floors(plan))):
+    for i, c in enumerate(circuits(*whole(plan))):
         if c["what"] != "light":
             for num in c["rooms"]:
                 own.setdefault(num, []).append(str(i + 1))
@@ -790,7 +858,7 @@ def _tables(B, key, rooms, fin, plan):
                      ["Дөрвөлжин доторх тоо: тавилгын №."])
     elif key == "power":
         rows = [("Гр. " + str(i + 1), c["name"], ", ".join(c["rooms"]) if len(c["rooms"]) < 6 else f"{c['rooms'][0]} - {c['rooms'][-1]}")
-                for i, c in enumerate(circuits(plan, _floors(plan))) if set(c["rooms"]) & {n for n, *_ in rooms}]
+                for i, c in enumerate(circuits(*whole(plan))) if set(c["rooms"]) & {n for n, *_ in rooms}]
         _side_tables(B, [("Тэмдэглэгээ", [("Тэмдэг", 16), ("Тайлбар", 92)],
                           [("○", f"Залгуур 230В, h={EL.SOCKET_Z} (тавцан {EL.COUNTER_Z}, ор {EL.BED_Z})"), ("□", f"Унтраалга, h={EL.SWITCH_Z}"),
                            ("ХС-1", "Хуваарилах самбар (автомат, УЗО), h=1500")]),
@@ -815,23 +883,24 @@ def append(res, plan, sc, project, author="JARVIS"):
     style = plan.get("style") if plan.get("style") in JI.FINISH else AR.DEFAULT_STYLE
     fin = JI.FINISH.get(style, JI.FINISH["scandinavian"])
     furn = LT.furniture_fn(plan)
-    floors = _floors(plan)
-    many = len(floors) > 1
+    floors, under = _floors(plan), FM.basement(plan)
+    many, every = len(floors) > 1, whole(plan)[1]
+    pages = [(plan, li, f"{li + 1}-р давхрын " if many or under else "") for li in range(len(floors))] + ([(under, 0, "Зоорийн ")] if under else [])
     made, x = [], EL.right_edge(res) + 15000
     for key, title, short, overlay in SHEETS:
-        for li in range(len(floors)):
-            name = f"{li + 1}-р давхрын {short}" if many else title       # штампын нүдэнд багтах урт
-            ffn = LT.reserve(plan) if key == "ceiling" and plan.get("light") else furn
+        for pl, li, which in pages:
+            name = which + short if which else title       # штампын нүдэнд багтах урт
+            ffn = LT.reserve(pl) if key == "ceiling" and plan.get("light") else furn
             for s in [v for v in PR.SCALES if v >= sc] or [sc]:
-                B, rooms = PR.floor_ops(plan, li, s, types, ox=x + 40 * s, title=name, grid=grid, furnish=key != "floor" and (key != "ceiling" or bool(plan.get("light"))),
+                B, rooms = PR.floor_ops(pl, li, s, types, ox=x + 40 * s, title=name, grid=PR.shared_axes(pl) if pl is under else grid, furnish=key != "floor" and (key != "ceiling" or bool(plan.get("light"))),
                                         furniture_fn=ffn, overlay=overlay, tables=False)
-                _tables(B, key, rooms, fin, plan)
+                _tables(B, key, rooms, fin, pl)
                 if _fits(B):
                     break
             bb = PR._bbox(B.ops)
             made.append((name, B, ((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2), s))
             x = max(bb[2], (bb[0] + bb[2]) / 2 + (PR.VIEW[2] - PR.VIEW[0]) / 2 * s) + 15000
-    for make in (lambda q: WN.sheets(plan, q), lambda q: LT.sheets(plan, q), lambda q: MEP.water_sheets(plan, floors, q), lambda q: MEP.power_sheets(plan, floors, None, q)):
+    for make in (lambda q: WN.sheets(plan, q), lambda q: LT.sheets(plan, q), lambda q: MEP.water_sheets(plan, every, q), lambda q: MEP.power_sheets(plan, every, None, q)):
         got = make(x)
         made += got
         if got:
@@ -848,10 +917,10 @@ def append(res, plan, sc, project, author="JARVIS"):
             res["checks"].append(("warn", title, f"{len(bad)} бичиг ойрхон ({', '.join(bad[:2])})"))
     if plan.get("light"):
         res["checks"] += LT.check(plan, LT.design(plan))
-    res["checks"] += checks(plan, floors)
+    res["checks"] += checks(plan, every)
     EL.append(res, plan, furn, fin[2], project=project, author=author)
     res["seats"] = 0
-    return JI._front_sheets(res, plan, fin, [(B, None) for B in floors], project, author)
+    return JI._front_sheets(res, plan, fin, [(B, None) for B in every], project, author)
 
 
 # ---------- Шалгалт ----------
@@ -882,7 +951,8 @@ def checks(plan, floors):
     for B in floors:
         rs = lines[B]
         stacks.append([R["frame"].pt(R["stack"], 0) for R in rs if any(MEP.FIXTURES[f["name"]][1] for room in R["group"] for f in room[3])])
-    off = [f"{li + 2}-р давхрын босоо хоолой доод давхрынхаас {min(math.dist(p, q) for q in low) / 1000:.1f} м зөрсөн"
+    tags = [s.replace("давхар", "давхрын") for s in _floor_names(floors)]
+    off = [f"{tags[li + 1]} босоо хоолой доод давхрынхаас {min(math.dist(p, q) for q in low) / 1000:.1f} м зөрсөн"
            for li, (low, up) in enumerate(zip(stacks, stacks[1:])) if low for p in up if min(math.dist(p, q) for q in low) > 1500]
     if len(floors) > 1:
         out.append(("warn" if off else "pass", "Бохирын босоо хоолой давхар давхартаа ойролцоо", "; ".join(off[:3]) or "зөрүү 1.5 м-ээс бага"))

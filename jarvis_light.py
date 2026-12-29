@@ -13,6 +13,7 @@ import math
 import jarvis_acadpro as PR
 import jarvis_ceiling as CL
 import jarvis_finish as FN
+import jarvis_form as FM
 import jarvis_walls as WD
 import jarvis_kitchen as KT
 import jarvis_lamps as LP
@@ -487,6 +488,20 @@ def _ceiling(plan, key, rect, area, rest, code, fix, strips, pend, lines, rail, 
     return c, fix, more
 
 
+def _flat(plan, li, rect, r, low):
+    """Өрөөний хавтгай таазтай (налуугүй) хэсэг, зургийн координатаар мм."""
+    nx0, ny0, nx1, ny1 = PR.net_rect(r, plan)
+    T, k = PR.wall_t(plan)[0], 0 if low[0] == "left" else 1
+    e, L = T + FM.reach(plan, li, plan["storey"] - 0.3) * 1000, (plan["w"], plan["d"])[k] * 1000
+    n, q = [nx0, ny0, nx1, ny1], list(rect)
+    a, b = max(n[k], e), min(n[k + 2], L - e)
+    if b - a < 300:                                                       # бүхэлдээ налуу доор: хамгийн өндөр ирмэгийн дагуу
+        mid = min(max(L / 2, n[k]), n[k + 2])
+        a, b = max(n[k], mid - 300), min(n[k + 2], mid + 300)
+    q[k], q[k + 2] = rect[k] + a - n[k], rect[k] + b - n[k]
+    return tuple(q)
+
+
 def design(plan):
     """Өрөө бүрийн гэрэл: [{'level','idx','rect','zone','num','name','area','fix': [(код, x, y, хананы тал|None)],
     'strips': [(код, тал, x0, y0, x1, y1)], 'target', 'lux': {бүлэг: лк}}]. Барилгын координат, мм."""
@@ -506,6 +521,9 @@ def design(plan):
             zone = FN.zone(plan, kind, r["name"])
             tall = zone == "kitchen" and plan.get("purpose") in FN.HOME and "зочн" in PR._fold(r["name"])      # зочны өрөөтэй нийлсэн гал тогоо
             czone = "living" if tall else zone
+            full, low = rect, FM.slope_sides(plan, li)
+            if low:                                                       # мансард, A-frame: гэрэл хавтгай таазны хэсэгт
+                full = _flat(plan, li, rect, r, low)
             fix, strips, ts, shape, key = [], [], walls.get((li, idx), []), None, None
             for t in ts:
                 depth = (y1 - y0) if t["side"] in ("back", "front") else (x1 - x0)
@@ -527,7 +545,7 @@ def design(plan):
                 lux = lux_target(zone, plan)
                 code = "ЦГ-2" if lux >= 300 else "ЦГ-1"
                 rail = zone in ("dining", "game") and LP.clean(plan.get("lamps")).get("general") == "track"
-                key = CL.pick(plan, czone, sum(q["czone"] == czone for q in out), x1 - x0, y1 - y0, rail, tall) if czone in COVE_ROOMS or zone == "open" and plan.get("purpose") == "office" else None
+                key = CL.pick(plan, czone, sum(q["czone"] == czone for q in out), x1 - x0, y1 - y0, rail, tall) if not low and (czone in COVE_ROOMS or zone == "open" and plan.get("purpose") == "office") else None
                 rail = rail and key in (None, *CL.WITH_RAIL)
                 code = LP.RAIL if rail else code
                 keep = [(q[1:], max(450, LP.LAMPS[LP.KEY[q[0]]]["d"] / 2 + 150 if q[0] in LP.KEY else 0)) for q in pend] + [(f[1:3], 350) for f in fix]       # давхцуулахгүй зай
@@ -538,7 +556,8 @@ def design(plan):
                     shape, fix, more = _ceiling(plan, key, rect, area, rest, code, fix, strips, pend, lines, rail, ts, czone, ceil)
                     strips += more
                 if not own or key == "slats" and rail:
-                    nx, ny = _grid(w, d, rest, FIX[code][2], UTIL["Г1"], 2.4)
+                    (x0, y0, x1, y1), whole = full, (x0, y0, x1, y1)
+                    nx, ny = _grid((x1 - x0) / 1000, (y1 - y0) / 1000, rest, FIX[code][2], UTIL["Г1"], 2.4)
                     for i in range(nx):
                         for j in range(ny):
                             p = (x0 + (x1 - x0) * (i + 0.5) / nx, y0 + (y1 - y0) * (j + 0.5) / ny)
@@ -547,6 +566,7 @@ def design(plan):
                                          if x0 + 200 < p[0] + a < x1 - 200 and y0 + 200 < p[1] + b < y1 - 200
                                          and not clash((p[0] + a, p[1] + b))), key=lambda q: math.dist(p, q), default=p)
                             fix.append((code, p[0], p[1], None))
+                    x0, y0, x1, y1 = whole
                 fix += [(c, x, y, None) for c, x, y in pend]
             if plan.get("lamps") and zone == "dining" and getattr(B, "bar", None):      # барын ар тавцангийн тавиурын доорх тууз
                 for name, q, *_ in B.items:
@@ -563,6 +583,11 @@ def design(plan):
                 for t in sides:
                     p, q = EL.world(rect, t["side"], 50, SLOT / 2), EL.world(rect, t["side"], t["wall"]["L"] - 50, SLOT / 2)
                     strips.append(("ХГ", t["side"], *p, *q))
+            if low:
+                eave = {s: abs(full[k] - rect[k]) > 50 for k, s in enumerate(("left", "front", "right", "back"))}
+                strips = [q for q in strips if not eave.get(q[1])]
+                fix = [q for q in fix if not (q[0] == "ОГ" and eave.get(q[3]))]
+                fix = [(c, min(max(x, full[0] + 60), full[2] - 60), min(max(y, full[1] + 60), full[3] - 60), s) if not c.startswith("ХБ") else (c, x, y, s) for c, x, y, s in fix]
             g = dict.fromkeys(GROUPS, 0.0)
             for code, *_ in fix:
                 g[FIX[code][3]] += FIX[code][2]
@@ -1247,9 +1272,10 @@ def sheets(plan, x0):
     else:
         _section(D, x0 + 12 * sc, 22 * sc, min(ceil, 3300), spot_off(min(ceil, 3300), 4000))
     x = x0 + 165 * sc
-    y = PR._table(D, x, top, "Гэрлийн жагсаалт", [("Тэмдэг", 15), ("Нэр", 86), ("Бүлэг", 14), ("Тоо", 15), ("Вт", 11), ("Нийт, Вт", 18)], body, row_mm=6)
+    tight = next((h for h in (6, 5.4, 4.8) if (len(body) + len(SCENES) + 2) * h + 11 + 6 + 25 <= vh - 14), 4.8)        # олон төрлийн гэрэлтэй байшинд мөр нягтарна
+    y = PR._table(D, x, top, "Гэрлийн жагсаалт", [("Тэмдэг", 15), ("Нэр", 86), ("Бүлэг", 14), ("Тоо", 15), ("Вт", 11), ("Нийт, Вт", 18)], body, row_mm=tight)
     y = PR._table(D, x, y - D.h(11), "Гэрлийн сценари, бүлгийн асаалт %", [("№", 8), ("Сценари", 71)] + [(f"{g} {GROUPS[g]}", 20) for g in GROUPS],
-                  [(str(i + 1), s[0], *map(str, s[1:])) for i, s in enumerate(SCENES)], row_mm=6)
+                  [(str(i + 1), s[0], *map(str, s[1:])) for i, s in enumerate(SCENES)], row_mm=tight)
     notes = ["Г1-Г4 бүлэг бүр тусдаа шугам, димертэй (DALI эсвэл ухаалаг унтраалга).", "Онцлох гэрэл CRI 90+. Амралт, зочны хэсэгт 2700-3000K.",
              "Лк нь урьдчилсан тооцоо. Инженер тооцоолж батална, аваарын гэрлийг тусад нь төлөвлөнө.",
              "Онцлох: оройн сценд зураг, хана ерөнхий гэрлээс хэд дахин тод (жишиг 3x).", SOURCES]

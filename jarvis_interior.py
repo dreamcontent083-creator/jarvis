@@ -872,6 +872,9 @@ def _front_sheets(res, plan, fin, floors, project, author):
     # 2: түүвэр
     B = sheet("Материал, тавилгын түүвэр", x2)
     total = EL.wall_totals(plan, furn)
+    under = jarvis_plan.jarvis_form.basement(plan)
+    for k, v in (EL.wall_totals(under, furn) if under else {}).items():         # зоорийн хана түүвэрт хамт
+        total[k] = total.get(k, 0) + v
     names = EL.finish_names(fin[2], [t for t in EL.collect(plan, furn) if t.get("mat")] if plan.get("accent") or plan.get("wallart") else (), plan)
     floor1 = CT.labels(plan).get("Ш-1", fin[0])
     dry = sum(a for lv in floors for rect, r, _, a in lv[0].room_rects if _kind(r["name"]) not in ("wc", "kitchen"))
@@ -881,7 +884,7 @@ def _front_sheets(res, plan, fin, floors, project, author):
     dry, wet = dry - bars, wet + bars          # барын доор хавтан
     raw = 0.0
     if plan.get("light"):
-        lit = LT.design(plan)
+        lit = LT.design(plan) + (LT.design(under) if under else [])
         gyp = sum(r["area"] for r in lit if LT.gypsum(plan, r["zone"]) and r["ctype"] not in LT.CL.RAW)
         raw = sum(r["area"] for r in lit if r["ctype"] in LT.CL.RAW)
     soft = {k: o["m2"] for k, o in CP.need(plan).items()}
@@ -906,9 +909,9 @@ def _front_sheets(res, plan, fin, floors, project, author):
         rows.append(("", "Чулууны жин ~50-75 кг/м²: гипсэн хаалтын бэхэлгээг инженер шалгана", ""))
     rows += [("", n[:76], cost[:16]) for n, cost in CT.notes(plan)]          # сонгосон барааны эх сурвалж, огноо
     counts = {}
-    for li, lv in enumerate(plan["levels"]):
+    for pl, li, lv in [(plan, li, lv) for li, lv in enumerate(plan["levels"])] + ([(under, 0, under["levels"][0])] if under else []):
         _, gaps = jarvis_plan.interior_walls(lv, plan["w"], plan["d"])
-        for key in [PR.type_key(plan, li, o) for o in lv["openings"]] + \
+        for key in [PR.type_key(pl, li, o) for o in lv["openings"]] + \
                 [("door", int(round((g[3] - g[2]) * 1000))) for g in gaps]:
             counts[key] = counts.get(key, 0) + 1
     fit = min(7, 188 / (len(rows) + min(10, sum(k in counts for k in res["types"])) + 2))      # будгийн өнгө олон бол хоёр хүснэгтийг шахаж багтаана
