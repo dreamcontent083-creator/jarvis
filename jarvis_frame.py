@@ -25,6 +25,8 @@ HEALTH = [
     ("draw", "Метал каркас байшин, муруй булантай", "14x10 3 davhar metal karkas baishin zur", {"sheets": 9}),
     ("draw", "Метал каркас, Г хэлбэр", "18x14 2 davhar g helbertei metal karkas baishin zur", {"sheets": 8}),
     ("draw", "Метал каркас, дугуй байшин", "12x12 2 davhar dugui metal karkas baishin zur", {"sheets": 8}),
+    ("draw", "Метал каркас, залруулга", ["14x10 3 davhar metal karkas baishin zur", "dugui helbertei bolgo", "dugui bish dorjoljin"], {"sheets": 9}),
+    ("draw", "Метал каркас, олон команд нэг дор", "14x10 3 davhar metal karkas baishin zur\ndugui helbertei bolgo", {"sheets": 8}),
     ("draw", "Метал каркас, шилжсэн давхар", "16x9 3 davhar shiljsen davhartai metal karkas baishin zur", {"sheets": 9}),
     ("draw", "Метал каркас, ташуу", "20x15 4 davhar tashuu helbertei metal karkas baishin zur", {"sheets": 10}),
     ("draw", "Метал каркасын загварууд", "metal karkasiin zagvar haruul", {"files": "png"}),
@@ -54,7 +56,7 @@ ROLES = {
 }
 KINDS = {  # загвар: нэр, тайлбар, үгс
     "curve": ("Муруй булантай", "Булан бүр нь муруй, дээд давхрууд нь түрж гарсан", ["муруй", "murui", "muruilag", "бөөрөнхий бул", "booronhii bul", "buurunhii bul", "дугуй бул", "dugui bul"]),
-    "box": ("Шулуун булантай", "Тэгш өнцөгт минимал хэлбэр, түрж гарсан дээд давхар", ["шулуун", "shuluun", "тэгш өнцөгт", "tegsh ontsogt", "tegsh untsugt", "дөрвөлжин", "dorvoljin", "durvuljin", "минимал", "minimal"]),
+    "box": ("Шулуун булантай", "Тэгш өнцөгт, дугуй зүйлгүй, дээврийн цонхгүй", ["шулуун", "shuluun", "тэгш өнцөгт", "tegsh ontsogt", "tegsh untsugt", "дөрвөлж", "dorvolj", "durvulj", "dorwolj", "durwulj", "dorvlj", "dorjolj", "durjulj", "доржолж", "dorbolj", "tegsh ontsg", "минимал", "minimal"]),
     "oval": ("Зууван", "Хоёр үзүүр нь бүтэн хагас тойрог", ["зууван", "zuuvan", "эллипс", "ellips", "oval", "овал"]),
     "round": ("Дугуй", "Бүтэн тойрог план", ["дугуй байш", "dugui baish", "дугуй метал", "dugui metal", "дугуй карк", "dugui kark", "дугуй хэлб", "dugui helb", "дугуй төмөр", "dugui tomor", "dugui tumur", "цилиндр", "tsilindr", "тойрог", "toirog", "дугуй болг", "dugui bolg"]),
     "wedge": ("Ташуу", "Нэг тал нь ташуу огтлогдсон, булангууд нь муруй", ["ташуу", "tashuu", "трапец", "trapets", "гурвалж", "gurvalj"]),
@@ -62,6 +64,7 @@ KINDS = {  # загвар: нэр, тайлбар, үгс
     "shift": ("Шилжсэн давхар", "Давхар бүр ээлжлэн баруун, зүүн тийш түрж гарна", ["шилжс", "shiljs", "зөрсөн", "zorson", "zursun", "зөрүү", "zoruu", "давхцсан хайрцаг", "davhtssan hairtsag"]),
 }
 ORDER = tuple(KINDS)
+SQUARE = ("box", "shift")              # дөрвөлжин загвар: өөрөө хэлээгүй бол дээврийн дугуй цонхгүй, шатны нүх нь тэгш өнцөгт
 CLADS = {"wood": ("байгалийн модон зурвас", ["модон", "modon", "мод!", "mod!", "шинэс", "shines"]), "dark": ("бараан модон зурвас", ["бараан", "baraan", "хар мод", "har mod", "термо", "termo"]),
          "white": ("цагаан зурвас", ["цагаан", "tsagaan"]), "grey": ("саарал метал зурвас", ["саарал", "saaral"])}
 
@@ -79,9 +82,24 @@ SEC, TOP = 1600.0, 150.0               # туслах дам нурууны ха
 SCALES = (50, 75, 100, 125, 150, 200, 250, 300, 400)
 
 
+SHAPEW = ["муруй", "murui", "дугуй", "dugui", "тойрог", "toirog", "өнцөгт", "ontsogt", "untsugt", "ontsg", "тэгш", "tegsh", "г!", "g!"] + [w for k in ("box", "oval", "wedge", "shift") for w in KINDS[k][2] if " " not in w]
+SAIDW = SHAPEW + ["хэмжээ", "hemjee", "hemjeeg", "метр", "metr", "м!", "m!", "мм!", "mm!", "см!", "cm!", "sm!", "урт", "urt", "өргөн", "orgon", "urgun", "болго", "bolgo", "өөрчил", "oorchil", "uurchil", "соль", "soli", "нь!", "ni!", "энэ!", "ene!", "харин", "harin", "түүнийг", "байг", "baig", "байх", "baih", "хий", "hii"]
+NEG = re.compile(r"([^\s,]+(?:\s+(?:хэлбэр|helber|булан|bulan|загвар|zagvar|байш|baish|зурвас|зурваст|мод|mod)\w*)?)\s+(?:биш|bish|бишээ|bishee|бус|bus)(?!\w)(?!\s+(?:уу|үү|юу|uu|yu)(?!\w)),?")
+
+
 # ---------- Хүсэлт ----------
+def _said(text):
+    return re.sub(r"\s+", " ", M._tidy(text).replace("зураас", " ").replace("zuraas", " ")).strip()
+
+
 def _norm(text):
-    return re.sub(r"\s+", " ", M._tidy(text).replace("зураас", " ").replace("zuraas", " "))
+    """Цэгцэлсэн бичвэр. "dugui bish dorvoljin" гэхийн "dugui"-г хасна: хүсээгүй зүйл нь сонголт болохгүй."""
+    return re.sub(r"\s+", " ", NEG.sub(" ", _said(text))).strip()
+
+
+def _only(t, has):
+    """Үг бүр нь каркасын хэмжээ, хэлбэрийн тухай: "16x12 bolgo" тийм, "8x6 oroo bolgo", "tsonhiig dorvoljin bolgo" биш."""
+    return all(re.fullmatch(r"\d[\dx.,]*(?:м|m|мм|mm)?", w) or has(w, SAIDW + LIVEW + FRAMEW + METALW + HOUSEW) for w in re.findall(r"[^\s,!?;:]+", t))
 
 
 def about(t, has):
@@ -100,6 +118,9 @@ def request(text, has, live=False):
             only = "frame" if has(t, ["каркасын рендер", "karkasiin render", "karkasin render", "зөвхөн каркас", "zovhon karkas", "zuvhun karkas"]) else "house" if has(t, ["өнгөлгөө", "ongolgoo", "ungulguu", "гадна", "gadna"]) else "both"
             return {"do": "render", "what": only}
         return None
+    fix = bool(NEG.search(_said(text)))                                   # "dugui bish dorvoljin": болго гэж хэлээгүй ч залруулга
+    if live and (fix or has(t, M.EDIT) or kind_of(t, has)) and not has(t, NOT) and not has(t, M.TASK) and _only(t, has) and (size or {"kind"} & set(changes(text, has))):
+        return {"do": "edit"}
     if live and not size and not has(t, NOT) and has(t, M.EDIT) and has(t, LIVEW + FRAMEW) and changes(t, has):
         return {"do": "render", "what": "house"} if set(changes(t, has)) == {"clad"} else {"do": "edit"}      # өнгөлгөө нь каркасын зурагт нөлөөлөхгүй
     if ours and has(t, M.EDIT) and not size and live:
@@ -113,7 +134,8 @@ def kind_of(t, has):
     m = re.search(r"(?<![\dx.])([1-7])\s*-?\s*(?:р|r|dugaar|дугаар)\w*\s*(?:загвар|zagvar|хэлбэр|helber|төр|tor|tur|дизайн|dizain)", t)
     if m:
         return ORDER[int(m.group(1)) - 1]
-    return next((k for k in ORDER if has(t, KINDS[k][2])), None)
+    k = next((k for k in ORDER if has(t, KINDS[k][2])), None)
+    return k or ("round" if re.search(r"(?<!\w)(?:дугуй|dugui)\s*(?:$|[,.!])", t) and not has(t, ["нүх", "nuh"]) else None)
 
 
 def changes(text, has):
@@ -121,8 +143,13 @@ def changes(text, has):
     t, out = _norm(text), {}
     num = M.NUM
     k = kind_of(t, has)
+    if not k and any(kind_of(_said(m.group(1)), has) in ("curve", "round", "oval") for m in NEG.finditer(_said(text))):
+        k = "box"                                                          # "dugui bish" гээд өөрийг хэлээгүй: шулуун
     if k:
         out["kind"] = k
+    m = re.search(num + "x" + num, t)
+    if m:
+        out["L"], out["B"] = M._mm(m.group(1), 200), M._mm(m.group(2), 200)
     m = re.search(r"(?<![\dx.])([1-9])\s*-?\s*(?:давхар|давхр|davhar|davhr|dawhar)", t)
     said = next((i for i, w in enumerate((("нэг", "neg"), ("хоёр", "hoyor", "hoer", "hoyr"), ("гурван", "gurvan"), ("дөрвөн", "dorvon", "durvun", "dorwon"), ("таван", "tavan")), 1)
                  if re.search(r"(?<!\w)(?:%s)\s+(?:давх|davh|dawh)" % "|".join(w), t)), None)
@@ -168,7 +195,7 @@ def changes(text, has):
 def defaults(L, B, n, kind):
     small = min(L, B)
     r = {"curve": min(3000.0, small * 0.3), "wedge": min(2500.0, small * 0.25), "ell": min(2000.0, small * 0.18)}.get(kind, 0.0)
-    return {"H": 3300.0, "r": round(r / 100) * 100.0, "over": round(min(1500.0 if n > 1 else 1000.0, small * 0.14) / 100) * 100.0, "step": 5000.0 if max(L, B) <= 24000 else 6000.0, "holes": 4 if L * B > 90e6 else 3, "hd": 2400.0, "clad": "wood",
+    return {"H": 3300.0, "r": round(r / 100) * 100.0, "over": round(min(1500.0 if n > 1 else 1000.0, small * 0.14) / 100) * 100.0, "step": 5000.0 if max(L, B) <= 24000 else 6000.0, "holes": 0 if kind in SQUARE else 4 if L * B > 90e6 else 3, "hd": 2400.0, "clad": "wood",
             "col": None, "main": None}
 
 
@@ -211,24 +238,30 @@ def from_plan(plan):
 
 
 def change(S, got):
-    S = dict(S)
-    kept = {k: S[k] for k in S["set"] if k in S}
-    if got.get("kind") and got["kind"] != S["kind"] or got.get("n") and got["n"] != S["n"]:        # загвар солиход хэлээгүй хэмжээс шинэ загварын ердийнхөөр
+    S = dict(S, note="" if set(got) & {"kind", "L", "B"} else S.get("note", ""))
+    kept = {k: S[k] for k in S["set"] if k in S and k not in ("L", "B")}
+    size = "L" in got and (got["L"], got["B"]) != (S["L"], S["B"])
+    if size:
+        S.update(L=got["L"], B=got["B"])
+    if size or got.get("kind") and got["kind"] != S["kind"] or got.get("n") and got["n"] != S["n"]:        # загвар солиход хэлээгүй хэмжээс шинэ загварын ердийнхөөр
         base = defaults(S["L"], S["B"], got.get("n") or S["n"], got.get("kind") or S["kind"])
         if S["src"] == "plan":
             base.pop("H")
         S.update(base)
-        S.update({k: v for k, v in kept.items() if k not in ("kind", "n")})
+        S.update({k: v for k, v in kept.items() if k not in ("kind", "n") and not (k == "holes" and S["kind"] not in SQUARE and got.get("kind") in SQUARE)})
     S.update(got)
     S["set"] = sorted(set(S["set"]) | set(got))
-    words = {"n": "давхар", "kind": "загвар"}
+    words = {"n": "давхар", "kind": "загвар", "L": "хэмжээ"}
     S["assumed"] = [a for a in S["assumed"] if not any(k in got and w in a for k, w in words.items())]
     return finish(S)
 
 
 def finish(S):
-    if S["kind"] == "round":
-        S["L"] = S["B"] = min(S["L"], S["B"])
+    if S["kind"] == "round" and abs(S["L"] - S["B"]) > 1:                  # хэлсэн хэмжээг хэзээ ч өөрчлөхгүй
+        S["kind"] = "oval"
+        S["note"] = f"{S['L'] / 1000:g}x{S['B'] / 1000:g} м хэмжээг хадгалахын тулд зууван болголоо. Бүтэн тойрог бол хоёр тал нь тэнцүү байна, жишээ нь \"12x12 bolgo\"."
+    elif S["kind"] == "oval" and abs(S["L"] - S["B"]) <= 1:
+        S["kind"] = "round"
     small = min(S["L"], S["B"])
     S["r"] = min(S["r"], small * 0.45)
     return S
@@ -512,6 +545,20 @@ def _circle_cells(xs, ys, secs, ring, taken, R, low=500.0, edge=True):
     return out
 
 
+def _stair_box(xs, ys, secs, rings):
+    """Дөрвөлжин шатны нүх: гол дам нурууны алхам дотор, 2 туслах дам нурууны хооронд, ойролцоогоор 4x2.4 м. (x0, y0, x1, y1) эсвэл None."""
+    rows, out = sorted(set(secs) | set(ys)), []
+    mid = ((xs[0] + xs[-1]) / 2, ys[0] + (ys[-1] - ys[0]) * 0.62)
+    for a, b in zip(xs, xs[1:]):
+        x = b if b - a < 4900 else a + 4000
+        for i, c in enumerate(rows):
+            for d in rows[i + 1:]:
+                if not 1500 <= d - c <= 3300 or any(c + 1 < y < d - 1 for y in ys) or not all(inside(p, r) and off_edge(p, r) > 90 for r in rings for p in ((a, c), (x, c), (a, d), (x, d), (a, (c + d) / 2), (x, (c + d) / 2))):
+                    continue
+                out.append(((min(x - a, 3500) < 3000, d - c < 1900, round(abs(d - c - 2400), -2), math.dist(((a + x) / 2, (c + d) / 2), mid)), (a, c, x, d)))
+    return min(out)[1] if out else None
+
+
 def _model(S):
     n, H = S["n"], S["H"]
     storeys, slabs = outlines(S)
@@ -536,7 +583,8 @@ def _model(S):
     # ----- нүх -----
     holes, stair = {k: [] for k in range(1, n + 1)}, None
     R = S["hd"] / 2
-    if n > 1:                                                    # шатны дугуй нүх: бүх хучилтад нэг дор, доод давхрын дотор
+    box = _stair_box(xs, ys, secs, [rings[0]] + srings[1:]) if n > 1 and S["kind"] in SQUARE else None
+    if n > 1 and S["kind"] not in SQUARE:                        # шатны дугуй нүх: бүх хучилтад нэг дор, доод давхрын дотор
         low = ring_of(inset(storeys[0], 100))
         c = [q for q in _circle_cells(xs, ys, secs, low, [], 1300.0, 900.0, False) if all(inside(q[1], r) and off_edge(q[1], r) > q[0] + 250 for r in srings[1:])]
         if c:
@@ -607,6 +655,10 @@ def _model(S):
             for a, b in spans(ring, 1, y):
                 cut = [a] + [x for x, s in cross if a < x < b and s[0] < y < s[1]] + [b]
                 for i, (u, v) in enumerate(zip(cut, cut[1:])):
+                    if box and k < n and box[1] + 1 < y < box[3] - 1 and abs(u - box[0]) < 1:      # шатны нүх: хажуугийн дам нуруунаас эхэлнэ
+                        if v - box[2] > 250:
+                            add("sec", k, [(box[2], y, z), (v, y, z)], ends=["beam", "edge" if i == len(cut) - 2 else "beam"], axis=1)
+                        continue
                     parts = [(u, v, "edge" if i == 0 else "beam", "edge" if i == len(cut) - 2 else "beam")]
                     for (cx, cy), r, _ in hs:
                         if abs(y - cy) < r - 60:
@@ -615,6 +667,8 @@ def _model(S):
                     for u0, v0, e0, e1 in parts:
                         if v0 - u0 > 250:
                             add("sec", k, [(u0, y, z), (v0, y, z)], ends=[e0, e1], axis=1)
+        if box and k < n and all(abs(box[2] - x) > 1 for x in xs):
+            add("sec", k, [(box[2], box[1], z), (box[2], box[3], z)], ends=["beam", "beam"], axis=0)
         for (cx, cy), r, _ in hs:                                # цагираг ба түүний тулгуур
             add("ring", k, [(cx + r * math.cos(i * math.pi / 24), cy + r * math.sin(i * math.pi / 24), z) for i in range(49)], 2 * math.pi * r, r, c=(cx, cy))
             hold = [p for p in raw if p["role"] == "sec" and p["level"] == k and "ring" in p["ends"] and any(abs(math.dist(q[:2], (cx, cy)) - r) < 2 for q in p["pts"])]
@@ -723,7 +777,7 @@ def _model(S):
             add("brace", j + 1, [(a[0], a[1], (lv[j] - TOP if j else 0.0) + 120), (b[0], b[1], lv[j + 1] - TOP - main - 60)], ends=["gus", "gus"])
     for k in range(1, n + 1):                                                                    # хэвтээ холбоос: булангийн нүднүүдэд
         cells = [((x0, y0), (x1, y1)) for x0, x1 in zip(xs, xs[1:]) for y0, y1 in zip(ys, ys[1:])]
-        cells = [(p, q) for p, q in cells if all(any(math.dist(c, v) < near for c in cols if reach[c] >= k) for v in (p, q, (p[0], q[1]), (q[0], p[1]))) and not any(p[0] < c[0] < q[0] and p[1] < c[1] < q[1] for c, _, _ in holes[k])]
+        cells = [(p, q) for p, q in cells if all(any(math.dist(c, v) < near for c in cols if reach[c] >= k) for v in (p, q, (p[0], q[1]), (q[0], p[1]))) and not any(p[0] < c[0] < q[0] and p[1] < c[1] < q[1] for c, _, _ in holes[k] + ([(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2), 0, "")] if box and k < n else []))]
         ends = sorted(cells, key=lambda c: (abs((c[0][0] + c[1][0]) / 2 - (xs[0] + xs[-1]) / 2), abs((c[0][1] + c[1][1]) / 2 - (ys[0] + ys[-1]) / 2)), reverse=True)[:4]
         for i, (p, q) in enumerate(sorted(ends)):
             a, b = (p, q) if i % 2 == 0 else ((p[0], q[1]), (q[0], p[1]))
@@ -750,7 +804,7 @@ def _model(S):
             m["mark"] = f"{ROLES[key[0]][0]}-{count[key[0]]}"
     area = [M._area(r) / 1e6 for r in srings[1:]]
     return {"members": raw, "xs": xs, "ys": ys, "cols": cols, "reach": reach, "posts": posts, "holes": holes, "prof": prof, "storeys": storeys, "slabs": slabs, "rings": rings, "srings": srings, "lv": lv, "secs": secs, "over": bad,
-            "N": N, "bay": bay, "area": [abs(a) for a in area], "ties": ties, "stair": stair, "need": need_main}
+            "N": N, "bay": bay, "area": [abs(a) for a in area], "ties": ties, "stair": stair, "box": box, "need": need_main}
 
 
 def _braces(cols, reach, xs, ys, n):
@@ -1059,14 +1113,20 @@ def plan_sheet(S, k, sc, x0):
             B.pl(lay("post"), [P(*p) for p in PR._rect(x - pb, y - pb, x + pb, y + pb)], True, (lay("post"), "SOLID", 1))
         if k > 1 or S["over"]:
             _outline(B, G["storeys"][k - 1], P, "FR-SLAB")
+        open_ = G["box"] if k < S["n"] else None
+        if open_:                                               # шатны нүх: диагональ, хэмжээ
+            a, c, b, d = open_
+            B.line("FR-SLAB", P(a, c), P(b, d)), B.line("FR-SLAB", P(a, d), P(b, c))
+            for i, line in enumerate(("Шатны нүх", f"{b - a:.0f}x{d - c:.0f}")):
+                B.text("A-ANNO-TABL", line, P(a + (b - a) * 0.5, c + (d - c) * 0.72 - B.h(3.4) * i), 2.2)
         order = ("ring", "edge", "main", "cant", "sec", "plan")
         for m in sorted(ms, key=lambda m: order.index(m["role"])):
             _tag(B, m, P)
         roof = k == S["n"]
         title = f"{'Дээврийн' if roof else f'{k + 1}-р давхрын шалны'} каркас, {F._fmt(G['lv'][k])}"
         used = [r for r in ("main", "sec", "edge", "ring", "plan") if any(m["role"] == r for m in ms)]
-        notes = [", ".join(f"{ROLES[r][0]}{', КД' if r == 'main' else ''}: {pname(G['prof'][r])}" for r in used) + ".", f"Дам нурууны дээд ирмэг {F._fmt(G['lv'][k] - TOP)}. Захын муруйг үйлдвэрт R радиусаар нугална.",
-                 "Дугуй нүх: " + ("дээврийн гэрэл." if roof else "шат.") if G["holes"][k] else "Дугуй нүхгүй.", "Багтаагүй маркийг түүврийн хүснэгтээс урт, профилиор нь олно."]
+        notes = [", ".join(f"{ROLES[r][0]}{', КД' if r == 'main' else ''}: {pname(G['prof'][r])}" for r in used) + ".", f"Дам нурууны дээд ирмэг {F._fmt(G['lv'][k] - TOP)}." + (" Захын муруйг үйлдвэрт R радиусаар нугална." if any(m.get("arc") for m in ms) else ""),
+                 "Дугуй нүх: " + ("дээврийн гэрэл." if roof else "шат.") if G["holes"][k] else f"Шатны нүх {open_[2] - open_[0]:.0f}x{open_[3] - open_[1]:.0f} мм, тэгш өнцөгт." if open_ else "Нүхгүй.", "Багтаагүй маркийг түүврийн хүснэгтээс урт, профилиор нь олно."]
     mx = x0 + (lo[0] + hi[0]) / 2
     M._title(B, title, mx, hi[1] + B.h(12), 4.0)
     y = lo[1] - B.h(33)
@@ -1422,6 +1482,8 @@ def checks(S, rows):
     out.append(("fail" if loose else "pass", "Дам нуруу бүр тулгууртай", f"{len(loose)} элемент тулгуургүй ({', '.join(m['mark'] for m in loose[:3])})" if loose else "бүгд багана, дам нуруунд тулсан"))
     hit = [h for k, hs in G["holes"].items() for h in hs for m in G["members"] if m["level"] == k and m["role"] in ("main", "cant") and _near(h[0], m["pts"]) < h[1] - 1]
     out.append(("fail" if hit else "pass", "Дугуй нүх гол дам нурууг огтлоогүй", f"{len(hit)} нүх огтолсон" if hit else "зөв"))
+    if S["n"] > 1 and not G["stair"] and not G["box"]:
+        out.append(("warn", "Шатны нүх", "гол дам нурууны хооронд багтсангүй: баганын алхмыг томруулна"))
     have = sum(m["cut"] / 1000 * kg(m["prof"]) for m in G["members"])
     same = abs(have - sum(r["kg"] for r in rows)) < 1
     out.append(("pass" if same else "fail", "Түүвэр зурагтай таарсан", f"{sum(r['n'] for r in rows)} элемент"))
@@ -1466,15 +1528,17 @@ def describe(S, rows):
     P = G["prof"]
     text = [f"{title_of(S)}. Загвар: {KINDS[S['kind']][0].lower()}.",
             f"Тэнхлэг {len(G['xs'])}x{len(G['ys'])}, {len(G['cols'])} багана {pname(P['col'])}, гол дам нуруу {pname(P['main'])}, туслах {pname(P['sec'])}, захын {pname(P['edge'])}.",
-            f"Цухуйлт {S['over'] / 1000:g} м" + (f", булангийн радиус {S['r'] / 1000:g} м" if S["r"] else "") + f", дээврийн дугуй нүх {len(G['holes'][S['n']])}" + (", шатны дугуй нүх давхар бүрд" if G["stair"] else "") + ".",
+            f"Цухуйлт {S['over'] / 1000:g} м" + (f", булангийн радиус {S['r'] / 1000:g} м" if S["r"] else "") + (f", дээврийн дугуй нүх {len(G['holes'][S['n']])}" if G["holes"][S["n"]] else ", дээврийн цонхгүй") + (", шатны дугуй нүх давхар бүрд" if G["stair"] else f", шатны тэгш өнцөгт нүх {(G['box'][2] - G['box'][0]) / 1000:.1f}x{(G['box'][3] - G['box'][1]) / 1000:.1f} м" if G["box"] else "") + ".",
             f"Нийт {w / 1000:.1f} т төмөр, {per:.0f} кг/м²."]
+    if S.get("note"):
+        text.append("ℹ️ " + S["note"])
     if S["assumed"]:
         text.append("Хэлээгүй тул сонгосон: " + ", ".join(S["assumed"]) + ".")
     text.append("⚠️ " + ENGINEER)
     return "\n".join(text)
 
 
-HELP = ("Өөрчлөх бол: \"2 davhar bolgo\", \"tsuhuiltiig 2 m bolgo\", \"bulangiin radius 2 m bolgo\", \"dugui nuhiig 5 bolgo\", \"g helbertei bolgo\", \"baganiin alham 4 m bolgo\". Өнгөт зураг: \"karkasiin render hii\", \"modon ongolgootoi render hii\".")
+HELP = ("Өөрчлөх бол: \"16x12 bolgo\", \"dorvoljin bolgo\", \"2 davhar bolgo\", \"tsuhuiltiig 2 m bolgo\", \"bulangiin radius 2 m bolgo\", \"dugui nuhiig 5 bolgo\", \"g helbertei bolgo\", \"baganiin alham 4 m bolgo\". Өнгөт зураг: \"karkasiin render hii\", \"modon ongolgootoi render hii\".")
 ASK = "Байшингийн хэмжээг хэлээрэй. Жишээ: \"14x10 3 davhar metal karkas baishin zur\"."
 
 
