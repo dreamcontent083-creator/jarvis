@@ -7,20 +7,20 @@ const Y=i=>i===0?B.base:B.base+B.first+(i-1)*B.storey,H=i=>i===0?B.first:B.store
 const CAD=B.cad||null,LV=i=>CAD.levels[CAD.seq[i]],GA=i=>CAD?LV(i).area:B.w*B.d,allArea=Array.from({length:B.floors},(_,i)=>GA(i)).reduce((a,b)=>a+b,0);
 let level=-1,apt=-1,hot=null,night=false,dims=false,near=false,yardView=false,ready=false,R;
 try{R=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'})}catch(e){}
-const scene=new T.Scene(),cam=new T.PerspectiveCamera(34,1,.5,2500),floors=[],hit=[];
+const RL=real(T);let studio;
+const scene=new T.Scene(),cam=new T.PerspectiveCamera(34,1,.5,5000),floors=[],hit=[];
 let ctl,dirty=2,tweens=[],flight=null;const need=(n=2)=>{dirty=Math.max(dirty,n)};
 let seed=11;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
 
 /* ---------- материал ---------- */
 const PAL={plaster:[B.wall||0xe9e3d6,B.accent||0x9b8468],brick:[B.wall||0xa35f45,B.accent||0xd9d2c4],glass:[0xe9ebea,0x9a5b22]}[B.facade];
 const std=(c,r=.7,m=0,o={})=>new T.MeshStandardMaterial({color:c,roughness:r,metalness:m,...o});
-const M={glass:std(0x7fa3b5,.04,.85,{transparent:true,opacity:.74}),span:std(0x43606e,.1,.8),frame:std(0x2a3034,.4,.5),fin:std(0xe9ebea,.45,.25),wall:std(PAL[0],.92),acc:std(PAL[1],.85),bal:std(0xa9c4cd,.05,.4,{transparent:true,opacity:.38,side:T.DoubleSide}),win:std(0x4b626d,.05,.75),slab:std(0xdcdad4,.9),floor:std(0xd2cdc3,.75),
- conc:std(0xc2beb6,.9),core:std(0xa8a49c,.9),bronze:std(B.facade==='glass'?0x9a5b22:PAL[1],.5,.25),stone:std(0x6e6a64,.85),door:std(0x9cc0cf,.05,.5,{transparent:true,opacity:.45}),lift:std(0xb9bdbf,.3,.85),step:std(0x8f8b84,.85),
- pave:std(0xc9c5bd,.95),lawn:std(0x869a6c,1),road:std(0x55585b,.95),line:std(0xf2f2ee,.8),leaf:std(0x5f7d4e,1),leaf2:std(0x748f5c,1),bark:std(0x6b4f38,1),roof:std(0x8b8d8d,.95),ppl:std(0x3a4247,.9)};
-if(B.facade==='brick')M.wall.onBeforeCompile=h=>{h.vertexShader=h.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 wp;varying vec3 wn;').replace('#include <begin_vertex>','#include <begin_vertex>\nvec4 q4=vec4(position,1.);\n#ifdef USE_INSTANCING\nq4=instanceMatrix*q4;\n#endif\nwp=(modelMatrix*q4).xyz;wn=normal;');
- h.fragmentShader=h.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 wp;varying vec3 wn;').replace('#include <color_fragment>','#include <color_fragment>\nif(abs(wn.y)<.5){vec2 u=vec2(abs(wn.x)>.5?wp.z:wp.x,wp.y)/vec2(.26,.077);float rw=floor(u.y);u.x+=mod(rw,2.)*.5;vec2 f=fract(u),e=fwidth(u);float far=clamp(1.3-max(e.x,e.y)*1.6,0.,1.),m=max(1.-smoothstep(.0,.05+e.x,f.x),1.-smoothstep(.0,.13+e.y,f.y))*far,k=fract(sin(dot(floor(u),vec2(12.9,78.2)))*43758.5);diffuseColor.rgb*=mix(1.,.82+.36*k,far);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.58,.52),m*.75);}')};
-const earth=new T.MeshBasicMaterial({color:0xa9b89a,toneMapped:false});
-const lit=new T.MeshBasicMaterial({toneMapped:false}),lamp=new T.MeshBasicMaterial({color:0xfff0d2});
+const K=RL.mat,GL=(c,o={})=>RL.shine(new T.MeshPhysicalMaterial({color:c,roughness:.03,ior:2.1,...o}),1.2);
+const PN=B.facade==='glass'?{env:2.3,tint:[.36,.5,.6],x:{specularColor:new T.Color(.62,.84,1)}}:{env:1.3};
+const M={glass:GL(0x5d7f8c,{transparent:true,opacity:.5}),span:GL(0x1d2c33),frame:K('metal',0x2a3034,.4,.5),fin:K('metal',0xdfe1e0,.42,.3),wall:K(B.facade==='brick'?'brick':'stucco',PAL[0],.92),acc:K(B.facade==='brick'?'conc':'stucco',PAL[1],.85),bal:GL(0xa9c4cd,{transparent:true,opacity:.3,side:T.DoubleSide}),slab:K('conc',0xd4d1ca,.9),floor:K('conc',0xc9c3b8,.75),
+ win:RL.pane({h:B.storey,y:Y(1),w:3.3,...PN}),win0:RL.pane({h:B.first,y:B.base,w:4.4,d:6,...PN}),
+ conc:K('conc',0xbab5ab,.9),core:K('conc',0xa8a49c,.9),bronze:K(B.facade==='glass'?'metal':'conc',B.facade==='glass'?0x9a5b22:PAL[1],.45,B.facade==='glass'?.5:0),stone:K('slab',0x77726a,.85),door:GL(0x9cc0cf,{transparent:true,opacity:.35}),lift:std(0xb9bdbf,.3,.85),step:K('conc',0x8f8b84,.85),roof:K('conc',0x7f8181,.95)};
+const lit=new T.MeshBasicMaterial(),lamp=new T.MeshBasicMaterial({color:0xfff0d2});
 const cube=new T.BoxGeometry(1,1,1);
 const box=(g,m,x,y,z,w,h,d,o={})=>{const b=new T.Mesh(cube,m);b.position.set(x,y+h/2,z);b.scale.set(w,h,d);b.castShadow=o.cast!==false;b.receiveShadow=o.recv!==false;g.add(b);return b};
 /* олон ижил хайрцаг: [x,y(доод),z,w,h,d] */
@@ -130,7 +130,7 @@ function windows(i){const P=PLAN(i),h=i?B.storey:B.first,out=[],top=Math.min(h-.
 const CC=1.6,cutP=new T.Plane(new T.Vector3(0,-1,0),1e4);let tav=true,full=false,inside=null,jobs=[];
 const span=(k,w,e,u)=>k===1||u&&e&&k===2?[w>2.6?.45:.9,Math.min(2.4,H(1)-.45)]:[0,2.1];
 const RM=CAD?interiors(T,CAD.pal,{cut:CC,plane:cutP,ops:span}):null,INS=[],clones=new Map();
-const cl=m=>{if(!clones.has(m)){const c=m.clone();c.onBeforeCompile=m.onBeforeCompile;c.clippingPlanes=[cutP];c.clipShadows=true;c.shadowSide=T.DoubleSide;clones.set(m,c)}return clones.get(m)};
+const cl=m=>{if(!clones.has(m)){const c=m.clone();c.onBeforeCompile=m.onBeforeCompile;c.customProgramCacheKey=m.customProgramCacheKey;if(m.userData.k)RL.shine(c,m.userData.k);c.clippingPlanes=[cutP];c.clipShadows=true;c.shadowSide=T.DoubleSide;clones.set(m,c)}return clones.get(m)};
 const INNER=CAD&&{wall:std(0xf1eee7,.92),cap:std(0x4a4d4e,.9),line:new T.LineBasicMaterial({color:0x5b4a38}),floor:std(0xb7b2a8,.75)};
 /* ---------- нэг давхар ---------- */
 const NX=Math.round(B.w/B.mod),NZ=Math.round(B.d/B.mod),MX=B.w/NX,MZ=B.d/NZ;
@@ -155,7 +155,7 @@ function cadWalls(l,top,open,up){                               // open: огт�
   if(k===1){const y=Math.min(hd,top);put(gl,x,z,L,.03,a,s,y);const n=Math.max(1,Math.round(L/1.1));for(let j=0;j<=n;j++)put(fr,x,z,.06,.09,a,s,y,-L/2+.03+(L-.06)*j/n);put(fr,x,z,L,.09,a,s,s+.06);if(top>=hd)put(fr,x,z,L,.09,a,hd-.06,hd);put(sl,x,z,L+.1,t+.12,a,s-.05,s);if(!open)li.push([x,s,z,L-.1,y-s,.05,a])}
   else if(k===2)put(lf,x,z,L-.06,.05,a,.02,2.08)}
  return{out,inn,fr,gl,li,lf,sl}}
-function cadShell(o,i,h){const l=LV(i),q=cadWalls(l,h,false,i>0);many(o.shell,M.wall,q.out);many(o.shell,M.frame,q.fr,{cast:false});many(o.shell,M.win,q.gl,{cast:false,recv:false});many(o.shell,M.fin,q.sl,{cast:false});many(o.shell,M.bronze,q.lf);
+function cadShell(o,i,h){const l=LV(i),q=cadWalls(l,h,false,i>0);many(o.shell,M.wall,q.out);many(o.shell,M.frame,q.fr,{cast:false});many(o.shell,i?M.win:M.win0,q.gl,{cast:false,recv:false});many(o.shell,M.fin,q.sl,{cast:false});many(o.shell,M.bronze,q.lf);
  if(i===0)many(o.shell,M.bronze,l.ops.filter(p=>p[0]!==1&&p[6]).map(p=>[p[1],2.45,p[2],p[3]+.8,.14,p[4]+2.2,p[5]]));glow(o,q.li,.55)}
 function cadOpen(g,k){                                         // нээсэн давхар: бүтэн өндөр хана (огтлох хавтгайгаар таслана), өрөөний дотор тал
  const l=LV(k),h=H(k)-B.slab,u=k>0,q=cadWalls(l,h,true,u),I=RM.level(l,h,u,H(k),k>0&&k===B.floors-1);many(g,INNER.floor,l.slab.map(b=>flatBox(b,0,.006)),{cast:false});
@@ -165,7 +165,8 @@ function cadOpen(g,k){                                         // нээсэн �
  let ln=null;if(l.lines.length){const b=new T.BufferGeometry();b.setAttribute('position',new T.BufferAttribute(new Float32Array(l.lines.flatMap(e=>[e[0],.03,e[1],e[2],.03,e[3]])),3));ln=new T.LineSegments(b,INNER.line);g.add(ln)}
  many(I.ceil,INNER.floor,l.slab.map(b=>flatBox(b,h+.005,.3)));g.add(I.all,I.fur,I.ceil);const caps=[cap];I.fur.traverse(o=>o.userData.cap&&caps.push(o));I.all.traverse(o=>o.userData.cap&&caps.push(o));INS[CAD.seq[k]]={...I,ln,caps}}
 /* огтлол, тааз, тавилга: юу харагдахыг нэг газраас */
-function dress(){if(!RM)return;const f=full||!!inside;cutP.constant=level>=0&&!f?Y(level)+CC:1e4;for(const i of INS)if(i){i.fur.visible=tav;if(i.ln)i.ln.visible=!tav;i.ceil.visible=!!inside;i.caps.forEach(c=>c.visible=!f)}
+const aim=()=>{const o=level>=0;studio?.frame(o?Math.hypot(W2,D2)+3:Math.max(Math.hypot(W2,D2)+26,TOP*.75+10),new T.Vector3(0,o?Y(level):TOP*.4,0))};
+function dress(){aim();if(!RM)return;const f=full||!!inside;cutP.constant=level>=0&&!f?Y(level)+CC:1e4;for(const i of INS)if(i){i.fur.visible=tav;if(i.ln)i.ln.visible=!tav;i.ceil.visible=!!inside;i.caps.forEach(c=>c.visible=!f)}
  const s=sun.shadow.camera,o=level>=0,r=Math.hypot(W2,D2)+3;Object.assign(s,o?{left:-r,right:r,top:r,bottom:-r}:{left:-(W2+48),right:W2+48,top:TOP+34,bottom:-(D2+48)});s.updateProjectionMatrix();sun.target.position.set(0,o?Y(level):0,0);sun.position.set(-48,78+(o?Y(level):0),58);sun.target.updateMatrixWorld();sun.shadow.normalBias=o?.025:.08;
  $('#tfur').hidden=$('#tfull').hidden=level<0||!!inside;$('#tin').hidden=!inside;$('#tnight').hidden=false;$('#tdim').hidden=!!inside;$('#app').classList.toggle('in',!!inside);mode();cl(M.glass).opacity=inside?(night?.3:.12):.5}
 function glow(o,li,p){o.lit=many(o.shell,lit,li,{cast:false,recv:false});const c=new T.Color();for(let q=0;q<li.length;q++){const on=o.g.userData.i===0||rnd()<p,k=.55+rnd()*.45;c.set(on?(rnd()<.8?0xffcf8a:0xffe9c8):0x1a2733);if(on)c.multiplyScalar(k);o.lit.setColorAt(q,c)}o.lit.visible=false}
@@ -175,7 +176,7 @@ function curtain(o,i,h){                                     // шилэн фа�
   for(let j=0;j<s.n;j++){const t=(j+.5)*s.m,x=s.at(t)[0];if(isDoor(i,k,x))continue;gl.push(put(t,s.m-.06,i?.55:.1,h-(i?.95:.5),.03,-.06));if(i)sp.push(put(t,s.m-.06,.02,.5,.05,-.05));li.push(put(t,s.m-.08,i?.56:.12,h-(i?1:.6),.02,-.5))}
   for(let j=0;j<=s.n;j++){const t=j*s.m,x=s.at(t)[0];if(i===0&&k===0&&DOORS.some(d=>Math.abs(x-d)<2.4))continue;mu.push(put(Math.min(Math.max(t,.04),L-.04),.06,0,h,.16,-.02));if(i&&j%2===0&&j>0&&j<s.n)fin.push(put(t,.07,-.1,h,.34,.2))}
   tr.push(put(L/2,L+.2,h-.4,.4,.16,.02));if(i)tr.push(put(L/2,L,.52,.05,.12,-.02))});
- many(o.shell,M.glass,gl,{cast:false,recv:false});many(o.shell,M.span,sp);many(o.shell,M.frame,mu);many(o.shell,M.fin,fin);many(o.shell,i===0?M.bronze:M.fin,tr.filter((_,q)=>i===0||q%2===0));if(i)many(o.shell,M.frame,tr.filter((_,q)=>q%2));glow(o,li,.58)}
+ many(o.shell,i?M.win:M.win0,gl,{cast:false,recv:false});many(o.shell,M.span,sp);many(o.shell,M.frame,mu);many(o.shell,M.fin,fin);many(o.shell,i===0?M.bronze:M.fin,tr.filter((_,q)=>i===0||q%2===0));if(i)many(o.shell,M.frame,tr.filter((_,q)=>q%2));glow(o,li,.58)}
 /* s талын хананд t0…t1, y0…y1 хайрцаг; гадна гадаргуугаас off гадагш, dep зузаан */
 const onWall=(s,t0,t1,y0,y1,dep,off=0)=>{const c=(t0+t1)/2,w=t1-t0,h=y1-y0,e=(s<2?D2:W2)+off-dep/2,q=s===0||s===2?1:-1;return s<2?[c,y0,q*e,w,h,dep]:[q*e,y0,c,dep,h,w]};
 function openings(i,s){const L=s<2?W2:D2,a=WIN[i?1:0].filter(q=>q[0]===s).map(q=>[q[1],q[2],q[3],q[4],q[5]]);if(i===0&&s===0)for(const d of DOORS)a.push([d-2.45,d+2.45,0,9,'door']);return[a.sort((p,q)=>p[0]-q[0]),L]}
@@ -186,7 +187,7 @@ function solid(o,i,h,cutAt=0,g=o.shell){                     // шавардла
    const z2=Math.min(z1,top);if(z2>z0){gl.push(onWall(s,t0,t1,z0,z2,.03,-.14));const n=Math.max(1,Math.round((t1-t0)/1.1));for(let k=0;k<=n;k++){const t=t0+(t1-t0)*k/n;fr.push(onWall(s,Math.max(t0,t-.03),Math.min(t1,t+.03),z0,z2,.09,-.1))}fr.push(onWall(s,t0,t1,z0,z0+.06,.09,-.1));if(z2===z1)fr.push(onWall(s,t0,t1,z1-.06,z1,.09,-.1));li.push(onWall(s,t0,t1,z0,z2,.02,-.7));if(z0>.3)sl.push(onWall(s,t0-.05,t1+.05,z0-.05,z0,.12,.08))}
    if(b&&!cutAt&&i&&B.facade==='plaster')for(const[q0,q1]of[[Math.max(q,t0-.55),t0],[t1,Math.min(t1+.55,L)]])if(q1-q0>.05)ac.push(onWall(s,q0,q1,0,h,.04,.03))}
   wall(p,L,0,h);if(!cutAt&&(i===0||i===B.floors-1))ac.push(onWall(s,-L-.08,L+.08,h-(i?.35:.45),h-(i?.1:.15),.12,.09))}
- many(g,M.wall,wa);many(g,M.acc,ac);many(g,M.frame,fr,{cast:false});many(g,cutAt?M.glass:M.win,gl,{cast:false,recv:false});many(g,M.fin,sl,{cast:false});if(!cutAt)glow(o,li,.55)}
+ many(g,M.wall,wa);many(g,M.acc,ac);many(g,M.frame,fr,{cast:false});many(g,cutAt?M.glass:i?M.win:M.win0,gl,{cast:false,recv:false});many(g,M.fin,sl,{cast:false});if(!cutAt)glow(o,li,.55)}
 function balconies(o,i,h,g=o.shell,cutAt=0){                 // тагт: хавтан, шилэн хашлага
  const sl=[],gr=[],ra=[],wd=[];for(const[s,t0,t1,,,b]of WIN[1]){if(!b)continue;const q=s?-1:1,a=t0-.55,c=t1+.55,z=q*(D2+.78),w=c-a,x=(a+c)/2;sl.push([x,-.2,z,w,.2,1.56]);wd.push([x,.0,z,w-.1,.02,1.44]);gr.push([x,.06,q*(D2+1.52),w,1.02,.025],[a+.02,.06,z,.025,1.02,1.5],[c-.02,.06,z,.025,1.02,1.5]);ra.push([x,1.08,q*(D2+1.52),w+.05,.05,.07],[a+.02,1.08,z,.06,.05,1.5],[c-.02,1.08,z,.06,.05,1.5]);if(B.facade!=='glass'&&!cutAt&&i<B.floors-1)for(const e of[a,c])ra.push([e+(e===a?.04:-.04),0,q*(D2+1.5),.07,h,.07])}
  many(g,M.fin,sl);many(g,M.step,wd,{cast:false});many(g,M.bal,gr,{cast:false,recv:false});many(g,M.frame,ra)}
@@ -223,7 +224,7 @@ function plan(k){const g=new T.Group(),P=PLAN(k),FM={wood:std(0x9c7650,.7),cloth
   many(g,M.bal,gl,{cast:false,recv:false});many(g,M.frame,mu,{cast:false});many(g,M.fin,rail)}else solid({g},k,H(k),CUT,g);
  if(B.balcony&&k)balconies({},k,H(k),g,CUT);
  g.visible=false;planG.add(g);plans[k]=g}
-const selM=new T.MeshBasicMaterial({color:0xf0903a,transparent:true,opacity:.38,depthWrite:false,toneMapped:false});
+const selM=new T.MeshBasicMaterial({color:0xf0903a,transparent:true,opacity:.38,depthWrite:false});
 function mark(){selG.clear();if(level<0||apt<0||CAD)return;selG.position.y=Y(level)+.05;for(const r of items(level)[apt].rooms)for(const q of r.slice(2)){const m=box(selG,selM,(q[0]+q[2])/2,0,(q[1]+q[3])/2,q[2]-q[0],.012,q[3]-q[1],{cast:false,recv:false});m.renderOrder=2}}
 const ground=(x,z)=>items(level).findIndex(a=>a.rooms.some(r=>r.slice(2).some(q=>x>=q[0]&&x<=q[2]&&z>=q[1]&&z<=q[3])));
 
@@ -237,23 +238,20 @@ function roof(){roofG.position.y=TOP;if(CAD){const l=LV(B.floors-1);many(roofG,M
  many(roofG,M.conc,XS.flatMap(x=>[[x+SW*.32,.06,D2*.35,2.4,1.5,2],[x-SW*.32,.06,D2*.35,2.4,1.5,2.6]]));scene.add(roofG)}
 const FAR=Math.max(1,(B.w+B.d+TOP)/105);
 let yard;function outside(){
- const e=new T.Mesh(new T.CircleGeometry(1500,64),earth);e.rotation.x=-Math.PI/2;e.position.y=-.6;site.add(e);scene.fog=new T.Fog(0xe9edf0,170,620);
+ scene.fog=new T.Fog(0xffffff,250,2600);
  if(CAD){many(site,M.stone,LV(0).slab.map(q=>flatBox([q[0]-.12,q[1]-.12,q[2]+.12,q[3]+.12],0,B.base-.02)));for(const[x,z]of CAD.doors){box(site,M.stone,x,0,z+.9,2.4,B.base,1.6);box(site,M.stone,x,0,z+1.9,2.4,B.base/2,.5)}}
  else box(site,M.stone,0,0,0,B.w+.5,B.base,B.d+.5);
  if(!CAD)for(const x of DOORS){box(site,M.stone,x,0,D2+1.9,7.4,B.base,3.6);box(site,M.stone,x,0,D2+3.9,7.4,B.base/2,.5);box(site,M.stone,x+5.2,0,D2+2.4,3,.02,4);const rp=box(site,M.stone,x+6.1,-.02,D2+1.1,4.8,.12,1.3);rp.rotation.z=-Math.atan(B.base/4.6);rp.position.y=B.base/2-.03}
- yard=land(T,{kind:CAD&&B.floors<4&&B.w<26?'house':'block',office:OFFICE,w:B.w,d:B.d,doors:DOORS.map(x=>['front',x])});site.add(yard.all);scene.add(site)}
+ yard=land(T,{kind:CAD&&B.floors<4&&B.w<26?'house':'block',office:OFFICE,w:B.w,d:B.d,doors:DOORS.map(x=>['front',x]),real:RL});site.add(yard.all);scene.add(site)}
 
 /* ---------- тэнгэр, гэрэл ---------- */
-function sky(n){const c=document.createElement('canvas');c.width=1024;c.height=512;const g=c.getContext('2d'),q=g.createLinearGradient(0,0,0,512);
- (n?[[0,'#0b1420'],[.3,'#1d2f45'],[.42,'#4a4760'],[.47,'#7a5a62'],[.5,'#3a3a4c'],[1,'#3a3a4c']]:[[0,'#4f8cc0'],[.3,'#93bcdc'],[.47,'#dce8ee'],[.5,'#e9edf0'],[1,'#e9edf0']]).forEach(s=>q.addColorStop(...s));g.fillStyle=q;g.fillRect(0,0,1024,512);
- seed=5;g.filter='blur(9px)';for(let i=0;i<34;i++){const x=rnd()*1024,y=110+rnd()*115,w=40+rnd()*110;g.fillStyle=n?`rgba(150,120,140,${.05+rnd()*.12})`:`rgba(255,255,255,${.2+rnd()*.45})`;for(let k=0;k<4;k++){g.beginPath();g.ellipse(x+(rnd()-.5)*w,y+(rnd()-.5)*14,w*.45,5+rnd()*11,0,0,7);g.fill()}}
- const t=new T.CanvasTexture(c);t.mapping=T.EquirectangularReflectionMapping;t.colorSpace=T.SRGBColorSpace;return t}
+const SD=new T.Vector3(-48,72,58).normalize(),skyD=RL.dome(3600,SD),hillG=RL.hills(2300);scene.add(skyD,hillG);
 const sun=new T.DirectionalLight(0xfff0da,3),amb=new T.HemisphereLight(0xe6f1fa,0xb9b3a6,.9),pts=DOORS.map(x=>{const p=new T.PointLight(0xffcf90,0,26,1.6);p.position.set(x,3,D2+2.4);return p});
-let envs=[],skies=[];
+let envs=[];
 const room=()=>CAD&&level>=0;
-function mode(){document.documentElement.classList.toggle('night',night);const k=+night;scene.environment=room()?envs[2]:envs[k];scene.environmentIntensity=room()?(inside?.62:.42)*(night?.8:1):night?.55:.85;scene.background=skies[k];scene.fog.color.set(night?0x3a3a4c:0xe9edf0);scene.fog.near=(night?120:170)*FAR;scene.fog.far=620*FAR;earth.color.set(night?0x1d2622:0x90ae68);scene.backgroundBlurriness=.03;
- sun.intensity=night?.25:room()?(inside?4:2.7):3;sun.color.set(night?0x9db4d8:0xfff0da);amb.intensity=room()?(night?.6:inside?1.25:.8):night?.35:.75;amb.color.set(room()?0xffffff:0xe6f1fa);amb.groundColor.set(inside?0xf4ece0:0xb9b3a6);pts.forEach(p=>p.intensity=night?110:0);M.glass.opacity=night?.42:.74;yard.night(night);lamp.color.set(night?0xffdca4:0xe9e4da);
- floors.forEach(f=>f.lit.visible=night);R.shadowMap.needsUpdate=true;need()}
+function mode(){studio?.reset();document.documentElement.classList.toggle('night',night);const k=+night,e=envs[k];scene.environment=room()?envs[2]:e;scene.environmentIntensity=room()?(inside?.62:.42)*(night?.8:1):night?.8:.45;RL.setEnv(e);RL.night(night);skyD.material.uniforms.eve.value=k;hillG.night(night);scene.fog.color.setRGB(...(night?[.30,.17,.12]:[.62,.74,.86]));scene.fog.near=250*FAR;scene.fog.far=2600*FAR;R.toneMappingExposure=inside?(night?1:.8):night?1.25:room()?.92:1.05;
+ sun.intensity=night?.22:room()?(inside?4.8:3.6):4.3;sun.color.set(night?0x9db4d8:0xffeacc);amb.intensity=room()?(night?.6:inside?1.05:1):night?.4:1.25;amb.color.set(room()?0xffffff:night?0x8ea0c4:0xdfeaf8);amb.groundColor.set(inside?0xf4ece0:0x9b9a86);pts.forEach(p=>p.intensity=night?110:0);yard.night(night);lamp.color.set(night?0xffdca4:0xe9e4da);
+ R.shadowMap.needsUpdate=true;need()}
 
 /* ---------- камер ---------- */
 const ease=t=>t<.5?4*t*t*t:1-(-2*t+2)**3/2;
@@ -307,7 +305,8 @@ function cadPanel(q){const x=q.rooms[0].slice(2),w=Math.max(...x.map(c=>c[2]))-M
  <h3>Өнгөлгөө</h3>${mat('#'+r.floor[1],'Шал',r.floor[2])}${[...fin.values()].map(s=>mat('#'+s.fin[1],fin.size>1?[...new Set(el.filter(([t])=>t.fin.join()===s.fin.join()).map(([t])=>t.tag))].join(', ')+' хана':'Хана',s.fin[2])).join('')}
  ${r.rows.length?'<h3>Тавилга'+(r.drawn?', зургаас таньсан':', санал болгосон')+'</h3>'+r.rows.map(t=>row(t[0]+(t[2]>1?' × '+t[2]:''),t[1])).join(''):''}
  ${el.length?'<h3>Ханын дэлгээс, мм</h3><div class="els">'+el.map(([s,i])=>`<button class="pic" data-e="${i}" aria-label="${s.tag} ханыг томоор харах"><img alt="${s.tag} ханын дэлгээс"></button>`).join('')+'</div>':''}<div class="nav one"><button data-a="-1">Давхрыг бүтнээр</button></div>${fine}`}
-const wallPic=(i,W=900)=>RM.elevation(R,envs[2],[CAD.seq[level],apt,i,W].join(),inn(),inn().sides[i],H(level)-B.slab,level>0,W);
+const wallPic=(i,W=900)=>flatly(()=>RM.elevation(R,envs[2],[CAD.seq[level],apt,i,W].join(),inn(),inn().sides[i],H(level)-B.slab,level>0,W));
+function flatly(f){studio.reset();const t=R.toneMapping,e=R.toneMappingExposure;R.toneMapping=T.NeutralToneMapping;R.toneMappingExposure=1;try{return f()}finally{R.toneMapping=t;R.toneMappingExposure=e}}
 function elevs(){jobs=[];if(!CAD||apt<0)return;const l=level,a=apt;for(const b of document.querySelectorAll('.els [data-e]'))jobs.push(()=>{if(l===level&&a===apt)b.firstChild.src=wallPic(+b.dataset.e)});need()}
 function zoom(i){let d=$('#full');if(!d){d=document.createElement('dialog');d.id='full';d.innerHTML='<img alt=""><button class="x">Хаах</button><button class="p" aria-label="Өмнөх хана">‹</button><button class="q" aria-label="Дараагийн хана">›</button><p></p>';document.body.append(d)}
  const r=inn(),L=r.sides.map((s,k)=>k).filter(k=>r.sides[k].tag);const set=k=>{i=k;jobs.push(()=>{d.querySelector('img').src=wallPic(i,1800)});d.querySelector('p').textContent=items(level)[apt].name+', '+r.sides[k].tag+' хана';need()},step=n=>set(L[(L.indexOf(i)+n+L.length)%L.length]);
@@ -354,10 +353,10 @@ const pick=ev=>{const b=$('#view').getBoundingClientRect();pt.set((ev.clientX-b.
 bar();panel();
 function start(){
  if(!R){$('#wait').hidden=false;$('#wait').textContent='Энэ хөтөч 3D загварыг харуулж чадахгүй байна.';return}
- $('#view').append(R.domElement);R.setPixelRatio(Math.min(devicePixelRatio,2));R.toneMapping=T.NeutralToneMapping;R.shadowMap.enabled=true;R.shadowMap.type=T.PCFShadowMap;R.shadowMap.autoUpdate=false;
+ $('#view').append(R.domElement);R.setPixelRatio(Math.min(devicePixelRatio,2));R.toneMapping=T.ACESFilmicToneMapping;R.shadowMap.enabled=true;R.shadowMap.type=T.PCFShadowMap;R.shadowMap.autoUpdate=false;
  for(let i=0;i<B.floors;i++)build(i);roof();outside();if(CAD)[...new Set(CAD.seq)].forEach(q=>plan(CAD.seq.indexOf(q)));else{plan(0);plan(1)}scene.add(planG,selG);
- const pm=new T.PMREMGenerator(R);skies=[sky(0),sky(1)];envs=skies.map(s=>pm.fromEquirectangular(s).texture);if(CAD){R.localClippingEnabled=true;envs.push(pm.fromScene(new T.RoomEnvironment(),.04).texture)}
- sun.position.set(-48,78,58);sun.castShadow=true;sun.shadow.mapSize.set(4096,4096);Object.assign(sun.shadow.camera,{left:-(W2+48),right:W2+48,top:TOP+34,bottom:-(D2+48),near:5,far:330});sun.shadow.bias=-.0006;sun.shadow.normalBias=.08;scene.add(sun,sun.target,amb,...pts);
+ const pm=new T.PMREMGenerator(R);envs=[RL.envMap(R,SD),RL.envMap(R,SD,1)];if(CAD){R.localClippingEnabled=true;envs.push(pm.fromScene(new T.RoomEnvironment(),.04).texture)}
+ sun.position.set(-48,78,58);sun.castShadow=true;sun.shadow.mapSize.set(4096,4096);Object.assign(sun.shadow.camera,{left:-(W2+48),right:W2+48,top:TOP+34,bottom:-(D2+48),near:5,far:330});sun.shadow.bias=-.0006;sun.shadow.normalBias=.08;scene.add(sun,sun.target,amb,...pts);studio=RL.studio(R,scene,cam,{sun,amb,rad:60,share:()=>inside?0:.75});aim();
  ctl=new T.OrbitControls(cam,R.domElement);Object.assign(ctl,{enableDamping:!calm,dampingFactor:.09,minDistance:CAD?3:9,maxDistance:420*FAR,maxPolarAngle:1.53});ctl.addEventListener('change',()=>need());ctl.addEventListener('start',()=>{if(flight)flight.dead=1});
  const resize=()=>{const[w,h]=size();document.documentElement.style.setProperty('--lb',h-$('#lev').getBoundingClientRect().bottom+'px');R.setSize(w,h);cam.aspect=w/h;frameOff();bar();if(inside)return look();const g=goal();ctl.target.copy(g.t);cam.position.copy(g.p).add(g.t);ctl.update();need()};resize();new ResizeObserver(resize).observe($('#view'));
  dress();mode();ready=true;labels();
@@ -367,9 +366,9 @@ function start(){
  el.addEventListener('pointerup',e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<7&&inside)step(e);else if(down&&!inside&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<7){const h=pick(e);if(level>=0){if(h>=0&&h!==apt)open(h)}else if(h!==null)go(h)}down=null});
  el.addEventListener('pointermove',e=>{if(e.pointerType!=='mouse'||e.buttons||wait||level>=0)return;wait=requestAnimationFrame(()=>{wait=null;if(tweens.length)return;const h=pick(e);if(h!==hot){hot=h;el.style.cursor=h===null?'':'pointer';labels()}})});
  el.addEventListener('pointerleave',()=>{if(hot!==null){hot=null;labels()}});
- requestAnimationFrame(loop);window.__app={go,open,enter,step,zoom,jobs:()=>jobs.length,inside:()=>inside,set:(a,p)=>{inside.a=a;inside.p=p;look()},cam:(a,b)=>{cam.position.set(...a);ctl.target.set(...b);ctl.update();need()}}}
+ requestAnimationFrame(loop);window.__app={studio,R,ctl,camera:cam,need,scene,go,open,enter,step,zoom,jobs:()=>jobs.length,inside:()=>inside,set:(a,p)=>{inside.a=a;inside.p=p;look()},cam:(a,b)=>{cam.position.set(...a);ctl.target.set(...b);ctl.update();need()}}}
 function loop(){requestAnimationFrame(loop);if(document.hidden)return;
  for(const t of[...tweens]){const k=Math.min(1,(performance.now()-t.t0)/t.ms);t.f(ease(k));if(k===1){tweens.splice(tweens.indexOf(t),1);t.end?.()}need()}
- if(!inside)ctl.update();if(jobs.length&&!tweens.length){jobs.shift()();need(jobs.length?1:2)}if(dirty>0){dirty--;R.render(scene,cam);layout()}}
+ if(!inside)ctl.update();if(jobs.length&&!tweens.length){jobs.shift()();need(jobs.length?1:2)}if(dirty>0){dirty--;studio.moving();layout()}else if(ready&&!jobs.length)studio.still()}
 start();
 }

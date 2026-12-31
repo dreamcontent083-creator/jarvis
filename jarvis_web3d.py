@@ -34,17 +34,19 @@ TURN = ["render", "rendr", "рендер", "рэндэр", "gradus", "граду
         "зураг", "zurag", "үзүүл", "uzuul", "өрөө", "oroo", "uruu", "tour", "тур", "vr"]
 OTHER = ["цонх", "tsonh", "сайт", "sait", "site", "sketchup", "скетчап", "enscape", "энскейп", "vray", "v-ray", "хайж", "haij", "хайлт", "hailt", "google", "youtube", "pinterest", "код", "kod", "game", "тоглоом", "togloom"]
 NO_PANO = re.compile(r"360\s*°?\s*(?:-?\s*)?(?:гүй|гуй|gui|güi|хэрэггүй|hereggui)|(?:render|рендер)\s*-?(?:гүй|гуй|gui)|zugeer zagvar|зөвхөн загвар|zuvhun zagvar|zovhon zagvar")
+GLASS = ["шилэн", "shilen", "shilin", "glass", "витраж", "vitraj"]
+NO_GLASS = re.compile(r"(?:шилэн|shilen|glass)[\w -]{0,12}?(?:гүй|гуй|gui|биш|bish)")
 _360 = re.compile(r"(?<![\d.,*xх×])360(?!\s*(?:[*xх×]\s*\d|[.,]?\d|м2|m2|мм|mm|см|cm|кв|kv|мян|myan|төг|tug|tog|сая|say|₮))|панорам|panoram")
 
 
 def request(c, has):
-    """"web 3d plan gargaj ug", "360 render hii", "zochnii uruug 360 render hii" → {"pano": 360° зураг хийх эсэх, "only": вэб гэж хэлээгүй}, биш бол None. has(үгс): main-ийн _has."""
+    """"web 3d plan gargaj ug", "360 render hii", "zochnii uruug 360 render hii" → {"pano": 360° зураг хийх эсэх, "only": вэб гэж хэлээгүй, "glass": шилэн фасадтай}, биш бол None. has(үгс): main-ийн _has."""
     if has(OTHER):
         return None
     turn = bool(_360.search(c)) and has(TURN)
     if not (turn or has(WEB_WORDS) and has(THREE_D)):
         return None
-    return {"pano": not NO_PANO.search(c), "only": turn and not has(WEB_WORDS)}
+    return {"pano": not NO_PANO.search(c), "only": turn and not has(WEB_WORDS), "glass": has(GLASS) and not NO_GLASS.search(c)}
 
 
 # ---------- Сцен ----------
@@ -191,7 +193,9 @@ def data(plan, scs, credits=""):
              for o in plan["levels"][0]["openings"] if o["type"] in jarvis_plan.DOORS]
     return {"title": title(plan), "kind": KIND.get(plan.get("purpose") or "house", "барилга"), "w": plan["w"], "d": plan["d"], "gross": round(FM.area(plan), 2), "storey": plan["storey"], "wall": plan["wall"],
             "ceil": scs[0]["ceil"], "ext": not plan.get("blind"), "base": 0 if plan.get("blind") else BASE, "doors": doors,
-            "beds": sum("унтлаг" in r["name"].lower() for lv in levels for r in lv["rooms"]) if home else 0, "credits": credits, "levels": levels}
+            "beds": sum("унтлаг" in r["name"].lower() for lv in levels for r in lv["rooms"]) if home else 0, "credits": credits, "levels": levels,
+            "outline": [] if plan.get("blind") else [[round(v, 3) for v in p] for p in FM.outline(plan)], "glass": bool(plan.get("glass")),
+            "skin": {} if plan.get("blind") else {k: v["tex"] for k, v in FC.scene3d(plan)["mats"].items() if v["tex"]}}
 
 
 def pack(plan, scs, parts, out, credits=""):
@@ -206,7 +210,7 @@ def pack(plan, scs, parts, out, credits=""):
     d = data(plan, scs, credits)
     fill = {"<!--TITLE-->": html.escape(d["title"]), "/*FONT*/": (WEB / "onest.css").read_text(encoding="utf-8"), "<!--ASSETS-->": "".join(blobs),
             "/*DATA*/": json.dumps(d, ensure_ascii=False).replace("</", "<\\/"), "/*THREE*/": (WEB / "three.min.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
-            "/*LAND*/": (WEB / "land.js").read_text(encoding="utf-8")}
+            "/*LAND*/": (WEB / "land.js").read_text(encoding="utf-8"), "/*REAL*/": (WEB / "real.js").read_text(encoding="utf-8")}
     page = re.sub("|".join(re.escape(k) for k in fill), lambda m: fill[m.group(0)], page)
     out, tmp = Path(out), Path(str(out) + ".tmp")
     tmp.write_text(page, encoding="utf-8")
