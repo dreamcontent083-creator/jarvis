@@ -24,7 +24,7 @@ HEALTH = [
 ]
 
 MN = {"mansard": "Мансардтай байшин", "cabin": "Зуслангийн жижиг байшин", "aframe": "A-frame байшин", "twin": "Хос айлын байшин (твин хаус)", "town": "Таунхаус",
-      "ell": "Г хэлбэрийн байшин", "u": "П хэлбэрийн байшин", "duplex": "Хоёр түвшний кондо", "pent": "Пентхаус"}
+      "ell": "Г хэлбэрийн байшин", "u": "П хэлбэрийн байшин", "duplex": "Хоёр түвшний кондо", "pent": "Пентхаус", "villa": "Сонгодог вилла"}
 E = 0.02
 
 
@@ -41,7 +41,7 @@ def clean(plan, p):
             x, y, w, d = (round(float(q[k]), 2) for k in ("x", "y", "w", "d"))
         except (TypeError, ValueError, KeyError):
             continue
-        if x > -E and y > -E and x + w < W + E and y + d < D + E and w >= 1 and d >= 1 and w < W - 2 and d < D - 2 and (y < E or y + d > D - E):
+        if x > -E and y > -E and x + w < W + E and y + d < D + E and w >= 1 and d >= (0.5 if p.get("form") == "villa" else 1) and w < W - 2 and d < D - 2 and (y < E or y + d > D - E):
             ys.append({"x": x, "y": y, "w": w, "d": d})
     if ys:
         p["yards"] = ys[:3]
@@ -247,8 +247,9 @@ def over(plan):
 
 def roof(plan):
     """{"planes": [[(x, y, z)]] дээврийн гадаргуу, "gables": [(тал, [(x, y, z)])] фронтон хана, "eave", "top", "ridges": [((x,y),(x,y))], "breaks", "slope", "eaves": {ус унах талууд}}."""
-    o, planes, gables, ridges, breaks, tops, valleys, eaveline = over(plan), [], [], [], [], [], [], []
+    o, planes, gables, ridges, breaks, tops, valleys, eaveline, hips, count = over(plan), [], [], [], [], [], [], [], [], []
     ws = wings(plan)
+    hip = plan["roof"] == "hip" and len(ws) > 1 and ws[0][2] > ws[0][3]      # үндсэн дээвэр 4 налуу, жигүүр бүр фронтонтой
     main = min(ws[0][2:4]) / 2
     for i, (x, y, w, d, along, plain) in enumerate(ws):
         half = (d if along == "x" else w) / 2
@@ -274,31 +275,56 @@ def roof(plan):
             u = (prof[-1][1] - mp[0][1]) / ((mp[1][1] - mp[0][1]) / mp[1][0])
             e = o * u / half
             ends = [(lo, my - e - y), (lo, my + u - y)] if "back" in plain else [(my + md + e - y, hi), (my + md - u - y, hi)]
+        elif hip:
+            ends = [(lo, hi), (half, L - half)]
+        had = len(planes)
         for a, b in zip(line, line[1:]):
-            (l0, h0), (l1, h1) = ends if i else [(lo, hi)] * 2
+            (l0, h0), (l1, h1) = ends if i or hip else [(lo, hi)] * 2
             planes.append([pt(l0, a[0], a[1]), pt(h0, a[0], a[1]), pt(h1, b[0], b[1]), pt(l1, b[0], b[1])])
             planes.append([pt(l0, full - a[0], a[1]), pt(h0, full - a[0], a[1]), pt(h1, full - b[0], b[1]), pt(l1, full - b[0], b[1])])
+        if hip and not i:                       # хоёр захын гурвалжин налуу: дээд ирмэг нь нэг цэг
+            for s, c in ((lo, half), (hi, L - half)):
+                planes.append([pt(s, -o, line[0][1]), pt(s, full + o, line[0][1]), pt(c, half, line[-1][1]), pt(c, half, line[-1][1])])
+            eaveline += [((x + s, y - o), (x + s, y + d + o)) for s in (lo, hi)]
+        count.append(len(planes) - had)
         for u, _ in line[1:-1]:
             breaks += [(pt(lo, u, 0)[:2], pt(hi, u, 0)[:2]), (pt(lo, full - u, 0)[:2], pt(hi, full - u, 0)[:2])]
-        a, b = pt(lo, half, 0)[:2], pt(hi, half, 0)[:2]
+        a, b = pt(ends[1][0], half, 0)[:2], pt(ends[1][1], half, 0)[:2]
+        if hip and not i:
+            hips += [[(x + s, y + v), (x + c, y + half)] for s, c in ((lo, half), (hi, L - half)) for v in (-o, full + o)]
         if i:                                   # жигүүрийн нуруу үндсэн налууд тулж дуусна, хоёр талдаа ендовтой
             if "back" in plain:
                 b = (b[0], my + u)
-                valleys += [((x - o, my - e), b), ((x + w + o, my - e), b)]
+                two = [((x - o, my - e), b), ((x + w + o, my - e), b)]
             else:
                 a = (a[0], my + md - u)
-                valleys += [((x - o, my + md + e), a), ((x + w + o, my + md + e), a)]
+                two = [((x - o, my + md + e), a), ((x + w + o, my + md + e), a)]
+            for s, v in zip((x, x + w), two):
+                top = v[1]
+                if hip and (s < E or s > plan["w"] - E):         # захын жигүүрийн налуу үндсэн дээврийн захын налуутай нэг хавтгай: ендовгүй, ирмэг нь нуруунаас эхэлнэ
+                    for h in hips:
+                        if abs(h[0][0] - s) < o + E and abs(h[0][1] - v[0][1]) < o + E:
+                            h[0] = top
+                    continue
+                side = next((q for q in ws[1:] if q[5] == plain and min(abs(q[0] - s), abs(q[0] + q[2] - s)) < E and abs(q[0] - x) > E), None)
+                if side:                                 # хоёр жигүүр залгаа: дундын ендов
+                    m = my if "back" in plain else my + md
+                    if s > x + E:
+                        near = max(y, side[1]) - o if "back" in plain else min(y + d, side[1] + side[3]) + o
+                        valleys.append(((s, near), (s, m)))
+                    v = ((s, m), top)
+                valleys.append(v)
         ridges.append((a, b))
         eaveline += [(pt(lo, 0, 0)[:2], pt(hi, 0, 0)[:2])] * 2 if not i else [((x, y), (x, y + d - main))] * 2
         shape = [(u, z) for u, z in prof] + [(full - u, z) for u, z in reversed(prof[:-1])]
         for s, side in ((0.0, "left" if along == "x" else "front"), (L, "right" if along == "x" else "back")):
-            if side not in plain:
+            if side not in plain and (i or not hip):
                 gables.append((side, [pt(s, u, z) for u, z in shape]))
         tops.append(prof[-1][1])
     prof = _profile(plan, main)
     slope0 = (prof[1][1] - prof[0][1]) / (prof[1][0] - prof[0][0])
-    return {"planes": planes, "gables": gables, "eave": base_z(plan) - o * slope0, "base": base_z(plan), "top": max(tops), "ridges": ridges, "breaks": breaks, "valleys": valleys, "eaveline": eaveline, "slope": slope0, "over": o,
-            "eaves": {"front", "back"} if ws[0][4] == "x" else {"left", "right"}, "deg": math.degrees(math.atan(slope0))}
+    return {"planes": planes, "gables": gables, "eave": base_z(plan) - o * slope0, "base": base_z(plan), "top": max(tops), "ridges": ridges, "breaks": breaks, "valleys": valleys, "hips": [tuple(h) for h in hips], "count": count, "eaveline": eaveline, "slope": slope0, "over": o,
+            "eaves": {"front", "back", "left", "right"} if hip else {"front", "back"} if ws[0][4] == "x" else {"left", "right"}, "deg": math.degrees(math.atan(slope0))}
 
 
 def plane_area(pts):
@@ -514,11 +540,10 @@ def walls(plan, li, T):
 def shell(plan):
     """Дээврийн 3D: {"parts": [[хавтгай (x, y, z)]] жигүүр бүрээр, люкарны нүх гарсан; "gables": Г, П-ийн фронтон [(тал, дотогш, [(планы дагуух, z)])]; "dormers"; "eave"; "top"; "gutters"}."""
     g, ds, W, D = roof(plan), dormers(plan), plan["w"], plan["d"]
-    per = len(g["planes"]) // len(wings(plan))
-    parts = []
-    for i in range(0, len(g["planes"]), per):
-        part = []
-        for p in g["planes"][i:i + per]:
+    parts, at_ = [], 0
+    for per in g["count"]:
+        part, at_ = [], at_ + per
+        for p in g["planes"][at_ - per:at_]:
             along = 0 if abs(p[1][0] - p[0][0]) > abs(p[1][1] - p[0][1]) else 1
             side = ("front" if p[0][1] < D / 2 else "back") if along == 0 else ("left" if p[0][0] < W / 2 else "right")
             mine = sorted((q for q in ds if q["side"] == side), key=lambda q: q["a"]) if p[0][2] < base_z(plan) - E else []
@@ -544,7 +569,7 @@ def shell(plan):
             for p in part:
                 if p[0][2] < base_z(plan) - E:
                     a, b = p[0], p[1]
-                    if i == 0 and len(parts) > 1:              # үндсэн ховил жигүүрийн доор тасарна
+                    if i == 0 and len(parts) > 1 and abs(a[1] - b[1]) < E:              # үндсэн ховил жигүүрийн доор тасарна
                         o, spans = g["over"], [(x, x + w) for (x, y, w, d, _, plain) in wings(plan)[1:] if ("back" in plain) == (a[1] < D / 2)]
                         x = a[0]
                         for u, v in sorted(spans) + [(b[0] + o, b[0] + o)]:

@@ -493,6 +493,9 @@ def apply(plan, look, named=None):
     p, got, left = copy.deepcopy(plan), [], []
     if look["facade"]:
         p["facade"] = F.clean(dict(look["facade"], **{k: v for k, v in (named or {}).items() if k != "shape"}))
+        if p.get("form") == "villa":                # портал, дэнлүү, хар хашлага нь энэ төрлийн өөрийнх
+            keep = [k for k in F.look(plan)[2] if k in ("portal", "lantern", "bars")]
+            p["facade"]["extra"] = [k for k in p["facade"].get("extra") or [] if k not in keep + ["glazed"]] + keep
         p["roof"] = (named or {}).get("shape") or look["roof"] or p["roof"]
         if p["roof"] != "flat" and "eaves" in (p["facade"].get("extra") or []):
             p["facade"]["extra"] = [k for k in p["facade"]["extra"] if k != "eaves"]

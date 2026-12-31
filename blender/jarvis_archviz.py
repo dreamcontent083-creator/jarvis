@@ -269,7 +269,16 @@ def wall_with_openings(name, side, w, d, t, z, h, openings, M, door_h=DOOR_H, ba
             piece(a, b, z, door_h, M["glass" if o.get("glass") else "door"], depth=0.06, inset=t * 0.45)
             piece(a - 0.06, a, z, door_h + 0.06, M["frame"], depth=t * 0.6, inset=t * 0.2)
             piece(b, b + 0.06, z, door_h + 0.06, M["frame"], depth=t * 0.6, inset=t * 0.2)
-            piece(b - 0.17, b - 0.14, z + 0.85, 0.4, M["frame"], depth=0.04, inset=t * 0.45 - 0.05)
+            if b - a > 1.4 and not o.get("glass"):        # хос хаалга: дундын зааг, шилэн оруулга, хоёр бариул
+                c = (a + b) / 2
+                piece(c - 0.012, c + 0.012, z, door_h, M["frame"], depth=0.02, inset=t * 0.45 - 0.015)
+                for p, q in ((a + 0.14, c - 0.2), (c + 0.2, b - 0.14)):
+                    piece(p, q, z + 0.95, door_h - 1.15, M["glass"], depth=0.015, inset=t * 0.45 - 0.012)
+                    piece(p - 0.02, q + 0.02, z + 0.2, 0.55, M["frame"], depth=0.015, inset=t * 0.45 - 0.012)
+                for s in (-1, 1):
+                    piece(c + s * 0.09 - 0.014, c + s * 0.09 + 0.014, z + 0.8, 0.6, M.get("brass", M["frame"]), depth=0.04, inset=t * 0.45 - 0.055)
+            else:
+                piece(b - 0.17, b - 0.14, z + 0.85, 0.4, M["frame"], depth=0.04, inset=t * 0.45 - 0.05)
         elif o["type"] == "garage":
             gh = o.get("height") or 2.2
             piece(a, b, z + gh, h - gh, M["wall"])
@@ -371,7 +380,8 @@ def form_roof(plan, M, form):
                 if q not in ids:
                     ids[q] = len(v)
                     v.append((p[0], p[1], BASE + p[2]))
-                face.append(ids[q])
+                if ids[q] not in face:
+                    face.append(ids[q])
             f.append(face)
             if "seam" in M:
                 k = 0 if abs(b[0] - a[0]) > abs(b[1] - a[1]) else 1
@@ -521,6 +531,67 @@ def roof(plan, M, top):
         gs.thickness, gs.offset = 0.25, 1.0       # дотогш: хананы гадна нүүртэй тэгш
 
 
+def portal(plan, M, g):
+    """Орох хаалгыг хүрээлсэн хоёр давхар өндөр нуман портал (jarvis_facade.portal)."""
+    r = recess(plan, "front", g["c"])
+    at = lambda pts, v: [(u, r - v, BASE + z) for u, z in pts]
+    prism("Портал", [(at(q, 0.0), at(q, g["out"])) for q in g["ring"]], M["trim"])
+    c = g["c"]
+    for s in (-1, 1):                         # тулгуурын суурь, толгой
+        u = c + s * (g["half"] + g["r"]) / 2
+        w = (g["half"] - g["r"]) / 2 + 0.05
+        for z0, z1 in ((0.0, 0.35), (g["spring"] - 0.12, g["spring"] + 0.08)):
+            face_box("Порталын суурь", plan, "front", u - w, u + w, BASE + z0, BASE + z1, 0.0, g["out"] + 0.05, M["trim"])
+    a, z0, b, z1 = g["band"]
+    face_box("Порталын тууз", plan, "front", a, b, BASE + z0, BASE + z1, 0.0, 0.08, M["frame"])
+    for k in range(4):                        # туузны чимэглэл
+        u = a + (b - a) * k / 4
+        face_box("Порталын тууз", plan, "front", u + 0.06, u + (b - a) / 4 - 0.06, BASE + z0 + 0.1, BASE + z1 - 0.1, 0.08, 0.1, M["frame"])
+
+
+def lantern(plan, M, P, side, u, z, v):
+    """Ханын гадна дэнлүү: хар хүрээ, гэрэлтэх шил."""
+    glow = bpy.data.materials.get("Дэнлүү")
+    if not glow:
+        glow = bpy.data.materials.new("Дэнлүү")
+        glow.use_nodes = True
+        nt = glow.node_tree
+        nt.nodes.clear()
+        e, o = nt.nodes.new("ShaderNodeEmission"), nt.nodes.new("ShaderNodeOutputMaterial")
+        e.inputs["Color"].default_value, e.inputs["Strength"].default_value = (1.0, 0.62, 0.3, 1), 9.0 if P["interior"] else 2.5
+        nt.links.new(e.outputs[0], o.inputs["Surface"])
+    B = lambda a, b, c, d, p, q, m: face_box("Дэнлүү", plan, side, u + a, u + b, z + c, z + d, v + p, v + q, m)
+    B(-0.05, 0.05, 0.05, 0.3, 0.0, 0.03, M["frame"]), B(-0.02, 0.02, 0.34, 0.37, 0.0, 0.13, M["frame"])
+    B(-0.09, 0.09, -0.04, 0.0, 0.03, 0.21, M["frame"]), B(-0.1, 0.1, 0.28, 0.32, 0.02, 0.22, M["frame"]), B(-0.05, 0.05, 0.32, 0.37, 0.07, 0.17, M["frame"])
+    B(-0.055, 0.055, 0.0, 0.28, 0.065, 0.175, glow)
+    for a in (-0.085, 0.07):
+        for p in (0.035, 0.19):
+            B(a, a + 0.015, 0.0, 0.28, p, p + 0.015, M["frame"])
+    if P["interior"]:
+        r = recess(plan, side, u)
+        q = {"front": (u, r - v - 0.4), "back": (u, plan["d"] - r + v + 0.4), "left": (r - v - 0.4, u), "right": (plan["w"] - r + v + 0.4, u)}[side]
+        bpy.ops.object.light_add(type="POINT", location=(*q, z + 0.12))
+        L = bpy.context.active_object.data
+        L.energy, L.color, L.shadow_soft_size = 14.0, (1.0, 0.66, 0.36), 0.1
+
+
+def rail(plan, M, side, a, b, e, z):
+    """Тагтны босоо төмөр хашлага."""
+    def row(p, q, step=0.13):
+        n = max(1, round((q - p) / step))
+        return [p + (q - p) * k / n for k in range(n + 1)]
+    for k, u in enumerate(row(a + 0.02, b - 0.02)):
+        w = 0.02 if k % 8 == 0 else 0.008
+        face_box("Хашлага", plan, side, u - w, u + w, z, z + 1.06, e - 0.032 - w, e - 0.032 + w, M["frame"])
+    for u in (a + 0.02, b - 0.02):
+        for v in row(0.1, e - 0.14):
+            face_box("Хашлага", plan, side, u - 0.008, u + 0.008, z, z + 1.06, v - 0.008, v + 0.008, M["frame"])
+    for z0, z1 in ((0.08, 0.11), (0.9, 0.92), (1.05, 1.1)):
+        face_box("Бариул", plan, side, a, b, z + z0, z + z1, e - 0.055, e - 0.01, M["frame"])
+        for p, q in ((a, a + 0.04), (b - 0.04, b)):
+            face_box("Бариул", plan, side, p, q, z + z0, z + z1, 0.0, e - 0.055, M["frame"])
+
+
 def building(plan, M, P):
     for q in plan.get("decks") or []:            # террас, тагт руу гарах хаалга шилэн
         for o in plan["levels"][q["li"]]["openings"]:
@@ -559,6 +630,12 @@ def building(plan, M, P):
     else:
         roof(plan, M, top)
     dh = plan.get("door_h") or DOOR_H
+    ext = plan.get("ext") or {}
+    gate = ext.get("portal")
+    if gate:
+        portal(plan, M, gate)
+    for side, u, z in ext.get("lanterns") or []:
+        lantern(plan, M, P, side, u, BASE + z, gate["out"] if gate and abs(abs(u - gate["c"]) - gate["half"]) < 0.4 else 0.0)
     for op in plan["levels"][0]["openings"]:       # орох хаалга бүрт тавцан, гишгүүр, саравч; гаражид налуу зам
         c, side = op["pos"] + op["width"] / 2, op["side"]
         if op["type"] == "door" and any(q["li"] == 0 and q["side"] == side and q["pos"] <= c <= q["pos"] + q["width"] for q in plan.get("decks") or []):
@@ -566,7 +643,8 @@ def building(plan, M, P):
         if op["type"] == "door":
             face_box("Тавцан", plan, side, c - 1.2, c + 1.2, 0, BASE, 0, 1.1, M["plinth"])
             face_box("Гишгүүр", plan, side, c - 1.2, c + 1.2, 0, BASE / 2, 1.1, 1.4, M["plinth"])
-            face_box("Саравч", plan, side, c - 1.3, c + 1.3, BASE + dh + 0.25, BASE + dh + 0.37, 0, 1.5, M["frame"])
+            if not (gate and side == "front"):
+                face_box("Саравч", plan, side, c - 1.3, c + 1.3, BASE + dh + 0.25, BASE + dh + 0.37, 0, 1.5, M["frame"])
         elif op["type"] == "garage":
             a, b, n = op["pos"] - 0.15, op["pos"] + op["width"] + 0.15, 20
             for k in range(n):
@@ -581,12 +659,14 @@ def building(plan, M, P):
             for u in (a + 0.1 + (b - a - 0.35) * k / n for k in range(n + 1)):
                 face_box("Террасын багана", plan, side, u, u + 0.15, z - 0.01, z + dh + 0.25, e - 0.25, e - 0.1, M["frame"])
         else:
-            face_box("Тагт", plan, side, a, b, z - 0.22, z, 0, e, M["roof"])
+            face_box("Тагт", plan, side, a, b, z - 0.22, z, 0, e, M["trim" if ext.get("bars") else "roof"])
             face_box("Тагтны доод тал", plan, side, a + 0.03, b - 0.03, z - 0.24, z - 0.22, 0, e - 0.03, M["accent" if plan.get("ext") else "roof"])
+            if ext.get("bars"):
+                rail(plan, M, side, a, b, e, z)
+                continue
             for u0, u1, v0, v1 in ((a, b, e - 0.04, e - 0.02), (a + 0.02, a + 0.04, 0, e - 0.04), (b - 0.04, b - 0.02, 0, e - 0.04)):
                 face_box("Шилэн хашлага", plan, side, u0, u1, z + 0.05, z + 1.05, v0, v1, M["glass"])
                 face_box("Бариул", plan, side, u0 - 0.01, u1 + 0.01, z + 1.05, z + 1.1, max(0, v0 - 0.01), v1 + 0.01, M["frame"])
-    ext = plan.get("ext")
     if ext:
         cladding(plan, M, ext)
     if plan["roof"] != "flat" and not form:           # ус зайлуулах ховил, босоо хоолой

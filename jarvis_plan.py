@@ -674,7 +674,8 @@ def _door_links(level, w, d, door):
         for i in range(n):
             if i in done:
                 continue
-            for j in done:
+            own = next((j for j in range(n) if "хувийн угаал" in rooms[i]["name"].lower() and "мастер" in rooms[j]["name"].lower() and (i, j) in shared), None)
+            for j in done if own is None else [own] if own in done else []:       # хувийн угаалгын өрөөнд зөвхөн мастер өрөөнөөс орно
                 if (i, j) in shared:
                     if not (office or food) and is_stair(rooms[j]["name"]) and _kind(rooms[i]["name"]) == "aux":
                         cand.append(((1, 7.5, 0), i, j))       # агуулах, хувцасны өрөө шатны өрөөнөөс биш, хажуугийн өрөөнөөс орно
@@ -775,7 +776,8 @@ def render_plan(plan, path, px_per_m=None):
         for q in plan.get("decks") or []:
             if q["li"] == i:
                 a, b, e = q["pos"], q["pos"] + q["width"], q["depth"]
-                qx0, qy0, qx1, qy1 = {"front": (a, -e, b, 0), "back": (a, d, b, d + e), "left": (-e, a, 0, b), "right": (w, a, w + e, b)}[q["side"]]
+                k = jarvis_form.wall_at(plan, q["side"], (a + b) / 2)
+                qx0, qy0, qx1, qy1 = {"front": (a, k - e, b, k), "back": (a, d - k, b, d - k + e), "left": (k - e, a, k, b), "right": (w - k, a, w - k + e, b)}[q["side"]]
                 dr.rectangle([P(qx0, qy1), P(qx1, qy0)], fill=(238, 234, 224), outline=(120, 120, 120), width=2)
                 dr.text(P((qx0 + qx1) / 2, (qy0 + qy1) / 2), DECK_MN[q["kind"]], fill=(20, 20, 20), font=f_r, anchor="mm")
         tw = max(4, int(t * scale))
@@ -783,7 +785,7 @@ def render_plan(plan, path, px_per_m=None):
         x1, y1 = P(w, 0)
         for v in plan.get("party") or []:       # айл хоорондын дундын хана
             dr.line([P(v, 0), P(v, d)], fill="black", width=tw)
-        for q in plan.get("yards") or []:
+        for q in plan.get("yards") or [] if plan.get("form") != "villa" else []:
             dr.text(P(q["x"] + q["w"] / 2, q["y"] + q["d"] / 2), "Хашаа", fill=(110, 110, 110), font=f_r, anchor="mm")
         if plan.get("yards"):
             ps = [P(*q) for q in jarvis_form.outline(plan)]
