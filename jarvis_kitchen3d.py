@@ -70,7 +70,7 @@ def find(plan):
             lit = any(o[0] == "window" and f[1] < o[2] and f[2] > o[1] for o in w["open"])
             f = (f[1], f[2], deep.get("_fridge", 700), not lit)
         isle = next((i for i in inside if i[0] == "_island"), None)
-        out.append({"n": t["n"], "room": t["room"], "side": t["side"], "tag": t["tag"], "level": t["level"], "wall": w, "a": q[1], "b": q[2],
+        out.append({"n": t["n"], "idx": t["idx"], "room": t["room"], "side": t["side"], "tag": t["tag"], "level": t["level"], "wall": w, "a": q[1], "b": q[2],
                     "D": deep.get("_kitchen", BASE_D), "fridge": f, "ceil": ceil, "island": isle and _isle(rect, t["side"], isle),
                     "round": ((plan.get("tones") or {}).get("kitchen") or {}).get("island") != "square", "apart": f is None and any(i[0] == "_fridge" for i in inside)})
     return out
