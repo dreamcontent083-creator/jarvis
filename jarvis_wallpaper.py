@@ -59,7 +59,7 @@ POOL = {    # хэв маягт зохих обой; унтлагын өрөө �
     "japandi": ("grass/beige", "linen/white", "stria/beige", "leaf/beige"), "organic_modern": ("grass/green", "leaf/green", "stucco/beige", "jute/beige"),
     "luxury_modern": ("silk/beige", "damask/grey", "stria/grey", "ogee/beige"), "modern_classic": ("damask/beige", "ogee/blue", "stripe/beige", "damask/grey"),
     "mongolian": ("alkhan/beige", "linen/beige", "damask/yellow", "jute/brown"), "japanese": ("grass/beige", "linen/beige", "leaf/green"), "hanok": ("linen/white", "grass/beige", "stria/beige"),
-    "trend_2026": ("silk/beige", "grass/brown", "stucco/beige", "leaf/green"), "soft_loft": ("jute/grey", "stucco/grey", "zigzag/grey", "linen/grey"), "concrete": ("stucco/grey", "linen/grey", "jute/grey"),
+    "trend_2026": ("silk/beige", "linen/beige", "stucco/beige", "grass/beige"), "soft_loft": ("jute/grey", "stucco/grey", "zigzag/grey", "linen/grey"), "concrete": ("stucco/grey", "linen/grey", "jute/grey"),
     "tech_gaming": ("honey/dark", "stria/dark", "zigzag/dark"), "mid_century": ("fan/green", "rhomb/yellow", "leaf/yellow", "zigzag/beige"),
     "green_office": ("leaf/green", "grass/green", "linen/white"), "neo_bar": ("fan/dark", "stria/dark", "honey/dark"), "beige_boutique": ("silk/beige", "linen/beige", "fan/beige"),
 }

@@ -86,9 +86,9 @@ PICK = {
     "pot": {"*": ["abo:B07QB748ZB"], "luxury_modern": ["abo:B07QF8RJZN"], "soft_loft": ["abo:B07QF8RJZN"], "tech_gaming": ["abo:B07QF8RJZN"], "warm_minimal": ["abo:B07QC6X16K"], "mongolian": ["abo:B07QC6X16K"],
             "organic_modern": ["abo:B0831PV6X6"], "japandi": ["abo:B075HWR58K"], "japanese": ["abo:B075HWR58K"], "hanok": ["abo:B075HWR58K"]},
     "rug": {"*": ["abo:B07TS84DKQ"], "scandinavian": ["abo:B0735SFWRS"], "luxury_modern": ["abo:B072PXBV55"], "modern_classic": ["abo:B075ZDXBR4"], "mongolian": ["abo:B07HSHG86Y"], "soft_loft": ["abo:B07QB8KHWL"],
-            "trend_2026": ["abo:B07B4ZQVSZ"], "tech_gaming": ["abo:B075Z9KY9D"], "japandi": ["abo:B071J4VX71"], "japanese": ["abo:B071J4VX71"]},
+            "trend_2026": ["abo:B07TYPL2T8"], "tech_gaming": ["abo:B075Z9KY9D"], "japandi": ["abo:B071J4VX71"], "japanese": ["abo:B071J4VX71"]},
     "table": {"*": ["abo:B07VDD47LW"], "scandinavian": ["abo:B07QC85YG7"], "japandi": ["abo:B07QC85YG7"], "japanese": ["abo:B07QC85YG7"], "hanok": ["abo:B07QC85YG7"], "organic_modern": ["abo:B07QC85YG7"],
-              "warm_minimal": ["abo:B075Z85K2F"], "luxury_modern": ["abo:B07QVRRMLK"], "modern_classic": ["abo:B07QPZJ947"]},
+              "warm_minimal": ["abo:B075Z85K2F"], "luxury_modern": ["abo:B07QVRRMLK"], "modern_classic": ["abo:B07QPZJ947"], "trend_2026": ["abo:B07QNWMF2M"]},
     "flamp": {"*": ["abo:B0742F7GT8"], "luxury_modern": ["abo:B07374SBFN"], "modern_classic": ["abo:B07HKF28GD"], "soft_loft": ["abo:B07374K536"], "tech_gaming": ["abo:B07HKGKSMM"]},
     "tlamp": {"*": ["abo:B07HK68BTZ"], "luxury_modern": ["abo:B07MF1RNW1"], "modern_classic": ["abo:B07MF1RNW1"], "soft_loft": ["abo:B075WZVRWX"]},
     "wood": {"*": ["tex:oak_veneer_01"]},
@@ -102,16 +102,16 @@ PICK = {
     "cakes": {"*": ["ph:croissant", "ph:carrot_cake", "ph:strawberry_chocolate_cake"]},
 }
 PICK["lounge"] = {k: ["abo:" + v] for k, v in {"*": "B0853NYVZ3", "scandinavian": "B082QDLG2M", "warm_minimal": "B0853VY3JP", "japandi": "B071J7Q9X4", "mid_century": "B07124WN69", "modern_classic": "B07124WCZY",
-                  "organic_modern": "B0853VY3JP", "luxury_modern": "B075X4JB1L", "trend_2026": "B0854SBWPQ", "soft_loft": "B0853N8T7M", "mongolian": "B082VL6WKP"}.items()}
+                  "organic_modern": "B0853VY3JP", "luxury_modern": "B075X4JB1L", "trend_2026": "B0853VY3JP", "soft_loft": "B0853N8T7M", "mongolian": "B082VL6WKP"}.items()}
 # 2 м-ээс урт буйдан: (код, өргөн м, гүн, өнгө, зохих хэв маяг зохих дарааллаар). Хэв маягийн нэг дор жагссан 1.4-1.9 м загварууд урт буйданд таардаггүй
 SOFAS = (("B07K94M78Y", 2.26, 0.88, "light", ("japandi", "organic_modern", "warm_minimal", "scandinavian", "trend_2026")), ("B07HYYBHNK", 2.42, 0.97, "light", ("modern_classic", "warm_minimal", "beige_boutique")),
-         ("B07K9JL76J", 2.30, 0.96, "dark", ("trend_2026", "soft_loft", "tech_gaming", "speakeasy")), ("B07QFP4ZRG", 2.29, 0.99, "light", ("modern_classic", "mid_century", "luxury_modern")),
+         ("B07K9JL76J", 2.30, 0.96, "dark", ("soft_loft", "tech_gaming", "speakeasy")), ("B07QFP4ZRG", 2.29, 0.99, "light", ("modern_classic", "mid_century", "luxury_modern")),
          ("B075X4PTRL", 2.21, 0.89, "dark", ("luxury_modern", "velvet_lounge", "speakeasy", "mid_century")), ("B072C8Q9N5", 2.21, 0.87, "light", ("warm_minimal", "organic_modern", "modern_classic", "mongolian")),
          ("B07B4G5YWH", 2.24, 0.90, "light", ("organic_modern", "trend_2026", "japandi", "clay_spa")), ("B07B4MDGDF", 2.22, 0.86, "light", ("scandinavian", "luxury_modern", "japandi", "green_office")),
          ("B082QCW3NJ", 2.27, 0.96, "light", ("scandinavian", "mid_century", "japandi")), ("B072C8Q9RF", 2.31, 0.97, "dark", ("luxury_modern", "soft_loft", "tech_gaming", "neo_bar")),
          ("B07JBB5PHH", 2.58, 1.10, "warm", ("soft_loft", "trend_2026", "mongolian", "earthy_cafe")), ("B0831X3864", 2.16, 0.77, "light", ("modern_classic", "luxury_modern", "hanok")),
-         ("B07JW75VPC", 2.36, 0.90, "dark", ("soft_loft", "japanese", "japandi", "scandinavian")), ("B07K8YVLGH", 2.19, 0.90, "dark", ("soft_loft", "trend_2026", "tech_gaming")),
-         ("B082QDZLRC", 2.27, 0.95, "warm", ("mid_century", "soft_loft", "mongolian", "earthy_cafe")), ("B082TCF1YZ", 2.25, 1.02, "dark", ("trend_2026", "velvet_lounge", "modern_classic")))
+         ("B07JW75VPC", 2.36, 0.90, "dark", ("soft_loft", "japanese", "japandi", "scandinavian")), ("B07K8YVLGH", 2.19, 0.90, "dark", ("soft_loft", "tech_gaming")),
+         ("B082QDZLRC", 2.27, 0.95, "warm", ("mid_century", "soft_loft", "mongolian", "earthy_cafe")), ("B082TCF1YZ", 2.25, 1.02, "dark", ("velvet_lounge", "modern_classic")))
 
 LIKED = {}               # {код: тоо}: хэрэглэгчийн зургийн санд (jarvis_gallery) олон гарсан хэлбэр
 
@@ -145,7 +145,7 @@ SETS = {
     "organic_modern": [("B07DBF3L36", "B07QDNRFKJ", "B075Z8WD59", "B072FRNXQC"), ("B07B4DBBPG", "B07B7B9FH8", "B07B7GQ1J2", "B0725Z9MWX")],
     "mid_century": [("B082QCQ6Z8", "B07B7B9FH8", "B07GDYVV9M", "B07QD6YNB7"), ("B07QGSZ3CB", "B0853KTR7M", "B07B7DPKRJ", "B07MM5DHQ9")],
     "modern_classic": [("B07DBB75ZQ", "B07MJJX2KW", "B07DBF3VJY", "B072C5WNZF"), ("B07BW8PWHT", "B075YQXQJR", "B07DBGQ9DT", "B0719STLSH")],
-    "trend_2026": [("B07JW72ZQ8", "B07HSKB7FP", "B07HSMYP14", "B075TZK7X2"), ("B07B4G612M", "B07HSBD6TF", "B07HSG2V2Y", "B071SHHZVC")],
+    "trend_2026": [("B07JW72ZQ8", "B07HSKB7FP", "B07HSMYP14", "B07TTCJG18"), ("B07B4G612M", "B07HSBD6TF", "B07HSG2V2Y", "B07TS84DKQ")],
     "luxury_modern": [("B082VN4F4K", "B07B7B1HCT", "B07DBFQV23", "B07MJL4ZQ9"), ("B075X33T32", "B07HSBRXD4", "B074KLRCPW", "B071SHHZVG")],
     "soft_loft": [("B071FMT3R7", "B07B7B244W", "B07DBFFFYZ", "B07HSLHG6R"), ("B07QCMB9HN", "B08568W87M", "B07B7NYQLK", "B075ZGBRBH")],
     "speakeasy": [("B07BW8PWHT", "B07HSBD6TF", "B07DBGQ9DT", "B072C5WNZF"), ("B082VN4F4K", "B08568W891", "B07DBFQV23", "B0719STLSH")],

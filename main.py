@@ -117,7 +117,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "27.1"
+APP_VERSION = "27.4"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -4683,7 +4683,7 @@ class JarvisApp:
         now = (self._render_plan() or {}).get("plan") if has(R.OUTSIDE + jarvis_shopsign.WORDS) else None
         # дэлгүүр, салоны нүүр: гэрэлт хаягтай гудамжны зураг (өвлийн зураг, шинэ хэмжээтэй барилга бол хуучнаараа)
         front = jarvis_shop.is_shop(now) and now.get("floors", 1) == 1 and not re.search(r"\d+\s*[*xх]\s*\d+", c) and \
-            not has(["өвөл", "uvul", "ovol", "winter", "цас", "tsas", "snow"])
+            not has(["өвөл", "өвлий", "uvul", "uvlii", "ovol", "ovlii", "winter", "цас", "tsas", "snow"])
         if has(R.OUTSIDE) and not front:
             if not re.search(r"\d+\s*[*xх]\s*\d+", c) and ((self._render_plan() or {}).get("plan") or {}).get("blind"):
                 self.reply("Энэ зураг олон айлын байрны нэг айлынх тул барилгын гадна тал байхгүй. Дотор талыг нь \"render hii\" эсвэл өрөөг нь нэрлэж рендерлүүлээрэй.")
@@ -5691,7 +5691,7 @@ class JarvisApp:
         c = command.lower()
         has = lambda kws: self._has(c, kws)
         preset = "evening" if has(["орой", "oroi", "evening", "үдэш", "udesh", "шөнө", "shono", "night"]) else \
-            "winter" if has(["өвөл", "uvul", "ovol", "winter", "цас", "tsas", "snow"]) else "day"
+            "winter" if has(["өвөл", "өвлий", "uvul", "uvlii", "ovol", "ovlii", "winter", "цас", "tsas", "snow"]) else "day"
         view = "front" if has(["урдаас", "urdaas", "front", "нүүр тал", "nuur tal"]) else \
             "back" if not model_dir and has(["ардаас", "ardaas", "ар тал", "ar tal", "back"]) else "corner"
         if model_dir and view == "corner" and not has(["булан", "bulan", "corner"]):
@@ -6692,7 +6692,7 @@ class JarvisApp:
             if why:
                 self.reply(why + " Хэмжээгээ засаад дахин бичээрэй.")
                 return
-            preset = "evening" if self._has(c, ["орой", "oroi", "үдэш", "udesh", "шөнө", "shono"]) else "winter" if self._has(c, ["өвөл", "uvul", "ovol", "цастай", "tsastai"]) else "day"
+            preset = "evening" if self._has(c, ["орой", "oroi", "үдэш", "udesh", "шөнө", "shono"]) else "winter" if self._has(c, ["өвөл", "өвлий", "uvul", "uvlii", "ovol", "ovlii", "цастай", "tsastai"]) else "day"
             quality = "final" if self._has(c, ["эцсийн", "etssiin", "etsiin", "final", "өндөр чанар", "undur chanar", "ondor chanar", "сайн чанар", "sain chanar"]) else "preview"
             modes = ("frame", "house") if want["what"] == "both" else (want["what"],)
             names = {"frame": "төмөр каркасын", "house": "өнгөлгөөтэй байшингийн"}
