@@ -236,7 +236,7 @@ def _picture(path):
 def _hide(text):
     """Тайланд хэрэглэгчийн нэртэй зам, түлхүүр оруулахгүй."""
     text = re.sub(r"(?i)([a-z]:[\\/]+users[\\/]+|/home/|/Users/)[^\\/\s\"']+", r"\1~", str(text))
-    return re.sub(r"\b(?:AIza|nvapi-|sk-|ghp_)[\w\-]{8,}", "***", text)
+    return re.sub(r"\b(?:AIza|nvapi-|sk-|ghp_|EAA)[\w\-]{8,}", "***", text)
 
 
 class Box:
@@ -352,6 +352,14 @@ class Box:
         if dev != "GPU":
             return WARN, f"Blender {ver}. Видео картыг ашиглаж чадахгүй байгаа тул рендер процессороор, удаан явна"
         return OK, f"{ver}, {names}"
+
+    # ----- Пэйжийн чатын хариу (интернэт, AI-гүй) -----
+    def page_reply(self, want):
+        text, _ = self.app._page_draft("5*8 baishin barina")
+        gone = [k for k in ("5x8", "Унтлагын өрөө", "Угаалгын өрөө", "Хана:", "инженер") if k not in text]
+        if gone or self.M.jarvis_page.warnings(text):
+            raise Bad("хариу дутуу: " + ", ".join(gone or self.M.jarvis_page.warnings(text)))
+        return OK, f"{len(text)} тэмдэгт"
 
     # ----- Захиалагчийн нэг өрөө (jarvis_myroom) -----
     def myroom(self, want):
