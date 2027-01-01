@@ -101,6 +101,7 @@ import jarvis_frame
 import jarvis_lgs
 import jarvis_technews
 import jarvis_window
+import jarvis_page
 import subprocess
 import webbrowser
 from pathlib import Path
@@ -109,7 +110,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "26.1"
+APP_VERSION = "26.3"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -147,6 +148,9 @@ DEFAULT_CONFIG = {
     "start_minimized": False,
     "confirm_file_send": True,
     "check_ai": True,  # хянагч AI зургийн хуудсыг Gemini-д үзүүлэх эсэх (эхний удаа асууна)
+    "fb_page_token": "",   # Facebook пэйжийн түлхүүр (jarvis_page). Зөвхөн энд хадгална
+    "page_info": "",       # пэйжийн тухай: хариунд ашиглаж болох мэдээлэл
+    "page_ai": True,       # чатын хариуг AI-аар найруулуулах эсэх (мессеж AI үйлчилгээ рүү явна)
     "sketchup_path": ""
 }
 
@@ -419,7 +423,7 @@ def load_config():
                     old = _parse_config(cand)
                     if _has_keys(old):
                         base = data or {}
-                        data = {**old, **{k: v for k, v in base.items() if k not in SECRET_KEYS or str(v or "").strip()}}
+                        data = {**old, **{k: v for k, v in base.items() if k not in SECRET_KEYS + ("fb_page_token",) or str(v or "").strip()}}
                         restored_from = str(cand)
                         break
             except Exception:
@@ -870,6 +874,8 @@ class JarvisApp:
         self.tech_news = jarvis_technews.News(DATA_DIR)      # барилгын шинэ технологийн мэдээ
         self._news_at = self._hiits_at = 0.0
         self._news_busy = threading.Lock()
+        self.page = jarvis_page.Page(lambda: str(CONFIG.get("fb_page_token") or "").strip(), DATA_DIR)      # Facebook пэйжийн чат
+        self._page_win = None
         self.rules = jarvis_rules.Rules(DATA_DIR)           # reels, хэрэглэгчийн үгнээс гаргасан, зөвшөөрсөн дизайны дүрэм
         self._reel = None                                   # нээлттэй "Reels-ээс сурах" цонх
         self.palettes = jarvis_palette.Palettes(DATA_DIR)      # хэрэглэгчийн өөрийн өнгө, материалын зохицол
@@ -933,6 +939,7 @@ class JarvisApp:
             threading.Thread(target=lambda: (time.sleep(10), self.check_update(False)), daemon=True).start()
         threading.Thread(target=self._health_after_update, daemon=True).start()
         threading.Thread(target=self._news_loop, daemon=True).start()
+        threading.Thread(target=self._page_loop, daemon=True).start()
         if CONFIG.get("start_minimized", False) and not self.hidden_start:
             self.root.after(800, self.minimize_to_tray)
 
@@ -992,6 +999,7 @@ class JarvisApp:
             ("🧠  Тархи (чадварууд)", self.open_brain),
             ("📋  Сурсан чадварууд", lambda: threading.Thread(target=self.list_skills, daemon=True).start()),
             ("🏬  Материалын дэлгүүрүүд", self.suppliers_dialog),
+            ("💬  Пэйжийн чат", self.page_window),
             ("🗂  Хавтас цэгцлэх", self.organize_folder),
             ("🖥  Программ нээх", self.open_program_dialog),
         ]
@@ -2014,6 +2022,13 @@ class JarvisApp:
         # Горимоос гарах: "gar", "autocad aas gar" (програмыг хаахгүй, JARVIS-ийг хаахгүй)
         if self.EXIT_MODE_RE.match(c):
             self.exit_mode()
+            return
+        # Пэйжийн чатын хариу: "pagiin chat", "pagiin chat: 5*8 baishin barina". Үйлчлүүлэгчийн бичвэр команд, ярианы түүх болохгүй тул бүхнээс өмнө
+        want = jarvis_page.request(self._turn["user"]) if self.mode == "chat" else None
+        if want:
+            self._turn = None
+            self.ui(lambda: self.page_window(want["text"]))
+            self.reply("Пэйжийн чатын цонхыг нээлээ. " + ("Хариуны ноорог бэлдэж байна, уншаад зөвшөөрнө үү." if want["text"] else "Мессежээ буулгаад \"Хариу бэлдэх\" дарна уу."))
             return
         # Өөрийн шалгалт: "autocad blender shalga", "blender shalga", "buh zuil bolj bain uu", "shinechleltiin daraa shalgahaa boli"
         want = jarvis_health.request(self.normalize_slang(self._turn["user"]).lower()) if self.mode == "chat" else None
@@ -7879,6 +7894,68 @@ class JarvisApp:
         tk.Label(win, textvariable=info, fg="#ffb37a", bg="#0b2030", wraplength=580, justify="left").pack(anchor="w", padx=16, pady=(0, 10))
         box.focus_set()
 
+    # ---------- Facebook пэйжийн чат (jarvis_page) ----------
+    def _page_draft(self, text, before=()):
+        """(хариуны ноорог, тайлбар). Мессеж зөвхөн найруулах AI руу явна: үйлдэл хийх, ярианы түүхэд орох замгүй."""
+        ai = (lambda p, system: self.ask_ai(p, system=system)) if CONFIG.get("page_ai", True) and self._ai_attempts(False) else None
+        return jarvis_page.compose(text, self._has, ai, str(CONFIG.get("page_info") or ""), before)
+
+    def page_window(self, text=""):
+        """💬 Пэйжийн чат. Зөвхөн цонхны thread-ээс. Нээлттэй бол шинэ мессежийг түүнд нь тавина."""
+        w = self._page_win
+        if w is not None and w.alive():
+            if text:
+                w.manual(text)
+            w.win.deiconify()
+            w.win.lift()
+            return
+        self._page_win = jarvis_page.Window(self.root, self.ui, self.page, self._page_draft, lambda: str(CONFIG.get("page_info") or ""), self.settings, text)
+
+    def _page_loop(self):
+        """Пэйж холбосон үед минут тутам шинэ мессеж шалгаж, ноорог бэлдээд мэдэгдэнэ. Өөрөө хэзээ ч илгээхгүй."""
+        told, wait, last = set(), jarvis_page.POLL, ""
+        while True:
+            time.sleep(wait)
+            if not self.page.ready():
+                wait, last = jarvis_page.POLL, ""
+                continue
+            try:
+                new = [c for c in self.page.refresh() if c["last"]["id"] not in told]
+                wait, last = jarvis_page.POLL, ""
+            except jarvis_page.PageError as e:
+                if str(e) != last:                      # ижил алдааг дахин дахин хэлэхгүй
+                    last = str(e)
+                    self._append("💬 Пэйжийн чат: " + last)
+                wait = min(wait * 2, 1800)
+                continue
+            except Exception as e:
+                log(f"page: {type(e).__name__}")
+                wait = min(wait * 2, 1800)
+                continue
+            for c in new[:5]:
+                told.add(c["last"]["id"])
+                text, before = self.page.asked(c)
+                try:
+                    if text and c["last"]["id"] not in self.page.drafts:
+                        got = self._page_draft(text, before)
+                        self.page.drafts.setdefault(c["last"]["id"], got)
+                except Exception as e:
+                    log(f"page draft: {type(e).__name__}")
+            if new:
+                self._page_tell(len(new))
+
+    def _page_tell(self, n):
+        # Мессежийн бичвэрийг энд гаргахгүй: консолын бичлэг логт үлддэг
+        text = f"Пэйжид {n} шинэ мессеж ирлээ. Хариуны ноорог бэлэн: \"pagiin chat\" гэж нээгээд зөвшөөрнө үү."
+        self._append("💬 " + text)
+        if self._page_win is not None:
+            self.ui(lambda: self._page_win.fill() if self._page_win.alive() and not self._page_win.busy else None)
+        if self.tray is not None:
+            try:
+                self.tray.notify(text, "JARVIS")
+            except Exception:
+                pass
+
     def suppliers_dialog(self):
         """🏬 Материалын дэлгүүрүүд: холбоос нэмэх, шалгах, хасах. data/suppliers.json-д хадгална."""
         shops = self._catalog()
@@ -11309,6 +11386,17 @@ Rules:
                  bg="#0b2030").pack(anchor="w", padx=18, pady=(12, 5))
         model_var = tk.StringVar(value=CONFIG.get("nvidia_model", DEFAULT_CONFIG["nvidia_model"]))
         ttk.Entry(win, textvariable=model_var, width=65).pack(fill="x", padx=18)
+        tk.Label(win, text="Facebook пэйжийн түлхүүр (Page token). Пэйжийн чатын мессежийг татаж, таны зөвшөөрсөн хариуг илгээнэ", fg="#c6e8f3",
+                 bg="#0b2030").pack(anchor="w", padx=18, pady=(12, 5))
+        fb_var = tk.StringVar(value=CONFIG.get("fb_page_token", ""))
+        ttk.Entry(win, textvariable=fb_var, show="*", width=65).pack(fill="x", padx=18)
+        tk.Label(win, text="Пэйжийн тухай: юу хийдэг, утас, хаяг, ажлын цаг (чатын хариунд ашиглана)", fg="#c6e8f3",
+                 bg="#0b2030").pack(anchor="w", padx=18, pady=(12, 5))
+        info_box = tk.Text(win, height=4, bg="#06131e", fg="#c6e8f3", insertbackground="white", relief="flat", wrap="word", font=("Segoe UI", 10))
+        info_box.insert("1.0", CONFIG.get("page_info", ""))
+        info_box.pack(fill="x", padx=18)
+        page_ai_var = tk.BooleanVar(value=CONFIG.get("page_ai", True))
+        ttk.Checkbutton(win, text="Чатын хариуг AI-аар найруулуулах (мессежийг утас, имэйлгүйгээр AI руу илгээнэ)", variable=page_ai_var).pack(anchor="w", padx=18, pady=4)
         speak_var = tk.BooleanVar(value=CONFIG.get("speak_replies", True))
         ttk.Checkbutton(win, text="Хариуг дуугаар унших", variable=speak_var).pack(anchor="w", padx=18, pady=(12, 4))
         voice_names = {"Есүй — монгол эмэгтэй хоолой (онлайн)": "mn-MN-YesuiNeural",
@@ -11365,6 +11453,9 @@ Rules:
             self.bad_models.clear()
             CONFIG["nvidia_model"] = model_var.get().strip() or DEFAULT_CONFIG["nvidia_model"]
             CONFIG.pop("openai_api_key", None)
+            CONFIG["fb_page_token"] = "".join(fb_var.get().split())
+            CONFIG["page_info"] = info_box.get("1.0", "end").strip()[:2000]
+            CONFIG["page_ai"] = page_ai_var.get()
             CONFIG["speak_replies"] = speak_var.get()
             CONFIG["tts_voice"] = voice_names[voice_var.get()]
             CONFIG["wake_word_enabled"] = wake_var.get()
@@ -11574,6 +11665,8 @@ if __name__ == "__main__":
         assert not any(ask(t) for t in ("12x10 dorvon naluu deevertei baishin zur", "deeveriig ulaan bolgo", "deeveriig dekra bolgo", "fasadiin tehnikiin zurag garga", "24x12x6 aguulahiin sendvich havtangiin zurag zur"))
         assert jarvis_roofing.request("deeveriin helber haruul", JarvisApp._has) == {"do": "show", "what": "shape"} and ask("3-r helberiig songo", False, True) == "pick" and ask("deeveriig falts bolgo", True) == "edit"
         assert jarvis_facade.request("deeveriig dekra bolgo", JarvisApp._has) == {"do": "edit", "set": {"cover": "decra"}}
+        assert jarvis_page.request("pagiin chat: 5*8 baishin barina") == {"do": "open", "text": "5*8 baishin barina"} and jarvis_page.request("пэйжийн чат нээ") and not jarvis_page.request("5*8 baishin zur")
+        assert jarvis_page.facts("5*8 baishin barina", JarvisApp._has)["w"] == 8 and "Унтлагын өрөө" in jarvis_page.compose("5*8 baishin barina", JarvisApp._has)[0]
         tech = lambda t: (jarvis_buildtech.request(t, JarvisApp._has) or {}).get("do")
         assert tech("12x10 2 davhar sip hiitsiin zurag zur") == "draw" and tech("hanaa icf bolgo") == "edit" and tech("hibrid baishin haruul") == "show" and not tech("gal togoonii metal havtan zur") and not tech("24x12 metal karkastai aguulah zur")
         assert jarvis_buildtech.wants_house("12x10 sip baishin zur", JarvisApp._has) == "sip" and jarvis_buildtech.wants_house("12x10 2 davhar hibrid baishin zur", JarvisApp._has) == "concframe" and not jarvis_buildtech.wants_house("12x10 baishin zur", JarvisApp._has)
