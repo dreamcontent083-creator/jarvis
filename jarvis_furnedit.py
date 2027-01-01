@@ -6,7 +6,8 @@
 import math
 import re
 
-HEALTH = [("draw", "Тавилга хасах", "hoolnii shireeg has", {"after": "autocad deer 1 davhar 12x10 baishin zur, 3 untlagiin oroo", "changed": "furnedit", "sheets": 15})]
+HEALTH = [("draw", "Тавилга хасах", "hoolnii shireeg has", {"after": "autocad deer 1 davhar 12x10 baishin zur, 3 untlagiin oroo", "changed": "furnedit", "sheets": 15}),
+          ("draw", "Гал тогоо, зочны өрөө нэг өрөөнд", "autocad deer 8*6 hemjeetei oroond gal togoo zochnii oroo 2 negdsen baidlaar zur", {"rooms": ["Зочны өрөө, гал тогоо"], "sheets": 1})]
 
 # түлхүүр: (нэр, зурах функцүүд, үгс). Дараалал чухал: "ажлын ширээ" нь "ширээ"-нээс өмнө
 ITEMS = {

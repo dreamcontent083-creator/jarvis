@@ -2811,7 +2811,7 @@ class JarvisApp:
             return
         # "22x8 officiin interior zurag hii, 16 huntei": программын нэр хэлээгүй ч оффис, кофе шопын хэмжээтэй зураг AutoCAD-д гарна
         if self.last_app in (None, "autocad") and not self._is_capability_question(c) and jarvis_acad.parse_room(c) and (
-                has(jarvis_interior.OFFICE_WORDS) or jarvis_venue.request(c)) and has(
+                has(jarvis_interior.OFFICE_WORDS) or jarvis_venue.request(c) or jarvis_plan.open_room_request(c)) and has(
                 jarvis_acad.DRAW_WORDS + jarvis_interior.INTERIOR_WORDS) and not has(
                 jarvis_dream.WORDS + self.SKETCHUP_WORDS + ["word", "excel", "paint", "blender", "photoshop", "google"]):
             threading.Thread(target=self.acad_command, args=(command,), daemon=True).start()
@@ -10623,6 +10623,12 @@ class JarvisApp:
         """Айлын байшингийн план: олон хувилбар үүсгэж, шалгуураар оноо өгч хамгийн сайныг нь авна (AI-гүй). Хувилбаруудыг
         self._plan_variants-д үлдээнэ. Нэмэлт өрөө, нөхцөл хэлсэн бол AI тохируулна. Энэ схемд тохирохгүй бол None."""
         c, look = command.lower(), self._house_look
+        if jarvis_plan.open_room_request(c):        # "8x6 oroond gal togoo zochnii oroo negdsen": байшин биш, нэг нээлттэй өрөө
+            size = jarvis_acad.parse_room(c)
+            one = jarvis_plan.open_room(*size) if size else None
+            if one:
+                self.reply(f"{size[0]:g}x{size[1]:g} м нэг өрөөнд гал тогоо, зочны өрөөг хоорондоо ханагүй зурлаа.")
+                return one
         if self._has(c, jarvis_planner.OTHER_WORDS + self.STEEL_WORDS):
             return None
         if look:
@@ -10920,6 +10926,12 @@ class JarvisApp:
             self._plan_variants = [jarvis_plan.add_pass(v, r) if isinstance(r, tuple) else v for v, r in opened]
             if isinstance(req, tuple):
                 plan = jarvis_plan.add_pass(plan, req)
+            elif jarvis_plan.join_request(command) and not any(jarvis_plan._f(jarvis_planner.OPEN) == jarvis_plan._f(r["name"]) for r in plan["levels"][0]["rooms"]):
+                big = self._joined_variant(command, plan)      # хооронд нь танхим байвал хана авах боломжгүй: нэг том өрөөтэй байрлал
+                if big is not None:
+                    plan, pick = copy.deepcopy(self._plan_variants[big]), big
+                else:
+                    self.reply("Энэ хэмжээнд гал тогоо, зочны өрөөг нэг болгосон байрлал гарсангүй, тусдаа өрөөтэйгөөр эхэллээ.")
             elif req:
                 self.reply(f"Арк, задгай холболт хийсэнгүй: {req}.")
         if start is None:       # "har metall ramtai tsonhtoi": хувилбар бүрт
@@ -10964,10 +10976,11 @@ class JarvisApp:
             if unresolved:
                 text += "\n⚠️ Засаж чадаагүй (та өөрчлөх хэсэгт бичээрэй): " + "; ".join(unresolved) + "."
             self.ui(lambda: self.set_hud("idle"))
-            arch = jarvis_arch.review(plan)
+            one = start is None and len(plan["levels"]) == len(plan["levels"][0]["rooms"]) == 1 and jarvis_plan.open_room_request(command)      # ганц өрөө хүссэн: байшингийн бүрдэл, оноо хамаарахгүй
+            arch = [x for x in jarvis_arch.review(plan) if not (one and x[1].startswith("Айлын байшингийн бүрдэл"))]
             text += "\nАрхитекторын үнэлгээ (дадлагын зөвлөмж):\n" + jarvis_arch.review_text(arch)
             unit = bool(plan.get("blind")) and jarvis_condo.is_unit(plan)
-            if start is None and (plan.get("purpose") == "house" and (len(plan["levels"]) <= 2 or pick is not None) or unit):
+            if start is None and not one and (plan.get("purpose") == "house" and (len(plan["levels"]) <= 2 or pick is not None) or unit):
                 try:
                     rate = jarvis_condo.score if unit and len(plan["levels"]) == 1 else jarvis_planner.score
                     items = [(v, rate(v)) for v in self._plan_variants] if pick is not None else []
@@ -12820,6 +12833,10 @@ if __name__ == "__main__":
         tables = lambda p: sum(q["item"] == "table" for q in F.laid(p))
         joined = jarvis_plan.keep_kitchen(one, two, "goliin haniig ustga")[1]
         assert tables(one) == tables(joined) == 1 and joined["levels"][0]["rooms"][0]["name"] == jarvis_planner.OPEN and not jarvis_plan.keep_kitchen(one, two, "gal togoog has")[0]
+        ask = jarvis_plan.open_room_request
+        assert all(ask(t) for t in ("8*6 hemjeetei oroond gal togoo zochnii oroo 2 negdsen baidlaar zur", "8х6 хэмжээтэй өрөөнд гал тогоо зочны өрөө 2 нэгдсэн байдлаар зур")) and not any(ask(t) for t in (
+            "8x6 baishin zur gal togoo zochnii oroo negdsen", "10x8 2 untlagiin oroo, gal togoo zochnii oroo negtgesen", "8x6 oroo zur", "gal togoo zochnii oroog negtge"))
+        assert all(tables(jarvis_plan.open_room(*q)) == 1 for q in ((8, 6), (6, 5), (10, 7)))
         assert jarvis_planner.score(one)["parts"]["wet"] == jarvis_planner.score(one)["parts"]["link"] == 0
         assert F.run(one, F.request("2 shiree ygd baigaa bilee"))[0] is None and tables(jarvis_plan.normalize(F.run(one, F.request("neg shireeg has"))[0])) == 0
         assert F.run(one, F.request("buidang zuun hana ruu zoo"))[0] and not any(F.request(t) for t in ("goliin haniig ustga", "zuun haniig tsonhgui bolgo", "oroog tomruul", "haniig ustgaad shireeg has", "butsaa"))

@@ -1212,7 +1212,7 @@ _OPEN_ASK = re.compile(r"(?:задгай|zadgai|нээлттэй|neelttei|neelte
 _ARCH_ASK = re.compile(r"\b(?:арк|арка|ark|arka|arc|arch|арк[а-я]+|arkaar|arcaar|arktai|arctai|нуман|numan)\b")
 
 
-_JOIN_ASK = re.compile(r"нэгтгэ|нэгтэг|negtge|negteg|нийлүүл|нийлүл|niiluul|niilvvl|niilul|хамт|hamt|(?:нэг|neg)\s+(?:том\s+|tom\s+)?(?:өрөө|oroo|uruu|болго|bolgo|зай|zai)")
+_JOIN_ASK = re.compile(r"нэгдс|нэгдм|negds|negdm|нийлс|niils|нэгтгэ|нэгтэг|negtge|negteg|нийлүүл|нийлүл|niiluul|niilvvl|niilul|хамт|hamt|(?:нэг|neg)\s+(?:том\s+|tom\s+)?(?:өрөө|oroo|uruu|болго|bolgo|зай|zai)")
 
 
 def join_request(text):
@@ -1220,6 +1220,31 @@ def join_request(text):
     t = str(text).lower()
     f = _f(t)
     return bool(_JOIN_ASK.search(t)) and any(k in f for k in ("гал тогоо", "gal togo", "kitchen")) and any(k in f for k in ("зочн", "zochn", "living"))
+
+
+_IN_ROOM = re.compile(r"(?<!\w)(?:өрөөнд|ороонд|oroond|uruund|uroond|oruund)(?!\w)")
+_NOT_ROOM = re.compile(r"байшин|baishin|bayshin|house|хаус|haus|давхар|davhar|байр(?!л)|bair(?!l)|кондо|kondo|condo|вилл|vill|сууц|suuts|унтла|untla|угаал|ugaal|жорлон|jorlon|ариун|ariun|гараж|garaj|коридор|koridor|"
+                       r"үүдний|uudnii|студи|studi|хүүхд|huuhd|ажлын өр|ajliin (?:or|ur)|оффис|offi|агуулах|aguulah|саун|saun")
+
+
+def open_room_request(text):
+    """"8x6 hemjeetei oroond gal togoo zochnii oroo 2 negdsen baidlaar zur": байшин биш, гал тогоо ба зочны өрөө хоёул байх НЭГ өрөө эсэх."""
+    t = str(text).lower()
+    f = _f(t)
+    both = any(k in f for k in ("гал тогоо", "gal togo", "kitchen")) and any(k in f for k in ("зочн", "zochn", "living"))
+    return both and not _NOT_ROOM.search(t) and bool(re.search(r"\d\s*(?:мм|mm|см|cm|м|m)?\s*[xх×*]\s*\d", t)) and bool(_JOIN_ASK.search(t) or _OPEN_ASK.search(t) or _IN_ROOM.search(t))
+
+
+def open_room(w, d):
+    """Гал тогоо, зочны өрөө хоёр нь хоорондоо ханагүй нэг өрөө: урд талд хаалга, урд хойд талд цонх. Хэт жижиг, том бол None."""
+    if min(w, d) < 4 or not 20 <= w * d <= 90:
+        return None
+    wide = w >= 6.5
+    door = {"type": "door", "side": "front", "pos": round(w / 2 - 0.5, 2) if wide else 0.6, "width": 1.0}
+    win = round(min(2.4, max(1.2, w * d / 8 / 1.5 / (4 if wide else 2))), 1)
+    spots = [("front", w / 4 - 0.25), ("front", 3 * w / 4 + 0.25), ("back", w / 4), ("back", 3 * w / 4)] if wide else [("front", (w + 1.6) / 2), ("back", w / 2)]
+    return normalize({"w": w, "d": d, "floors": 1, "levels": [{"rooms": [{"name": "Зочны өрөө, гал тогоо", "x": 0, "y": 0, "w": w, "d": d}],
+                      "openings": [door] + [{"type": "window", "side": s, "pos": round(c - win / 2, 2), "width": win} for s, c in spots]}]})
 
 
 def pass_request(text, plan):
