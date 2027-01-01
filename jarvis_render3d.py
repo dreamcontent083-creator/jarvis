@@ -28,6 +28,7 @@ import jarvis_light as LT
 import jarvis_parquet as PQ
 import jarvis_plan
 import jarvis_veneer as NV
+import jarvis_wardrobe as WR
 import jarvis_window as WN
 
 # Хэв маяг → өнгө. Төрлүүд нь jarvis_interior.FINISH-ийн тайлбартай таарна (LVT, паркет, гантиг, хивс, задгай тааз ...).
@@ -343,6 +344,8 @@ def scene(plan, li=0, style="scandinavian", evening=False):
                 eq = JC.EQUIP.get(name[1:])
                 out["items"].append({"name": name[1:], "box": [m(v) for v in box], "L": m(L), "D": m(D), "side": _side(B, rect, name, box, L),
                                      "room": idx, "z": [m(eq[4]), m(eq[3])] if eq else None})
+                if name == "_wardrobe" and shape:    # таазны өндөр хэсэгт зогссон шүүгээний дээд зурвас түүнд хүрнэ
+                    out["items"][-1]["up"] = m(max(CL.rise_at(shape, x, y) for x in (box[0] + 20, c[0], box[2] - 20) for y in (box[1] + 20, c[1], box[3] - 20)))
         for t in walls:                               # дэлгэц ханын загварын гадаргуу дээр сууна
             if t["idx"] == idx and t["wall"].get("design"):
                 for it in out["items"]:
@@ -386,7 +389,13 @@ def scene(plan, li=0, style="scandinavian", evening=False):
 
 def _kits(plan, sc, walls):
     """Гал тогооны тавилгад ханын дэлгээстэй яг ижил хэсэгчлэл (метрээр) өгнө; зэрэгцээ хөргөгч шүүгээнд суулгасан болно."""
+    ceil = EL.ceiling_z(plan)
     for it in sc["items"]:
+        if it["name"] == "wardrobe":                # таазанд тулсан шүүгээ: хэсэгчлэл нь дэлгээстэй ижил, дээд зурвас нь жинхэнэ тааз хүртэл
+            t = next((t for t in walls if t["idx"] == it["room"] and t["side"] == it["side"]), None)
+            q = WR.kit(it["L"] * 1000, ceil, it["D"] * 1000) if t and t["wall"].get("closet") and not t["wall"].get("lean") else None
+            if q:
+                it["closet"] = WR.scene(q)
         if it["name"] != "kitchen":
             continue
         t = next((t for t in walls if t["idx"] == it["room"] and t["side"] == it["side"]), None)
@@ -409,7 +418,7 @@ def _spots_in(sc, room):
     out = []
     for it in sc["items"]:
         if it["room"] == room["idx"] and it["name"] not in ("screen", "hood"):
-            h = it["z"][0] + it["z"][1] if it["z"] else tall.get(it["name"], 0.9)
+            h = it["closet"]["H"] if it.get("closet") else it["z"][0] + it["z"][1] if it["z"] else tall.get(it["name"], 0.9)
             out.append((*it["box"], h))
     x0, y0, x1, y1 = room["rect"]
     for t in sc["things"]:

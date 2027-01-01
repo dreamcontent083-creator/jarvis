@@ -16,6 +16,7 @@ import jarvis_elev as EL
 import jarvis_finish as FN
 import jarvis_form as FM
 import jarvis_interior as JI
+import jarvis_wardrobe as WR
 import jarvis_kitchen as KT
 import jarvis_light as LT
 import jarvis_mep as MEP
@@ -766,7 +767,7 @@ def item_rows(B):
     """Нэг давхрын тавилга: [(дугаар, нэр, хэмжээ, тоо, [хүрээ])], ижил нэр, хэмжээтэйг нэг дугаараар."""
     out = {}
     for name, box, L, D in B.items:
-        out.setdefault((JI.FURN_MN.get(name, name.strip("_")), size(name, L, D)), []).append(box)
+        out.setdefault((WR.label(getattr(B, "plan", None), name) or JI.FURN_MN.get(name, name.strip("_")), size(name, L, D)), []).append(box)
     return [(str(i + 1), n, s, str(len(q)), q) for i, ((n, s), q) in enumerate(out.items())]
 
 
