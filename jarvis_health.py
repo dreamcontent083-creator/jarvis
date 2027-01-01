@@ -333,6 +333,32 @@ class Box:
             raise Bad(text[-300:])
         return OK, ""
 
+    def bundle(self, want):
+        """Захиалагчид өгөх багц (jarvis_bundle): файл бүр хавтсанд гарч, нээгддэг эсэх. mine: AutoCAD-ийн туршилтын зургаас."""
+        B, a = self.M.jarvis_bundle, self.app
+        if want.get("mine"):
+            self._mine()
+            if not (a._last_plan or {}).get("dwg"):
+                raise Skip("туршилтын зураг хадгалагдаагүй тул шалгаагүй")
+            a.last_app = "autocad"
+        else:
+            self.start(HOUSE)
+        self.say(want["cmd"])
+        out = Path(next((p for p in a.opened if "zahialagch" in p), ""))
+        kinds = {Path(n).suffix[1:]: n for n in B.NAMES.values()}
+        gone = [k for k in want["files"].split() if not (out / kinds[k]).is_file() or (out / kinds[k]).stat().st_size < 1000]
+        if not a.opened or gone:
+            raise Bad("багцад ороогүй: " + ", ".join(gone) + ". " + " / ".join(a.said[-1:])[-300:])
+        from openpyxl import load_workbook
+        rows = load_workbook(out / kinds["xlsx"])["Өнгөлгөө"].max_row
+        if rows < 6:
+            raise Bad("материалын тооцоо хоосон")
+        if "pdf" in want["files"]:
+            from pypdf import PdfReader
+            if not PdfReader(str(out / kinds["pdf"])).pages:
+                raise Bad("PDF хоосон")
+        return OK, f"{len(list(out.iterdir()))} файл"
+
     # ----- Blender -----
     def need_blender(self):
         exe = self.app._find_program("blender")

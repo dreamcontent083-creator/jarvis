@@ -61,6 +61,7 @@ import jarvis_ceiling
 import jarvis_lamps
 import jarvis_sconce
 import jarvis_render3d
+import jarvis_bundle
 import jarvis_web3d
 import jarvis_cad3d
 import jarvis_tower
@@ -116,7 +117,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "27.2"
+APP_VERSION = "27.4"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -309,7 +310,7 @@ ASSISTANT_PROMPT = (
     "Do not use Markdown, lists or emojis in chat replies. "
     "Things JARVIS can do on this PC when the user gives a command (not a question): open Notepad, Calculator, Paint, "
     "File Explorer, Chrome, Blender, AutoCAD, SketchUp, Photoshop; search the web on Google; find and open files and "
-    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. WEB 3D: 'web 3d plan gargaj ug' turns the last drawn plan into ONE HTML file the client opens in any browser, on a phone too, without internet: rotate the building, open each floor, tap rooms for sizes and finishes, and step inside each room in 360 degrees; '360 render hii' or 'zochnii uruug 360 render hii' makes the 360 degree rooms, 'web 3d plan 360gui' skips them and is quick. WHOLE BUILDINGS IN WEB 3D: '9 davhar 15x45 2 ortstoi shavar fasadtai tagttai oron suuts web 3d hii' makes a multi-storey apartment or office building of any floors, size and entrances with a glass, plaster or brick facade, balconies, furnished floor plans and landscaping, ready in seconds without Blender. THE USER'S OWN AUTOCAD PLAN IN 3D: 'ene autocad plang 3d bosgo' raises the drawing open in AutoCAD, 'plan.dwg-g 9 davhar bolgoj 3d bosgo' or 'plan.dxf iig 3d bosgo' raises a file, whoever drew it: walls, windows, doors and room names are read from the drawing, storeys are stacked, and it opens in the browser. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last plan in Blender Cycles: for an office, cafe, restaurant, shop, salon or spa the ROOMS inside in colour with the same materials, lighting and furniture as the drawing ('hurliin uruug render hii' for one room, 'buh uruug render hii' for all), 'haniin delgees render hii' renders every wall straight on in colour, 'gadna talaas render hii' renders the outside. 3D MODEL LIBRARY for renders: real furniture, clocks and plants are downloaded once from free open libraries and kept on this PC; '3d san' lists them, '3d sangaas sandal hai' searches and shows numbered pictures, '3d san 3' picks number 3, '3d san butsaa' resets, '3d sangiin havtas neej' opens the folder for the user's own models. IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). DREAM AI (the user's own design AI on this PC): 'dream asaa' starts it and opens Layout Studio; 'dream shalga' runs its auto checks and lists every check by name; 'dream deer 12x8 restoran layout garga, 8 bar 4 booth 3 shiree' makes a room shell and a restaurant layout draft (SVG + DXF); 'dream studio-d hadgal' saves it to Layout Studio. KIDS COACH: 'huuhdiin tohirgoo' opens the parent settings (grade, school return time, bedtime, study and play minutes); Kiti then plans the child's day, gives homework, checks it and adapts the level; 'huuhdiin tailan' shows today's results. LOOK AT SCREEN: 'delgets har' or 'delgets har ene zurag yu ve' takes ONE screenshot on command and explains it (never watches continuously). SKETCHUP MATERIALS + ENSCAPE: 'sketchup deer material og' gives realistic materials (brick, wood, concrete, glass...) to the user's open SketchUp model after showing the list (backup copy, one Ctrl+Z undoes); 'enscape render hii' starts Enscape if needed and presses its Render Image shortcut; 'vray-eer render hii' renders the open SketchUp model with V-Ray from the current view and saves the picture ('vray-eer 4k render hii', 'vray-eer hurdan render hii'); 'vray-iin san nee', 'enscape material san nee' open the Chaos Cosmos and Enscape libraries so the user picks ready materials and furniture; Blender is the default when no renderer is named; 'sketchup-iin modeliig blender-eer render hii' renders the open SketchUp model in Blender from the current view. SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. SELF CHECK: 'autocad blender shalga' (or 'blender shalga', 'buh zuil bolj bain uu') makes JARVIS run its own AutoCAD and Blender features one by one with real commands and tell what works and what does not, without touching the user's drawings; it also does this by itself after every update; 'shalgaltiin tailan' copies the last report to send to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
+    "folders by name (e.g. 'vietnam gsn folder nee'); READ files and folders on this PC itself and explain, summarize or review them (code, txt, Word, Excel, PowerPoint, PDF), e.g. 'main.py gsn file unshaad tailbarla', 'tailan.docx unshaad huraangui', 'jarvis gsn folder dotorh kodiig unsh', or the 📄 button; check whether a file exists and where, e.g. 'tusuv gsn excel file bain uu', 'vietnam folder haana bn'. JARVIS can LEARN NEW SKILLS: the user says e.g. 'tsag agaar haruuldag skill sur' and JARVIS writes the code itself, shows it for approval and remembers it ('skilluudaa haruul', '... skill-ee saijruul', '... skill ustga'). EDIT OPEN OFFICE FILES: 'excel deer C baganiin niilberiig 12-r mortod bod', 'excel deer 1-r moriig tod bolgoj ungu og', 'excel deer grafik hii', 'word deer garchgiig tod bolgo', 'word deer X-iig Y bolgoj soli' (shows the changes first, 'butsaa' undoes). PYTHON: 'tooluur.py ajilluul' runs a script; on error JARVIS explains it and offers a fix (diff, backup) and re-runs; 'tooluur.py-g zasaad ajilluul'. WEB 3D: 'web 3d plan gargaj ug' turns the last drawn plan into ONE HTML file the client opens in any browser, on a phone too, without internet: rotate the building, open each floor, tap rooms for sizes and finishes, and step inside each room in 360 degrees; '360 render hii' or 'zochnii uruug 360 render hii' makes the 360 degree rooms, 'web 3d plan 360gui' skips them and is quick. CUSTOMER PACKAGE: 'zahialagchid ogoh bagts garga' puts the 3D HTML, one PDF of all sheets, an Excel material takeoff and the DWG of the current drawing into one folder to hand to the customer (JARVIS does not send it; 'dwg-gui', '3dgui', '360gui' leave parts out, 'unetei' adds prices). WHOLE BUILDINGS IN WEB 3D: '9 davhar 15x45 2 ortstoi shavar fasadtai tagttai oron suuts web 3d hii' makes a multi-storey apartment or office building of any floors, size and entrances with a glass, plaster or brick facade, balconies, furnished floor plans and landscaping, ready in seconds without Blender. THE USER'S OWN AUTOCAD PLAN IN 3D: 'ene autocad plang 3d bosgo' raises the drawing open in AutoCAD, 'plan.dwg-g 9 davhar bolgoj 3d bosgo' or 'plan.dxf iig 3d bosgo' raises a file, whoever drew it: walls, windows, doors and room names are read from the drawing, storeys are stacked, and it opens in the browser. RENDER: 'render hii', 'oroin render hii', 'uvliin render hii', 'urdaas render' renders the last plan in Blender Cycles: for an office, cafe, restaurant, shop, salon or spa the ROOMS inside in colour with the same materials, lighting and furniture as the drawing ('hurliin uruug render hii' for one room, 'buh uruug render hii' for all), 'haniin delgees render hii' renders every wall straight on in colour, 'gadna talaas render hii' renders the outside. 3D MODEL LIBRARY for renders: real furniture, clocks and plants are downloaded once from free open libraries and kept on this PC; '3d san' lists them, '3d sangaas sandal hai' searches and shows numbered pictures, '3d san 3' picks number 3, '3d san butsaa' resets, '3d sangiin havtas neej' opens the folder for the user's own models. IMAGES: 'photoshop deer zurgaa saijruul' or 'logo.png-g saijruul' makes an enhanced COPY (contrast, colour, sharpen, upscale). PAINT: 'paint deer huuhdiin zurag zur' draws a new picture and opens it in Paint. FILES: move/copy/rename by command, e.g. 'tailan.pdf failiig Documents ruu zoo', 'buh pdf failiig Downloads-aas Documents ruu huul', 'x.docx-iin neriig tailan bolgo', and 'butsaa' to undo (shows the list first, never overwrites). SCREEN CONTROL in any open program: 'Save tovchiig dar', 'File deer dar', 'doosh guilge', 'ctrl s dar', 'sain bna uu gej bich', or multi-step 'delgets deer: notepad-d shine fail uusgeed hadgal' (JARVIS shows where it clicks, Esc or moving the mouse stops it). DREAM AI (the user's own design AI on this PC): 'dream asaa' starts it and opens Layout Studio; 'dream shalga' runs its auto checks and lists every check by name; 'dream deer 12x8 restoran layout garga, 8 bar 4 booth 3 shiree' makes a room shell and a restaurant layout draft (SVG + DXF); 'dream studio-d hadgal' saves it to Layout Studio. KIDS COACH: 'huuhdiin tohirgoo' opens the parent settings (grade, school return time, bedtime, study and play minutes); Kiti then plans the child's day, gives homework, checks it and adapts the level; 'huuhdiin tailan' shows today's results. LOOK AT SCREEN: 'delgets har' or 'delgets har ene zurag yu ve' takes ONE screenshot on command and explains it (never watches continuously). SKETCHUP MATERIALS + ENSCAPE: 'sketchup deer material og' gives realistic materials (brick, wood, concrete, glass...) to the user's open SketchUp model after showing the list (backup copy, one Ctrl+Z undoes); 'enscape render hii' starts Enscape if needed and presses its Render Image shortcut; 'vray-eer render hii' renders the open SketchUp model with V-Ray from the current view and saves the picture ('vray-eer 4k render hii', 'vray-eer hurdan render hii'); 'vray-iin san nee', 'enscape material san nee' open the Chaos Cosmos and Enscape libraries so the user picks ready materials and furniture; Blender is the default when no renderer is named; 'sketchup-iin modeliig blender-eer render hii' renders the open SketchUp model in Blender from the current view. SKETCHUP: 'sketchup deer 2 davhar 10x8 naluu deevertei baishin zur' draws a house (walls, windows, door, roof) in the user's SketchUp; other models via an AI script after approval. PROFESSIONAL CODE MODE: 'kod gorim' or 'jarvis gsn project deer kod gorim' — JARVIS reads the whole project, understands how files and functions depend on each other, writes and fixes code, edits files after showing a diff, and TESTS it: 'jarvis gsn project-iig test hii' runs syntax checks, tests and the program on this PC, explains errors in Mongolian and copies a report to paste to Claude. SELF CHECK: 'autocad blender shalga' (or 'blender shalga', 'buh zuil bolj bain uu') makes JARVIS run its own AutoCAD and Blender features one by one with real commands and tell what works and what does not, without touching the user's drawings; it also does this by itself after every update; 'shalgaltiin tailan' copies the last report to send to Claude. NEVER say you cannot see or search the user's files; NEVER ask the user to copy-paste a file's contents; if they want a file read, tell them the command to say (file name + 'unsh'). Organize a folder by file type; shut down or restart with "
     "confirmation; and in Blender create shapes from a command such as 'blender deer ulaan booronhii durs zur' "
     "(sphere, cube, cylinder, cone, torus, plane, monkey, with colour and count) or other scenes via an AI-written "
     "script. DESIGN IDEAS: the user opens a picture on Pinterest and says 'pinterest har': JARVIS looks at that window once and saves the "
@@ -2277,6 +2278,14 @@ class JarvisApp:
                 self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
                 return
             threading.Thread(target=self.look_command, args=(command, want), daemon=True).start()
+            return
+        # Захиалагчид өгөх багц: "zahialagchid ogoh bagts garga", "zahialagchid ogoh bagts beld dwg-gui"
+        want = jarvis_bundle.request(c, lambda ws: self._has(c, ws)) if self.mode == "chat" and not self._is_capability_question(c) else None
+        if want:
+            if self._acad_job:
+                self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.bundle_command, args=(command, want), daemon=True).start()
             return
         # Хөтчөөр эргүүлж үздэг 3D план, өрөөний 360° зураг: "web 3d plan gargaj ug", "360 render hii"
         want = jarvis_web3d.request(c, lambda ws: self._has(c, ws)) if self.mode == "chat" and not self._is_capability_question(c) else None
@@ -5328,11 +5337,11 @@ class JarvisApp:
         evening = has(["орой", "oroi", "evening", "үдэш", "udesh", "шөнө", "shono", "night"]) or style in jarvis_styles.EVENING and not has(["өдөр", "udur", "odor", "өдрийн", "udriin", "odriin"])
         quality = "final" if has(["эцсийн", "etssiin", "etsiin", "final", "өндөр чанар", "undur chanar", "ondor chanar"]) else \
             "preview" if has(["түргэн", "turgen", "хурдан", "hurdan", "ноорог", "noorog", "preview"]) else "good"
-        kinds = jarvis_render3d.wanted(c, has) if want["pano"] else []
+        kinds = jarvis_render3d.wanted(c, has) if want["pano"] and not want.get("quiet") else []      # quiet: захиалагчийн багц, бүх өрөө
         out_dir = Path.home() / "Pictures" / "JARVIS" / "web3d" / f"{datetime.now():%Y%m%d_%H%M%S}"
         out_dir.mkdir(parents=True, exist_ok=True)
         self.reply("Хөтчөөр эргүүлж үздэг 3D планыг бэлдэж байна" + (", дараа нь өрөөнүүдийн 360° зургийг рендерлэнэ" if want["pano"] else "") +
-                   f". Хэв маяг: {jarvis_arch.STYLES[style][0]}. JARVIS-ийг ашиглаж болно, бэлэн болмогц нээнэ.")
+                   f". Хэв маяг: {jarvis_arch.STYLES[style][0]}. JARVIS-ийг ашиглаж болно, бэлэн болмогц " + ("багцад хийнэ." if want.get("quiet") else "нээнэ."))
         t0, shots = time.time(), [0, 0]
 
         def dress(sc):
@@ -5365,6 +5374,8 @@ class JarvisApp:
 
         def show(path):
             self.last_found = str(path)
+            if want.get("quiet"):
+                return
             try:
                 os.startfile(str(path))
             except Exception as e:
@@ -5373,6 +5384,8 @@ class JarvisApp:
         def ready(path, mb, todo):
             shots[1] = todo
             show(path)
+            if want.get("quiet"):
+                return
             self.reply(f"3D план бэлэн, хөтчөөр нээлээ. Одоо {todo} өрөөний 360° зургийг рендерлэж байна, дуусмагц энэ файлд нэмнэ.")
         try:
             res = W.make(plan, style, evening, quality, want, kinds, dress, run, out_dir, ready)
@@ -5380,6 +5393,10 @@ class JarvisApp:
             shutil.rmtree(out_dir / "_tur", ignore_errors=True)
             for f in out_dir.glob("screen_*.png"):
                 f.unlink(missing_ok=True)
+        if res["file"] and not kinds and quality != "preview" and res["panos"] == res["want"]:      # багц дахин рендерлэхгүй ашиглана
+            self._web3d_last = {"key": self._web3d_key(last), "file": str(res["file"]), "panos": res["panos"]}
+        if want.get("quiet"):
+            return res
         if not res["file"]:
             names = ", ".join(dict.fromkeys(r["name"] for lv in plan["levels"] for r in lv["rooms"]))
             self.reply(f"Энэ зурагт тийм өрөө алга. Байгаа нь: {names}.")
@@ -5395,6 +5412,206 @@ class JarvisApp:
                    + (f" ⚠️ {missing} өрөөнийх гарсангүй, шалтгаан нь data\\jarvis.log-д." if missing else "") +
                    "\nЗахиалагчдаа файлаар нь явуулна. Компьютер, утасны хөтчөөр интернэтгүй нээгдэнэ."
                    + ("" if res["want"] else " Өрөөний дотор талыг нэмэх бол \"360 render hii\"."), speak="Вэб 3D план бэлэн боллоо.")
+
+    _web3d_last = None
+
+    @staticmethod
+    def _web3d_key(last):
+        """Планы 3D-д нөлөөлөх бүх зүйл: план, өнгөний зохицол, абажур."""
+        plan = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]))[0]
+        return jarvis_bundle.key(plan, jarvis_harmony.Store(DATA_DIR).get(plan), jarvis_lamps.Store(DATA_DIR).get(plan), last.get("command") or "")
+
+    # ---------- Захиалагчид өгөх багц ----------
+    def bundle_command(self, command, want):
+        """3D, PDF, материалын тооцоо, DWG-г нэг хавтсанд бэлдэнэ (jarvis_bundle). Захиалагч руу юу ч явуулахгүй."""
+        if self.persona == "kiti":
+            self.reply("Үүнийг томчууд хийдэг юм аа. Том хүн \"Жарвис\" гэж дуудвал болно.")
+            return
+        if self._rendering:
+            self.reply("Өмнөх рендер, багц дуусаагүй байна. Дуусмагц дахин бичээрэй.")
+            return
+        self._rendering = True
+        try:
+            self._bundle_run(command, want)
+        except Exception as e:
+            log(f"bundle: {e!r}")
+            self.reply(f"Багц бэлдэж чадсангүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
+        finally:
+            self._rendering = False
+            self.ui(lambda: self.set_hud("idle"))
+
+    def _bundle_source(self):
+        """(AutoCAD, нээлттэй зураг, DWG зам, план). Нээлттэй байгаа зураг нь түрүүлнэ; AutoCAD хаалттай, хадгалаагүй хоосон зурагтай бол сүүлд зурсан план."""
+        A, app, doc, path = jarvis_acad, None, None, ""
+        last = self._last_plan if self._last_plan and self._last_plan.get("plan") else None
+        if self.last_app != "sketchup" and not (last or {}).get("room"):      # сая сонгосон нэг өрөөний хувилбар бол нээлттэй өөр зургийг авахгүй
+            try:
+                app, _ = A.connect(start=False)
+                doc = A.active_document(app)
+                path = str(A.get(doc, "FullName"))
+            except A.AcadError as e:
+                log(f"bundle, no open drawing: {str(e)[:120]}")
+        if doc is not None and os.path.isabs(path):
+            if last and os.path.normcase(str(last.get("dwg"))) == os.path.normcase(path):
+                return app, doc, path, last
+            if last and self._acad_dxf and os.path.normcase(os.path.dirname(path)) == os.path.normcase(str(self._acad_dxf)):      # DXF-ээр гарсан зураг
+                return app, doc, path, last
+            info = A.load_plan_info(doc)
+            return app, doc, path, info if info and info.get("plan") else None
+        last = last or self._render_plan()
+        if not last:
+            return app, None, None, None
+        path = last.get("dwg") or jarvis_bundle.find_dwg(Path.home(), last["plan"])
+        return app, None, path if path and os.path.isfile(path) else None, last
+
+    def _bundle_run(self, command, want):
+        B, parts, c = jarvis_bundle, set(want["parts"]), command.lower()
+        want = dict(want, sheets=bool(parts & {"pdf", "dwg"}))
+        app, doc, dwg, last = self._bundle_source()
+        if not dwg and not last:
+            self.reply("Багцлах зураг алга. Планаа зуруулаад, эсвэл өмнөх зургаа AutoCAD-д нээгээд \"zahialagchid ogoh bagts garga\" гэж бичээрэй.")
+            return
+        plan = (last or {}).get("plan")
+        what = jarvis_web3d.title(jarvis_plan.normalize(plan)) if plan else Path(dwg).name
+        self.reply(f"Захиалагчид өгөх багцыг бэлдэж байна: {what}" + (f" ({dwg})" if dwg else "") + ".", speak="Захиалагчид өгөх багцыг бэлдэж байна.")
+        self.ui(lambda: self.set_hud("thinking"))
+        out, done, missing = B.folder(Path.home(), plan, Path(dwg or "").stem), {}, []
+
+        def step(k, f):
+            """Нэг хэсэг нь гарахгүй ч бусад нь багцад орно. f() → нэмэлт тайлбар, None бол гараагүй (шалтгааныг нь өөрөө бичсэн)."""
+            if k not in parts:
+                return
+            try:
+                note = f()
+                if note is not None:
+                    done[k] = note
+            except Exception as e:
+                log(f"bundle {k}: {e!r}")
+                missing.append(f"{B.WHAT[k].split(',')[0].capitalize()} гарсангүй: {str(e)[:200]}")
+            if k not in done:
+                (out / B.NAMES[k]).unlink(missing_ok=True)
+        if parts & {"pdf", "dwg"}:
+            if dwg:
+                self._acad_job = {"stage": "захиалагчид өгөх PDF-ийг гаргаж байна", "start": time.time()}
+                try:
+                    self._bundle_cad(app, doc, dwg, last, out, step, missing)
+                finally:
+                    self._acad_job = None
+            else:
+                missing.append("PDF, DWG ороогүй: энэ планы AutoCAD зураг олдсонгүй. Зургаа AutoCAD-д нээгээд дахин бичээрэй.")
+        step("xlsx", lambda: self._bundle_xlsx(plan, dwg, out, want, missing))
+        step("3d", lambda: self._bundle_3d(last, c, out, missing))
+        if not done:
+            shutil.rmtree(out, ignore_errors=True)
+        self.reply(B.report(out, done, missing), speak="Захиалагчид өгөх багц бэлэн боллоо." if done else "Багц гарсангүй.", raw=True)
+        if done:
+            self._remember("bundle", f"Захиалагчид өгөх багц ({out})")
+            self.last_found = str(out)
+            try:
+                os.startfile(str(out))
+            except Exception as e:
+                log(f"open bundle: {e}")
+
+    def _bundle_cad(self, app, doc, dwg, last, out, step, missing):
+        """Зургийн бүх хуудсыг нэг PDF болгож, DWG-г хуулна. Хаалттай зургийг зөвхөн унших горимоор нээгээд хаана."""
+        A, B, mine, dxf = jarvis_acad, jarvis_bundle, False, dwg.lower().endswith(".dxf")
+        if doc is not None:
+            try:
+                saved = bool(A.get(doc, "Saved"))
+            except A.AcadError:
+                saved = True
+            if not saved:
+                if self.ask_yes_no("JARVIS - захиалагчид өгөх багц", f"{Path(dwg).name} зурагт хадгалаагүй өөрчлөлт байна. Хадгалаад багцад оруулах уу?\n\n"
+                                   "\"No\" гэвэл DWG нь сүүлд хадгалсан хэвээрээ орно."):
+                    A.call(doc, "Save")
+                else:
+                    missing.append("DWG нь сүүлд хадгалснаараа орсон, PDF-ээс зөрж магадгүй: хадгалаагүй өөрчлөлт байсан.")
+
+        def copy():
+            return "" if B.copy(dwg, (out / B.NAMES["dwg"]).with_suffix(".dxf" if dxf else ".dwg")) else None
+
+        def plot():
+            nonlocal app, doc, mine
+            if doc is None:
+                app = app or A.connect(start=True)[0]
+                doc = A.find_document(app, dwg)
+                mine = doc is None
+                if mine:
+                    doc = A.open_file(app, dwg, readonly=True)
+            look = None
+            try:
+                look = A.get(doc, "ActiveLayout")
+                have = A.layout_names(doc)
+                names = [n for n in (last or {}).get("layouts") or [] if n in have] or None
+                with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+                    A._setvars(doc, {"BACKGROUNDPLOT": 0})
+                    files, errs = A.export_pdfs(app, doc, tmp, names)
+                    good = [f for f in files if os.path.isfile(f) and os.path.getsize(f) > 0]
+                    lost = len(files) - len(good) + len(errs)
+                    if not good:
+                        raise A.AcadError(errs[0] if errs else "AutoCAD хуудсыг хэвлэсэнгүй")
+                    n = B.merge_pdfs(good, out / B.NAMES["pdf"])
+                if lost:
+                    missing.append(f"PDF-д {lost} хуудас орсонгүй" + (f": {errs[0][:150]}" if errs else "."))
+                return f"{n} хуудас"
+            finally:
+                try:
+                    if mine:
+                        A.call(doc, "Close", False)
+                    elif look is not None:
+                        A.put_ref(doc, "ActiveLayout", look)
+                except A.AcadError as e:
+                    log(f"bundle, drawing back: {e}")
+        step("dwg", copy)
+        if not dxf:
+            step("pdf", plot)
+        else:
+            missing.append("PDF ороогүй: энэ зураг DXF-ээр гарсан тул хуудасгүй. AutoCAD холбогдсоны дараа дахин зуруулаарай.")
+
+    def _bundle_xlsx(self, plan, dwg, out, want, missing):
+        B = jarvis_bundle
+        path = out / B.NAMES["xlsx"]
+        if not plan:                      # каркас, хавтан, дээврийн зураг: түүврийг нь зурахдаа DWG-ийн хажууд гаргасан
+            ready = sorted(Path(dwg).parent.glob("*tuuver*.xlsx"))
+            if not ready:
+                missing.append("Материалын тооцоо ороогүй: энэ зургийг JARVIS-ийн план гэж танисангүй.")
+                return None
+            return "" if B.copy(ready[0], path) else None
+        products = jarvis_catalog.clean(plan.get("products"))
+        if want["price"] and not products:
+            missing.append("Үнэ ороогүй: дэлгүүрээс бараа сонгоогүй зураг байна.")
+        elif want["price"]:
+            have, errors = jarvis_cost.fill(self._catalog(), products)
+            plan = dict(plan, products=have)
+            if errors:
+                missing.append("Зарим барааны үнэ дутуу байж магадгүй: " + errors[0][:150])
+        B.write_xlsx(plan, path, want["price"])
+        if want["sheets"] and any(r["price"] for r in products.values()):
+            missing.append("Зургийн \"Материал, тавилгын түүвэр\" хуудсанд сонгосон барааны дэлгүүр, нэгж үнэ бичигдсэн байгаа. Захиалагчид үзүүлэх эсэхээ шалгаарай.")
+        return "үнэтэй" if want["price"] and products else "үнэгүй, нэмэх бол \"unetei\" гэж хэлнэ" if products else ""
+
+    def _bundle_3d(self, last, c, out, missing):
+        """Сая гаргасан 3D энэ планых бол түүнийг, үгүй бол Blender-ээр шинээр гаргана."""
+        B, W = jarvis_bundle, jarvis_web3d
+        if not last:
+            missing.append("3D ороогүй: энэ зургийг JARVIS-ийн план гэж танисангүй. \"ene autocad plang 3d bosgo\" гэж тусад нь гаргаж болно.")
+            return None
+        has = lambda kws: self._has(c, kws)
+        want = {"pano": not W.NO_PANO.search(c), "only": False, "glass": has(W.GLASS) and not W.NO_GLASS.search(c), "quiet": True}
+        note = lambda n: f"{n} өрөөний 360° зурагтай" if n else ""
+        old = self._web3d_last
+        if old and old["key"] == self._web3d_key(last) and os.path.isfile(old["file"]) and bool(old["panos"]) == want["pano"]:
+            return note(old["panos"]) if B.copy(old["file"], out / B.NAMES["3d"]) else None
+        blender = self._find_program("blender")
+        if not blender:
+            missing.append("3D ороогүй: Blender олдсонгүй. Тохиргоонд blender.exe-ийн замыг оруулна.")
+            return None
+        res = self._web3d_run(blender, last, c, has, want)
+        if res["want"] > res["panos"]:
+            missing.append(f"{res['want'] - res['panos']} өрөөний 360° зураг гарсангүй, шалтгаан нь data\\jarvis.log-д.")
+        if not res["file"]:
+            return None
+        return note(res["panos"]) if B.copy(res["file"], out / B.NAMES["3d"]) else None
 
     def _dress_scene(self, sc, out_dir, walls):
         """Сценд 3D сангийн загвар, дэлгэцийн зургийг өгнө. Болохгүй бол рендер JARVIS-ийн өөрийн загвараар үргэлжилнэ."""
@@ -12192,6 +12409,8 @@ if __name__ == "__main__":
         assert jarvis_palette.request("gal togoog travertin, tsars mod, huren gantig zohitsoloor hii")["parts"]["top"]["m"] == "emperador" and jarvis_palettewin.Window
         idea = lambda t: (jarvis_gallery.open_request(t, lambda ws: JarvisApp._has(t, ws)), jarvis_gallery.read_request(t, lambda ws: JarvisApp._has(t, ws)))
         assert idea("idea havtas nee")[0] and idea("data dotor idea gsn folder neechii")[0] and idea("idea havtasaa uz") == (False, True) and idea("pinterest har") == (False, False) == idea("facebook nee") and all(idea(t)[0] for t in ("idea hawtas neeh", "idea folder open", "idea nee"))
+        pack = lambda t: jarvis_bundle.request(t, lambda ws: JarvisApp._has(t, ws))
+        assert pack("захиалагчид өгөх багц гарга")["parts"] == set(jarvis_bundle.NAMES) and "dwg" not in pack("zahialagchid ogoh bagts garga dwg-gui")["parts"] and not pack("pdf garga")
         assert set(jarvis_scheme.SOFA) == {k[0] for k in jarvis_models.SOFAS} and all(v[0] in jarvis_ceiling.TYPES for v in jarvis_scheme.CEILINGS.values())
         from PIL import Image
         assert len(jarvis_gallery.split(Image.new("RGB", (400, 300), "white"))) == 1       # зураг хуваахад нэмэлт сан шаардахгүй
