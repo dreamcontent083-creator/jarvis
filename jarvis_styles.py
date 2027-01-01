@@ -303,7 +303,7 @@ LOOK_PROMPT = ("For each of the {n} pictures, in order, return one object in a J
                'type "other" when the picture is not a building interior, facade or plan.')
 
 
-def pictures(folder):
+def pictures(folder, most=-1):
     """Хавтас, дэд хавтас, доторх zip (Google Photos-оос татсан)-ийн зургууд, шинэ нь түрүүнд. ([(нэр, зам, zip доторх нэр)], нийт, уншихгүй файл)"""
     found, other = [], 0
     for p in Path(folder).rglob("*"):
@@ -323,8 +323,10 @@ def pictures(folder):
                 other += 1
         other += ext in PHONE
     found.sort(key=lambda f: (-f[0], f[1]))
-    uniq = list({f[1]: f for f in reversed(found)}.values())[::-1]     # zip ба задалсан хавтас хоёулаа байвал давхардуулахгүй
-    return [f[1:] for f in uniq[:MAX_PICS]], len(uniq), other
+    size = lambda f: f[2].stat().st_size if f[3] is None else 0
+    uniq = list({(f[1], size(f)) if most is None else f[1]: f for f in reversed(found)}.values())[::-1]      # most=None: бүгд, ижил нэртэй өөр зураг ч
+    most = MAX_PICS if most == -1 else most     # zip ба задалсан хавтас хоёулаа байвал давхардуулахгүй
+    return [f[1:] for f in uniq[:most]], len(uniq), other
 
 
 def read(pic):
@@ -532,7 +534,7 @@ def _tint(h, f):
     return tuple(round(255 - (255 - v) * f) for v in _rgb(h))
 
 
-def present(plan, path, style, mode="color", li=0, px=6):
+def present(plan, path, style, mode="color", li=0, px=6, names=True):
     """Өнгөт ("color") эсвэл хар ханатай ("mono") тавилгатай план. Зургийн яг тэр хана, тавилга, хэмжээгээр."""
     from PIL import Image, ImageChops, ImageDraw
     import jarvis_acadpro as PR
@@ -585,7 +587,7 @@ def present(plan, path, style, mode="color", li=0, px=6):
         if w[2] <= 1.2 <= w[5]:                         # 1.2 м өндөрт огтолсон: хаалга, цонхны нүх задгай
             (x0, y1), (x1, y0) = T(w[0] * 1000, w[1] * 1000), T(w[3] * 1000, w[4] * 1000)
             d.rectangle((x0, y0, x1, y1), fill=wall)
-    for r in sc["rooms"]:
+    for r in sc["rooms"] if names else ():
         room_w = (r["rect"][2] - r["rect"][0]) * 1000 * k
         text, s = f"{r['name']}\n{r['area']:g} м²", 26
         while s > 13 and d.multiline_textbbox((0, 0), text, font=R3_font(PR, s), align="center")[2] > room_w - 10:

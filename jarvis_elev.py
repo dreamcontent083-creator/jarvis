@@ -14,6 +14,7 @@ import jarvis_walls as WD
 import jarvis_kitchen as KT
 import jarvis_light as LT
 import jarvis_plan
+import jarvis_tvwall as TW
 import jarvis_wallpaint as WP
 import jarvis_wallpaper as PP
 import jarvis_window as WN
@@ -432,7 +433,10 @@ def _item(D, name, a, b, face, w, ceil):
     elif name == "_tv":
         pl(a, 0, b, 450)
         if face:
-            pl(a + L * 0.15, 800, b - L * 0.15, 1500)
+            tw, (t0, t1) = (TW.TV_W, TW.TV_Z) if L >= TW.MIN else (L * 0.7, (800, 1500))
+            pl((a + b - tw) / 2, t0, (a + b + tw) / 2, t1)
+            for k in range(1, TW.doors(L)) if L >= TW.MIN else ():
+                ln((a + L * k / TW.doors(L), 60), (a + L * k / TW.doors(L), 420))
     elif name == "_front_desk" and face:
         low = a + 920 if L >= 1600 else a      # тэргэнцэртэй зочны намхан хэсэг, дэталь зурагтай ижил
         pl(low, 0, b, 1100)
