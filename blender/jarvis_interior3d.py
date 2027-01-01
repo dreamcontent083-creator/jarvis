@@ -15,6 +15,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jarvis_models3d as M                                 # noqa: E402
+import jarvis_nature as NA                                  # noqa: E402
 import jarvis_soft as F                                     # noqa: E402
 import jarvis_shop3d as SHOP                                # noqa: E402
 
@@ -25,7 +26,7 @@ SPOT_CD = 5000                  # jarvis_light.SPOT_CD
 FLUX = {"ШЛ": 800, "СЗ": 1000, "СЗ-1": 1000, "СЗ-2": 800, "СЗ-3": 500, "ШГ": 3300, "ГЛ": 3600, "ЦГ-1": 900, "ЦГ-2": 1800, "ХГ": 600, "ОГ": 900, "ТГ": 900, "УГ": 1200, "ХБ": 500}
 GROUP = {"ШЛ": "Г1", "СЗ": "Г1", "ШГ": "Г1", "ГЛ": "Г1", "ЦГ-1": "Г1", "ЦГ-2": "Г1", "ХГ": "Г2", "ОГ": "Г3", "ТГ": "Г3", "УГ": "Г4", "ХБ": "Г4"}
 # Чийдэнгийн өнгө (шугаман RGB): бодит хар биеийн өнгөнөөс зөөлөн, арай шаргал. WHITE тэнцвэртэй зурагт 2700K шаргал, 3000K дулаан цагаан, 4000K цагаан харагдана.
-KELVIN = {2200: (1.0, 0.47, 0.08), 2700: (1.0, 0.58, 0.165), 3000: (1.0, 0.64, 0.27), 3500: (1.0, 0.69, 0.39), 4000: (1.0, 0.75, 0.53)}
+KELVIN = {2200: (1.0, 0.5, 0.14), 2700: (1.0, 0.66, 0.34), 3000: (1.0, 0.71, 0.43), 3500: (1.0, 0.75, 0.5), 4000: (1.0, 0.78, 0.56)}
 WHITE = 4700                                              # камерын цагааны тэнцвэр, K: KELVIN-тэй хамт тааруулсан, нэгийг нь дангаар бүү өөрчил
 GLOW = 2.6                                                # чийдэнгийн гадаргуугийн зураг дээрх дээд тод: хэтэрвэл өнгө нь цагаан болж түлэгдэнэ (өрөөг lamp() гэрэлтүүлнэ)
 TEMP = {"ШЛ": 3000, "СЗ": 3000, "ШГ": 4000, "ГЛ": 4000, "ЦГ-1": 3000, "ЦГ-2": 3000, "ХГ": 2700, "ОГ": 3000, "ТГ": 3000, "УГ": 2700, "ХБ": 2700}
@@ -182,6 +183,9 @@ def make(name):
     kind, _, arg = name.partition(":")
     N = Nodes(name)
     c = rgb(arg) if len(arg) == 6 and kind != "image" else (0.8, 0.8, 0.8)
+    if kind in ("wood", "parquet", "zigtile", "plank"):  # дулаан гэрэлд модны ханалт нэмэгдэж улбар болдог: урьдчилж зөөлрүүлнэ
+        m = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+        c = tuple(m + (x - m) * 0.78 for x in c)
     if kind in ("wood", "parquet"):
         col, g = grain(N, c)
         return N.out(N.var(col), 0.45, 0, g, 0.0006)
@@ -201,9 +205,9 @@ def make(name):
         return N.out(t.outputs[0], 0.42 if q["base"] == "silk" else 0.72, 0, bw.outputs[0], deep)
     if kind == "plaster":
         uv = N.uv()
-        a, b = N.noise(uv, 1.6, 8, 1.2), N.noise(uv, 14, 6)
-        col = N.mix(shade(c, 0.86), shade(c, 1.08), N.ramp(a, (0.3, 0.0), (0.7, 1.0)))
-        return N.out(col, 0.7, 0, b, 0.0025)
+        a, b = N.noise(uv, 1.3, 8, 0.8), N.noise(uv, 26, 7, 0.4)
+        col = N.mix(shade(c, 0.955), shade(c, 1.03), N.ramp(a, (0.3, 0.0), (0.7, 1.0)))      # нарийн шавардлага: толботой, бохир харагдахгүй
+        return N.out(col, N.ramp(a, (0.3, 0.62), (0.7, 0.8)), 0, b, 0.0009)
     if kind == "cement":
         uv = N.uv()
         a, b = N.noise(uv, 0.9, 9, 1.5), N.noise(uv, 9, 6)
@@ -1593,7 +1597,7 @@ def lamp(kind, loc, power, temp, **k):
 
 
 LAMP_MATS = {"dark": "powder:1E1E20", "brass": "metal:B48A4A", "wood": "wood:A9794A", "rattan": "wood:C49A62", "white": "powder:F2EFE8", "glass": "glass",
-             "clay": "satin:B5694A", "marble": "slab:ECE8E0_8F877B", "chrome": "metal:C9CACC", "ink": "powder:1B1A19", "gold": "metal:C99A45"}
+             "clay": "satin:A98468", "marble": "slab:ECE8E0_8F877B", "chrome": "metal:C9CACC", "ink": "powder:1B1A19", "gold": "metal:C99A45"}
 SHELLS = {"opal": ("FFF6E6", 5.0), "paper": ("FFEFD0", 3.2), "fabric": ("F3DFC0", 2.4), "linen": ("F4E6CE", 2.4), "terra": ("D9824F", 2.2), "olive": ("A8A35E", 2.0), "amber": ("F0A048", 2.6),
           "alab": ("F6E2C2", 3.2), "pearl": ("FBF1DF", 3.0), "jade": ("9CC79A", 2.4)}
 
@@ -3325,7 +3329,7 @@ def world():
     nt.links.new(ramp.outputs[0], bg.inputs[0])
     el = ramp.color_ramp.elements
     el[0].position, el[1].position = 0.0, 0.55
-    el[0].color, el[1].color = ((0.30, 0.24, 0.30, 1), (0.03, 0.06, 0.16, 1)) if ev else ((1.0, 0.95, 0.88, 1), (0.62, 0.70, 0.82, 1))
+    el[0].color, el[1].color = ((0.30, 0.24, 0.30, 1), (0.03, 0.06, 0.16, 1)) if ev else ((0.96, 0.88, 0.75, 1), (0.70, 0.74, 0.76, 1))
     bg.inputs[1].default_value = 0.5 if ev else 7.0
     g = "cement:9A9183"
     if backdrop(nt, bg):
@@ -3339,8 +3343,8 @@ def world():
         x, y, e = w / 2 + q * math.cos(a), d / 2 + q * math.sin(a), far.uniform(5, 9)
         box("paint:" + far.choice(("B5AC9E", "C2B6A4", "A8A296", "CDC3B4")), x - e, y - e, -0.1, x + e, y + e, far.uniform(6, 22))
     if not ev:
-        s = lamp("SUN", (0, 0, 20), 34.0 * MOOD("key", 0.6), 4000, angle=math.radians(0.8))
-        s.data.color = (1.0, 0.86, 0.68)
+        s = lamp("SUN", (0, 0, 20), 30.0 * MOOD("key", 0.6), 4000, angle=math.radians(0.8))
+        s.data.color = (1.0, 0.76, 0.5)                  # камерын тэнцвэрт бага зэрэг шаргал; улбар болгохгүй
         s.rotation_euler = (math.radians(58), 0, sun_side())
     box("paint:DAD7D0", -0.05, -0.05, S["h"], w + 0.05, d + 0.05, S["h"] + 0.25)      # дээд хучилт
 
@@ -3398,7 +3402,7 @@ def setup(quality):
     sc.render.image_settings.color_mode = "RGB"
     try:
         sc.view_settings.view_transform = "AgX"
-        sc.view_settings.look = "AgX - High Contrast" if MOOD("contrast", 0.5) >= 0.3 else "AgX - Medium High Contrast"
+        sc.view_settings.look = "AgX - High Contrast" if MOOD("contrast", 0.5) >= 0.55 else "AgX - Medium High Contrast"
     except TypeError:
         pass
 
@@ -3418,7 +3422,7 @@ def shoot(path_):
         bpy.ops.render.render(write_still=True)
 
 
-CAP = 0.62                                                # айлд: зургийн хамгийн цайвар тавны нэгийн дээд тод
+CAP = 0.72                                                # айлд: зургийн хамгийн цайвар тавны нэгийн дээд тод
 
 
 def expose(tmp, fixed=None):
@@ -3442,7 +3446,7 @@ def expose(tmp, fixed=None):
         lum = sorted(0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2] for i in range(0, len(px), 4))
         body = lum[int(len(lum) * 0.05):int(len(lum) * 0.92)]      # цонх, гэрлийн толбыг тооцохгүй
         avg = math.exp(sum(math.log(max(v, 1e-4)) for v in body) / max(1, len(body)))
-        ev = math.log2((0.22 if S["evening"] else 0.34) * (0.45 + 0.55 * min(1.0, MOOD("key", 1.0))) / max(avg, 1e-4))      # бар бараан, айл гэрэлтэй
+        ev = math.log2((0.22 if S["evening"] else 0.38) * (0.45 + 0.55 * min(1.0, MOOD("key", 1.0))) / max(avg, 1e-4))      # бар бараан, айл гэрэлтэй
         if S.get("tones"):                                # айлд бараан хана, цайвар чулуу зэрэгцэхэд цайвар нь түлэгдэхгүй
             ev = min(ev, math.log2(CAP / max(lum[int(len(lum) * 0.8)], 1e-4)))
     finally:
@@ -3556,8 +3560,15 @@ def dress(room):
                 box("metal:C9C9C9", a - 0.03, 0.024, z - 0.02, b + 0.03, 0.038, z, T, 0.003)
                 continue
             top_, floor_ = S["ceil"] - 0.03, 0.02
+            cooks = room.get("kit") and any(i["name"] == "kitchen" and i["room"] == room["idx"] and i["side"] == w["side"] for i in S["items"])
+            if not cooks:                                 # цагаан тюль: нарны гэрлийг сарниулна
+                n = max(10, int((b - a + 0.2) / 0.012))
+                pts = [(a - 0.1 + (b - a + 0.2) * i / n, 0.045 + 0.016 * math.sin(i * 0.012 * 2 * math.pi / 0.085) * (0.75 + 0.25 * math.sin(i * 0.11))) for i in range(n + 1)]
+                low = max(floor_, z0 - 0.05)
+                for p, q in zip(pts, pts[1:]):
+                    poly("sheer:F2EEE6", [T(*p, low), T(*q, low), T(*q, top_), T(*p, top_)], [(p[0], low), (q[0], low), (q[0], top_), (p[0], top_)])
             path(metal(), [(a - 0.35, 0.09, top_), (b + 0.35, 0.09, top_)], 0.009, T)
-            for e0, e1 in ((a - 0.3, a + (b - a) * 0.22), (b - (b - a) * 0.22, b + 0.3)) if not (room.get("kit") and any(i["name"] == "kitchen" and i["room"] == room["idx"] and i["side"] == w["side"] for i in S["items"])) else ():
+            for e0, e1 in ((a - 0.3, a + (b - a) * 0.22), (b - (b - a) * 0.22, b + 0.3)) if not cooks else ():
                 e0, e1 = max(e0, 0.02), min(e1, w["L"] - 0.02)
                 x, y, _ = T((e0 + e1) / 2, 0.1, 0)
                 low = max(floor_, z0 - 0.06) if any(q[0] - 0.05 < x < q[2] + 0.05 and q[1] - 0.05 < y < q[3] + 0.05 for q in taken) else floor_
@@ -3633,6 +3644,8 @@ def main(argv):
         tune(bpy.context.scene.view_settings.exposure, not v.get("ortho"))
         print(f"JARVIS_ROOM_START {i} exposure={ev:.2f}", flush=True)
         shoot(v["out"])
+        if not v.get("ortho") and not GLARE.get("node"):
+            NA.polish(v["out"])
         if v.get("street"):
             SHOP.SIGN.dusk(False)
         if os.path.exists(v["out"]):

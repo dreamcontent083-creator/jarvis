@@ -77,6 +77,8 @@ CHECKS = [
     ("blender", "Гал тогооны рендер", "gal togoonii render hii turgen", {"after": HOUSE, "files": "png"}),
     ("blender", "Ханын дэлгээсийн рендер", "zochnii oroonii haniin delgees render hii turgen", {"after": HOUSE, "files": "png"}),
     ("blender", "Гадна талын рендер", "gadna talaas render hii", {"after": HOUSE, "files": "png"}),
+    ("blender", "Гадна талын оройн рендер: үүл, мод, фасадын гэрэл", "gadna talaas oroin render hii", {"after": HOUSE, "files": "png"}),
+    ("blender", "Гадна талын өвлийн рендер, ар тал", "gadna talaas ardaas uvliin render hii", {"after": HOUSE, "files": "png"}),
     ("blender", "Оффисын рендер", "ajliin talbai render hii turgen", {"after": OFFICE, "files": "png"}),
     ("blender", "Барын рендер", "bariin render hii turgen", {"after": BAR, "files": "png"}),
     ("blender", "Дэлгүүрийн рендер", "zaaliin render hii turgen", {"after": SHOP, "files": "png"}),
@@ -96,7 +98,7 @@ KNOWN = set("""acad acadpro arch brain cad3d cadroom cafe carpet catalog ceiling
     office officeedit paint palette palettewin parquet plan planner planview render3d rules sconce screen screens shop shopsign sketchup skills story
     struct styles su3d sumat system tales tower trend tts update veneer venue wallpaint wallpaper walls web3d window""".split())
 KNOWN_3D = set("""bake_body bake_garments bake_goods bake_posters bake_soft jarvis_archviz jarvis_bpy_helpers jarvis_bridge jarvis_garment jarvis_interior3d
-    jarvis_models3d jarvis_shop3d jarvis_shopsign3d jarvis_soft jarvis_web3d""".split())
+    jarvis_models3d jarvis_nature jarvis_shop3d jarvis_shopsign3d jarvis_soft jarvis_web3d""".split())
 
 
 class Skip(Exception):

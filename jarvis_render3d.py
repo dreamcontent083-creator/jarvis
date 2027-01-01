@@ -52,8 +52,8 @@ PALETTE = {
                  "wood": "C29A68", "plaster": "CDB994", "metal": "2B2724", "fabric": "8F8B76", "seat": "3F4238", "top": "D5C9B4"},
     "hanok": {"floor": ("plank", "B98F5E"), "wet": ("tile", "A9A7A2"), "wall": ("plaster", "F1EDE4"), "ceil": "F5F2EA",
               "wood": "6B4429", "plaster": "DDD3C1", "metal": "2C2622", "fabric": "A3A88F", "seat": "5A5347", "top": "D9D2C4"},
-    "trend_2026": {"floor": ("plank", "6A4A34"), "wet": ("tile", "A79D90"), "wall": ("plaster", "D9CDBB"), "ceil": "F3EFE8",
-                   "wood": "80593F", "wood0": "573A28", "plaster": "C5AF97", "metal": "8E9093", "fabric": "7C3B32", "seat": "4A4A44", "top": "CFC5B5"},
+    "trend_2026": {"floor": ("plank", "B39574"), "wet": ("tile", "CFC6B8"), "wall": ("plaster", "E6DDD0"), "ceil": "F6F4EF",
+                   "wood": "80593F", "wood0": "6A4A35", "plaster": "D6CAB8", "metal": "8C7050", "fabric": "B7A48D", "seat": "7A6958", "top": "E3DACB"},
     "tech_gaming": {"floor": ("carpet", "31343A"), "wet": ("tile", "3F4247"), "wall": ("paint", "34373E"), "ceil": "18191C",
                     "wood": "4A4C52", "plaster": "4B4E57", "metal": "15161A", "fabric": "3B4A6B", "seat": "202227", "top": "2B2D33"},
 }
@@ -70,7 +70,7 @@ MOOD = {"office": {"key": 0.7, "fill": 0.55, "contrast": 0.5, "kelvin": 4300}, "
 FIRST = ("dining", "reception", "open", "meeting", "manager", "living", "game", "bedroom", "pool", "treat", "sauna", "relax", "kitchen", "groom", "change", "lab", "other", "corridor", "wc")
 WORDS = ["дотор", "dotor", "dotood", "дотоод", "интерьер", "interior", "interier", "интериор", "өрөө", "uruu", "oroo", "uruunii", "өрөөний"]
 OUTSIDE = ["гадна", "gadna", "гадаа", "gadaa", "фасад", "fasad", "facade", "exterior", "барилгын", "barilgiin", "урдаас", "urdaas",
-           "нүүр тал", "nuur tal", "өвөл", "uvul", "ovol", "winter", "цас", "tsas", "snow"]
+           "нүүр тал", "nuur tal", "өвөл", "өвлий", "uvul", "uvlii", "ovol", "ovlii", "winter", "цас", "tsas", "snow"]
 ALL = ["бүх", "buh", "bugd", "бүгд", "all!"]
 MORE_ROOMS = {"wc": ["ариун цэвр", "ariun tsevr", "жорлон", "jorlon", "угаалг", "ugaalg"], "other": []}
 
