@@ -188,6 +188,8 @@ def kitchen(pal, area, seed, want=None):
     else:
         fronts = {k: v for k, v in FRONTS.items() if not ask or ask in v[4].split()}
     fronts = {k: v for k, v in fronts.items() if not want.get("temp") or v[2] in ("n", want["temp"][0])} or fronts
+    import jarvis_modern
+    now = jarvis_modern.FRONTS if pal.get("modern") else {}
     house = ("байшингийн мод", pal["wood"], tone(pal["wood"]))
     woods = {"house": house, **WOODS}
     metals = {"house": ("байшингийн металл", pal["metal"], tone(pal["metal"])), **METALS}
@@ -208,6 +210,7 @@ def kitchen(pal, area, seed, want=None):
                         continue
                     s, why = rate((fh, ft), (th, tt), (wh, wt), (mh, mt), floor, wall, area)
                     s += 0.35 * (wk == "house") + 0.25 * (mk == "house") + big * (TASTE.get(tk, 0) + TASTE.get(mk, 0) * (ft != "c") + 0.35 * (L > 0.68 and ft != "c")) + rnd.uniform(0, 0.25)
+                    s += now.get(fk, 0)                   # 2026 он: модон, ногоон, хөх нүүр түрүүлнэ
                     if rules:                             # зөрчсөн хослол зөвхөн өөр боломжгүй үед үлдэнэ
                         s -= 20 * broken(rules, {"front": fk, "top": tk, "metal": fam["metal"][mk], "wood": fam["wood"][wk]})
                     key = (fk, tk) if ask else fk         # өнгийг нь нэрлэсэн бол "өөр" гэхэд тавцан нь солигдоно
@@ -331,6 +334,8 @@ def base(pal, plan):
     if (plan.get("veneer") or {}).get("wood"):            # дүрэм модны нэрээр шалгагдана, өнгөөр нь таамаглахгүй
         import jarvis_veneer as NV
         own["wood_kind"] = NV.FAMILY.get(plan["veneer"]["wood"])
+    import jarvis_modern
+    own["modern"] = jarvis_modern.on(plan)
     kit = kitchen(dict(pal, wood=pal.get("wood0", pal["wood"]), wall=pal.get("wall0", pal["wall"]), **own), area, KT.seed(plan), get("kitchen"))
     if pal.get("wood0") == kit["wood"]:                   # байшингийн модтой гал тогоо: сонгосон veneer-ийн өнгөөр
         kit["wood"] = pal["wood"]

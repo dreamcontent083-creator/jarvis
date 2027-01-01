@@ -2514,6 +2514,34 @@ def built_fridge(T, L, D, top_, kit):
         path(line, [(L - 0.05, d, z0), (L - 0.05, d + 0.035, z0), (L - 0.05, d + 0.035, z1), (L - 0.05, d, z1)], 0.007, T)
 
 
+def pantry(T, L, D, it, room):
+    """Таазанд тулсан агуулахын шүүгээ, голдоо гэрэлтэй кофены нүхтэй (jarvis_modern.elev-тэй ижил хэсэгчлэл)."""
+    kit = room.get("kit")
+    m = f"{kit['skin']}:{kit['front']}" if kit else wood()
+    top_, n, d = it.get("top") or 2.5, it.get("doors") or max(1, round(L / 0.45)), D
+    box("plastic:1B1A19", 0, 0, 0, L, d - 0.07, 0.1, T)
+    for z0, z1 in ((0.1, 0.9), (1.35, top_ - 0.004)):
+        box(m, 0, 0, z0, L, d - 0.021, z1, T, 0, 1.0, "z")
+    box(m, 0, 0, 0.9, 0.02, d, 1.35, T, 0, 1.0, "z")
+    box(m, L - 0.02, 0, 0.9, L, d, 1.35, T, 0, 1.0, "z")
+    box(wood(), 0.02, 0, 0.9, L - 0.02, 0.02, 1.35, T, 0, 1.0, "u")
+    box(wood(), 0.02, 0.02, 0.9, L - 0.02, d, 0.93, T, 0.001, 1.0, "u")
+    for z0, z1 in ((0.1, 0.9), (1.35, 2.15), (2.15, top_ - 0.004)):
+        if z1 - z0 > 0.08:
+            for i in range(n):
+                front(T, m, L * i / n, L * (i + 1) / n, d, z0, z1)
+    box("glow:2700-3.00", 0.04, 0.06, 1.338, L - 0.04, 0.075, 1.349, T)
+    lamp("AREA", T(L / 2, d * 0.5, 1.33), 3.0, 2700, shape="RECTANGLE", size=L * 0.8, size_y=0.05)
+    c = min(L * 0.32, L - 0.3)                            # кофе чанагч
+    box("plastic:1E1F21", c - 0.13, 0.12, 0.93, c + 0.13, 0.5, 0.97, T, 0.01)
+    box("plastic:1E1F21", c - 0.13, 0.12, 0.97, c + 0.13, 0.28, 1.27, T, 0.012)
+    box("steel", c - 0.13, 0.12, 1.18, c + 0.13, 0.48, 1.27, T, 0.012)
+    turned("ceramic", [(0.028, 0.97), (0.038, 1.0), (0.04, 1.04)], (c, 0.4), T, 28, cap=False)
+    if L > 0.7:
+        for i in range(3):
+            jar(T, L * 0.68 + 0.1 * i, 0.3, 0.93, 0.04, 0.14, ("6B4A33", "B98B4E", "D8C7A6")[i])
+
+
 def outline(u0, v0, u1, v1, r, n=14):
     """Булан нь r радиустай тэгш өнцөгтийн хүрээ, цагийн зүүний эсрэг."""
     r = min(r, (u1 - u0) / 2, (v1 - v0) / 2)
@@ -3127,6 +3155,8 @@ def item(it, room):
         path(m, [(0.05, D, 0.8), (0.05, D + 0.035, 0.8), (0.05, D + 0.035, 1.15), (0.05, D, 1.15)], 0.009, T)
     elif k == "shelf":
         shelf(T, L, D, w)
+    elif k == "pantry":
+        pantry(T, L, D, it, room)
     elif k == "rack":
         box("plastic:141416", 0, 0, 0, L, D, 2.0, T, 0.004)
         for i in range(9):
@@ -3148,6 +3178,13 @@ def item(it, room):
                 cushion(T, u, 0.36, 0.46, q, c, a)
         if S.get("dress") and not (room or {}).get("carpet"):
             M.put("rug", T, (L / 2, 1.5, 0), (0, 1), fit=(max(L, 2.4), 2.2, None))
+        if S.get("modern"):                               # хоёр дугуй ширээ: байр, хэмжээ нь планыхтай ижил (jarvis_modern.tables)
+            for u, v, r, z, q in ((L / 2 - 0.17, 1.6, 0.3, 0.38, w), (L / 2 + 0.33, 1.68, 0.2, 0.47, "stone:" + P["top"] if "top" in P else w)):
+                turned(q, [(0.001, z - 0.035), (r - 0.012, z - 0.035), (r, z - 0.024), (r, z - 0.008), (r - 0.008, z), (0.001, z)], (u, v), T, 72)
+                turned(w, [(r * 0.62, 0), (r * 0.5, z * 0.5), (r * 0.62, z - 0.035)], (u, v), T, 56)
+            if S.get("dress"):
+                M.put("vase", T, (L / 2 - 0.25, 1.6, 0.38), (0, 1), fit=(0.18, 0.18, 0.26), i=1)
+            return None
         if M.put("table", T, (L / 2, 1.6, 0), (0, 1), fit=(1.3, 0.75, None)):
             if S.get("dress"):
                 z = M.size(M.parts("table")[0])[2]
@@ -3176,8 +3213,13 @@ def item(it, room):
             x, y, _ = T(u, v, 0)
             side_chair(facing(x, y, math.atan2(o[1] - y, o[0] - x)))
     elif k == "dining":
-        box(w, 0.45, 0.55, 0.72, L - 0.45, D - 0.55, 0.75, T, 0.006, along="u")
-        for u in (0.52, L - 0.52):
+        if S.get("modern"):                               # зууван тавцан, хоёр өргөн хөл
+            prism(w, outline(0.45, 0.55, L - 0.45, D - 0.55, 0.4, 28), 0.715, 0.75, T)
+            for u in (0.95, L - 0.95):
+                turned(w, [(0.2, 0), (0.13, 0.36), (0.2, 0.715)], (u, D / 2), T, 56)
+        else:
+            box(w, 0.45, 0.55, 0.72, L - 0.45, D - 0.55, 0.75, T, 0.006, along="u")
+        for u in () if S.get("modern") else (0.52, L - 0.52):
             for v in (0.62, D - 0.62):
                 box(w, u - 0.03, v - 0.03, 0, u + 0.03, v + 0.03, 0.72, T, 0.003, along="z")
         if S.get("dress"):

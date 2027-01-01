@@ -23,6 +23,7 @@ import jarvis_light as LT
 import jarvis_mep as MEP
 import jarvis_norms as NM
 import jarvis_parquet as PQ
+import jarvis_modern
 import jarvis_plan
 import jarvis_walls as WD
 import jarvis_wardrobe as WR
@@ -866,7 +867,9 @@ def _front_sheets(res, plan, fin, floors, project, author):
              "Гадаад, зөвлөмж: харьцуулах жишиг, Монголд заавал мөрдөх шаардлага биш."]
     if home:
         notes[0] = f"Байшин {plan['w']:g} x {plan['d']:g} м (гадна хэмжээ), {len(plan['levels'])} давхар, давхрын өндөр {plan['storey']:g} м."
-        notes[5:] = ["Тавилгын байрлал бүх хуудсанд нэг: план, дэлгээс, залгуур, ус бохир хоорондоо таарна.",
+        now = jarvis_modern.used(plan, {n for lv in floors for n, *_ in lv[0].items})
+        half = (len(now) + 1) // 2
+        notes[5:] = ([f"2026 оны чиг хандлагаар: {', '.join(now[:half])}" + "."] + ["Мөн " + ", ".join(now[half:]) + "."] * bool(now[half:]) if now else []) + ["Тавилгын байрлал бүх хуудсанд нэг: план, дэлгээс, залгуур, ус бохир хоорондоо таарна.",
                      "Халаалт, агааржуулалт, гадна шугам сүлжээ, конструкцийн тооцоо энэ иж бүрдэлд ороогүй."]
     B.text(T, "Ерөнхий тайлбар", (x1 + 14500, y - B.h(9)), 3.5, "l")
     for i, t in enumerate(notes):
