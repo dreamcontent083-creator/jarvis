@@ -435,6 +435,66 @@ class Box:
                 raise Bad("тавилга байрласангүй")
         return OK, "3 өрөө, хэмжээ тохирсон"
 
+    # ----- Захиалагчийн гар зургийн план (jarvis_sketch). AI-ийн оронд бэлэн хариу -----
+    def sketch(self, want):
+        """Бичсэн тоо планд яг орсон, дутууг нь асуусан, зөрчлийг олсон, эцэст нь AutoCAD-ийн иж бүрдэл гарсан эсэх."""
+        from PIL import Image
+        K, a = self.M.jarvis_sketch, self.app
+        rooms = {"r1": ("living", 0, 0, 5, 4.5), "r2": ("hall", 5, 0, 2, 4.5), "r3": ("kitchen", 7, 0, 3, 4.5), "r4": ("bedroom", 0, 4.5, 4, 3.5), "r5": ("bath", 4, 4.5, 2, 3.5), "r6": ("bedroom", 6, 4.5, 4, 3.5)}
+        px, py = lambda x: 100 + 80 * x, lambda y: 900 - 100 * y
+
+        def raw(size, total="10x8", door=True):
+            return {"plan": True, "total": total, "floors": [{"rooms": [{"id": i, "kind": k, "box": [py(y + d) + 4, px(x) - 5, py(y) - 3, px(x + w) + 4], "size": size(i, w, d)} for i, (k, x, y, w, d) in rooms.items()], "lines": [],
+                    "doors": [{"a": "r2", "b": b} for b in ("r1", "r3", "r5", "r6")] + [{"a": "r1", "b": "r4"}] + ([{"a": "r2", "b": "out", "side": "bottom", "at": px(6)}] if door else []),
+                    "windows": [{"room": i, "side": s, "from": px(u), "to": px(u + 1.5)} for i, s, u in (("r1", "bottom", 1.5), ("r3", "bottom", 7.8), ("r4", "top", 1), ("r6", "top", 7))]}]}
+        full = lambda i, w, d: f"{w:g}x{d:g}"
+
+        def got(plan):
+            return {r["name"]: (r["x"], r["y"], r["w"], r["d"]) for r in plan["levels"][0]["rooms"]}
+        true = {n: rooms[i][1:] for n, i in (("Зочны өрөө", "r1"), ("Үүдний танхим", "r2"), ("Гал тогоо", "r3"), ("Унтлагын өрөө 1", "r4"), ("Угаалгын өрөө", "r5"), ("Унтлагын өрөө 2", "r6"))}
+
+        def same(plan, tol=0.011):
+            g = got(plan)
+            return set(g) == set(true) and all(abs(p - q) < tol for n in true for p, q in zip(g[n], true[n]))
+        sk = K.new(K.clean(raw(full)), 1.25)
+        res = K.solve(sk)
+        if res["ask"] or not same(K.to_plan(sk, res)[0]):
+            raise Bad("бүрэн хэмжээтэй план буруу уншигдлаа: " + K.report(sk, res)[:200])
+        net = lambda i, w, d: f"{w - (0.44 if i in ('r1', 'r3', 'r4', 'r6') else 0.12):.2f}x{d - 0.44:.2f}"
+        sk = K.new(K.clean(raw(net)), 1.25)
+        res = K.solve(sk)
+        if res["ask"] or res["mode"] != 1 or not same(K.to_plan(sk, res)[0]):
+            raise Bad("дотор цэвэр хэмжээг таньсангүй: " + K.report(sk, res)[:200])
+        res = K.solve(K.new(K.clean(raw(lambda i, w, d: "4x4.5" if i == "r1" else full(i, w, d))), 1.25))
+        if res["ready"] or not any("Аль нь зөв" in q["text"] for q in res["ask"]):
+            raise Bad("зөрсөн хэмжээг асуусангүй")
+        if [K.metres(*q) for q in (("4500",), ("450",), ("4,5",), ("900", None, True), ("350", "см"))] != [4.5, 4.5, 4.5, 0.9, 3.5]:
+            raise Bad("нэгж буруу уншигдлаа")
+        # Бүтэн зам: дутуу хэмжээ, орох хаалгагүй зураг → хариу → AutoCAD
+        seen, replies = [], iter([("draw", None), ("change", "1: 10, 2: 8"), ("change", "untlagiin oroo 1 4x3.5; untlagiin oroo 2 urgun 4; gal togoo 3x4.5; oroh haalga urd"), ("draw", None), ("draw", None)])
+
+        def review(plan, image, text, *r, **k):
+            seen.append(text)
+            return next(replies)
+        old = {k: a.__dict__.get(k) for k in ("plan_review", "_check_look", "_ai_attempts", "_clip_picture")}
+        a.plan_review, a._clip_picture, a._ai_attempts = review, lambda: Image.new("RGB", (1250, 1000), "#eeeeee"), lambda m=False: [("gemini", "", "", "")]
+        a._check_look = lambda s, p, pics: json.dumps(raw(lambda i, w, d: "5x4.5" if i == "r1" else None, None, False))
+        try:
+            a._last_plan = None
+            a.ask_ai = lambda *x, **k: "{}"
+            self.say("huulsan gar zurgiig unshaad autocad deer zur")
+        finally:
+            a.__dict__.pop("ask_ai", None)
+            for k, v in old.items():
+                a.__dict__.pop(k, None) if v is None else a.__dict__.__setitem__(k, v)
+        if len(seen) != 5 or "хэдэн метр" not in seen[0] or "бөглөтөл зурахгүй" not in seen[1]:
+            raise Bad("асуулт, хариултын дараалал буруу: " + " / ".join(t[:80] for t in seen))
+        if not a._last_plan or not same(a._last_plan["plan"]):
+            raise Bad(f"батлагдсан план өөрчлөгдлөө: {got(a._last_plan['plan']) if a._last_plan else None}")
+        if not a.res or len(a.res["sheets"]) < 15:
+            raise Bad("AutoCAD-ийн иж бүрдэл дутуу гарлаа")
+        return OK, f"{len(a.res['sheets'])} хуудас, {seen[0].count('хэдэн метр')} асуулт"
+
     # ----- ТВ ханын жор, зургийн сан (jarvis_tvwall, jarvis_gallery) -----
     def tvwall(self, want):
         """Жор бүр ханандаа багтаж зурагдана; сонголт хэв маяг, өргөнөөс хамаарна; жижиг хананд санал болгохгүй."""
