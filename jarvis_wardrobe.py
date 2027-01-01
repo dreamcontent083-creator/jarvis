@@ -35,10 +35,12 @@ RENDER = ["рендер", "render", "blender", "блендер"]
 DRAW = ["зураг", "зургийг", "zurag", "zurgiig", "zurgaa"]
 SIZED = ["хэмжээс", "хэмжэс", "hemjees", "hemjes", "хэмжээтэй", "hemjeetei", "hemjetei", "огтлол", "ogtlol", "тавилгачин", "tavilgachin", "дотор хуваа", "dotor huvaa"]
 
+CUT = ["эсгэ", "esge", "нугас", "nugas", "ирмэг", "irmeg", "18мм", "18mm", "18 мм", "18 mm"]      # хавтангийн эсгэлт: jarvis_joinery-ийн ажил
+
 
 def request(c, has):
     """{'do': 'draw' | 'render' | 'tall' | 'low', ...}, хувцасны шүүгээний тухай биш бол None."""
-    if re.search(r"\d\s*[*xх×]\s*\d", c) or has(OTHER) or not (has(OWN) or has(CASE) and has(REACH + OPEN + SHUT + BACK)):
+    if re.search(r"\d\s*[*xх×]\s*\d", c) or has(OTHER + CUT) or not (has(OWN) or has(CASE) and has(REACH + OPEN + SHUT + BACK)):
         return None
     if has(RENDER):
         return {"do": "render", "open": [v for v, w in ((False, SHUT), (True, OPEN)) if has(w)] or [False, True]}
