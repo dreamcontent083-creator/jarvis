@@ -19,6 +19,7 @@ import jarvis_furnedit as FE
 import jarvis_interior as JI
 import jarvis_wardrobe as WR
 import jarvis_kitchen as KT
+import jarvis_modern as MD
 import jarvis_light as LT
 import jarvis_mep as MEP
 import jarvis_plan
@@ -119,6 +120,7 @@ NAMES = {
     "_armchair": "Түшлэгтэй сандал", "_tv": "ТВ тавиур, дэлгэцтэй", "_kitchen": "Гал тогооны тавцан, плитатай", "_dining": "Хоолны ширээ, 6 сандалтай",
     "_desk": "Ажлын ширээ, сандалтай", "_bench": "Гутлын суудал, тавиуртай", "_treadmill": "Гүйлтийн зам", "_weights": "Гантель, штангны тавиур", "_mat": "Дасгалын дэвсгэр", "_boiler": "Халаалтын зуух", "_tank": "Ус халаагуур, босоо",
     "_washer": "Угаалгын машин", "_island": "Гал тогооны арал", "_shower": "Шүршүүрийн кабин", "_bath": "Угаалгын онгоц", "_car": "Машины зогсоол",
+    "_pantry": "Өндөр шүүгээ, кофены нүхтэй",
 }
 JI.FURN_MN.update({k: v for k, v in NAMES.items() if k not in JI.FURN_MN})
 SIZE = {"_sofa_set": lambda L, D: (L, 900), "_dining": lambda L, D: (L - 900, D - 1100), "_island": lambda L, D: (L, KT.island_top(D))}
@@ -156,7 +158,7 @@ def _landings(B, rect):
     return out
 
 
-HIGH = {"_shelf": 1900, "_rack": 1900, "_wardrobe": 2100, "_fridge": 1850, "_kitchen": 2150, "_tv": 1550, "_boiler": 1450, "_tank": 1550, "_shower": 2000, "_toilet": 1200, "_basin": 1900, "_bath": 1000}      # налуу таазны доорх шаардлагатай өндөр, мм
+HIGH = {"_pantry": 2150, "_shelf": 1900, "_rack": 1900, "_wardrobe": 2100, "_fridge": 1850, "_kitchen": 2150, "_tv": 1550, "_boiler": 1450, "_tank": 1550, "_shower": 2000, "_toilet": 1200, "_basin": 1900, "_bath": 1000}      # налуу таазны доорх шаардлагатай өндөр, мм
 
 
 class _Room:
@@ -204,7 +206,7 @@ class _Room:
         T = {"back": lambda u, v: (x1 - u, y1 - v), "front": lambda u, v: (x0 + u, y0 + v),
              "left": lambda u, v: (x0 + v, y0 + u), "right": lambda u, v: (x1 - v, y1 - u)}["front" if side == "center" else side]
         start = len(B.ops)
-        for prim in fn(L, D):
+        for prim in MD.shape(B.plan, fn)(L, D):
             if prim[0] == "pl":
                 B.pl(layer, [T(*p) for p in prim[1]])
             elif prim[0] == "line":
@@ -424,7 +426,10 @@ def _living(R, area, family=False, away=None, table=None):
         R.draw(opp[side], tv, PR._tv, tl, 450, 500)
     if best:
         box = best[2]
-        if area > 18:
+        if MD.on(R.B.plan):
+            if area > 15:
+                _extra(R, lambda: MD.chairs(R, best[1], box, _armchair, 2 if area > 30 else 1))
+        elif area > 18:
             c = JI._center(box)
             _extra(R, lambda: R.wall(_armchair, [(800, 800)], 300, lambda s_, _, b: -math.dist(JI._center(b), c) / 1000))
     else:
@@ -435,7 +440,7 @@ def _living(R, area, family=False, away=None, table=None):
     if area > 24 and not family and not roomy and not _dining_elsewhere(R.B):
         c = JI._center(best[2]) if best else JI._center(R.rect)
         _table(R, c)
-    if area > 14:
+    if area > 14 and not (family and away and MD.on(R.B.plan)):      # нэгдсэн өрөөнд оронд нь агуулах, кофены шүүгээ
         _extra(R, lambda: R.wall(JI._shelf, [(1500, 400), (1200, 400), (900, 400)]))
 
 
@@ -463,6 +468,8 @@ def _bedroom(R, area, child):
     R.wall(PR._wardrobe, [(2400, 600), (2000, 600), (1600, 600), (1200, 600), (900, 600)], 700)
     if area > 14:
         R.wall(PR._tv, [(1400, 400), (1200, 400)], 500, R.middle, window=False)
+        if MD.on(B.plan):           # унших булан: цонхны гэрэлд ойр
+            R.wall(_armchair, [(800, 800)], 500, lambda side, s, b: R.corner(side, s, b) - min([math.dist(JI._center(b), JI._center(w)) for w in B.winz] or [0]) / 700)
 
 
 def _tall(R, side, box):
@@ -614,6 +621,14 @@ def _open_set(R, area, studio, deep):
         save, gap = _Save(R), _seat_gap(R)
         if _put_island(R, *got) and R.B.plan.get("roomy") and _seat_gap(R) < min(gap, 600):
             save.back()                 # арал хоолны сандалд тулна: аралгүй үлдээнэ
+    _pantry_by(R, got)
+
+
+def _pantry_by(R, got):
+    """2026 оны гал тогоо: хөргөгч, тавцантай залгаа агуулах, кофены өндөр шүүгээ. Хоолны сандлын гарцыг нарийсгавал тавихгүй."""
+    if got and MD.on(R.B.plan):
+        near = [m["box"] for m in R.made if m["fn"] in (PR._kitchen, PR._fridge)]
+        _extra(R, lambda: MD.pantry(R, got, near))
 
 
 def _fits_table(R):
@@ -658,6 +673,8 @@ def _kitchen(R, area, name, extras=True):
             _table(R)
             if _seat_gap(R) <= with_isle:
                 lists.back()
+    if ("тогоо" in n or "togoo" in n) and area > 9:
+        _pantry_by(R, got)
 
 
 def _under_slope(R, items, zones):
@@ -819,6 +836,7 @@ def home_loads(plan, floors):
         if "_kitchen" in r["items"]:
             for k in ("hm_stove", "hm_hood", "kettle", "micro"):
                 add(k, r["num"])
+            add("coffee", r["num"], r["items"].count("_pantry"))
         else:
             add("outlet", r["num"], r["sockets"])
         for item, key in (("_fridge", "fridge"), ("_washer", "hm_wash"), ("_tv", "hm_tv"), ("_boiler", "hm_heat")):
@@ -872,6 +890,7 @@ def circuits(plan, floors):
         if "_kitchen" in r["items"]:
             put("Плита, зуух", W("hm_stove"), [r["num"]], "own")
             put("Тавцангийн залгуур, УЗО", W("kettle") + W("micro"), [r["num"]], "socket")
+            put("Кофены булан, УЗО", W("coffee") * r["items"].count("_pantry"), [r["num"]], "own")
             put("Хөргөгч, утаа сорогч", W("fridge") * r["items"].count("_fridge") + W("hm_hood"), [r["num"]], "own")
     for r in rows:
         if r["kind"] == "wc" and r["sockets"]:
