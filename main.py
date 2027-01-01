@@ -116,7 +116,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "26.9"
+APP_VERSION = "27.0"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -145,6 +145,7 @@ DEFAULT_CONFIG = {
     "wake_quiet_hours": "",
     "update_repo": "dreamcontent083-creator/jarvis",
     "auto_update_check": True,
+    "auto_update_install": True,  # шинэ хувилбарыг сул үедээ асуухгүй суулгах эсэх; False = асахдаа шалгаад асууна
     "tech_news": True,  # барилгын шинэ технологийн мэдээг 7 хоногт нэг удаа шалгах эсэх
     "auto_health_check": True,  # шинэчлэлт бүрийн дараа AutoCAD, Blender хэсгээ өөрөө шалгах эсэх
     "tts_voice": "mn-MN-YesuiNeural",
@@ -948,14 +949,27 @@ class JarvisApp:
         self.speaker = jarvis_tts.Speaker(log)
         self._build_ui()
         self._poll_ui_queue()
-        if not self.hidden_start:  # компьютер асахад чимээгүй асна
+        self._resume = jarvis_update.load_resume(BASE_DIR)  # шинэчлэлтийн дараа: юу нэмэгдсэн, бичиж байсан текст
+        self._start_notified = bool(self._resume.get("to"))  # "JARVIS аслаа" гэхийн оронд юу шинэчлэгдсэнийг хэлнэ
+        if self._resume.get("draft") and hasattr(self, "command_entry"):
+            self.command_entry.insert(0, self._resume["draft"])
+        if not self.hidden_start and not self._resume.get("quiet"):  # компьютер асахад, өөрөө шинэчлэгдэхэд чимээгүй асна
             self._speak("Сайн байна уу. JARVIS бэлэн байна.")
         self._append("JARVIS: Сайн байна уу. Би бэлэн байна. (v" + APP_VERSION + ", Gemini + NVIDIA AI)")
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         if CONFIG.get("wake_word_enabled", True):
             self.root.after(1500, self._ensure_voice_loop)
-        if CONFIG.get("auto_update_check", True) and CONFIG.get("update_repo"):
-            threading.Thread(target=lambda: (time.sleep(10), self.check_update(False)), daemon=True).start()
+        if not self.hidden_start and self._resume.get("iconic"):
+            self.root.iconify()
+        elif not self.hidden_start and self._resume.get("behind"):
+            self.root.after(200, self.root.lower)  # өөр програмын ард байсан цонх урд нь гарч ирэхгүй
+        self.root.after(3500, self._after_update)
+        repo = lambda: str(CONFIG.get("update_repo", "") or "").strip()
+        self.updater = jarvis_update.AutoUpdate(
+            self, BASE_DIR, JarvisApp.reply.__code__.co_filename, APP_VERSION, latest=lambda: jarvis_update.latest_release(repo()), log=log,
+            on=lambda: bool(CONFIG.get("auto_update_check", True) and CONFIG.get("auto_update_install", True) and repo() and not getattr(sys, "frozen", False)))
+        if CONFIG.get("auto_update_check", True):
+            threading.Thread(target=self.updater.loop, daemon=True).start()
         threading.Thread(target=self._health_after_update, daemon=True).start()
         threading.Thread(target=self._news_loop, daemon=True).start()
         threading.Thread(target=self._page_loop, daemon=True).start()
@@ -1737,6 +1751,11 @@ class JarvisApp:
             if manual:
                 self.reply("Шинэчлэлтийн холбоос хараахан тохируулагдаагүй байна. Тохиргоо хэсэгт GitHub репозиторийн нэрийг оруулна уу.")
             return
+        if manual and self.updater.installed:  # өөрөө суулгаад ажил дуусахыг хүлээж байсан
+            self.reply(f"v{self.updater.installed} суучихсан байна. JARVIS дахин асна.")
+            time.sleep(3)
+            self.ui(self.restart_updated)
+            return
         try:
             info = jarvis_update.latest_release(repo)
         except Exception as e:
@@ -1748,6 +1767,8 @@ class JarvisApp:
             if manual:
                 self.reply(f"Та хамгийн сүүлийн хувилбар (v{APP_VERSION}) дээр байна.")
             return
+        if not manual and jarvis_update.load_state(BASE_DIR).get("failed") == info["version"]:
+            return  # асаж чадаагүй хувилбарыг дахин санал болгохгүй
         if getattr(sys, "frozen", False) or not info["zip_url"]:
             self.reply(f"Шинэ хувилбар v{info['version']} гарсан байна. Татах хуудсыг нээлээ.")
             if info.get("page"):
@@ -1763,12 +1784,16 @@ class JarvisApp:
                 except Exception:
                     pass
             return
-        notes = info["notes"] or "(тайлбаргүй)"
+        notes = info["notes"] = jarvis_update.whats_new(repo, info, APP_VERSION) or "(тайлбаргүй)"
         if not self.ask_yes_no("JARVIS шинэчлэлт",
                                f"Шинэ хувилбар v{info['version']} гарсан байна (одоо v{APP_VERSION}).\n\n{notes}\n\n"
                                "Одоо татаж суулгах уу? Таны тохиргоо, түлхүүр хэвээр үлдэнэ."):
             return
+        if not self.updater.lock.acquire(blocking=False):
+            self.reply("Шинэчлэлтийг аль хэдийн суулгаж байна. Дуусмагц JARVIS дахин асна.")
+            return
         self.reply("Шинэ хувилбарыг татаж байна...")
+        done = False
         try:
             def confirm(files, saved):
                 return self.ask_yes_no("JARVIS шинэчлэлт", "Та JARVIS-ийн дараах файлуудыг өөрөө өөрчилсөн байна:\n\n" +
@@ -1776,7 +1801,8 @@ class JarvisApp:
                                        f"\n\nШинэчлэлт эдгээрийг шинэ хувилбараар солино. Таны хувилбарын хуулбарыг "
                                        f"{saved} хавтсанд хадгаллаа.\n\nҮргэлжлүүлж шинэчлэх үү?")
             _, backup = jarvis_update.install_zip(info["zip_url"], BASE_DIR, log, confirm=confirm)
-            jarvis_update.mark_pending(BASE_DIR, backup, APP_VERSION, info["version"])
+            self.update_installed(info, backup)
+            done = True
         except jarvis_update.UpdateCancelled:
             self.reply("За, шинэчлэлтийг цуцаллаа. Таны өөрчилсөн файлууд хэвээр байна.")
             return
@@ -1785,12 +1811,61 @@ class JarvisApp:
             log(f"Update install failed: {e}")
             self.reply(f"Шинэчлэлт амжилтгүй боллоо: {e}")
             return
+        finally:
+            if not done:
+                self.updater.lock.release()
         self.reply(f"v{info['version']} суулаа. JARVIS дахин асна.")
-        startup_log(f"update v{APP_VERSION} -> v{info['version']} installed; restarting")
         time.sleep(3)
+        self.ui(self.restart_updated)
+
+    def update_installed(self, info, backup, quiet=False):
+        """Файлууд солигдсон: асахгүй бол буцаах тэмдэг, дахин асаад хэлэх зүйлийг бичнэ. quiet: хэрэглэгч хажууд нь байхгүй байж магадгүй."""
+        self._update_mark = (backup, APP_VERSION, info["version"])
+        jarvis_update.mark_pending(BASE_DIR, *self._update_mark)
+        notes = info["notes"] if not quiet and info["notes"].startswith("•") else jarvis_update.whats_new(CONFIG.get("update_repo"), info, APP_VERSION)
+        jarvis_update.drop_resume(BASE_DIR)
+        jarvis_update.save_resume(BASE_DIR, **{"from": APP_VERSION, "to": info["version"], "notes": notes, "quiet": quiet})
+        startup_log(f"update v{APP_VERSION} -> v{info['version']} installed; restarting")
+
+    def restart_updated(self):
+        """Суусан шинэ хувилбараар дахин асаана. Бичиж байсан текст, цонхны байрлалыг үлдээнэ. Зөвхөн цонхны thread-ээс."""
+        if self._closing:
+            return
+        try:
+            jarvis_update.mark_pending(BASE_DIR, *self._update_mark)  # хүлээх хооронд дахин асаахыг оролдсон бол тоолуурыг тэглэнэ
+            state = self.root.state()
+            jarvis_update.save_resume(BASE_DIR, draft=self.command_entry.get(), iconic=state == "iconic",
+                                      behind=state == "normal" and self.root.focus_displayof() is None)
+        except Exception as e:
+            log(f"update resume: {e!r}")
         # Шинэ JARVIS-ийг энэ процесс бүрэн хаагдсаны ДАРАА асаана (__main__ доторх restart_after_exit)
         self.restart_after_exit = "auto"
-        self.ui(self.quit_app)
+        self.quit_app()
+
+    def _after_update(self):
+        """Шинэчлэлтийн дараа анх асахад юу нэмэгдсэнийг, асаж чадалгүй буцсан бол түүнийг хэлнэ."""
+        r = self._resume
+        if not r.get("to"):
+            return
+        jarvis_update.drop_resume(BASE_DIR)
+        if r["to"] == APP_VERSION:
+            text = f"v{APP_VERSION} боллоо." + (f" Нэмэгдсэн зүйл:\n{r['notes']}" if r.get("notes") else "")
+            speak = f"Шинэ хувилбар {APP_VERSION} боллоо."
+        else:
+            text = speak = f"v{r['to']} асаж чадсангүй тул v{APP_VERSION} руу буцлаа. Таны тохиргоо хэвээр. Дараагийн хувилбарыг өөрөө суулгана."
+        self.update_notice(text, "" if r.get("quiet") or self.hidden_start else speak)
+
+    def update_notice(self, text, speak=""):
+        """Шинэчлэлтийн мэдээ: цонхонд бичнэ, нуугдмал бол tray мэдэгдэл гаргана. Өөрөө чанга дуугарахгүй."""
+        self.reply(text, speak=speak, raw=True)
+
+        def tell():
+            if self.tray is not None and self.main_hidden():
+                try:
+                    self.tray.notify(text[:240], "JARVIS")
+                except Exception as e:
+                    log(f"tray notify: {e}")
+        self.ui(lambda: self.root.after(3000, tell))
 
     def quit_app(self):
         if getattr(self, "restart_after_exit", None) == "auto":
@@ -2048,6 +2123,16 @@ class JarvisApp:
             self._turn = None
             self.ui(lambda: self.page_window(want["text"]))
             self.reply("Пэйжийн чатын цонхыг нээлээ. " + ("Хариуны ноорог бэлдэж байна, уншаад зөвшөөрнө үү." if want["text"] else "Мессежээ буулгаад \"Хариу бэлдэх\" дарна уу."))
+            return
+        # Автомат шинэчлэлт: "avtomat shinechleltiig boli", "avtomat shinechleltiig asaa"
+        want = jarvis_update.request(c)
+        if want:
+            CONFIG["auto_update_install"] = want == "on"
+            if want == "on":
+                CONFIG["auto_update_check"] = True
+            save_config()
+            self.reply("За, шинэ хувилбар гарвал сул үедээ өөрөө суулгаж байна." if want == "on" else
+                       "За, шинэ хувилбарыг өөрөө суулгахаа болилоо. Асахдаа шалгаад танаас асууна.")
             return
         # Claude: "claude-aas asuu: ...", "claude zardal"
         want = jarvis_claude.request(self._turn["user"]) if self.mode == "chat" else None
@@ -6084,7 +6169,8 @@ class JarvisApp:
             if auto:
                 self.reply(f"v{APP_VERSION} суусны дараа AutoCAD, Blender хэсгээ өөрөө шалгалаа.\n" + text +
                            ("\n\"shalgaltiin tailan\" гэвэл Claude-д явуулах тайланг хуулж өгнө." if broken else "")
-                           + "\nЖинхэнэ AutoCAD дээр туршуулах бол \"autocad blender shalga\" гэж бичээрэй.", speak=speak)
+                           + "\nЖинхэнэ AutoCAD дээр туршуулах бол \"autocad blender shalga\" гэж бичээрэй.",
+                           speak="" if self._resume.get("quiet") and not self.last_cmd_time else speak)
             else:
                 self.ui(copy)
                 self.reply(text + ("\nБүтэн тайланг хууллаа. Claude-д paste хийж явуулбал засна." if broken else ""), speak=speak)
@@ -11882,6 +11968,8 @@ Rules:
             anchor="w", padx=18, pady=4)
         health_var = tk.BooleanVar(value=CONFIG.get("auto_health_check", True))
         ttk.Checkbutton(win, text="Шинэчлэлт бүрийн дараа AutoCAD, Blender хэсгээ өөрөө шалгах", variable=health_var).pack(anchor="w", padx=18, pady=4)
+        update_var = tk.BooleanVar(value=CONFIG.get("auto_update_check", True) and CONFIG.get("auto_update_install", True))
+        ttk.Checkbutton(win, text="Шинэ хувилбарыг сул үедээ өөрөө татаж суулгах (унтраавал асахдаа асууна)", variable=update_var).pack(anchor="w", padx=18, pady=4)
         tk.Label(win, text="Blender-ийн зам (олдохгүй бол blender.exe-ийн бүтэн зам)", fg="#c6e8f3",
                  bg="#0b2030").pack(anchor="w", padx=18, pady=(10, 5))
         blender_var = tk.StringVar(value=CONFIG.get("blender_path", ""))
@@ -11919,6 +12007,9 @@ Rules:
             if check_var.get() != CONFIG.get("check_ai", True):
                 CONFIG["check_ai"] = CONFIG["check_ai_ok"] = check_var.get()
             CONFIG["auto_health_check"] = health_var.get()
+            CONFIG["auto_update_install"] = update_var.get()
+            if update_var.get():
+                CONFIG["auto_update_check"] = True
             CONFIG["blender_path"] = blender_var.get().strip().strip('"')
             save_config()
             top.destroy()
@@ -12157,6 +12248,10 @@ if __name__ == "__main__":
         assert room("2-r huvilbariig songo", True) == "pick" and not room("2-r huvilbariig songo") and room("oor 3 huvilbar", True) == "more" and room("minii uruunii tsonhiig baruun hanand 2.1 bolgo", True) == "edit"
         room = jarvis_myroom.parse("minii zochnii uruu 5.2x3.8, undur 2.6, haalga urd, tsonh ard 1.8x1.5")
         assert (room["w"], room["d"], room["h"]) == (5.2, 3.8, 2.6) and [(o["side"], o["w"]) for o in room["openings"]] == [("front", 0.9), ("back", 1.8)]
+        assert all(jarvis_update.request(t) == "off" for t in ("avtomat shinechleltiig boli", "өөрөө шинэчлэгдэхээ боль", "ooroo update hiihee zogsoo"))
+        assert jarvis_update.request("avtomat shinechleltiig asaa") == "on" and not any(jarvis_update.request(t) for t in ("shinechle", "ooroo shinechlegdeh uu", "shinechleltiin daraa shalgahaa boli", "avtomat haalga zur"))
+        merged = ["Merge pull request #3 from a/b\n\nТааз (v26.7)\n\nx", "v26.7: давхар", "Merge pull request #2 from a/c\n\nv26.6: чат", "Merge pull request #1 from a/d\n\nХуучин (v26.5)"]
+        assert jarvis_update.titles_between(merged, "26.5", "26.7") == ["Тааз", "чат"] and jarvis_update.titles_between(merged, "26.6", "26.7") == ["Тааз"]
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     if "--health" in sys.argv:      # тусдаа процесс: AutoCAD, Blender хэсгийн шалгалт
