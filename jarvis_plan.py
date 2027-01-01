@@ -217,6 +217,10 @@ def normalize(plan):
         import jarvis_carpet
         if jarvis_carpet.clean(plan["carpets"]):
             p["carpets"] = jarvis_carpet.clean(plan["carpets"])
+    if plan.get("furnedit"):                   # хэрэглэгчийн хассан, зөөсөн тавилга (jarvis_furnedit)
+        import jarvis_furnedit
+        if jarvis_furnedit.clean(plan["furnedit"]):
+            p["furnedit"] = jarvis_furnedit.clean(plan["furnedit"])
     if isinstance(plan.get("bare"), list) and plan["bare"]:      # шавардлагын оронд будахаар сонгосон ханууд (jarvis_finish.wall_key)
         p["bare"] = sorted({str(v)[:120] for v in plan["bare"]})
     levels = list(plan.get("levels") or [])
@@ -1262,6 +1266,26 @@ def pass_request(text, plan):
         if any(b - a >= 1.2 for _, _, a, b in _shared(r, q, 0.05)):
             return li, min(i, j), max(i, j), kind
     return f"{r['name']}, {q['name']} хоёр 1.2 м-ээс урт нийтлэг ханагүй"
+
+
+def keep_kitchen(new, old, change):
+    """Хана аваад өрөө нэгтгэхэд гал тогоо нэрнээсээ алга болсон бол ({(давхар, хуучин нэр): шинэ нэр}, план), үгүй бол ({}, new).
+    Гал тогооны тухай хүсэлтэд ("gal togoog has") хүрэхгүй."""
+    kit = lambda r: "гал тогоо" in _f(r["name"])
+    f = _f(change)
+    if any(k in f for k in ("гал тогоо", "gal togo", "kitchen")) or any(kit(r) for lv in new["levels"] for r in lv["rooms"]):
+        return {}, new
+    for li, lv in enumerate(old["levels"][:len(new["levels"])]):
+        for r in filter(kit, lv["rooms"]):
+            over = lambda q: max(0, min(r["x"] + r["w"], q["x"] + q["w"]) - max(r["x"], q["x"])) * max(0, min(r["y"] + r["d"], q["y"] + q["d"]) - max(r["y"], q["y"]))
+            rooms = new["levels"][li]["rooms"]
+            q = max(rooms, key=over)
+            if over(q) < 0.6 * r["w"] * r["d"] or _kind(q["name"]) or is_stair(q["name"]) or not any(k in _f(q["name"]) for k in ("зочн", "хоолн", "гэр бул", "өрөө", "ороо")):
+                continue
+            name = "Зочны өрөө, гал тогоо" if "зочн" in _f(q["name"]) else (q["name"] + ", гал тогоо")[:30]
+            levels = [dict(v, rooms=[dict(x, name=name) if x is q else x for x in v["rooms"]]) for v in new["levels"]]
+            return {(li, q["name"]): name}, dict(new, levels=levels)
+    return {}, new
 
 
 def add_pass(plan, req):

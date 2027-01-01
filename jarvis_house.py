@@ -15,6 +15,7 @@ import jarvis_arch as AR
 import jarvis_elev as EL
 import jarvis_finish as FN
 import jarvis_form as FM
+import jarvis_furnedit as FE
 import jarvis_interior as JI
 import jarvis_wardrobe as WR
 import jarvis_kitchen as KT
@@ -167,6 +168,7 @@ class _Room:
         self.doors = _landings(B, rect)
         self.hard = list(B.doorz) + list(B.keep) + self.doors      # бичгийн хүрээг оруулахгүй: масштабаас хамаарч тавилга өөрчлөгдөх ёсгүй
         self.solid, self.use, self.high = [], [], 900
+        self.made = []                                   # хэрэглэгчийн засварт (jarvis_furnedit): тавилга бүр ямар зураас, зайтай
         nx0, ny0, _, _ = PR.net_rect(room, B.plan)
         li, (ox, oy), T = next(k for k, lv in enumerate(B.plan["levels"]) if lv is B.plan_lv), (rect[0] - nx0, rect[1] - ny0), PR.wall_t(B.plan)[0] / 1000
         self.low = (lambda q: 1000 * FM.lowest(B.plan, li, ((q[0] - ox) / 1000, (q[1] - oy) / 1000, (q[2] - ox) / 1000, (q[3] - oy) / 1000), T)) if FM.slope_sides(B.plan, li) else None
@@ -200,6 +202,7 @@ class _Room:
         B, (x0, y0, x1, y1) = self.B, box
         T = {"back": lambda u, v: (x1 - u, y1 - v), "front": lambda u, v: (x0 + u, y0 + v),
              "left": lambda u, v: (x0 + v, y0 + u), "right": lambda u, v: (x1 - v, y1 - u)}["front" if side == "center" else side]
+        start = len(B.ops)
         for prim in fn(L, D):
             if prim[0] == "pl":
                 B.pl(layer, [T(*p) for p in prim[1]])
@@ -215,6 +218,7 @@ class _Room:
         if side != "center" and clear:
             q = {"back": (x0, y0 - clear, x1, y0), "front": (x0, y1, x1, y1 + clear), "left": (x1, y0, x1 + clear, y1), "right": (x0 - clear, y0, x0, y1)}[side]
             self.use.append(q)
+        self.made.append(dict(fn=fn, side=side, box=box, L=L, D=D, clear=clear, ops=B.ops[start:], item=B.items[-1], use=self.use[-1] if side != "center" and clear else None))
         return box
 
     def wall(self, fn, sizes, clear=600, score=None, side_gap=0, sides=EL.ORDER, window=True):
@@ -420,7 +424,7 @@ class _Save:
 
     def __init__(self, R):
         B = R.B
-        self.R, self.lists = R, [(o, k, list(getattr(o, k))) for o, k in ((B, "ops"), (B, "items"), (B, "boxes"), (B, "furn"), (R, "solid"), (R, "use"))]
+        self.R, self.lists = R, [(o, k, list(getattr(o, k))) for o, k in ((B, "ops"), (B, "items"), (B, "boxes"), (B, "furn"), (R, "solid"), (R, "use"), (R, "made"))]
         self.sides = dict(B.sides)
 
     def back(self):
@@ -539,13 +543,20 @@ def _under_slope(R, items, zones):
 
 
 def furniture(B, rect, room, door_zones):
-    """floor_ops-ийн furniture_fn: айлын өрөөний төрлөөр. True = тавьсан; үгүй бол jarvis_acadpro-ийн ердийн тавилга."""
+    """floor_ops-ийн furniture_fn: айлын өрөөний төрлөөр, дараа нь хэрэглэгчийн засвар. True = тавьсан; үгүй бол jarvis_acadpro-ийн ердийн тавилга."""
     if room.get("beds"):
         return False
+    R = _Room(B, rect, room)
+    if not _furnish(B, R, rect, room, door_zones):
+        return False
+    FE.apply(R)
+    return True
+
+
+def _furnish(B, R, rect, room, door_zones):
     n = PR._fold(room["name"])
     has = lambda *ws: any(PR._fold(w) in n for w in ws)
     area = (rect[2] - rect[0]) * (rect[3] - rect[1]) / 1e6
-    R = _Room(B, rect, room)
     if any(PR._fold(w) in n for w in AR.WET):
         home = B.plan.get("purpose", "house") in FULL
         zones = [z for z in door_zones if not home or z not in B.winz]      # суултуур, угаалтуур цонхны доор байж болно
@@ -584,7 +595,7 @@ def furniture(B, rect, room, door_zones):
     elif has("зочн", "амрал", "гэр бүл", "zochn"):
         _living(R, area, has("гэр бүл"))
         eat = has("гэр бүл") or any(k in PR._fold(r["name"]) for r in B.plan_lv["rooms"] for k in ("хоолн", "тогоо") if k == "хоолн" or r["w"] * r["d"] > 11)
-        if area > 30 and not eat:
+        if area > 30 and not eat and not any(m["fn"] in (PR._dining, JI._round_table) for m in R.made):      # _living аль хэдийн тавьсан бол хоёр дахийг тавихгүй
             R.free(PR._dining, [(2400, 1900)])
     elif has("спорт", "фитнес"):
         for fn, ls, gap in ((_treadmill, [(800, 1900)], 600), (_weights, [(1500, 600), (1200, 600)], 1200), (_mat, [(1800, 700)], 0)):

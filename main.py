@@ -48,6 +48,7 @@ import jarvis_delta
 import jarvis_furnish
 import jarvis_finish
 import jarvis_facade
+import jarvis_furnedit
 import jarvis_house
 import jarvis_metal
 import jarvis_roofing
@@ -120,7 +121,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "27.8"
+APP_VERSION = "27.9"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -2407,6 +2408,15 @@ class JarvisApp:
                 self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
                 return
             threading.Thread(target=self.acad_island, args=(command, want), daemon=True).start()
+            return
+        # Тавилга хасах, зөөх, асуух: "neg shireeg has", "buidang zuun hana ruu zoo", "2 shiree yagaad baigaa yum" (зурсан айлын планд)
+        want = None if self.mode != "chat" or self.last_app != "autocad" or self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + self.RENDER_WORDS + jarvis_dream.WORDS) \
+            or ((self._last_plan or {}).get("plan") or {"purpose": ""}).get("purpose", "house") not in jarvis_harmony.HOME else jarvis_furnedit.request(c)
+        if want and want["item"] != "chair" and not (want["do"] == "ask" and self._is_capability_question(c)):
+            if self._acad_job:
+                self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.acad_furniture, args=(command, want), daemon=True).start()
             return
         # Гал тогоо, өрөөний өнгө: "nogoon gal togoo bolgo", "untlagiin oroog dulaan ongotoi bolgo", "oor gal togoo sanal bolgo"
         want = None if self.mode != "chat" or self._is_capability_question(c) or self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + jarvis_dream.WORDS) \
@@ -6640,7 +6650,7 @@ class JarvisApp:
                 continue
             if not steel:  # хүсээгүй метал рам, сэндвич ханыг AI дур мэдэн нэмэхээс сэргийлнэ
                 plan["structure"] = "masonry"
-            for k in ("accent", "decor", "light", "deskled", "barseat", "zones", "lamps", "ceilings", "sconces", "wallart", "products", "style", "furn", "door_h", "facade", "tones", "paints", "papers", "carpets", "parquet", "veneer", "bare", "decks", "blind", "windows", "isle", "tech", "form", "yards", "party", "basement", "closet"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
+            for k in ("accent", "decor", "light", "deskled", "barseat", "zones", "lamps", "ceilings", "sconces", "wallart", "products", "style", "furn", "door_h", "facade", "tones", "paints", "papers", "carpets", "parquet", "veneer", "bare", "decks", "blind", "windows", "isle", "tech", "form", "yards", "party", "basement", "closet", "furnedit"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
                 if current is not None and current.get(k) is not None:
                     plan[k] = current[k]
             if current is not None and current.get("roof") in ("mansard", "aframe"):
@@ -6650,7 +6660,11 @@ class JarvisApp:
                 plan["door_h"] = tall
                 plan = jarvis_plan.normalize(plan)
             if current is not None:        # арк, задгай холболтыг хадгална
-                keep = [dict(lv, passes=lv.get("passes") or old.get("passes") or [], doors=old.get("doors") or []) for lv, old in zip(plan["levels"], current["levels"] + [{}] * len(plan["levels"]))]
+                named, plan = jarvis_plan.keep_kitchen(plan, current, change)
+                self._kitchen_kept = bool(named)
+                new_name = lambda li, n: named.get((li, n), n)
+                keep = [dict(lv, passes=[dict(x, rooms=[new_name(li, n) for n in x["rooms"]]) for x in lv.get("passes") or old.get("passes") or []],
+                             doors=[[new_name(li, n) for n in x] for x in old.get("doors") or []]) for li, (lv, old) in enumerate(zip(plan["levels"], current["levels"] + [{}] * len(plan["levels"])))]
                 plan = jarvis_plan.normalize(dict(plan, levels=keep))
             problems = jarvis_plan.coverage_problems(plan)
             if current is not None and current.get("form") and (abs(plan["w"] - current["w"]) > 0.01 or abs(plan["d"] - current["d"]) > 0.01 or len(plan["levels"]) != len(current["levels"])):
@@ -6672,6 +6686,8 @@ class JarvisApp:
                 covered = covered or plan
             last = plan
         return covered or last  # жижиг давхцал/цоорхойтой ч хэрэглэгч харж засаж болно
+
+    KITCHEN_KEPT = "Хана авахад гал тогоог хэвээр үлдээлээ: зочны өрөөтэйгөө нэг өрөөнд байна. Хэрэггүй бол \"gal togoog has\" гэж бичээрэй."
 
     SHRINK_WORDS = ["жижигр", "jijigr", "жижигх", "jijigh", "багасга", "bagasga", "нарийс", "nariis", "богинос", "boginos"]
     BACK_WORDS = ["буцаа", "butsaa", "butsaaj", "өмнөх план", "omnoh plan", "umnuh plan", "omnohoor", "umnuhuur", "өмнөхөөр", "undo"]
@@ -8100,7 +8116,7 @@ class JarvisApp:
         """Хоёр план зурагт ижил гарах эсэх (AI хүсэлтийг ойлгоогүй буцаавал "засварлалаа" гэж хэлэхгүйн тулд)."""
         def key(p):
             p = jarvis_plan.repair(jarvis_plan.normalize(p))[0]
-            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "barseat", "zones", "lamps", "ceilings", "sconces", "wallart", "products", "style", "furn", "door_h", "facade", "tones", "paints", "papers", "carpets", "parquet", "veneer", "bare", "decks", "blind", "windows", "isle", "tech", "form", "yards", "party", "basement", "closet")},
+            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "barseat", "zones", "lamps", "ceilings", "sconces", "wallart", "products", "style", "furn", "door_h", "facade", "tones", "paints", "papers", "carpets", "parquet", "veneer", "bare", "decks", "blind", "windows", "isle", "tech", "form", "yards", "party", "basement", "closet", "furnedit")},
                                [[sorted(json.dumps(x, sort_keys=True, ensure_ascii=False) for x in lv[k]) for k in ("rooms", "openings")]
                                 for lv in p["levels"]], [lv.get("passes") for lv in p["levels"]]], sort_keys=True, ensure_ascii=False)
         try:
@@ -9209,6 +9225,45 @@ class JarvisApp:
         except Exception as e:
             log(f"island: {e!r}")
             self.reply(f"Арлыг зурж чадсангүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
+        finally:
+            if not ok:
+                self._last_plan = last
+            self._acad_job = None
+            self.ui(lambda: self.set_hud("idle"))
+        return ok
+
+    def acad_furniture(self, command, want):
+        """Зурсан айлын планы тавилгыг хасах, зөөх, эргүүлэх; асуултад зөвхөн хариулна (jarvis_furnedit)."""
+        self.last_app = "autocad"
+        found = self._plan_from_open_drawing()
+        if found and (not self._last_plan or os.path.normcase(found["dwg"]) != os.path.normcase(str(self._last_plan.get("dwg")))):
+            self._last_plan = found
+        last, ok = self._last_plan, False
+        old = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]))[0]
+        if old.get("purpose", "house") not in jarvis_harmony.HOME:
+            self.reply("Тавилгыг ингэж айлын зурагт засдаг. Зураг өөрчлөгдөөгүй.")
+            return False
+        try:
+            plan, said = jarvis_furnedit.run(old, want)
+            if plan is None:
+                self.reply(said)
+                return False
+            self._acad_job = {"stage": "тавилгыг засаж байна", "start": time.time()}
+            self.reply("Тавилгыг зурагт засаж байна...")
+            self.ui(lambda: self.set_hud("thinking"))
+            plan = jarvis_plan.normalize(plan)
+            self._last_plan = dict(last, plan=plan, time=time.time())
+            edit = dict(last, direct=True) if last.get("handles") else None
+            first = last.get("command", "")
+            ok = bool(self._acad_pro(plan, "план, тавилга", self._home_name(plan), edit=edit, elevations=not jarvis_house.plan_only(first), asked=(command, (), True), autofix=False,
+                                     columns=self._acad_columns(first, plan["storey"] * 1000)))
+            if ok:
+                self.reply(said.replace(" Буцаах бол \"butsaa\" гэж бичээрэй.", ""))
+        except jarvis_acad.AcadError as e:
+            self.reply(f"Тавилгыг засаж чадсангүй: {e}")
+        except Exception as e:
+            log(f"furniture: {e!r}")
+            self.reply(f"Тавилгыг засаж чадсангүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
         finally:
             if not ok:
                 self._last_plan = last
@@ -10420,6 +10475,8 @@ class JarvisApp:
                            "(жишээ: \"2.06, 2.07 өрөөг нэг өрөө болгож нэгтгэ\").")
                 return
             self._force_structure(last["command"], new)
+            if not tall and not linked and self._kitchen_kept:
+                self.reply(self.KITCHEN_KEPT)
             if tall and round(last["plan"].get("door_h") or 2.1, 3) == new["door_h"]:
                 self.reply(f"Хаалганы өндөр аль хэдийн {new['door_h'] * 1000:.0f} мм байна, зураг өөрчлөгдөөгүй.")
                 return False
@@ -10959,6 +11016,16 @@ class JarvisApp:
                         self.reply("Буцаах засвар алга.")
                     continue
                 before.append((copy.deepcopy(plan), pick, list(self._plan_changes), list(self._plan_variants)))
+                want = jarvis_furnedit.request(change) if plan.get("purpose", "house") in jarvis_harmony.HOME else None
+                if want:        # "neg shireeg has", "2 shiree yagaad baigaa yum": AI хэрэггүй
+                    new, said = jarvis_furnedit.run(plan, want)
+                    if new is None:
+                        before.pop()
+                    else:       # сонгосон хувилбар дээрээ: оноо, дугаар нь хэвээр
+                        plan = jarvis_plan.normalize(new)
+                        self._plan_changes.append(change)
+                    self.reply(said)
+                    continue
                 if jarvis_plan.join_request(change) and any(jarvis_plan._f(jarvis_planner.OPEN) == jarvis_plan._f(r["name"]) for r in plan["levels"][0]["rooms"]):
                     self.reply("Энэ планд гал тогоо, зочны өрөө аль хэдийн нэг өрөө байна.")
                     continue
@@ -11013,12 +11080,14 @@ class JarvisApp:
                     self.reply("Ингэж өөрчилж чадсангүй. Өөрөөр тайлбарлаад үзээрэй.")
                 elif self._same_plan(new, plan):
                     before.pop()
-                    self.reply("Энэ хүсэлтээр планд өөрчлөлт орсонгүй. Өрөөний дугаар, хэмжээтэй нь бичээрэй (жишээ: \"5-р өрөөг 1 метрээр өргөсгө\", \"2, 3-р өрөөний байрыг соль\").")
+                    self.reply("Энэ хүсэлтээр планд өөрчлөлт орсонгүй. Өрөөний дугаар, хэмжээтэй нь бичээрэй (жишээ: \"5-р өрөөг 1 метрээр өргөсгө\", \"2, 3-р өрөөний байрыг соль\"). Тавилга бол: \"ширээг хас\", \"буйданг зүүн хана руу зөө\".")
                 else:
                     if small:
                         self.reply("⚠️ Ингэж өөрчилбөл хэт жижиг болж байна: " + ", ".join(small) + ". Энэ засварыг авахгүй бол \"butsaa\" гэж бичээрэй.")
                     plan, pick = new, None
                     self._plan_changes.append(change)
+                    if self._kitchen_kept:
+                        self.reply(self.KITCHEN_KEPT)
                 continue
             break
         return plan, text, job
@@ -11098,7 +11167,8 @@ class JarvisApp:
     RAISE_WORDS = ["босго", "bosgo", "босож", "bosoj"]
     BOTH_DRAW = RAISE_WORDS + ["зур", "zur", "гарга", "garga", "хий", "hii", "үүсгэ", "uusge", "төлөвлө", "tuluvlu", "tolovlo"]
     WORKING_WORDS = ["ажлын зураг", "ajliin zurag", "ajlyn zurag", "ajiliin zurag"]
-    _both_busy = False
+    _both_busy = _kitchen_kept = False
+    _plan_variants = []        # зурсан планаас эхэлсэн засварт хувилбар байхгүй (солигддог, нэмэгддэггүй)
 
     def both_request(self, c):
         """"new": план гаргаж AutoCAD-д зураад SketchUp-д босгоно. "old": зурсан планд дэлгээсийг нь нэмээд босгоно.
@@ -12743,6 +12813,16 @@ if __name__ == "__main__":
         assert jarvis_update.titles_between(merged, "26.5", "26.7") == ["Тааз", "чат"] and jarvis_update.titles_between(merged, "26.6", "26.7") == ["Тааз"]
         assert jarvis_phone.request("telegram holboh") and jarvis_phone.request("утаснаас команд өгөх") and not any(jarvis_phone.request(t) for t in ("utasnii dugaar hai", "tsahilgaanii utas holboh zurag"))
         assert jarvis_phone.YES.fullmatch("за") and jarvis_phone.NO.fullmatch("Үгүй.") and not jarvis_phone.YES.fullmatch("zagvar haruul") and not jarvis_phone.key_problem("123456789:" + "a" * 35)
+        F, size = jarvis_furnedit, {"w": 8, "d": 6, "floors": 1}      # хана авч нэгтгэсэн 8x6 байшин: нэг ширээ, гал тогоо хэвээр; тавилгын засвар
+        ops = [{"type": "door", "side": "front", "pos": 3.5, "width": 1.2}] + [{"type": "window", "side": s_, "pos": p_, "width": 1.5} for s_ in ("front", "back") for p_ in (1, 5.5)]
+        mk = lambda *rooms: jarvis_plan.normalize(dict(size, levels=[{"rooms": [dict(zip(("name", "x", "y", "w", "d"), r)) for r in rooms], "openings": ops}]))
+        two, one = mk(("Зочны өрөө", 0, 0, 4.8, 6), ("Гал тогоо", 4.8, 0, 3.2, 6)), mk(("Зочны өрөө", 0, 0, 8, 6))
+        tables = lambda p: sum(q["item"] == "table" for q in F.laid(p))
+        joined = jarvis_plan.keep_kitchen(one, two, "goliin haniig ustga")[1]
+        assert tables(one) == tables(joined) == 1 and joined["levels"][0]["rooms"][0]["name"] == jarvis_planner.OPEN and not jarvis_plan.keep_kitchen(one, two, "gal togoog has")[0]
+        assert jarvis_planner.score(one)["parts"]["wet"] == jarvis_planner.score(one)["parts"]["link"] == 0
+        assert F.run(one, F.request("2 shiree ygd baigaa bilee"))[0] is None and tables(jarvis_plan.normalize(F.run(one, F.request("neg shireeg has"))[0])) == 0
+        assert F.run(one, F.request("buidang zuun hana ruu zoo"))[0] and not any(F.request(t) for t in ("goliin haniig ustga", "zuun haniig tsonhgui bolgo", "oroog tomruul", "haniig ustgaad shireeg has", "butsaa"))
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     if "--health" in sys.argv:      # тусдаа процесс: AutoCAD, Blender хэсгийн шалгалт

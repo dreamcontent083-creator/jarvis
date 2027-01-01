@@ -196,8 +196,8 @@ def score(plan):
                     up += over > 0.3
                 else:
                     v.append(1.0 if any(q is not r and b - a > 0.5 for q in wet for _, _, a, b in P._shared(r, q, 0.05)) else 0.4)
-    parts["wet"] = _mean(v)
-    facts["wet"] = "дээд угаалгын өрөө доод нойтон өрөөн дээр" if up else "нэг бүлэгт" if parts["wet"] > 0.9 else "тархсан"
+    parts["wet"] = _mean(v, 0.0)            # угаалгын өрөөгүй байшинд бүтэн оноо өгөхгүй
+    facts["wet"] = "угаалгын өрөө, жорлон алга" if not v else "дээд угаалгын өрөө доод нойтон өрөөн дээр" if up else "нэг бүлэгт" if parts["wet"] > 0.9 else "тархсан"
     # Гал тогоо - зочны өрөө
     g = plan["levels"][0]["rooms"]
     kit, liv = [r for r in g if _has(r["name"], "гал тогоо")], [r for r in g if _living(r["name"])]
@@ -207,7 +207,8 @@ def score(plan):
         parts["link"] = _clip(1 - gap / 4)
         facts["link"] = "хажуу хажуудаа" if gap < 0.1 else f"{gap:.1f} м зайтай"
     else:
-        parts["link"], facts["link"] = (1.0, "нэг орон зай") if liv else (0.5, "зочны өрөө алга")
+        away = not kit and any(_has(r["name"], "гал тогоо") for lv in plan["levels"] for r in lv["rooms"])
+        parts["link"], facts["link"] = (0.5, "гал тогоо өөр давхарт") if away else (0.0, "гал тогоо алга") if not kit else (1.0, "нэг орон зай") if liv else (0.5, "зочны өрөө алга")
     # Харьцаа: алтан харьцаа, эсвэл Палладиогийн харьцаанд ойр
     v, gold = [], []
     for li, lv in enumerate(plan["levels"]):
