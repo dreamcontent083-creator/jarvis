@@ -887,7 +887,8 @@ def append(res, plan, sc, project, author="JARVIS"):
     """Планы хуудсуудын ард айлын бүрэн иж бүрдлийг, урд нь зургийн жагсаалт, түүврийг нэмнэ."""
     types, grid = PR.opening_types(plan), PR.shared_axes(plan)
     style = plan.get("style") if plan.get("style") in JI.FINISH else AR.DEFAULT_STYLE
-    fin = JI.FINISH.get(style, JI.FINISH["scandinavian"])
+    import jarvis_scheme
+    fin = jarvis_scheme.finish(plan, JI.FINISH.get(style, JI.FINISH["scandinavian"]))
     furn = LT.furniture_fn(plan)
     floors, under = _floors(plan), FM.basement(plan)
     many, every = len(floors) > 1, whole(plan)[1]

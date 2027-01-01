@@ -266,6 +266,7 @@ def _lamps(plan, rooms_l, food, B):
 
 def scene(plan, li=0, style="scandinavian", evening=False):
     """Нэг давхрын бүрэн сцен (JSON болох dict)."""
+    import jarvis_scheme as SE
     fn = LT.furniture_fn(plan)
     walls = [t for t in EL.collect(plan, fn) if t["level"] == li]
     B, _ = PR.floor_ops(plan, li, 100, PR.opening_types(plan), grid=PR.shared_axes(plan), furniture_fn=fn, tables=False)
@@ -273,13 +274,15 @@ def scene(plan, li=0, style="scandinavian", evening=False):
     names = EL.finish_names(JI.FINISH.get(style, JI.FINISH["scandinavian"])[2], [t for t in walls if t.get("mat")], plan)
     design = [r for r in LT.design(plan) if r["level"] == li]
     fix, strips = _lamps(plan, design, food, B)
-    fin = JI.FINISH.get(style, JI.FINISH["scandinavian"])
+    fin = SE.finish(plan, JI.FINISH.get(style, JI.FINISH["scandinavian"]))
     sc = LT.SCENES[LT.EVENING if evening else 1]
     out = {"kind": "jarvis_interior", "style": style, "furn": plan.get("furn") or 0, "palette": PALETTE.get(style, PALETTE["scandinavian"]), "finish": list(fin),
            "boards": {}, "mood": dict(MOOD.get(plan.get("purpose"), MOOD[None])),
            "evening": bool(evening), "ceil": m(ceil), "hang": m(LT.hang_z(plan)), "h": m(H), "size": [plan["w"], plan["d"]], "purpose": "restaurant" if plan.get("purpose") in ("bar", "lounge") else "shop" if SH.is_shop(plan) else plan.get("purpose"), "shop": plan.get("purpose") if SH.is_shop(plan) else None,
            "level": li, "groups": dict(zip(LT.GROUPS, sc[1:])), "rooms": [], "items": [], "things": []}
     out["palette"], out["boards"] = shop(plan, out["palette"])
+    if plan.get("scheme"):                                # нэг өрөөний зохицол: шал, таазны өнгө, буйдангийн загвар
+        out["palette"], out["sofa"] = SE.paint(plan, out["palette"]), SE.clean(plan["scheme"]).get("sofa")
     out.update(_structure(plan, li, H))
     by = {r["idx"]: r for r in design}
     soft = {t["idx"]: CP.scene(t) for t in CP.rooms(plan) if t["level"] == li}      # хивсэнцэр

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import jarvis_ideas as I
 import jarvis_models as MD
+import jarvis_scheme as SC
 import jarvis_styles as S
 import jarvis_tvwall as TW
 
@@ -155,7 +156,7 @@ EXTRA = ('. Also add to every object: "kind": "' + "|".join(KINDS) + '" (tvwall 
          '"open": true if it has an open compartment, "round": true if one end is rounded}, "mood": "light|dark"}. left and right list the vertical zones beside the television FROM THE OUTER EDGE TOWARD the '
          'television, width = share of the whole unit (0.06-0.35), zone = ' + ", ".join(f"{k} ({v})" for k, v in ZONE_EN.items()) + '. mid = the surface directly behind the television, panel = a separate '
          'floating panel with a glowing edge in front of it ("none" if there is none). "styles": up to 3 fitting styles of ' + "|".join(sorted(MD.PICK["sofa"].keys() - {"*", "hanok", "japanese", "tech_gaming"}) + ["scandinavian", "organic_modern", "mid_century"])
-         + '. When a sofa is clearly visible add "sofa": "' + "|".join(SOFAS) + '" = the closest shape (' + ", ".join(f"{k}: {v[1]}" for k, v in SOFAS.items()) + "). Omit what you cannot see.")
+         + '. When a sofa is clearly visible add "sofa": "' + "|".join(SOFAS) + '" = the closest shape (' + ", ".join(f"{k}: {v[1]}" for k, v in SOFAS.items()) + '). For an interior with a visible ceiling add "ceiling": "' + "|".join(SC.CEILINGS) + '" (' + ", ".join(f"{k}: {v[1]}" for k, v in SC.CEILINGS.items()) + "). Omit what you cannot see.")
 
 
 def objects(text, n):
@@ -229,7 +230,7 @@ def look(shots, ask, page=False):
     ideas = []
     for r in rows:                                            # нэг мөр нь буруу бол бусад нь үлдэнэ
         try:
-            ideas += [q for q in I.parse(json.dumps([r]), n) if q["i"] not in outside]
+            ideas += [dict(q, **({"ceiling": r["ceiling"]} if r.get("ceiling") in SC.CEILINGS else {})) for q in I.parse(json.dumps([r]), n) if q["i"] not in outside]
         except (ValueError, TypeError, KeyError, AttributeError):
             pass
     return got, ideas

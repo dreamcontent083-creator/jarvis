@@ -224,6 +224,8 @@ class Ideas:
             if len(self.items) >= MAX:
                 break
             it = {"id": self.next, "room": r["room"], "row": r["row"], "tones": r["tones"], "src": src, "link": r.get("link") or link, "by": r.get("by") or by, "pic": r.get("pic") or pic}
+            if r.get("ceiling"):
+                it["ceiling"] = r["ceiling"]                   # таазны хэлбэр (jarvis_scheme.CEILINGS)
             self.next += 1
             self._register(it)
             self.items.append(it)
