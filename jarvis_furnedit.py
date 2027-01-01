@@ -13,6 +13,7 @@ ITEMS = {
     "desk": ("ажлын ширээ", ("_desk",), r"(?:ajl|ajil|ажл|bichg|бичг|komp|comp|комп)\w*\s+(?:shire|шире|ширэ)\w*"),
     "coffee": ("намхан ширээ", (), r"(?:jurnal|журнал|namhan|намхан|buidan\w*|буйдан\w*)\w*\s+(?:urdah\s+|урдах\s+)?(?:shire|ширэ)\w*"),
     "night": ("орны шүүгээ", ("_nightstand",), r"(?:ornii|orny|орны)\s+(?:hajuu\w*\s+|хажуу\w*\s+)?(?:shuug|шууг)\w*"),
+    "pantry": ("кофены шүүгээ", ("_pantry",), r"(?:kofe|кофе|aguulah|агуулах|pantr)\w*\s+(?:undur\s+|ондор\s+)?(?:shuug|шууг|bulan|булан)\w*"),
     "wardrobe": ("хувцасны шүүгээ", ("_wardrobe",), r"(?:huvts|хувц)\w*\s+(?:shuug|шууг|shkaf|шкаф)\w*|(?:shkaf|шкаф)\w*"),
     "shelf": ("тавиур", ("_shelf",), r"(?:taviur|тавиур)\w*|(?:nomiin|nomyn|номын)\s+(?:shuug|шууг)\w*"),
     "armchair": ("түшлэгтэй сандал", ("_armchair",), r"(?:tushleg|тушлэг)\w*(?:\s+(?:sanda|санда)\w*)?|(?:fotel|фотел)\w*"),
@@ -24,7 +25,7 @@ ITEMS = {
     "bed": ("ор", ("_bed",), r"(?:or|ор)(?:iig|ig|yg|ыг|noos|ноос)?(?!\w)"),
 }
 KEY = {fn: k for k, (_, fns, _) in ITEMS.items() for fn in fns}
-GEN = {"desk": "ажлын ширээг", "night": "орны шүүгээг", "wardrobe": "хувцасны шүүгээг", "shelf": "тавиурыг", "armchair": "түшлэгтэй сандлыг",
+GEN = {"desk": "ажлын ширээг", "pantry": "кофены шүүгээг", "night": "орны шүүгээг", "wardrobe": "хувцасны шүүгээг", "shelf": "тавиурыг", "armchair": "түшлэгтэй сандлыг",
        "table": "хоолны ширээг", "sofa": "буйданг", "tv": "ТВ-г", "fridge": "хөргөгчийг", "bed": "орыг"}
 SIDES = {"left": r"zuun|зуун", "right": r"baruun|баруун", "front": r"urd|урд|omno|umnu|омно|dood|доод|doosh|доош",
          "back": r"hoid|hoit|hoish|хойд|хойт|хойш|deed|дээд|deesh|дээш", "center": r"gold|голд|goliin|golyn|голын|golluu|tov|tuv|тов|dund|дунд"}

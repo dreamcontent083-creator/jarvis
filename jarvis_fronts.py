@@ -108,6 +108,8 @@ def role(plan, name):
     """Тавилгын нүүр аль хавтангаар: 'front' | 'cab' | None."""
     if plan.get("purpose", "house") != "office" and not home(plan):
         return None                                    # кофе шоп, дэлгүүрийн тоног өөрийн хийцтэй
+    if name == "_pantry":
+        return "front"
     if name in KITCHEN:
         return "front" if home(plan) else "cab"
     return "cab" if name in CASES else None
@@ -135,6 +137,9 @@ def faces(w, name, a, b, ceil):
         return [(a, 100, b, 810)] + [(p, 1450, q, 2150) for p, q in cells if not EL._hit(p, q, busy)]
     if name == "_fridge":
         return [(a, 100, b, KT.top_z(ceil))]
+    if name == "_pantry":                              # голын кофены нүх задгай
+        import jarvis_modern as MD
+        return [(a, 100, b, MD.PANTRY[2]), (a, MD.PANTRY[3], b, KT.top_z(ceil))]
     import jarvis_wardrobe as WR
     q = WR.of_wall(w, a, b, ceil) if name == "_wardrobe" else None
     if q:                                              # таазанд тулсан шүүгээ: модон хавтан нь шургуулганы зурвас, хаалга нь цайвар

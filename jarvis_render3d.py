@@ -19,6 +19,7 @@ import jarvis_fronts as FR
 import jarvis_harmony as HM
 import jarvis_interior as JI
 import jarvis_kitchen as KT
+import jarvis_modern as MD
 import jarvis_lamps as LP
 import jarvis_sconce as SC
 import jarvis_shop as SH
@@ -279,7 +280,7 @@ def scene(plan, li=0, style="scandinavian", evening=False):
     fix, strips = _lamps(plan, design, food, B)
     fin = SE.finish(plan, JI.FINISH.get(style, JI.FINISH["scandinavian"]))
     sc = LT.SCENES[LT.EVENING if evening else 1]
-    out = {"kind": "jarvis_interior", "style": style, "furn": plan.get("furn") or 0, "palette": PALETTE.get(style, PALETTE["scandinavian"]), "finish": list(fin),
+    out = {"kind": "jarvis_interior", "modern": MD.on(plan), "style": style, "furn": plan.get("furn") or 0, "palette": PALETTE.get(style, PALETTE["scandinavian"]), "finish": list(fin),
            "boards": {}, "mood": dict(MOOD.get(plan.get("purpose"), MOOD[None])),
            "evening": bool(evening), "ceil": m(ceil), "hang": m(LT.hang_z(plan)), "h": m(H), "size": [plan["w"], plan["d"]], "purpose": "restaurant" if plan.get("purpose") in ("bar", "lounge") else "shop" if SH.is_shop(plan) else plan.get("purpose"), "shop": plan.get("purpose") if SH.is_shop(plan) else None,
            "level": li, "groups": dict(zip(LT.GROUPS, sc[1:])), "rooms": [], "items": [], "things": []}
@@ -404,6 +405,8 @@ def _kits(plan, sc, walls):
             q = WR.kit(it["L"] * 1000, ceil, it["D"] * 1000) if t and t["wall"].get("closet") and not t["wall"].get("lean") else None
             if q:
                 it["closet"] = WR.scene(q)
+        if it["name"] == "pantry":
+            it["top"], it["doors"] = m(KT.top_z(ceil)), MD.doors(it["L"] * 1000)
         if it["name"] != "kitchen":
             continue
         t = next((t for t in walls if t["idx"] == it["room"] and t["side"] == it["side"]), None)
@@ -420,7 +423,7 @@ def _kits(plan, sc, walls):
 # ---------- Камер ----------
 def _spots_in(sc, room):
     """Камераас халхалж болох тавилга: [(x0, y0, x1, y1, өндөр)]."""
-    tall = {"shelf": 2.0, "rack": 2.0, "wardrobe": 2.1, "fridge": 1.85, "stall": 2.0, "vestibule": 2.4, "shower": 2.0, "highbar": 1.05, "frontbar": 1.3,
+    tall = {"shelf": 2.0, "rack": 2.0, "wardrobe": 2.1, "pantry": 2.5, "fridge": 1.85, "stall": 2.0, "vestibule": 2.4, "shower": 2.0, "highbar": 1.05, "frontbar": 1.3,
             "backbar": 0.9, "front_desk": 1.1, "counter": 0.9, "kitchen": 0.9, "banquette": 1.1, "bed": 1.0, "sofa_set": 0.85, "couch": 0.85,
             "nightstand": 0.5, "island": 0.95, "armchair": 0.82, "bench": 0.46, "washer": 0.85, "boiler": 1.4, "tank": 1.5}
     out = []

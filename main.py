@@ -41,6 +41,7 @@ import jarvis_acad
 import jarvis_acadpro
 import jarvis_arch
 import jarvis_trend
+import jarvis_modern
 import jarvis_elev
 import jarvis_catalog
 import jarvis_cost
@@ -6661,7 +6662,7 @@ class JarvisApp:
                 continue
             if not steel:  # хүсээгүй метал рам, сэндвич ханыг AI дур мэдэн нэмэхээс сэргийлнэ
                 plan["structure"] = "masonry"
-            for k in ("accent", "decor", "light", "deskled", "barseat", "zones", "lamps", "ceilings", "sconces", "wallart", "products", "style", "furn", "door_h", "facade", "tones", "paints", "papers", "carpets", "parquet", "veneer", "bare", "decks", "blind", "windows", "isle", "tech", "form", "yards", "party", "basement", "closet", "furnedit", "roomy", "adj"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
+            for k in ("accent", "decor", "light", "deskled", "barseat", "zones", "lamps", "ceilings", "sconces", "wallart", "products", "style", "furn", "door_h", "facade", "tones", "paints", "papers", "carpets", "parquet", "veneer", "bare", "decks", "blind", "windows", "isle", "tech", "form", "yards", "party", "basement", "closet", "furnedit", "trend", "roomy", "adj"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
                 if current is not None and current.get(k) is not None:
                     plan[k] = current[k]
             if current is not None and current.get("roof") in ("mansard", "aframe"):
@@ -8135,7 +8136,7 @@ class JarvisApp:
         """Хоёр план зурагт ижил гарах эсэх (AI хүсэлтийг ойлгоогүй буцаавал "засварлалаа" гэж хэлэхгүйн тулд)."""
         def key(p):
             p = jarvis_plan.repair(jarvis_plan.normalize(p))[0]
-            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "barseat", "zones", "lamps", "ceilings", "sconces", "wallart", "products", "style", "furn", "door_h", "facade", "tones", "paints", "papers", "carpets", "parquet", "veneer", "bare", "decks", "blind", "windows", "isle", "tech", "form", "yards", "party", "basement", "closet", "furnedit", "roomy", "adj")},
+            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "barseat", "zones", "lamps", "ceilings", "sconces", "wallart", "products", "style", "furn", "door_h", "facade", "tones", "paints", "papers", "carpets", "parquet", "veneer", "bare", "decks", "blind", "windows", "isle", "tech", "form", "yards", "party", "basement", "closet", "furnedit", "trend", "roomy", "adj")},
                                [[sorted(json.dumps(x, sort_keys=True, ensure_ascii=False) for x in lv[k]) for k in ("rooms", "openings")]
                                 for lv in p["levels"]], [lv.get("passes") for lv in p["levels"]]], sort_keys=True, ensure_ascii=False)
         try:
@@ -8160,7 +8161,7 @@ class JarvisApp:
             if not self._auto_style:                 # нэг хүсэлтийн бүх хувилбар нэг хэв маяг, нэг иж бүрдэл тавилгатай
                 if not named and not key.startswith("my_"):
                     key = self.style_turn.next(plan)
-                    self.reply(f"Хэв маяг нэрлээгүй тул {jarvis_arch.STYLES[key][0]} маягийг сонголоо. Өөрийг хүсвэл нэрийг нь хэлэх, эсвэл зурсны дараа "
+                    self.reply(f"Хэв маяг нэрлээгүй тул {jarvis_arch.STYLES[key][0]} маягийг сонголоо." + (" Тавилгын хэлбэр, байрлал 2026 оны чиг хандлагаар." if plan.get("purpose", "house") in jarvis_modern.HOME else "") + f" Өөрийг хүсвэл нэрийг нь хэлэх, эсвэл зурсны дараа "
                                "\"hev mayagiig oor bolgo\" гэж бичээрэй.", speak="", raw=True)
                 self._auto_style = (key, self.style_turn.add(key))
             key, plan["furn"] = self._auto_style
@@ -8181,6 +8182,8 @@ class JarvisApp:
             plan["roomy"] = True        # ширээ, сандлын ард гарцтай, ТВ цонхноос зайтай; хуучин зургийн тавилга хэвээр
             if "closet" not in plan and not self._has(c, ["намхан шүүг", "namhan shuug"]):       # хувцасны шүүгээ таазанд тулна; хуучин зурагт хэвээр
                 plan["closet"] = True
+            if "trend" not in plan:      # тавилгын хэлбэр, байрлал 2026 оных; сонгодог, уламжлалт маяг нэрлэвэл өөрийнхөөрөө
+                plan["trend"] = jarvis_modern.wanted(plan.get("style"), c, self._has)
         if "facade" not in plan and plan.get("purpose", "house") == "house":       # гадна тал: нэрлэсэн өнгө, материал, эсвэл дотор хэв маягт нь тохируулна
             named = {k: v for k, v in jarvis_facade.parse(c, self._has).items() if k != "shape"} if self._has(
                 c, jarvis_facade.WORDS + jarvis_facade.ROLE_WORDS[0][1]) else {}
@@ -9326,6 +9329,8 @@ class JarvisApp:
         plan = F.apply(old, req, style)
         if restyle:
             plan["style"], plan["furn"], plan["mine"] = restyle, self.style_turn.add(restyle), ["style"]
+            if restyle == jarvis_trend.TREND or restyle in jarvis_modern.CLASSIC:      # бусад маягт тавилгын хэлбэр хэвээр
+                plan["trend"] = restyle == jarvis_trend.TREND
             plan["lamps"] = jarvis_lamps.choose(restyle, plan)
             plan["ceilings"] = jarvis_ceiling.fresh(random.randrange(1000), restyle)
             plan["sconces"] = {"v": random.randrange(1000), "rooms": {}}
