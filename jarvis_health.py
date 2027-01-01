@@ -408,13 +408,13 @@ class Box:
 
     def gallery(self, want):
         """Холимог зурагтай хавтас: хуудсыг хуваана, гадна тал дотор засалд орохгүй, нэг зургийг хоёр удаа илгээхгүй. AI-ийн оронд бэлэн хариу."""
-        import numpy as np
+        import random
         from PIL import Image
         G, WD, MD = self.M.jarvis_gallery, self.M.jarvis_walls, self.M.jarvis_models
         home = self.tmp / "gallery"
         (home / "idea" / "gadna").mkdir(parents=True)
-        rng = np.random.default_rng(1)
-        pic = lambda w, h: Image.fromarray(rng.integers(0, 255, (h, w, 3), np.uint8))
+        rng = random.Random(1)
+        pic = lambda w, h: Image.frombytes("RGB", (w, h), rng.randbytes(w * h * 3))
         page = Image.new("RGB", (1500, 900), "white")
         for i in range(6):
             page.paste(pic(440, 300), (30 + i % 3 * 490, 120 + i // 3 * 380))
@@ -441,6 +441,13 @@ class Box:
                 raise Bad(f"хуудаснаас {len(sent) - 1} зураг ялгалаа, 6 байх ёстой: {r['kinds']}")
             if len(g.walls) != 1 or g.walls[0]["pic"] != ("huudas.png") or g.sofas.get(G.SOFAS["curved"][0]) != 6 or g.outside() != ["baishin.png"]:
                 raise Bad(f"жор, буйдан буруу бүртгэгдлээ: {g.walls} {g.sofas}")
+            bad = G.Gallery(home)
+            bad.again()
+            r = bad.learn(lambda *a: "Уучлаарай")
+            if bad.seen or r["pics"] or not r["errors"]:
+                raise Bad("уншигдаагүй хариутай зургийг үзсэн гэж тэмдэглэлээ")
+            if [q["i"] for q in G.objects('[{"i": 1, "kind": "sofa"}, {"i": 2, "kind": "tvwall", "tv": {"left": [["slat"', 2)] != [1]:
+                raise Bad("тасарсан хариунаас бүтэн мөрийг нь аваагүй")
             n = len(sent)
             again = G.Gallery(home)
             again.learn(ask)
