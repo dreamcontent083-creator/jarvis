@@ -87,6 +87,7 @@ import jarvis_check
 import jarvis_dxf
 import jarvis_struct
 import jarvis_code
+import jarvis_sketch
 import jarvis_sketchup
 import jarvis_plan
 import jarvis_harmony
@@ -116,7 +117,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "27.0"
+APP_VERSION = "27.2"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -2158,6 +2159,17 @@ class JarvisApp:
         want = None if self.mode != "chat" or self._is_capability_question(c) and not jarvis_rules.link_of(said) else jarvis_rules.request(said, lambda ws: self._has(said.lower(), ws))
         if want and not (want["do"] == "reel" and jarvis_catalog.social_request(c, lambda ws: self._has(c, ws))):
             threading.Thread(target=self.rule_command, args=(want,), daemon=True).start()
+            return
+        # Захиалагчийн гараар зурсан план: "garaar zursan plan unsh", "huulsan gar zurgiig unshaad autocad deer zur", "gar zurgaa urgeljluul"
+        want = jarvis_sketch.request(c, self._is_capability_question(c)) if self.mode == "chat" else None
+        if want:
+            if want["do"] == "help":
+                self.reply(jarvis_sketch.HELP, raw=True, speak="Гараар зурсан планыг уншиж чадна.")
+                return
+            if self._acad_job or self._sketch_busy:
+                self.reply("Өмнөх зураг дуусаагүй байна. Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.sketch_command, args=(command, want), daemon=True).start()
             return
         # Захиалагчийн байгаа нэг өрөө: "minii zochnii uruu 5.2x3.8, haalga urd, tsonh ard 1.8x1.5, 3 huvilbar", "2-r huvilbariig songo"
         want = jarvis_myroom.request(c, not getattr(self, "_plan_variants", None) and self._my_room().get() is not None, self._is_capability_question(c)) if self.mode == "chat" else None
@@ -9332,6 +9344,154 @@ class JarvisApp:
             used += R.shapes(plan, rules, self._plan_walls(plan), jarvis_elev.ceiling_z(plan), jarvis_light.design(plan), named)
         return used
 
+    # ---------- Гараар зурсан план (jarvis_sketch) ----------
+    _sketch_busy = False
+
+    def sketch_command(self, command, want):
+        """Гар зургийг уншиж, ойлгосноо харуулж, дутуу хэмжээг асуугаад, батлуулсан планаа AutoCAD-д зурна."""
+        self._sketch_busy = True
+        try:
+            K, store = jarvis_sketch, jarvis_sketch.Store(DATA_DIR)
+            if want["do"] == "resume":
+                sk, photo = store.load()
+                if not sk:
+                    self.reply("Үргэлжлүүлэх гар зураг алга. \"garaar zursan plan unsh\" гэж бичээд зургаа сонгоорой.", raw=True)
+                    return
+            else:
+                photo = self._sketch_photo(command, want)
+                if photo is None or not self._sketch_ready():
+                    return
+                self.reply("📸 Гар зургийг уншиж байна. Дараа нь ойлгосноо харуулна...")
+                self.ui(lambda: self.set_hud("thinking"))
+                raw, photo = K.read(photo, self._check_look)
+                if not raw:
+                    self.reply("Энэ зургаас байшингийн план таньж чадсангүй. Планыг дээрээс нь эгц, гэрэлтэй газар, бүтнээр нь авсан зураг байвал дахин оролдоорой.")
+                    return
+                sk = K.new(raw, photo.width / photo.height)
+                store.save(sk, photo)
+            plan = self._sketch_review(sk, photo, store)
+            if plan:
+                self._sketch_draw(command, plan)
+        except jarvis_acad.AcadError as e:
+            self.reply(str(e))
+        except Exception as e:
+            log(f"hand sketch: {type(e).__name__}: {e}")
+            self.note_gap("skill_error", f"hand sketch: {str(e)[:300]}", command)
+            self.reply(f"Гар зургийг уншиж чадсангүй: {type(e).__name__}: {str(e)[:200]}.")
+        finally:
+            self._sketch_busy = False
+            self.ui(lambda: self.set_hud("idle"))
+
+    def _sketch_ready(self):
+        """Gemini түлхүүр, нэг удаагийн зөвшөөрөл."""
+        if not any(a[0] == "gemini" for a in self._ai_attempts(False)):
+            self.reply("Гар зураг уншихад Gemini түлхүүр хэрэгтэй. Тохиргоонд оруулаарай.")
+            return False
+        if not CONFIG.get("sketch_look_ok"):
+            if not self.ask_yes_no("JARVIS - гар зургийн план", "Таны сонгосон гар зургийг Google Gemini руу илгээж өрөө, хана, бичсэн хэмжээг уншуулна. Зөвхөн таны сонгосон зургийг илгээнэ, "
+                                   "байршлын мэдээллийг нь хасна.\n\nЗургийн хуулбар зөвхөн энэ компьютерийн data хавтсанд үлдэнэ.\n\nЗөвшөөрөх үү? (Дахин асуухгүй.)"):
+                self.reply("За, зургийг уншуулсангүй.")
+                return False
+            CONFIG["sketch_look_ok"] = True
+            save_config()
+        return True
+
+    def _sketch_photo(self, command, want):
+        """Гар зураг (PIL) эсвэл None: хуулсан зураг, командад бичсэн зам, эсвэл файлаа сонгуулна."""
+        if want["src"] == "clip":
+            img = self._clip_picture()
+            if img is None:
+                self.reply("Хуулсан зураг алга. Зураг дээр баруун товч дараад \"Copy image\" гэж сонгоод дахин бичээрэй.", raw=True)
+            return img
+        m = self.PATH_RE.search(command)
+        path = m.group(1).strip().strip("\"'") if m else None
+        if not (path and os.path.isfile(path)):
+            done, box = threading.Event(), {}
+
+            def ask():
+                try:
+                    box["p"] = filedialog.askopenfilename(title="Гараар зурсан планы зургаа сонгоно уу", filetypes=[("Зураг, скан", "*.jpg *.jpeg *.png *.webp *.bmp *.pdf")])
+                finally:
+                    done.set()
+            self.ui(ask)
+            done.wait()
+            path = box.get("p")
+        if not path:
+            self.reply("Зураг сонгоогүй тул болилоо. Чатаас хуулсан бол \"huulsan gar zurgiig unsh\" гэж бичээрэй.", raw=True)
+            return None
+        try:
+            return jarvis_sketch.open_file(path)
+        except Exception as e:
+            log(f"sketch photo: {e!r}")
+            self.reply("Энэ PDF-д скан зураг алга. AutoCAD-аас гаргасан PDF бол \"pdf plan unsh\" гэж бичээрэй." if str(e) == "vector" else
+                       "Тэр зургийг нээж чадсангүй. JPG эсвэл PNG болгоод дахин оролдоорой.", raw=True)
+            return None
+
+    def _sketch_review(self, sk, photo, store):
+        """Ойлгосноо захиалагчийн зурагтай зэрэгцүүлж харуулна. Бүх хэмжээ тодорхой болоод баталбал план, болиулбал None."""
+        K, path, before, note = jarvis_sketch, DATA_DIR / "hand_sketch_plan.png", [], ""
+        while True:
+            res = K.solve(sk)
+            plan, more = K.to_plan(sk, res)
+            K.board(sk, res, path, photo)
+            text = (note + "\n\n" if note else "") + K.report(sk, res, more)
+            note = ""
+            self._append("📐 " + text.replace("\n", "\n   "))
+            self.ui(lambda: self.set_hud("idle"))
+            self.reply("Гар зургийг ингэж ойлголоо. " + ("Хэмжээ таарч байна, хараад баталгаажуулна уу." if not res["ask"] else f"{len(res['ask'])} зүйлийг тодруулна уу."), speak="Ойлгосноо харууллаа. Цонхонд хариулна уу.")
+            action, change = self.plan_review(plan, str(path), text, "📐 Зөв, AutoCAD-д зурах" if res["ready"] else "📐 Зурах (эхлээд хариулна)", title="Гар зургаас ойлгосон нь",
+                                              hint="Хариултаа дугаартай нь бичээд \"Өөрчлөх\" дарна (жишээ: 1: 4.5, 2: 3). Засвар: zochnii oroo 5x4, niit 10x8, oroh haalga zuun. Хэмжээг нь мэдэхгүй бол: oirolts")
+            if action == "cancel":
+                ask = K.customer(res)
+                self.reply("За, зурсангүй. Уншсан нь хадгалагдсан: \"gar zurgaa urgeljluul\" гэвэл үргэлжлүүлнэ." + ("\n\nЗахиалагчаас асуух бичвэр:\n" + ask if ask else ""), raw=True, speak="За, зурсангүй.")
+                return None
+            if action == "draw":
+                if res["ready"]:
+                    return plan
+                note = "⚠️ Улаан \"?\"-тэй хэмжээг бөглөтөл зурахгүй. Мэдэхгүй бол \"oirolts\" гэж бичвэл зургийн харьцаагаар авна."
+                continue
+            if action != "change":
+                continue
+            self._append("YOU (гар зургийн цонх): " + change)
+            if self._has(change.lower(), self.BACK_WORDS):
+                note = "Сүүлийн засварыг буцаалаа." if before else "Буцаах засвар алга."
+                if before:
+                    sk = before.pop()
+                    store.save(sk)
+                continue
+            new, done, left = K.answer(sk, res, change)
+            if left and not re.fullmatch(r"[\s\d:;.,xх*]+", left) and self._ai_attempts(False):        # өрөө, хаалга нэмэх, хасах: бүтцийн засвар
+                self.ui(lambda: self.set_hud("thinking"))
+                try:
+                    raw = K.change(new["raw"], left, self.ask_ai)
+                except Exception as e:
+                    log(f"sketch change: {e!r}")
+                    raw = None
+                if raw and raw != new["raw"]:
+                    new, left = K.keep(new, raw), ""
+                    done.append("зураглалыг зассан, шалгаарай")
+            if done:
+                before.append(sk)
+                sk = new
+                store.save(sk)
+            note = "; ".join((["Оруулсан: " + "; ".join(done) + "."] if done else []) + ([f"⚠️ Ойлгосонгүй: {left}. Дугаар эсвэл өрөөний нэр, хэмжээг нь бичнэ үү."] if left else []))
+
+    def _sketch_draw(self, command, plan):
+        """Батлагдсан планыг ердийн байшингийн адил AutoCAD-д, хүсвэл SketchUp-д зурна. Өрөөг хөдөлгөхгүй."""
+        self.last_app = "autocad"
+        text = f"{plan['w']:g}x{plan['d']:g} baishin" + (", зөвхөн план" if jarvis_house.plan_only(command) else "")
+        self._auto_style = None
+        plan = self._office_finish(text, plan) or plan
+        self._acad_job = {"stage": "гар зургийн планыг зурж байна", "start": time.time()}
+        try:
+            done = self._acad_house(text, start=plan)
+        finally:
+            self._acad_job = None
+        if done and self._has(command.lower(), self.SKETCHUP_WORDS):
+            self.house_plan_task(text, existing=True)
+        elif done:
+            self.reply("Гар зургаас план бэлэн. Дараа нь: \"ene planaa sketchup deer bosgo\", \"web 3d plan gargaj ug\", \"zochnii oroonii render hii\".", raw=True, speak="")
+
     # ---------- Үзүүлсэн байшингийн хэв шинж ----------
     LOOK_HINT = "Дараа нь хэрэглэх: \"iim hev mayagtai 15x10 baishin zur\", эсвэл зурсан планд: \"ene hev mayagiig minii pland oruul\"."
     LOOK_NONE = ("Хадгалсан байшингийн хэв шинж алга. Pinterest дээр таалагдсан байшингийнхаа зургийг дарж томруулаад \"pinterest deerh zurag shig baishin zur\" "
@@ -12242,6 +12402,10 @@ if __name__ == "__main__":
         assert wall("2 davhar bolgo")[:6] == ["stone", "render", "eps", "wrb", "osb", "stud"] and "wool" in wall("dulaalgiig huvun bolgo") and "eps" not in wall("modon ongolgoo bolgo")
         assert set(jarvis_technews.GUIDES) >= set(jarvis_buildtech.TECH) | set(jarvis_hybrid.TECH) and jarvis_technews.request("shine tehnologi haruul", JarvisApp._has) == {"do": "news"}
         assert jarvis_buildheat.request("-40 gradust heden kvt halaalt heregtei", JarvisApp._has) and jarvis_buildheat.cold("sip baishin -40 gradust", JarvisApp._has) and not jarvis_buildheat.cold("12x40 baishin", JarvisApp._has)
+        hand = lambda t: (jarvis_sketch.request(t) or {}).get("do")
+        assert all(hand(t) == "read" for t in ("garaar zursan plan unsh", "гараар зурсан планыг уншаад autocad deer зур", "zahialagchiin garaar zursan zurgaas plan gargaa", "huulsan gar zurgiig unsh", "eskiz planiig unsh", "skan plan unsh")) and hand("gar zurgaa urgeljluul") == "resume"
+        assert all(hand(t) == "help" for t in ("hereglegch garaar zursan planaas herhen oilgoh uu", "гар зургийн план уншиж чадах уу"))
+        assert not any(hand(t) for t in ("pdf plan unsh", "12x10 baishin zur", "ene autocad plang 3d bosgo", "ongotoi plan gargaa", "gal togoonii zurag gargaj ug", "zursan planaa sketchup deer bosgo", "gar utasnii zurgiig unsh", "sketchup deer plan zur", "gar"))
         room = lambda t, saved=False: (jarvis_myroom.request(t, saved) or {}).get("do")
         assert all(room(t) == "new" for t in ("minii zochnii uruu 5.2x3.8, haalga urd, tsonh ard 1.8x1.5", "манай гал тогоо 3.5х3 м тохижуулаад өг", "zochnii uruu 5x4 render hii"))
         assert not any(room(t, s) for s in (False, True) for t in ("autocad deer 6x4 uruu zur", "12x10 baishin interior, 3 untlagiin oroo", "22x8 offis interior", "zochnii oroonii render hii", "minii untlagiin uruunii budgiig nogoon bolgo"))
