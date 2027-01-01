@@ -352,6 +352,32 @@ class Box:
             return WARN, f"Blender {ver}. Видео картыг ашиглаж чадахгүй байгаа тул рендер процессороор, удаан явна"
         return OK, f"{ver}, {names}"
 
+    # ----- Захиалагчийн нэг өрөө (jarvis_myroom) -----
+    def myroom(self, want):
+        """Бичсэн хэмжээ план, сцен хоёрт яг тэр хэвээрээ орсон, хувилбарууд нэг өнцөгтэй эсэх."""
+        R, a = self.M.jarvis_myroom, self.app
+        for cmd, size, win in (("minii zochnii uruu 5.2x3.8, undur 2.7, haalga urd, tsonh ard 1.8x1.5", (5.2, 3.8), (1.8, 1.5)),
+                               ("Миний унтлагын өрөө 4,2х3,5 м, өндөр 2,6, хаалга зүүн хананд 0.9 урд булангаас 0.3, цонх баруун хананд 1.8х1.4", (4.2, 3.5), (1.8, 1.4)),
+                               ("minii huuhdiin oroo 300x280 sm, tsonh ni haalganii esreg hanand 1200x1400 shalnaas 0.8", (3.0, 2.8), (1.2, 1.4))):
+            if R.request(cmd) != {"do": "new"}:
+                raise Bad(f"командыг танихгүй байна: {cmd}")
+            spec = R.parse(cmd)
+            if spec.get("bad"):
+                raise Bad(spec["bad"])
+            plan = R.build(spec)
+            plans = [a._office_finish("saitgui duremgui", R.variant(plan, k)) for k in R.choose(cmd, spec["w"] * spec["d"])]
+            scenes = R.scenes(plans)
+            if len(scenes) != 3 or any([v["pos"] for v in s["views"]] != [v["pos"] for v in scenes[0]["views"]] for s in scenes):
+                raise Bad("3 хувилбар ижил өнцөгтэй гарсангүй")
+            x0, y0, x1, y1 = scenes[0]["rooms"][0]["rect"]
+            b = scenes[0]["windows"][0]["box"]
+            got = (x1 - x0, y1 - y0, max(b[3] - b[0], 0) if scenes[0]["windows"][0]["side"] in ("front", "back") else b[4] - b[1], b[5] - b[2])
+            if any(abs(p - q) > 0.011 for p, q in zip(got, size + win)):
+                raise Bad(f"бичсэн хэмжээ {size + win}, зурагт {tuple(round(v, 2) for v in got)}")
+            if not scenes[0]["items"]:
+                raise Bad("тавилга байрласангүй")
+        return OK, "3 өрөө, хэмжээ тохирсон"
+
     # ----- AutoCAD план → 3D (AutoCAD-гүй) -----
     def cad3d(self, want):
         self.start(want["after"])

@@ -532,7 +532,7 @@ def _tint(h, f):
     return tuple(round(255 - (255 - v) * f) for v in _rgb(h))
 
 
-def present(plan, path, style, mode="color", li=0, px=6):
+def present(plan, path, style, mode="color", li=0, px=6, names=True):
     """Өнгөт ("color") эсвэл хар ханатай ("mono") тавилгатай план. Зургийн яг тэр хана, тавилга, хэмжээгээр."""
     from PIL import Image, ImageChops, ImageDraw
     import jarvis_acadpro as PR
@@ -585,7 +585,7 @@ def present(plan, path, style, mode="color", li=0, px=6):
         if w[2] <= 1.2 <= w[5]:                         # 1.2 м өндөрт огтолсон: хаалга, цонхны нүх задгай
             (x0, y1), (x1, y0) = T(w[0] * 1000, w[1] * 1000), T(w[3] * 1000, w[4] * 1000)
             d.rectangle((x0, y0, x1, y1), fill=wall)
-    for r in sc["rooms"]:
+    for r in sc["rooms"] if names else ():
         room_w = (r["rect"][2] - r["rect"][0]) * 1000 * k
         text, s = f"{r['name']}\n{r['area']:g} м²", 26
         while s > 13 and d.multiline_textbbox((0, 0), text, font=R3_font(PR, s), align="center")[2] > room_w - 10:

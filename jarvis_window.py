@@ -151,6 +151,9 @@ def at(plan, li, o):
         top = min(top, limit - CASING)          # нуман хүрээлэл тааз, дээврийн цухуйлтанд хүрэхгүй
     if top - sill < 400:
         sill = max(SILL, top - 700)
+    if o.get("sill") is not None:               # захиалагчийн хэмжсэн цонх (jarvis_myroom): яг тэр хэмжээгээр
+        sill = int(round(o["sill"] * 1000))
+        top = int(round(min(limit, sill + o.get("height", 1.5) * 1000)))
     w = o["width"] * 1000
     return {"key": key, "name": v["name"], "kind": kind, "sill": sill, "top": top, "mat": mat, "color": color, "hex": hex_of(mat, color), "frame": MATS[mat][1],
             "geom": geom(key, w, top - sill, mat, rail=SILL if li and sill < 300 else 0)}

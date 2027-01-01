@@ -567,7 +567,7 @@ def furniture(B, rect, room, door_zones):
         R.wall(PR._wardrobe, [(1800, 600), (1500, 600), (1200, 600), (900, 600), (900, 450)], 700)
         R.wall(_bench, [(1000, 400), (800, 400), (600, 350)], 600)
     elif (B.plan.get("purpose") == "apartment" or B.plan.get("isle") is not None) and has("гал тогоо") and has("зочн"):
-        _open_living(R, area, B.plan.get("purpose") == "apartment" and not any(jarvis_plan._kind(r["name"]) == "bed" for r in B.plan_lv["rooms"]))
+        _open_living(R, area, B.plan.get("purpose") == "apartment" and (not B.plan.get("solo") or has("студи")) and not any(jarvis_plan._kind(r["name"]) == "bed" for r in B.plan_lv["rooms"]))
     elif has("гал тогоо", "хоолн", "кофе", "gal togoo"):
         _kitchen(R, area, room["name"])
         if has("зочн"):
@@ -939,9 +939,11 @@ def checks(plan, floors):
             for key, items in NEED:
                 if PR._fold(key) in PR._fold(r["name"]):
                     lack += [f"{num} {r['name']}: {JI.FURN_MN.get(i, i.strip('_')).split(',')[0].lower()}" for i in items if i not in have]
-        if plan.get("purpose") == "apartment" and not any(it[0] == "_bed" for it in B.items):
+        if plan.get("purpose") == "apartment" and not plan.get("solo") and not any(it[0] == "_bed" for it in B.items):
             lack.append("ор")
     out = [("warn" if lack else "pass", "Өрөө бүрийн үндсэн тавилга багтсан", ("багтаагүй: " + "; ".join(lack[:4])) if lack else "бүгд байрласан")]
+    if plan.get("solo"):                       # ганц өрөө: хоолны ширээ, шүршүүр нь өөр өрөөнд бий
+        return out
     whole = [(it[0] in ("_dining", "_round_table"), it[0] in ("_bath", "_shower")) for B in floors for it in B.items]
     out.append(("pass" if any(a for a, _ in whole) else "warn", "Хоолны ширээтэй", "тийм" if any(a for a, _ in whole) else
                 "гал тогоо, зочны өрөөнд хоолны ширээ багтсангүй: аль нэгийг нь өргөсгөх"))

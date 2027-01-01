@@ -129,7 +129,10 @@ SHOPS = ("boutique", "petshop", "cosmetics", "salon", "beauty", "massage", "spa"
 
 def normalize(plan):
     """Утгуудыг хязгаарт оруулж, дутууг нөхнө. Засварласан план буцаана."""
-    p = {"w": _num(plan.get("w"), 10, 4, 120), "d": _num(plan.get("d"), 8, 4, 120)}
+    solo = bool(plan.get("solo"))              # захиалагчийн байгаа ганц өрөө (jarvis_myroom): жижиг байж болно, цонх бүр өөрийн хэмжээтэй
+    p = {"w": _num(plan.get("w"), 10, 2 if solo else 4, 120), "d": _num(plan.get("d"), 8, 2 if solo else 4, 120)}
+    if solo:
+        p["solo"] = True
     p["floors"] = int(_num(plan.get("floors"), 1, 1, 30))
     p["storey"] = _num(plan.get("storey"), 3.0, 2.4, 6.0)
     p["wall"] = _num(plan.get("wall"), 0.25, 0.15, 0.6)
@@ -241,9 +244,12 @@ def normalize(plan):
             typ = o.get("type") if o.get("type") in ("door", "garage") else "window"
             if typ == "window" and side in p.get("blind", ()):
                 continue
-            width = _num(o.get("width"), {"door": 1.0, "garage": 2.6}.get(typ, 1.2), 0.6, min(6.0 if typ == "garage" else 4.0, length - 0.6))
+            width = _num(o.get("width"), {"door": 1.0, "garage": 2.6}.get(typ, 1.2), 0.4 if solo else 0.6, min(14.5 if solo else 6.0 if typ == "garage" else 4.0, length - 0.6))
             pos = _num(o.get("pos"), 1.0, 0.3, length - width - 0.3)
             ops.append({"type": typ, "side": side, "pos": round(pos, 2), "width": round(width, 2)})
+            if solo and typ == "window" and o.get("sill") is not None:      # хэмжсэн цонх: шалнаас, өндөр (м)
+                ops[-1]["sill"] = round(_num(o["sill"], 0.9, 0, p["storey"] - 0.7), 3)
+                ops[-1]["height"] = round(_num(o.get("height"), 1.5, 0.3, p["storey"] - 0.35 - ops[-1]["sill"]), 3)
             if typ == "garage":
                 ops[-1]["height"] = round(_num(o.get("height"), GARAGE_H, 1.9, min(3.0, p["storey"] - 0.4)), 2)
         out.append({"rooms": rooms, "openings": ops})
@@ -1436,6 +1442,8 @@ def repair(plan, access=False):
     access: JARVIS-ийн шинээр гаргаж буй планд өрөө бүрд хүрэх зам гаргаж коридор нэмнэ (бэлэн зургийн өрөөг хөдөлгөхгүй)."""
     import copy
     p = copy.deepcopy(plan)
+    if p.get("solo"):                          # хэмжсэн бодит өрөө: хаалга, цонхыг нь зөөж засахгүй
+        return p, [], []
     W, D = p["w"], p["d"]
     notes, left = [], []
     # 1) Шат: бүх давхарт 1-р давхрынхтай ижил байрлал
