@@ -375,6 +375,16 @@ class Speaker:
                     self.log(f"edge-tts error, fallback to Windows voice: {type(e).__name__}: {e}")
             self._speak_sapi(text, rate)
 
+    def save(self, text, path, mn_voice="mn-MN-YesuiNeural"):
+        """Нэг хоолойгоор mp3 файл болгоно (утас руу явуулах дуут хариу). Боломжгүй бол False."""
+        text = clean_for_speech(text)
+        if not text or not self._has_edge():
+            return False
+        import edge_tts
+        voice = mn_voice if str(mn_voice or "").startswith("mn-MN-") else "mn-MN-YesuiNeural"
+        asyncio.run(edge_tts.Communicate(text, voice).save(path))
+        return True
+
     # ---------- Edge онлайн хоолой ----------
     def _speak_edge(self, text, mn_voice, rate, teacher, pitch=0):
         import edge_tts
