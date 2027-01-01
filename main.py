@@ -113,7 +113,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "26.4"
+APP_VERSION = "26.5"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -11892,6 +11892,8 @@ if __name__ == "__main__":
         assert jarvis_facade.request("deeveriig dekra bolgo", JarvisApp._has) == {"do": "edit", "set": {"cover": "decra"}}
         assert jarvis_page.request("pagiin chat: 5*8 baishin barina") == {"do": "open", "text": "5*8 baishin barina"} and jarvis_page.request("пэйжийн чат нээ") and not jarvis_page.request("5*8 baishin zur")
         assert jarvis_page.facts("5*8 baishin barina", JarvisApp._has)["w"] == 8 and "Унтлагын өрөө" in jarvis_page.compose("5*8 baishin barina", JarvisApp._has)[0]
+        kind = lambda t: jarvis_page.facts(t, JarvisApp._has)["kind"]
+        assert kind("baishin zasvar hiilgeh") == "repair" and kind("шинээр байшин барих") == "new" and kind("угаалгын өрөө засах") == "repair" and kind("zochnii oroonii interior") == "interior" and kind("sain bnuu") == "ask"
         tech = lambda t: (jarvis_buildtech.request(t, JarvisApp._has) or {}).get("do")
         assert tech("12x10 2 davhar sip hiitsiin zurag zur") == "draw" and tech("hanaa icf bolgo") == "edit" and tech("hibrid baishin haruul") == "show" and not tech("gal togoonii metal havtan zur") and not tech("24x12 metal karkastai aguulah zur")
         assert jarvis_buildtech.wants_house("12x10 sip baishin zur", JarvisApp._has) == "sip" and jarvis_buildtech.wants_house("12x10 2 davhar hibrid baishin zur", JarvisApp._has) == "concframe" and not jarvis_buildtech.wants_house("12x10 baishin zur", JarvisApp._has)
