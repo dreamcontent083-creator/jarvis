@@ -122,7 +122,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "28.1"
+APP_VERSION = "28.3"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -8529,6 +8529,9 @@ class JarvisApp:
                     errors = res["errors"] + (["ийм өнгөтэй хавтан олдсонгүй, ойролцоог авлаа"] if res["loose"] else [])
                     row, err = jarvis_fronts.own(shops, res["rows"][0], want["role"], plan) if res["rows"] else (None, "")
                     got, errors = CT.clean({want["role"]: row}) if row else {}, errors + ([err] if err else [])
+                elif want["kind"] == "dtable":
+                    self.reply("Хоолны ширээг дэлгүүрийн бараагаар зурагт хараахан оруулдаггүй. \"hoolnii shiree hai\" гэвэл үнэ, холбоосыг нь харуулъя.")
+                    return
                 elif want["kind"] in CT.FURN or want["kind"] == "furn":
                     if not found or not jarvis_furnish.drawn(found["plan"]):
                         self.reply("Тавилга сонгох оффис, кофе шоп, рестораны зураг алга. Эхлээд зургаа зуруулаарай.")
@@ -12778,6 +12781,8 @@ if __name__ == "__main__":
         # Шинэчлэлтийн шалгалт: бүх модуль импорт хийгдэж, гол классууд байгаа эсэх
         assert jarvis_fileops.parse("буцаа") and jarvis_screen.parse("ok дээр дар") and jarvis_gold.describe(None) and jarvis_gold.TRIGGERS
         assert jarvis_catalog.question("b2b-f.mn ene sitnaas havtan tatan avch baigaa yu", lambda ws: "havtan" in ws)["site"] == "b2b-f.mn" and jarvis_fronts.ROLES
+        rows = jarvis_catalog.parse_list('<a href="/mn/product/a">3 суудалтай буйдан</a><p>+9,999 ₮</p><p>Бонус</p><p>40,000 ₮</p><p>Сарын төлөлт</p><p>1,199,900 ₮</p><p>999,900 ₮</p>', "https://next.mn/mn/s")
+        assert rows[0]["price"] == 999900 and [jarvis_catalog.shop_kind(x) for x in ("Булангийн буйдан", "Хоолны ширээ", "Хоолны ширээний сандал", "Оффисын сандал", "Кофе ширээ")] == ["sofa", "dtable", "dchair", "chair", ""]
         assert jarvis_palette.request("gal togoog travertin, tsars mod, huren gantig zohitsoloor hii")["parts"]["top"]["m"] == "emperador" and jarvis_palettewin.Window
         idea = lambda t: (jarvis_gallery.open_request(t, lambda ws: JarvisApp._has(t, ws)), jarvis_gallery.read_request(t, lambda ws: JarvisApp._has(t, ws)))
         assert idea("idea havtas nee")[0] and idea("data dotor idea gsn folder neechii")[0] and idea("idea havtasaa uz") == (False, True) and idea("pinterest har") == (False, False) == idea("facebook nee") and all(idea(t)[0] for t in ("idea hawtas neeh", "idea folder open", "idea nee"))
