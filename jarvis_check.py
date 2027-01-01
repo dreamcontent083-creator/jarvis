@@ -139,6 +139,12 @@ def wishes(command, has, changes=(), edit=False):
         if m:
             out["bedrooms"] = int(m.group(1))
     rooms_in(c, edit)
+    import jarvis_oneroom
+    one = None if edit else jarvis_oneroom.request(c)
+    if one:                                  # нэг өрөө: "5x4 untlagiin" нь 4 унтлагын өрөө биш, өөр өрөө шаардахгүй
+        out.pop("bedrooms", None), out.pop("size", None), out["rooms"].clear()
+        if one["sized"]:
+            out["size"] = (one["w"], one["d"])
     finish_in(c)
     for ch in changes:                       # цонхонд бичсэн өөрчлөлт анхны хүсэлтийг дарна
         ch = ch.lower()
@@ -167,9 +173,11 @@ def asked_rows(plan, res, want):
     def add(ok, name, detail, fix=None):
         out.append(("pass" if ok else "fail", name, detail, None if ok else fix))
     if want.get("size"):
+        import jarvis_oneroom
         w, d = want["size"]
-        ok = all(abs(a - b) < 0.06 for a, b in zip(sorted((w, d)), sorted((plan["w"], plan["d"]))))
-        add(ok, "Хүссэн хэмжээ", f"{plan['w']:g}x{plan['d']:g} м зурсан" + ("" if ok else f", {w:g}x{d:g} м гэж хэлсэн"),
+        pw, pd = jarvis_oneroom.inner(plan) if plan.get("adj") else (plan["w"], plan["d"])      # өрөөг дотор хэмжээгээр нь хэлдэг
+        ok = all(abs(a - b) < 0.06 for a, b in zip(sorted((w, d)), sorted((pw, pd))))
+        add(ok, "Хүссэн хэмжээ", f"{pw:g}x{pd:g} м зурсан" + ("" if ok else f", {w:g}x{d:g} м гэж хэлсэн"),
             f"The building must be exactly {w:g} x {d:g} m.")
     if want.get("floors"):
         n = len(plan["levels"])

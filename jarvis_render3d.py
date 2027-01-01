@@ -181,7 +181,7 @@ def _structure(plan, li, H):
     geo = {"front": lambda a, z0, b, z1: (a, k, z0, b, k + T, z1), "back": lambda a, z0, b, z1: (a, D - k - T, z0, b, D - k, z1),
            "left": lambda a, z0, b, z1: (k, a, z0, k + T, b, z1), "right": lambda a, z0, b, z1: (W - k - T, a, z0, W - k, b, z1)}
     for side, box in geo.items():
-        holes = []
+        holes, T = [], PR.side_t(plan, side)
         for o in lv["openings"]:
             if o["side"] == side:
                 a, b = o["pos"] * 1000, (o["pos"] + o["width"]) * 1000
@@ -198,8 +198,9 @@ def _structure(plan, li, H):
         for a, b, deep in FM.segments(plan, side):
             k, (a, b) = deep * 1000, (a * 1000, b * 1000)
             if side in ("left", "right"):
-                a, b = max(a, T), min(b, L - T)
+                a, b = max(a, PR.side_t(plan, "front")), min(b, L - PR.side_t(plan, "back"))
             out["walls"] += [[m(v) for v in box(*q)] for q in _solids(a, 0, b, H, [h for h in holes if h[2] > a and h[0] < b])]
+    T = PR.wall_t(plan)[0]
     for y in plan.get("yards") or []:           # П хэлбэрийн хашааны хоёр хажуугийн хана
         if y["x"] > 0.02 and y["x"] + y["w"] < plan["w"] - 0.02:
             out["walls"] += [[m(v) for v in (c, y["y"] * 1000, 0, c + T, (y["y"] + y["d"]) * 1000, H)] for c in (y["x"] * 1000 - T, (y["x"] + y["w"]) * 1000)]
@@ -211,7 +212,8 @@ def _structure(plan, li, H):
             if EL.is_glass(plan, r, q):
                 glass += [(o, c * 1000, a * 1000, b * 1000) for o, c, a, b in jarvis_plan._shared(r, q, 0.05)]
     for o, c, a, b in walls:
-        c, a, b = c * 1000, max(a * 1000, T), min(b * 1000, (W if o == "h" else D) - T)
+        lo, hi = ("left", "right") if o == "h" else ("front", "back")
+        c, a, b = c * 1000, max(a * 1000, PR.side_t(plan, lo)), min(b * 1000, (W if o == "h" else D) - PR.side_t(plan, hi))
         box = (lambda p, z0, q, z1, c=c: (p, c - TI / 2, z0, q, c + TI / 2, z1)) if o == "h" else \
               (lambda p, z0, q, z1, c=c: (c - TI / 2, p, z0, c + TI / 2, q, z1))
         gl = [(ga, gb) for go, gc, ga, gb in glass if go == o and abs(gc - c) < 20 and gb > a and ga < b]

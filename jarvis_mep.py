@@ -399,7 +399,7 @@ def _draw_group(D, B, R, m, box, sheet_k, no=1, floor=""):
         put("Т", [(c[0] + dx * D.h(5), c[1] + dy * D.h(4)) for dx, dy in ((1, 0), (-1, 0), (0, -1), (0, 1))], 2.2, K1)
     # хоолойн тэмдэглэгээ: гол шугамын гадна талд, ханан дээр заагчтай
     away = {"back": (0, 1), "front": (0, -1), "left": (-1, 0), "right": (1, 0)}[fr.side]
-    edge = m(fr.pt(R["stack"], -PR.wall_t(B.plan)[0]))
+    edge = m(fr.pt(R["stack"], -PR.side_t(B.plan, fr.side)))
     lo, hi = m((box[0], box[1])), m((box[2], box[3]))           # дотор хана гаднаасаа нимгэн: заагч фрагментаас цааш гарахгүй
     edge = (min(max(edge[0], lo[0]), hi[0]), min(max(edge[1], lo[1]), hi[1]))
     ends = []
@@ -526,7 +526,7 @@ def water_sheets(plan, floors, x0):
             g = R["group"]
             R["no"], R["floor"] = no, many if len(floors) > 1 else ""
             u = (min(r[0][0] for r in g), min(r[0][1] for r in g), max(r[0][2] for r in g), max(r[0][3] for r in g))
-            todo.append((li, B, R, tuple(v + sg * (T if out_ else TI + 60) for v, sg, out_ in zip(u, (-1, -1, 1, 1), _outer(u, plan, T))), R["frame"].side in ("left", "right")))
+            todo.append((li, B, R, tuple(v + sg * (PR.side_t(plan, s) if out_ else TI + 60) for v, sg, out_, s in zip(u, (-1, -1, 1, 1), _outer(u, plan, T), ("left", "front", "right", "back"))), R["frame"].side in ("left", "right")))
             found.append(R)
     if not todo:
         return []

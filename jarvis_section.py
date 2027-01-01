@@ -94,7 +94,8 @@ def draw(plan, sc, x0=0.0, y0=0.0):
     # Гадна хана, цонх
     sides = ("left", "right") if x_way else ("front", "back")
     low = -under["storey"] * 1000 if under else 0.0
-    for side, v0, v1 in ((sides[0], 0.0, T), (sides[1], N - T, N)):
+    Ta, Tb = (PR.side_t(plan, q) for q in sides)
+    for side, v0, v1 in ((sides[0], 0.0, Ta), (sides[1], N - Tb, N)):
         holes = sorted((o["z0"], o["z1"]) for o in F.openings(plan, side) if _hit(plan, side, o, s))
         z = -F.BASE
         for a, b in holes + [(base, base)]:
@@ -113,7 +114,7 @@ def draw(plan, sc, x0=0.0, y0=0.0):
         z = li * sh
         if li == n and sloped:
             continue
-        a, b = T, N - T
+        a, b = Ta, N - Tb
         if sloped and li:           # налуутай давхрын шал налуу хүртэл
             while limit(a) < z - SLAB / 2 and a < N / 2:
                 a += 20
@@ -132,7 +133,7 @@ def draw(plan, sc, x0=0.0, y0=0.0):
                 t = FM.PARTY * 1000 if x_way and any(abs(e - v * 1000) < 20 for v in plan.get("party") or []) else TI
                 cut(PR._rect(e - t / 2, z, e + t / 2, h))
         for a, b, name in rows:
-            a, b = max(a, T), min(b, N - T)
+            a, b = max(a, Ta), min(b, N - Tb)
             h = min(ceil, max(limit(a + (b - a) * q / 20) for q in range(21))) - z
             names.append((name, a, b, z, max(h, 0.0), li))
     # Дээвэр

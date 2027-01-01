@@ -37,6 +37,13 @@ def wall_t(plan):
     if is_steel(plan):
         return SANDWICH_EXT, SANDWICH_INT
     return (round(plan["wall"] * 1000.0), INT_WALL) if plan.get("tech") else (EXT_WALL, INT_WALL)      # tech: jarvis_buildtech-ийн хийц
+
+
+def side_t(plan, side):
+    """Тухайн талын ханын зузаан, мм: нэг өрөөний зурагт өөр өрөөтэй залгаа тал (plan["adj"]) нимгэн."""
+    return wall_t(plan)[side in (plan.get("adj") or ())]
+
+
 WIN_H = 1500       # цонхны өндөр (жагсаалтад)
 DOOR_H = 2100      # хаалганы стандарт өндөр; хэрэглэгч өөрөөр хэлсэн бол plan["door_h"] (метр)
 
@@ -549,14 +556,22 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
                 "left": ((0, 0), (0, 1), D, (1, 0)), "right": ((W, 0), (0, 1), D, (-1, 0))}
     open_pts = {s: [] for s in side_geo}
     # Гадна хана: булангуудаар тасралтгүй, нүх хоорондын хэсэг бүр нэг контур
-    for pts in form_pieces(plan, T, lv["openings"]) if plan.get("yards") else exterior_pieces(W, D, T, lv["openings"]):
+    adj = plan.get("adj") or ()
+    for pts in form_pieces(plan, T, lv["openings"]) if plan.get("yards") else exterior_pieces(W, D, T, lv["openings"], adj):
         B.pl("A-WALL-EXT", [P(*p) for p in pts], hatch=hatch_ext)
+    for side in adj:                    # өөр өрөөтэй залгаа хана: хоёр гадна ханын хооронд нимгэн хамар хана
+        flat, t = side in ("front", "back"), side_t(plan, side)
+        ends = [0 if flat and s in adj else side_t(plan, s) for s in (("left", "right") if flat else ("front", "back"))]
+        for a, b in jarvis_plan._subtract(ends[0], (W if flat else D) - ends[1], [(o["pos"] * 1000, (o["pos"] + o["width"]) * 1000) for o in lv["openings"] if o["side"] == side]):
+            q = {"front": (a, 0, b, t), "back": (a, D - t, b, D), "left": (0, a, t, b), "right": (W - t, a, W, b)}[side]
+            B.pl("A-WALL-INT", [P(*p) for p in _rect(*q)], hatch=hatch_int)
     for side, ((sx, sy), (dx, dy), length, (nx, ny)) in side_geo.items():
         for o in lv["openings"]:
             if o["side"] != side:
                 continue
             a, b = o["pos"] * 1000, (o["pos"] + o["width"]) * 1000
             open_pts[side] += [a, b]
+            T = side_t(plan, side)
             k = jarvis_plan.jarvis_form.wall_at(plan, side, (a + b) / 2000) * 1000        # Г, П хэлбэрийн хашаан доторх хана
             sx, sy = side_geo[side][0][0] + nx * k, side_geo[side][0][1] + ny * k
             p0, p1 = (sx + dx * a, sy + dy * a), (sx + dx * b, sy + dy * b)
@@ -595,6 +610,7 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
                 z = _door(B, P(*p0), (dx, dy), (nx, ny), b - a, T)
                 door_zones.append(z)
                 B.tag(tag, P(mid[0] - nx * B.h(3.5), mid[1] - ny * B.h(3.5)), 2.5)
+    T = wall_t(plan)[0]
     for q in plan.get("decks") or []:       # террас (хучлагын тулгууртай), тагт (хашлагатай)
         if q["li"] != li:
             continue
@@ -618,7 +634,8 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
     walls, gaps = jarvis_plan.interior_walls(lv, plan["w"], plan["d"])
     for o, c, a, b in walls:
         c, a, b = c * 1000, a * 1000, b * 1000
-        a, b = max(a, T), min(b, (W if o == "h" else D) - T)
+        lo, hi = ("left", "right") if o == "h" else ("front", "back")
+        a, b = max(a, side_t(plan, lo)), min(b, (W if o == "h" else D) - side_t(plan, hi))
         half = jarvis_plan.jarvis_form.PARTY * 500 if o == "v" and any(abs(v * 1000 - c) < 20 for v in lv.get("party") or ()) else TI / 2
         holes = [(ga * 1000, gb * 1000) for go, gc, ga, gb in gaps if go == o and abs(gc * 1000 - c) < 20]
         for pa, pb in jarvis_plan._subtract(a, b, holes):
@@ -722,11 +739,11 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
     ext = B.h(36)
     gap0, gap1 = B.h(6), B.h(12.5)   # 1-р эгнээний хэмжээсийн бичиг дээгүүр тэнхлэг гаргахгүй
     # Тэмдэглэгээ (дугуй) доод ба зүүн талд; дээд, баруун талд шугам хэмжээсийн гадна эгнээнд дуусна (зай хэмнэнэ)
-    for k, x in enumerate(xs):
+    for k, x in enumerate(xs if not adj else ()):           # нэг өрөөнд барилгын тэнхлэг байхгүй: оронд нь дотор хэмжээ
         for a, b in ((-ext + B.h(4) - deck["front"], -gap1 - deck["front"]), (0 if deck["front"] else -gap0, D + (0 if deck["back"] else gap0)), (D + gap1 + deck["back"], D + B.h(27) + deck["back"])):
             B.line("A-GRID", P(x, a), P(x, b))
         _bubble(B, P(x, -ext - deck["front"]), str(k + 1))
-    for k, y in enumerate(ys):
+    for k, y in enumerate(ys if not adj else ()):
         for a, b in ((-ext + B.h(4) - deck["left"], -gap1 - deck["left"]), (0 if deck["left"] else -gap0, W + (0 if deck["right"] else gap0)), (W + gap1 + deck["right"], W + B.h(27) + deck["right"])):
             B.line("A-GRID", P(a, y), P(b, y))
         _bubble(B, P(-ext - deck["left"], y), AXIS_LETTERS[k % len(AXIS_LETTERS)])
@@ -737,7 +754,7 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
         base = 0 if side in ("front", "left") else (D if side == "back" else W)
         sign = -1 if side in ("front", "left") else 1
         row1 = sorted({0.0, length} | set(open_pts[side]))
-        axes = xs if horiz else ys
+        axes = [side_t(plan, "left" if horiz else "front"), length - side_t(plan, "right" if horiz else "back")] if adj else xs if horiz else ys
         rows = ([row1] if len(row1) > 2 else []) + [axes, [0.0, length]]
         B.chains.append((side, length, rows))
         for k, pts in enumerate(rows):
@@ -780,11 +797,11 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
                 y = -B.h(4) if side == "front" else D + B.h(4)
                 doors = [(o["pos"] + o["width"] / 2) * 1000 for o in lv["openings"] if o["side"] == side]
                 x = W * (0.25 if doors and doors[0] > W / 2 else 0.75) if doors else W / 2
-                B.text("A-ANNO-TEXT", "Нийтийн коридор" if entry else "Хөрш айл", P(x, y), 2.0)
+                B.text("A-ANNO-TEXT", ("Зэргэлдээ өрөө, коридор" if entry else "Зэргэлдээ өрөө") if plan.get("adj") else "Нийтийн коридор" if entry else "Хөрш айл", P(x, y), 2.0)
             else:
                 x = -B.h(4) if side == "left" else W + B.h(4)
-                for k, t in enumerate(("Орц",) if entry else ("Хөрш", "айл")):
-                    B.text("A-ANNO-TEXT", t, P(x, D * 0.3 - k * B.h(2.6)), 1.8)
+                for k, t in enumerate(("Өөр", "өрөө") if plan.get("adj") else ("Орц",) if entry else ("Хөрш", "айл")):
+                    B.text("A-ANNO-TEXT", t, P(x, D * (0.75 if adj and any(o["side"] == side and o["pos"] < plan["d"] / 2 for o in lv["openings"]) else 0.3) - k * B.h(2.6)), 1.8)
     else:
         _north(B, P(-B.h(30) - deck["left"], -B.h(48) - deck["front"]))
     if not tables:
@@ -825,10 +842,11 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
     return B, rooms
 
 
-def exterior_pieces(W, D, T, openings):
+def exterior_pieces(W, D, T, openings, adj=()):
     """Гадна ханыг периметрийн дагуу (урд → баруун → ар → зүүн) нүхнүүдээр тасалж, хэсэг бүрийн
-    гадна ба дотор контурыг нэг олон өнцөгт болгоно. Булангууд заадасгүй."""
+    гадна ба дотор контурыг нэг олон өнцөгт болгоно. Булангууд заадасгүй. adj: энд зурахгүй (хамар хана) талууд."""
     P_ = 2 * (W + D)
+    lo = {s: 0 if s in adj else T for s in ("front", "back", "left", "right")}
 
     def s_of(o):
         a, b = o["pos"] * 1000, (o["pos"] + o["width"]) * 1000
@@ -847,9 +865,9 @@ def exterior_pieces(W, D, T, openings):
 
     def inner(s):
         x, y = outer(s)
-        return (min(max(x, T), W - T), min(max(y, T), D - T))
+        return (min(max(x, lo["left"]), W - lo["right"]), min(max(y, lo["front"]), D - lo["back"]))
     corners = [W, W + D, 2 * W + D, P_]
-    holes = sorted(s_of(o) for o in openings)
+    holes = sorted([s_of(o) for o in openings if o["side"] not in adj] + [s_of({"side": s, "pos": 0, "width": (W if s in ("front", "back") else D) / 1000}) for s in adj])
     if not holes:
         pieces = [(0.0, P_)]
     else:
@@ -1460,7 +1478,8 @@ def checks(plan, floors):
                 part = next(((p, q) for p, q, _k in jarvis_plan.jarvis_form.segments(plan, side) if p <= (a0 + a1) / 2 <= q), (0, length))
                 if a0 < part[0] or a1 > part[1]:
                     bad.append(f"{i + 1}-р давхар, {jarvis_plan.SIDE_MN[side]} тал: жигүүрийн булантай давхцсан")
-                if a0 < wall_t(plan)[0] / 1000 + 0.1 or a1 > length - wall_t(plan)[0] / 1000 - 0.1:
+                t0, t1 = (side_t(plan, s) / 1000 for s in (("left", "right") if side in ("front", "back") else ("front", "back")))
+                if a0 < t0 + 0.1 or a1 > length - t1 - 0.1:
                     bad.append(f"{i + 1}-р давхар, {jarvis_plan.SIDE_MN[side]} тал: булангийн ханатай давхцсан")
     add(not bad, "Цонх, хаалга давхцалгүй, булангаас зайтай", "; ".join(bad[:3]) or "зөв", warn=True)
     # 5. Амьдрах өрөө бүр цонхтой
