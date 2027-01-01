@@ -121,7 +121,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "27.9"
+APP_VERSION = "28.0"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -12021,6 +12021,8 @@ A helper library is already loaded; bpy, math, Vector are already imported. Avai
 - smooth(obj, subdivision=0)
 - add_light(kind="AREA"|"SUN"|"POINT"|"SPOT", location=(x,y,z), energy=500, color=(r,g,b), size=3, target=(x,y,z))
 - three_point_lighting(target=(x,y,z), strength=1.0)
+- studio(target=(x,y,z), size=8.0, color=(r,g,b))   # realistic object/furniture/product shots: seamless curved backdrop + soft warm lights + world. size = width of the subject in metres. Use INSTEAD of add_ground, set_world and three_point_lighting
+- sky(sun_elevation=28, sun_rotation=215, strength=1.0)   # realistic outdoor scenes: physical sky + sun. Use INSTEAD of set_world and three_point_lighting
 - add_camera(location=(x,y,z), target=(x,y,z), lens=50)   # sets scene camera
 - look_at(obj, target)
 - set_render(res_x=1920, res_y=1080, samples=64, transparent=False)
@@ -12066,9 +12068,7 @@ Rules:
         total = count * len(shapes)
         lines = []
         if render:
-            lines += ["clear_scene()", "anime_style()" if anime else "cinematic_style()",
-                      "set_world((0.75, 0.85, 1.0), 1.0)" if anime else "set_world((0.03, 0.03, 0.05), 1.0)",
-                      f"add_ground(40, (0.85, 0.85, 0.85), toon={anime})"]
+            lines += ["clear_scene()"] + (["anime_style()", "set_world((0.75, 0.85, 1.0), 1.0)", "add_ground(40, (0.85, 0.85, 0.85), toon=True)"] if anime else ["cinematic_style()"])
         else:
             lines += ["if bpy.context.object and bpy.context.object.mode != 'OBJECT':",
                       "    bpy.ops.object.mode_set(mode='OBJECT')",
@@ -12098,7 +12098,7 @@ Rules:
         if render:
             width = total * 2.6
             dist = max(8.0, width * 1.3)
-            lines += ["three_point_lighting((0, 0, 1))",
+            lines += ["three_point_lighting((0, 0, 1))" if anime else f"studio((0, 0, 1), {max(4.5, width * 1.2):.1f})",
                       f"add_camera((0, -{dist:.1f}, {dist * 0.45:.1f}), (0, 0, 1), 50)",
                       "set_render(1920, 1080, 64)"]
         return "\n".join(lines) + "\n"
@@ -12146,7 +12146,7 @@ Rules:
                 "    render_to(JARVIS_OUTPUT)\n")
         return (helpers + "\n\n# ==== JARVIS: тохиргоо ====\n"
                 f"JARVIS_MODE = {mode!r}\nJARVIS_OUTPUT = {str(png)!r}\nJARVIS_BLEND = {str(blend)!r}\n"
-                f"JARVIS_NEW_SCENE = {bool(new_scene)}\n"
+                f"JARVIS_NEW_SCENE = {bool(new_scene)}\nJARVIS_LIB = {str(RESOURCE_DIR / 'blender')!r}\n"
                 "# ==== JARVIS: сцен ====\n" + body + tail)
 
     def _install_blender_bridge(self, blender):

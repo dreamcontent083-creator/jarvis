@@ -5,6 +5,10 @@ jarvis_shop3d.py дуудна. S["sign"] = {"name", "font", "side"} (jarvis_shop
 import itertools
 import math
 import os
+import random
+
+import jarvis_archviz as A
+import jarvis_nature as NA
 
 G = {}
 _font = {}
@@ -144,16 +148,12 @@ def street():
     n = max(3, int(L / 1.2))
     for i in range(n):
         G["lamp"]("AREA", T(L * (i + 0.5) / n, 0.13, fz - 0.02), 7.0, 3000, aim=(0, 0, -1), shape="RECTANGLE", size=1.0, size_y=0.05)
-    # дээд давхрын хана, цонх
-    up = fz + fh
-    box("cement:8B857C", -6.0, -0.3, up, L + 6.0, 0.0, up + 5.0, T)
-    for x0, x1 in ((-6.0, 0.0), (L, L + 6.0)):
-        box("cement:8B857C", x0, -0.3, -0.1, x1, 0.0, up, T)
-    k = max(2, int((L + 10) / 2.6))
-    for i in range(k):
-        a = -5 + (L + 10) * (i + 0.2) / k
-        box(trim, a, 0.0, up + 0.7, a + 1.5, 0.03, up + 2.5, T)
-        box("glow:3000-1.2" if i % 3 == 1 else "gloss:10141B", a + 0.06, 0.03, up + 0.76, a + 1.44, 0.036, up + 2.44, T)
+    # дээврийн захын хана, хажуу хана: тэнгэр, мод ард нь харагдана
+    up, deep = fz + fh, D if side in ("front", "back") else W
+    box(clad, -0.06, -0.3, up, L + 0.06, 0.0, up + 0.55, T)
+    box(trim, -0.1, -0.34, up + 0.55, L + 0.1, 0.05, up + 0.6, T, 0.004, along="u")
+    for x0, x1 in ((-0.06, 0.0), (L, L + 0.06)):
+        box(clad, x0, -deep, -0.1, x1, 0.03, up + 0.55, T)
     # гэрэлт дугуй хаяг: явган хүнд хажуугаас харагдана
     gaps = [r for r in zip([0.0] + [q[1] for q in holes], [q[0] for q in holes] + [L]) if r[1] - r[0] > 0.35]
     if gaps:
@@ -162,14 +162,17 @@ def street():
         if b - a > 0.95:                                  # хананд зурагт хайрцаг
             w = min(b - a - 0.25, 1.05)
             lightbox(lambda u, v, z: T(c - w / 2 + u, 0.03 + v, z), w, 0.1, min(2.05, top - 0.5), 0.35)
-    # явган зам, хашлага, зам
+    # явган зам, хашлага, чийгтэй зам
     m = "bigtile:8F8B84"
-    x0, x1 = -8.0, L + 8.0
+    x0, x1 = -30.0, L + 30.0
     p = [T(x0, 0.0, -0.02), T(x1, 0.0, -0.02), T(x1, 3.6, -0.02), T(x0, 3.6, -0.02)]
     G["poly"](m, p, [(q[0], q[1]) for q in p])
     box("cement:A09B92", x0, 3.6, -0.12, x1, 3.75, -0.015, T, 0.006)
+    road = "cement:3A3A3D"
     p = [T(x0, 3.75, -0.12), T(x1, 3.75, -0.12), T(x1, 16, -0.12), T(x0, 16, -0.12)]
-    G["poly"]("cement:3A3A3C", p, [(q[0], q[1]) for q in p])
+    G["poly"](road, p, [(q[0], q[1]) for q in p])
+    A.damp(G["mat"](road), 0.6, 0.1)
+    greens(L, deep, T)
     for a, b, z0, z1 in holes:                             # хаалганы хоёр талд ургамал
         if b - a < 2.0 and z0 < 0.1 and z1 < 2.6:
             for u in (a - 0.42, b + 0.42):
@@ -180,31 +183,59 @@ def street():
             break
 
 
+def greens(L, deep, T):
+    """Дэлгүүрийн хоёр тал, ар талын ногоо: мод, бут, сүглэгэр өвс, модны доорх дулаан гэрэл."""
+    rnd = random.Random(11)
+    leaf = NA.plant_mat("Навч", (0.032, 0.07, 0.012), (0.2, 0.29, 0.05), 0.42)
+    hedge = NA.plant_mat("Бутны навч", (0.016, 0.04, 0.01), (0.1, 0.17, 0.045), 0.25)
+    reed = NA.plant_mat("Сүгт өвс", (0.1, 0.13, 0.035), (0.34, 0.33, 0.14), 0.35)
+    plume = NA.plant_mat("Өвсний түрүү", (0.45, 0.34, 0.22), (0.72, 0.6, 0.44), 0.4)
+    bark = G["mat"]("cement:5A4C40")
+    tree = lambda u, v, s: NA.put(NA.leafy(rnd.randrange(3), 6.0, bark, leaf), *T(u, v, -0.05), rnd.uniform(0, 6.3), s)
+    for q in (-1, 1):
+        edge = 0.0 if q < 0 else L
+        bed = lambda d: edge + q * d
+        G["box"]("cement:4A4744", bed(0.5), 0.15, -0.1, bed(9.0), 1.25, 0.32, T, 0.01)          # өндөрлөсөн мөөрөн
+        for i in range(15):
+            u, v = bed(0.8 + i * 0.55), rnd.uniform(0.45, 0.95)
+            me = NA.tuft(rnd.randrange(2), reed, plume) if i % 3 == 1 else NA.shrub(rnd.randrange(3), hedge)
+            NA.put(me, *T(u, v, 0.3), rnd.uniform(0, 6.3), rnd.uniform(0.65, 0.9))
+        for d in (2.2, 6.0):
+            tree(bed(d), 0.7, rnd.uniform(0.85, 1.0))
+            G["lamp"]("SPOT", T(bed(d - 0.5), 1.15, 0.4), 55.0, 2700, aim=(T(0, 0, 0)[0] - T(0, 0.3, 0)[0], T(0, 0, 0)[1] - T(0, 0.3, 0)[1], 1), spot_size=1.5, spot_blend=0.9, shadow_soft_size=0.05)
+    for i in range(int((L + 24) / 3.4)):                   # арын модод
+        tree(-12 + i * 3.4 + rnd.uniform(-0.8, 0.8), -deep - rnd.uniform(3.5, 8.0), rnd.uniform(1.1, 1.6))
+
+
 SKY = {}
 
 
 def dusk(on):
-    """Гудамжны зургийг бүрэнхийд авна: нар унтарч, тэнгэр хөх. Дараа нь буцаана."""
+    """Гудамжны зургийг бүрэнхийд авна: нар жаргаж, үүл ягаарсан тэнгэр. Дараа нь буцаана."""
     import bpy
     S, wd = G["S"], bpy.context.scene.world
     nt = wd.node_tree
-    bg, out = nt.nodes.get("Background"), nt.nodes.get("World Output")
+    out = nt.nodes.get("World Output")
     if on:
-        ramp = bg.inputs[0].links[0].from_node.color_ramp.elements
-        SKY.update(ev=S["evening"], power=bg.inputs[1].default_value, col=[tuple(e.color) for e in ramp], src=out.inputs[0].links[0].from_socket,
-                   sun=[(o, o.data.energy) for o in bpy.data.objects if o.type == "LIGHT" and o.data.type == "SUN"])
-        nt.links.new(bg.outputs[0], out.inputs[0])
-        ramp[0].color, ramp[1].color = (0.34, 0.30, 0.42, 1), (0.05, 0.11, 0.30, 1)
-        bg.inputs[1].default_value = 0.3
+        SKY.update(ev=S["evening"], src=out.inputs[0].links[0].from_socket, sun=[(o, o.data.energy) for o in bpy.data.objects if o.type == "LIGHT" and o.data.type == "SUN"])
+        n, l = nt.nodes.new, nt.links.new
+        tc, xyz, ramp, bg = n("ShaderNodeTexCoord"), n("ShaderNodeSeparateXYZ"), n("ShaderNodeValToRGB"), n("ShaderNodeBackground")
+        l(tc.outputs["Generated"], xyz.inputs[0])
+        l(xyz.outputs[2], ramp.inputs[0])
+        el = ramp.color_ramp.elements
+        el[0].position, el[1].position = 0.0, 0.75
+        el[0].color, el[1].color = (0.95, 0.52, 0.30, 1), (0.10, 0.12, 0.17, 1)
+        el.new(0.16).color = (0.56, 0.38, 0.33, 1)
+        el.new(0.36).color = (0.24, 0.23, 0.27, 1)
+        l(NA.clouds(nt, ramp.outputs[0], (1.5, 0.62, 0.3), (0.62, 0.33, 0.27), (0.10, 0.09, 0.12), 0.85), bg.inputs[0])
+        bg.inputs[1].default_value = 0.26
+        l(bg.outputs[0], out.inputs[0])
         for o, _ in SKY["sun"]:
             o.data.energy = 0.0
         S["evening"] = True
     elif SKY:
-        ramp = bg.inputs[0].links[0].from_node.color_ramp.elements
-        for e, c in zip(ramp, SKY["col"]):
-            e.color = c
         nt.links.new(SKY["src"], out.inputs[0])
-        bg.inputs[1].default_value, S["evening"] = SKY["power"], SKY["ev"]
+        S["evening"] = SKY["ev"]
         for o, e in SKY["sun"]:
             o.data.energy = e
         SKY.clear()

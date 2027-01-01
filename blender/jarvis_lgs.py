@@ -263,21 +263,21 @@ def surroundings(S, M, P, mode):
             b = Solid("Хаяавч", M["path"])
             D.box(b, -0.8 if D.ext[0] else 0.0, D.len, 0.0, 0.8, GROUND - 0.02, GROUND + 0.03 + i * 0.001)
             b.done()
+    F.backdrop(P)
     if P["snow"]:
         return
     rnd = random.Random(11)
-    kinds = [F.tree(f"Мод {i}", M, i, h) for i, h in enumerate((6.5, 8.0, 5.2))]
+    kinds = [F.tree(M, i, h) for i, h in enumerate((6.5, 8.0, 5.2))]
     spots = [(-8.5, 5.0), (-10, B * 0.9), (L + 9, B * 0.6), (L + 12, B + 3)] + [(-24 + i * (L + 48) / 13 + rnd.uniform(-1.2, 1.2), B + 12 + rnd.uniform(-2, 5)) for i in range(14)]
     spots += [(L + 18 + rnd.uniform(-2, 4), -4 + i * 4.5) for i in range(6)] + [(-19 + rnd.uniform(-4, 2), -2 + i * 4.5) for i in range(6)]
     back = [(-70 + i * 4.2 + rnd.uniform(-1.5, 1.5), B + 30 + rnd.uniform(-4, 8)) for i in range(int((L + 150) / 4.2))] + [(sx + rnd.uniform(-4, 4), -20 + i * 4.5) for sx in (-46, L + 46) for i in range(12)]
     for i, (x, y) in enumerate(spots + ([] if CHECK else back)):
         far = i >= len(spots)
         F.place(kinds[i % 3], x, y, rnd.uniform(0, 6.28), rnd.uniform(1.1, 1.7) if far else rnd.uniform(0.85, 1.25))
-    for ob in (o for q in kinds for o in q):
-        bpy.data.objects.remove(ob)
     if mode == "house":
         pad = F.Ring(S["storeys"][0]).off(1.6)
         px = S["porch"]
+        F.beds(M, F.Ring(S["storeys"][0]), 1.2, lambda x, y: bool(path) and path[0] - 0.5 < x < path[1] + 0.5 and y < B * 0.6 or bool(px) and px[0] - 1.0 < x < px[2] + 1.0 and px[1] - 1.4 < y < px[3])
         F.grass(M, (-14, y0 - 16, L + 18, B * 0.7), lambda x, y: F.inside((x, y), pad) or bool(path) and path[0] - 0.6 < x < path[1] + 0.6 and y < B * 0.6 or bool(px) and px[0] - 1.4 < x < px[2] + 1.4 and px[1] - 1.6 < y < px[3])
 
 
@@ -320,7 +320,7 @@ def main(argv):
     A.clear()
     P = dict(A.PRESETS.get(preset, A.PRESETS["day"]))
     if preset == "day":
-        P["sun_rot"], P["sun_elev"], P["sun_strength"], P["exposure"] = 232 if mode == "frame" else 305, 42, 4.6, -0.5
+        P["sun_rot"] = 232 if mode == "frame" else 305
     M = materials(S, P)
     if mode == "frame":
         frame(S, M["zinc"])
@@ -336,6 +336,7 @@ def main(argv):
     bpy.context.scene.render.filepath = out
     print(f"JARVIS_ARCHVIZ device={device} mode={mode}", flush=True)
     bpy.ops.render.render(write_still=True)
+    A.NA.polish(out, 0.3 if P["facade"] else 0.14)
     print("JARVIS_ARCHVIZ_DONE " + out, flush=True)
 
 

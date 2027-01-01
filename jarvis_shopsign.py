@@ -130,8 +130,8 @@ def street_view(sc):
     L = W if s["side"] in ("front", "back") else D
     hall = next((r for r in sc["rooms"] if r["kind"] == "dining"), sc["rooms"][0])
     fov = math.radians(68)
-    far = max(5.5, min(L, 16.0) / 2 / math.tan(fov / 2) * 1.04)
-    a, b = L * 0.5 - min(L, 16) * 0.14, L * 0.5                  # бага зэрэг хажуугаас
+    far = max(5.5, min(L, 16.0) / 2 / math.tan(fov / 2) * 1.3)
+    a, b = L * 0.5 - min(L, 16) * 0.24, L * 0.5                  # бага зэрэг хажуугаас
     at = {"front": lambda u, v: (u, -v), "back": lambda u, v: (W - u, D + v), "left": lambda u, v: (-v, D - u), "right": lambda u, v: (W + v, u)}[s["side"]]
     p, q = at(a, far), at(b, 0)
     return {"room": hall["idx"], "name": "Гудамжны хаяг", "view": 8, "rank": 8, "pos": [round(p[0], 3), round(p[1], 3), 1.5],

@@ -396,7 +396,7 @@ def make(name):
         return N.out((0.92, 0.93, 0.93), 0.01, 1.0)
     if kind == "moss":
         a = N.noise(N.uv(), 90, 8)
-        return N.out(N.var(N.mix((0.035, 0.09, 0.015), (0.16, 0.27, 0.05), N.ramp(a, (0.3, 0.0), (0.7, 1.0)))), 1.0, 0, a, 0.012, 0.1)
+        return N.out(N.var(N.mix((0.03, 0.062, 0.014), (0.115, 0.17, 0.05), N.ramp(a, (0.3, 0.0), (0.7, 1.0)))), 1.0, 0, a, 0.012, 0.1)
     if kind == "glass":                                   # нимгэн шил: гэрэл саадгүй нэвтэрнэ (сүүдэр үүсгэхгүй)
         t = N.t
         tr, gl = N.n("BsdfTransparent"), N.n("BsdfGlossy", Roughness=0.0)
@@ -3523,6 +3523,8 @@ def expose(tmp, fixed=None):
         ev = math.log2((0.22 if S["evening"] else 0.38) * (0.45 + 0.55 * min(1.0, MOOD("key", 1.0))) / max(avg, 1e-4))      # бар бараан, айл гэрэлтэй
         if S.get("tones"):                                # айлд бараан хана, цайвар чулуу зэрэгцэхэд цайвар нь түлэгдэхгүй
             ev = min(ev, math.log2(CAP / max(lum[int(len(lum) * 0.8)], 1e-4)))
+        elif S["evening"]:                                # бар, лаунж, оройн гудамж: гэрэлтсэн хана цайрч түлэгдэхгүй, ихдээ 0.8 алхам бараан
+            ev = max(ev - 0.8, min(ev, math.log2(0.5 / max(lum[int(len(lum) * 0.88)], 1e-4))))
     finally:
         im.file_format, im.color_depth = "PNG", "8"
         sc.render.resolution_percentage, sc.cycles.samples, sc.view_settings.view_transform, sc.view_settings.look = keep
@@ -3553,11 +3555,16 @@ def camera(v):
     o = bpy.data.objects.new("Камер", d)
     o.location = v["pos"]
     o.rotation_euler = (math.radians(90) + v.get("pitch", 0.0), 0, v["yaw"] - math.pi / 2)       # түвшин: босоо шугам шулуун
-    d.shift_y = 0.0 if v.get("ortho") or v.get("focus") else 0.04 if v.get("street") else -0.04
+    d.shift_y = 0.0 if v.get("ortho") or v.get("focus") else 0.1 if v.get("street") else -0.04
     if v.get("focus"):                                    # ойрын зураг: ард тал нь зөөлөн бүдгэрнэ
         d.dof.use_dof, d.dof.focus_distance, d.dof.aperture_fstop = True, v["focus"], v.get("fstop", 1.6)
     bpy.context.scene.collection.objects.link(o)
     bpy.context.scene.camera = o
+
+
+def muted(h):
+    """Том хөшгөнд: даавууны өнгийг бүдгэрүүлж, бараавтар болгоно."""
+    return "".join(f"{round(int(h[i:i + 2], 16) * 0.5 + q * 0.5):02X}" for i, q in ((0, 74), (2, 62), (4, 54)))
 
 
 def dress(room):
@@ -3580,26 +3587,32 @@ def dress(room):
         for a in w["art"]:
             p, q = T(a[1] - 0.25, 0, 0), T(a[3] + 0.25, 0.5, 0)
             taken.append((min(p[0], q[0]), min(p[1], q[1]), max(p[0], q[0]), max(p[1], q[1])))
-    want = MOOD("plants", 2 if room["area"] > 25 else 1 if room["area"] > 7 else 0)
+    want = min(MOOD("plants", 2 if room["area"] > 25 else 1 if room["area"] > 7 else 0), max(1, round(room["area"] / 14)))      # жижиг өрөөнд нэг л мод
+    pots = []
     r = 0.3
     spots = [(x0 + r, y0 + r), (x1 - r, y0 + r), (x0 + r, y1 - r), (x1 - r, y1 - r)]
     spots += [(x0 + r + (x1 - x0 - 2 * r) * k / 8, y) for k in range(1, 8) for y in (y0 + r, y1 - r)] + [(x, y0 + r + (y1 - y0 - 2 * r) * k / 8) for k in range(1, 8) for x in (x0 + r, x1 - r)]
-    if want and M.ready("tree"):
-        big = sorted(range(len(M.parts("tree"))), key=lambda i: -M.size(M.parts("tree")[i])[2])
+    big = sorted(range(len(M.parts("tree"))), key=lambda i: -M.size(M.parts("tree")[i])[2]) if M.ready("tree") else []
+    if want:
         big = [i for i in big if M.size(M.parts("tree")[i])[0] > 0.6][:3]
         n = 0
         for x, y in spots:
-            if n >= want or not big:
+            if n >= want:
                 break
-            if free(x, y, 0.27):
+            if free(x, y, 0.27) and all(math.dist((x, y), q) > 2.4 for q in pots):
+                pots.append((x, y))
                 T = lambda u, v, z, x=x, y=y: (x + u, y + v, z)
                 pot = M.put("pot", T, (0, 0, 0), (rnd.uniform(-1, 1), 1))
                 h = pot[2] if pot else 0.4
                 if not pot:
                     turned("ceramic", [(0.11, 0), (0.15, 0.38), (0.15, 0.4)], (0, 0), T, 36)
                 cyl("plaster:3A2C20", (0, 0), (pot[0] if pot else 0.3) * 0.42, h - 0.08, h - 0.05, T, 28)
-                p = big[(n + room["idx"]) % len(big)]
-                M.put("tree", T, (0, 0, h - 0.07), (rnd.uniform(-1, 1), rnd.uniform(-1, 1)), part=p, fit=(1.15, 1.15, 1.45))
+                if big:
+                    p = big[(n + room["idx"]) % len(big)]
+                    M.put("tree", T, (0, 0, h - 0.07), (rnd.uniform(-1, 1), rnd.uniform(-1, 1)), part=p, fit=(1.15, 1.15, 1.45))
+                else:                                     # сан татагдаагүй бол өөрийн мод
+                    leaf = NA.plant_mat("Тасалгааны навч", (0.02, 0.045, 0.014), (0.13, 0.19, 0.06), 0.3, 0.42)
+                    NA.put(NA.potted((n + room["idx"]) % 3, leaf, mat("cement:6A5644")), *T(0, 0, h - 0.07), rnd.uniform(0, 6.3), rnd.uniform(0.95, 1.15))
                 taken.append((x - 0.4, y - 0.4, x + 0.4, y + 0.4))
                 n += 1
     for it in S["items"]:
@@ -3620,14 +3633,15 @@ def dress(room):
                     taken.append((x - 0.25, y - 0.25, x + 0.25, y + 0.25))
                 break
     house = S["purpose"] not in ("office", "cafe", "restaurant", "shop")
-    if S["purpose"] in ("cafe", "restaurant") or S.get("shop") in ("boutique", "petshop", "cosmetics"):
+    eats = S["purpose"] == "restaurant"                   # ресторан, бар, лаунж: хажуугийн зузаан хөшиг, өдөр нимгэн тюльтэй
+    if S["purpose"] == "cafe" or S.get("shop") in ("boutique", "petshop", "cosmetics"):
         return
     for w in room["walls"]:
         if w["wet"]:
             continue
         T = wall_frame(room["rect"], w["side"])
         for a, z0, b, z1 in w.get("win") or [q for q in w["holes"] if q[1] >= 0.3]:
-            if not house:                                 # оффис: нээлттэй шахуу эвхэгдсэн хөшиг
+            if not house and not eats:                    # оффис: нээлттэй шахуу эвхэгдсэн хөшиг
                 cyl("fabric:E9E6DF", (0, 0), 0.026, a - 0.04, b + 0.04, lambda p, q, h, T=T, z1=z1: T(h, 0.05 + p, z1 + 0.05 + q), 20)
                 z = z1 - (z1 - z0) * 0.24
                 box("sheer:E9E6DF", a - 0.03, 0.03, z, b + 0.03, 0.0315, z1 + 0.05, T)
@@ -3635,7 +3649,7 @@ def dress(room):
                 continue
             top_, floor_ = S["ceil"] - 0.03, 0.02
             cooks = room.get("kit") and any(i["name"] == "kitchen" and i["room"] == room["idx"] and i["side"] == w["side"] for i in S["items"])
-            if not cooks:                                 # цагаан тюль: нарны гэрлийг сарниулна
+            if not cooks and not (eats and S["evening"]):  # цагаан тюль: нарны гэрлийг сарниулна
                 n = max(10, int((b - a + 0.2) / 0.012))
                 pts = [(a - 0.1 + (b - a + 0.2) * i / n, 0.045 + 0.016 * math.sin(i * 0.012 * 2 * math.pi / 0.085) * (0.75 + 0.25 * math.sin(i * 0.11))) for i in range(n + 1)]
                 low = max(floor_, z0 - 0.05)
@@ -3649,7 +3663,7 @@ def dress(room):
                 n = max(12, int((e1 - e0) / 0.008))
                 pts = [(e0 + (e1 - e0) * i / n, 0.09 + 0.028 * math.sin((e0 + (e1 - e0) * i / n) * 2 * math.pi / 0.105) * (0.8 + 0.2 * math.sin(i * 0.3))) for i in range(n + 1)]
                 for p, q in zip(pts, pts[1:]):
-                    poly("fabric:" + P["curtain"] if "curtain" in P else "sheer:EFE9DE", [T(*p, low), T(*q, low), T(*q, top_), T(*p, top_)], [(p[0], low), (q[0], low), (q[0], top_), (p[0], top_)])
+                    poly("fabric:" + P["curtain"] if "curtain" in P else "fabric:" + (muted(P["fabric"]) if S["evening"] else "D5C8B4") if eats else "sheer:EFE9DE", [T(*p, low), T(*q, low), T(*q, top_), T(*p, top_)], [(p[0], low), (q[0], low), (q[0], top_), (p[0], top_)])
 
 
 def enter(room=None):
@@ -3664,6 +3678,7 @@ def build(scene):
     enter()
     M.MODELS.update(scene.get("models") or {})
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    NA.clear()
     structure()
     for q in S.get("slopes") or []:                       # мансард, A-frame: налуу тааз, люкарны хацар
         a, b, c = q[0], q[1], q[-1]

@@ -552,7 +552,8 @@ def cameras(sc, room, n=1):
             break
         if all(abs((c[2] - o[2] + math.pi) % (2 * math.pi) - math.pi) > math.radians(80) for o in out):
             out.append(c)
-    return [{"pos": [round(p[0], 3), round(p[1], 3), EYE], "yaw": round(yaw, 4), "fov": round(fov, 4)} for _, p, yaw in out[:n]]
+    eye = EYE + 0.35 if room.get("zone") == "open" and sc.get("purpose") == "office" else EYE      # оффис: ширээний хаалт кадрыг халхлахгүй
+    return [{"pos": [round(p[0], 3), round(p[1], 3), eye], "yaw": round(yaw, 4), "fov": round(fov, 4)} for _, p, yaw in out[:n]]
 
 
 def _pick(sc, kinds, everything):
