@@ -11,24 +11,29 @@ import sys
 
 import bpy
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jarvis_nature as NA                                  # noqa: E402
+
 BASE = 0.3      # суурийн өндөр
 SILL, WIN_H = 0.9, 1.5
 OVER = 0.5      # дээврийн цухуйлт
 DOOR_H = 2.1
 
+# clouds: (хаяаны, оройн үүлний өнгө, доод сүүдэр, бүрхэц) тэнгэрийн нэгжээр; facade: фасадын чиглүүлэгчийн хүч, Вт
 PRESETS = {
-    "day": {"sun_elev": 34, "sun_rot": 215, "sun_strength": 4.5, "sun_color": (1.0, 0.95, 0.88), "sky": 1.0,
-            "interior": 0.0, "snow": False, "exposure": -0.35},
-    "evening": {"sun_elev": 0.8, "sun_rot": 250, "sun_strength": 1.2, "sun_color": (1.0, 0.5, 0.25), "sky": 0.45,
-                "interior": 160.0, "snow": False, "exposure": 0.9},
-    "winter": {"sun_elev": 14, "sun_rot": 200, "sun_strength": 3.5, "sun_color": (1.0, 0.9, 0.8), "sky": 1.0,
-               "interior": 25.0, "snow": True, "exposure": -0.55},
+    "day": {"sun_elev": 32, "sun_rot": 215, "sun_strength": 6.2, "sun_color": (1.0, 0.87, 0.68), "sky": 0.8, "interior": 14.0, "facade": 0.0, "snow": False, "exposure": 0.1,
+            "clouds": ((7.5, 7.2, 6.8), (10.5, 10.4, 10.2), (4.2, 4.6, 5.2), 0.85)},
+    "evening": {"sun_elev": 1.2, "sun_rot": 250, "sun_strength": 0.5, "sun_color": (1.0, 0.55, 0.3), "sky": 1.0, "interior": 11.0, "facade": 60.0, "snow": False, "exposure": 1.85,
+                "clouds": ((2.1, 0.72, 0.3), (0.8, 0.45, 0.46), (0.13, 0.17, 0.32), 0.9)},
+    "winter": {"sun_elev": 14, "sun_rot": 205, "sun_strength": 3.4, "sun_color": (1.0, 0.86, 0.7), "sky": 0.9, "interior": 22.0, "facade": 0.0, "snow": True, "exposure": -0.5,
+               "clouds": ((3.6, 3.4, 3.3), (4.2, 4.2, 4.3), (2.2, 2.4, 2.8), 0.55)},
 }
 
 
 # ---------------------------------------------------------------- туслах
 def clear():
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    NA.clear()
 
 
 def mat(name, color, rough=0.5, metal=0.0, transmission=0.0, ior=1.45, emission=None, bump=0.0, noise_var=0.0,
@@ -621,7 +626,7 @@ def building(plan, M, P):
                 L = bpy.context.active_object
                 L.data.size = min(r["w"], r["d"]) * 0.6
                 L.data.energy = P["interior"] * r["w"] * r["d"] / 6
-                L.data.color = (1.0, 0.72, 0.45)
+                L.data.color = (1.0, 0.5, 0.2)
                 L.rotation_euler = (0, 0, 0)
                 L.data.shape = "SQUARE"
     top = BASE + plan["floors"] * sh
@@ -684,55 +689,164 @@ def building(plan, M, P):
 
 
 # ---------------------------------------------------------------- орчин
-def landscape(plan, M, P, rng_seed=7, view="corner"):
+def pavers(m, sx, sy, gap=0.008, offset=0.5, vary=0.16, joint=0.35):
+    """Хэвтээ гадаргуугийн хавтан: бодит хэмжээтэй заадас, хавтан бүр өөр өнгөтэй."""
+    nt = m.node_tree
+    n, l, b = nt.nodes.new, nt.links.new, nt.nodes["Principled BSDF"]
+    src = b.inputs["Base Color"].links[0].from_socket if b.inputs["Base Color"].links else None
+    c = tuple(b.inputs["Base Color"].default_value)[:3]
+    geo, br, mx, bp = n("ShaderNodeNewGeometry"), n("ShaderNodeTexBrick"), n("ShaderNodeMixRGB"), n("ShaderNodeBump")
+    br.offset = offset
+    for k, v in (("Scale", 1.0), ("Brick Width", sx), ("Row Height", sy), ("Mortar Size", gap), ("Mortar Smooth", 0.2)):
+        br.inputs[k].default_value = v
+    for k, v in (("Color1", 1 - vary), ("Color2", 1 + vary * 0.4), ("Mortar", joint)):
+        br.inputs[k].default_value = (v, v, v, 1)
+    l(geo.outputs["Position"], br.inputs["Vector"])
+    mx.blend_type, mx.inputs[0].default_value, mx.inputs[1].default_value = "MULTIPLY", 1.0, (*c, 1)
+    if src:
+        l(src, mx.inputs[1])
+    l(br.outputs["Color"], mx.inputs[2])
+    l(mx.outputs[0], b.inputs["Base Color"])
+    bp.invert, bp.inputs["Strength"].default_value, bp.inputs["Distance"].default_value = True, 0.6, 0.006
+    l(br.outputs["Fac"], bp.inputs["Height"])
+    l(bp.outputs[0], b.inputs["Normal"])
+    return m
+
+
+def damp(m, dry=0.75, wet=0.12, scale=0.35):
+    """Чийгтэй зам: толбо толбоор гялалзаж, гэрэл ойно."""
+    nt = m.node_tree
+    n, l, b = nt.nodes.new, nt.links.new, nt.nodes["Principled BSDF"]
+    geo, no, r = n("ShaderNodeNewGeometry"), n("ShaderNodeTexNoise"), n("ShaderNodeMapRange")
+    no.inputs["Scale"].default_value, no.inputs["Detail"].default_value = scale, 7
+    for i, v in ((1, 0.42), (2, 0.6), (3, wet), (4, dry)):
+        r.inputs[i].default_value = v
+    l(geo.outputs["Position"], no.inputs["Vector"])
+    l(no.outputs[0], r.inputs[0])
+    l(r.outputs[0], b.inputs["Roughness"])
+
+
+def landscape(plan, M, P, rng_seed=7, view="corner", eye=(0.0, -12.0)):
     import random
     rnd = random.Random(rng_seed)
-    w, d = plan["w"], plan["d"]
-    box("Газар", -60, -60, -0.05, 120 + w, 120 + d, 0.05, M["ground"])
+    w, d, snow = plan["w"], plan["d"], P["snow"]
+    box("Газар", -1500, -1500, -0.05, 3000 + w, 3000 + d, 0.05, M["ground"])
     front_door = next((o for o in plan["levels"][0]["openings"] if o["type"] == "door" and o["side"] == "front"), None)
     garage = next((o for o in plan["levels"][0]["openings"] if o["type"] == "garage"), None)
     cx = front_door["pos"] + front_door["width"] / 2 if front_door else w / 2
-    box("Явган зам", cx - 0.7, -9, 0.0, 1.4, 7.6 + recess(plan, "front", cx), 0.03, M["path"])
-    if garage and garage["side"] == "front":
-        box("Машины зам", garage["pos"] - 0.15, -14, 0.0, garage["width"] + 0.3, 11.1, 0.03, M["path"])
-    else:
-        box("Машины зам", w + 1.0, -14, 0.0, 3.2, 13 + d * 0.5, 0.03, M["path"])
-    box("Зам", -60, -16, 0.0, 120 + w, 5, 0.02, M["asphalt"])
-    # бут сөөг ханын дагуу
-    for i in range(int(w / 1.3)):
-        x = 0.5 + i * 1.3 + rnd.uniform(-0.2, 0.2)
-        if abs(x - cx) < 1.6 or (garage and garage["side"] == "front" and garage["pos"] - 0.8 < x < garage["pos"] + garage["width"] + 0.8):
+    own_drive = garage and garage["side"] == "front"
+    drive = (garage["pos"] - 0.15, garage["pos"] + garage["width"] + 0.15, -2.9) if own_drive else (w + 1.0, w + 4.2, d * 0.5 - 1)
+    flat = [(cx - 0.7, -10.0, cx + 0.7, -1.4 + recess(plan, "front", cx)), (drive[0], -10.0, drive[1], drive[2])]      # зүлэггүй талбайнууд
+    for q in flat:
+        box("Явган зам", q[0], q[1], 0.0, q[2] - q[0], q[3] - q[1], 0.03, M["path"])
+    box("Явган хүний зам", -300, -11.6, 0.0, 600 + w, 1.6, 0.05, M["walk"])
+    box("Хашлага чулуу", -300, -11.8, 0.0, 600 + w, 0.2, 0.13, M["kerb"])
+    box("Зам", -300, -19, 0.0, 600 + w, 7.2, 0.02, M["asphalt"])
+    flat.append((-300, -40.0, 300 + w, -10.0))
+    for q in plan.get("decks") or []:                       # террасын доор
+        if q["li"] == 0:
+            a, b, e = q["pos"], q["pos"] + q["width"], q["depth"]
+            flat.append({"front": (a, -e, b, 0), "back": (a, d, b, d + e), "left": (-e, a, 0, b), "right": (w, a, w + e, b)}[q["side"]])
+    # хананы дагуух цэцгийн мандал: хаалга, гараж, террасын өмнө тасарна
+    beds = []
+    for side, L in (("front", w), ("left", d), ("right", d)) if view != "back" else (("back", w), ("left", d), ("right", d)):
+        stop = [(o["pos"] - (1.3 if o["type"] == "door" else 0.4), o["pos"] + o["width"] + (1.3 if o["type"] == "door" else 0.4)) for o in plan["levels"][0]["openings"] if o["side"] == side and o["type"] in ("door", "garage")]
+        stop += [(q["pos"] - 0.2, q["pos"] + q["width"] + 0.2) for q in plan.get("decks") or [] if q["side"] == side and q["li"] == 0]
+        cuts = sorted({0.0, L} | {min(max(v, 0.0), L) for s in stop for v in s})
+        for a, b in zip(cuts, cuts[1:]):
+            if b - a < 0.9 or any(s[0] < (a + b) / 2 < s[1] for s in stop) or side == "right" and not own_drive and view != "back":
+                continue
+            if len({recess(plan, side, a + (b - a) * k / 6) for k in range(1, 6)}) > 1:
+                continue
+            k = recess(plan, side, (a + b) / 2)
+            face_box("Мандал", plan, side, a, b, 0.0, 0.07, 0.16, 1.35, M["mulch"])
+            for e in ((a, b, 1.35, 1.43), (a - 0.08, a, 0.16, 1.43), (b, b + 0.08, 0.16, 1.43)):
+                face_box("Мандлын хүрээ", plan, side, e[0], e[1], 0.0, 0.13, e[2], e[3], M["kerb"])
+            beds.append((side, a, b, k))
+            flat.append({"front": (a, k - 1.43, b, k), "back": (a, d, b, d + 1.43), "left": (-1.43, a, 0, b), "right": (w, a, w + 1.43, b)}[side])
+    at = {"front": lambda u, v, k: (u, k - v), "back": lambda u, v, k: (u, d - k + v), "left": lambda u, v, k: (k - v, u), "right": lambda u, v, k: (w - k + v, u)}
+    for side, a, b, k in beds:                              # урд эгнээнд намхан, ард өндөр; цонхны доогуур
+        u = a + 0.35
+        while u < b - 0.25:
+            x, y = at[side](u, 0.55 + rnd.uniform(-0.06, 0.06), k)
+            if rnd.random() < 0.55 or snow:
+                NA.put(NA.shrub(rnd.randrange(3), M["hedge"]), x, y, 0.03, rnd.uniform(0, 6.3), rnd.uniform(0.66, 0.9))
+            else:
+                NA.put(NA.tuft(rnd.randrange(2), M["reed"], M["plume"]), x, y, 0.05, rnd.uniform(0, 6.3), rnd.uniform(0.85, 1.05))
+            x, y = at[side](u + rnd.uniform(0.15, 0.4), 1.06 + rnd.uniform(-0.05, 0.05), k)
+            NA.put(NA.shrub(3 + rnd.randrange(2), M["hedge"], None if snow else M["bloom"]), x, y, 0.03, rnd.uniform(0, 6.3), rnd.uniform(0.3, 0.45))
+            u += rnd.uniform(0.62, 0.95)
+    blocked = lambda x, y, r: -0.2 - r < x < w + 0.2 + r and -0.2 - r < y < d + 0.2 + r or any(q[0] - r < x < q[2] + r and q[1] - r < y < q[3] + r for q in flat)
+    sgn = -1 if view == "back" else 1
+    if not snow:
+        near = (eye[0] * 0.55 + w / 2 * 0.45, eye[1] * 0.55 + (d / 2) * 0.45)
+        NA.lawn(M["blade"], near, blocked, reach=min(24.0, 9 + math.hypot(eye[0] - w / 2, eye[1] - d / 2) * 0.62))
+    # мод: байшингийн хажуу, ард; камерын өмнө биш
+    leafy = lambda s, h: NA.leafy(s, h, M["birch"], M["leaves"], bare=snow)
+    spruce = lambda s, h: NA.spruce(s, h, M["bark"], M["spruce"])
+    spots = [(-5.2, 3.5, "L", 1.0), (-7.5, d + 3.0, "S", 1.0), (-3.6, d + 5.0, "L", 1.15), (w + 6.8, d * 0.75, "S", 1.1), (w + 8.5, d * 0.2, "L", 1.05), (w + 7.0, -5.5, "L", 0.85), (w / 2 + 3.0, d + 7.5, "L", 1.2)]
+    if view == "back":                                      # ар талаас харахад байшинг халхлах модгүй
+        spots = [(w + 5.2, d - 3.5, "L", 1.0), (w + 7.5, -3.0, "S", 1.0), (-6.8, d * 0.25, "S", 1.1), (-8.5, d * 0.8, "L", 1.05), (w / 2, -7.5, "L", 1.2)]
+    for x, y, kind, s in spots:
+        NA.put(leafy(rnd.randrange(3), 6.0) if kind == "L" else spruce(rnd.randrange(3), 7.0), x, y, 0, rnd.uniform(0, 6.3), s * rnd.uniform(0.92, 1.1))
+    for k in range(70):                                     # алсын ой: байшингийн ар, хажууд
+        a, r = rnd.uniform(-0.25, math.pi + 0.25), rnd.uniform(26, 75)
+        x, y = w / 2 + r * math.cos(a) * 1.5, d / 2 + sgn * (r * math.sin(a) + 6)
+        if math.hypot(x - eye[0], y - eye[1]) < 24 or blocked(x, y, 3.0):
             continue
-        sphere("Бут", (x, recess(plan, "front", x) - 0.9 + rnd.uniform(-0.15, 0.15), 0.35), 0.45 + rnd.uniform(0, 0.2),
-               M["snowtree"] if P["snow"] else M["bush"], 3, 0.8, displace=0.18)
-    # мод
-    spots = [(-5.5, 3.0), (-4.0, d + 3.5), (w + 6.5, d * 0.7), (w + 7.0, -4.5), (-8.0, -6.0), (w / 2 + 3.0, d + 7.5)]
-    if view == "back":           # ар талаас харахад байшинг халхлах мод, хашааг тавихгүй
-        spots = [(-5.5, 3.0), (w + 6.5, d * 0.3), (w + 7.0, -4.5), (-8.0, -6.0)]
-    for k, (x, y) in enumerate(spots):
-        h = rnd.uniform(4.0, 6.5)
-        cylinder("Модны их бие", (x, y, 0), 0.16, h * 0.55, M["bark"])
-        if P["snow"]:  # өвөл: цастай гацуур
-            for j in range(4):
-                r0, z0 = h * (0.34 - j * 0.07), h * (0.25 + j * 0.18)
-                bpy.ops.mesh.primitive_cone_add(vertices=14, radius1=r0, radius2=0.05, depth=h * 0.32, location=(x, y, z0 + h * 0.16))
-                c = bpy.context.active_object
-                c.data.materials.append(M["spruce"])
-                bpy.ops.mesh.primitive_cone_add(vertices=14, radius1=r0 * 0.8, radius2=0.04, depth=h * 0.12, location=(x, y, z0 + h * 0.27))
-                c = bpy.context.active_object
-                c.data.materials.append(M["snowtree"])
-        else:
-            for j in range(4):
-                off = (rnd.uniform(-0.8, 0.8), rnd.uniform(-0.8, 0.8), rnd.uniform(-0.4, 0.8))
-                sphere("Навч", (x + off[0], y + off[1], h * 0.72 + off[2]), h * rnd.uniform(0.2, 0.27), M["leaves"], 3,
-                       0.85, displace=0.5)
-    if view == "back":
-        return
-    # хашаа (ар тал)
-    for i in range(int((w + 16) / 2.5)):
-        box("Хашааны багана", -8 + i * 2.5, d + 10, 0, 0.12, 0.12, 1.4, M["band"])
-    box("Хашаа", -8, d + 10, 0.9, w + 16, 0.05, 0.12, M["band"])
-    box("Хашаа", -8, d + 10, 0.4, w + 16, 0.05, 0.12, M["band"])
+        NA.put(spruce(rnd.randrange(3), 7.0) if rnd.random() < 0.55 else leafy(rnd.randrange(3), 6.0), x, y, -0.1, rnd.uniform(0, 6.3), rnd.uniform(0.9, 1.5))
+    far = ((0.42, 0.46, 0.5), (0.6, 0.66, 0.74)) if snow else ((0.13, 0.16, 0.07), (0.26, 0.33, 0.4))
+    NA.hills(*far)
+    if P["facade"]:                                         # замын намхан гэрэл
+        for y in (-3.2, -5.6, -8.0):
+            for x in (cx - 1.0, cx + 1.0):
+                if drive[0] - 0.1 < x < drive[1] + 0.1:     # машины зам дээр биш
+                    continue
+                cylinder("Замын гэрэл", (x, y, 0.0), 0.045, 0.5, M["frame"], 20)
+                cylinder("Замын гэрэл", (x, y, 0.5), 0.045, 0.05, M["lampglow"], 20)
+                cylinder("Замын гэрэл", (x, y, 0.55), 0.06, 0.03, M["frame"], 20)
+                bpy.ops.object.light_add(type="POINT", location=(x, y, 0.5))
+                L = bpy.context.active_object.data
+                L.energy, L.color, L.shadow_soft_size = 3.0, WARM, 0.09
+
+
+WARM = (1.0, 0.52, 0.22)
+
+
+def washers(plan, M, P):
+    """Фасадын гэрэл: дээврийн доороос хана руу чиглэсэн чиглүүлэгч. Цонхны завсарт."""
+    top = BASE + plan["floors"] * plan["storey"]
+    for side, L in (("front", plan["w"]), ("left", plan["d"]), ("right", plan["d"]), ("back", plan["w"])):
+        holes = [(a, b) for a, b, *_ in holes_of(plan, side)]
+        cuts = [0.0] + sorted(v for h in holes for v in h) + [L]
+        us = [(a + b) / 2 for a, b in zip(cuts[::2], cuts[1::2]) if b - a > 0.45]
+        if len(holes) < 2:
+            us = [L * (k + 0.5) / max(2, round(L / 2.6)) for k in range(max(2, round(L / 2.6)))]
+        for u in us:
+            r = recess(plan, side, u)
+            z = top - 0.22
+            face_box("Чиглүүлэгч", plan, side, u - 0.05, u + 0.05, z - 0.14, z + 0.06, 0.12, 0.22, M["frame"])
+            x, y = {"front": (u, r - 0.27), "back": (u, plan["d"] - r + 0.27), "left": (r - 0.27, u), "right": (plan["w"] - r + 0.27, u)}[side]
+            bpy.ops.object.light_add(type="SPOT", location=(x, y, z - 0.16))
+            o = bpy.context.active_object
+            o.data.energy, o.data.color, o.data.spot_size, o.data.spot_blend, o.data.shadow_soft_size = P["facade"], WARM, math.radians(82), 0.9, 0.04
+            t = {"front": (0.16, 0), "back": (-0.16, 0), "left": (0, 0.16), "right": (0, -0.16)}[side]      # хана руу бага зэрэг налуу
+            o.rotation_euler = (t[0], -t[1], 0)
+
+
+def drapes(plan, M):
+    """Цонхны ард хөшиг: гаднаас хоосон өрөө харагдахгүй."""
+    t = plan["wall"]
+    for side in ("front", "back", "left", "right"):
+        for a, b, z0, z1 in holes_of(plan, side):
+            if b - a < 0.7 or b - a > 3.0:
+                continue
+            k = (b - a) * 0.2
+            for p, q in ((a - 0.05, a + k), (b - k, b + 0.05)):
+                n = max(3, round((q - p) / 0.07))
+                for i in range(n):                          # хуниас
+                    v = 0.03 * (i % 2)
+                    face_box("Хөшиг", plan, side, p + (q - p) * i / n, p + (q - p) * (i + 1) / n, BASE + max(0.06, z0 - 0.1), BASE + z1 + 0.05, -t - 0.16 - v, -t - 0.12 - v, M["drape"])
 
 
 def world(P):
@@ -756,7 +870,8 @@ def world(P):
         sky.altitude = 300
     except AttributeError:
         pass
-    nt.links.new(sky.outputs["Color"], bg.inputs["Color"])
+    low, high, under, cover = P["clouds"]
+    nt.links.new(NA.clouds(nt, sky.outputs["Color"], low, high, under, cover), bg.inputs["Color"])
     bg.inputs["Strength"].default_value = 0.22 * P["sky"]
     bpy.ops.object.light_add(type="SUN")
     sun = bpy.context.active_object
@@ -817,16 +932,29 @@ def materials(P, ext=None):
         "frame": mat("Хүрээ", (0.08, 0.08, 0.09), 0.35, metal=0.6),
         "sill": mat("Тавцан", (0.7, 0.7, 0.68), 0.6),
         "door": mat("Хаалга", (0.30, 0.18, 0.10), 0.5, noise_var=0.3),
-        "ground": mat("Цас" if snow else "Зүлэг", (0.92, 0.94, 0.97) if snow else (0.16, 0.33, 0.09),
+        "ground": mat("Цас" if snow else "Зүлэг", (0.92, 0.94, 0.97) if snow else (0.08, 0.1, 0.034),
                       0.7 if snow else 0.9, bump=0.15 if snow else 0.4, noise_var=0.1 if snow else 0.45),
         "path": mat("Хавтан", (0.62, 0.6, 0.56) if not snow else (0.85, 0.86, 0.88), 0.75, bump=0.1, noise_var=0.15),
         "asphalt": mat("Асфальт", (0.08, 0.08, 0.085), 0.85, bump=0.1, noise_var=0.2),
         "bark": mat("Холтос", (0.20, 0.13, 0.08), 0.9, bump=0.3),
-        "leaves": mat("Навч", (0.10, 0.28, 0.06), 0.7, noise_var=0.5, bump=0.3),
-        "bush": mat("Бут", (0.08, 0.22, 0.05), 0.75, noise_var=0.5, bump=0.3),
-        "snowtree": mat("Цастай мод", (0.9, 0.92, 0.95), 0.7, bump=0.2),
-        "spruce": mat("Гацуур", (0.04, 0.14, 0.07), 0.8, noise_var=0.4, bump=0.3),
+        "walk": pavers(mat("Явган зам", (0.8, 0.82, 0.85) if snow else (0.42, 0.40, 0.37), 0.7, noise_var=0.2), 0.4, 0.4, 0.007, 0.0),
+        "kerb": mat("Хашлага", (0.45, 0.44, 0.42), 0.8, bump=0.1, noise_var=0.2),
+        "mulch": mat("Мандлын хөрс", (0.85, 0.87, 0.9) if snow else (0.045, 0.03, 0.02), 0.95, bump=0.9, noise_var=0.6),
+        "drape": mat("Хөшиг", (0.72, 0.67, 0.6), 0.9),
+        "lampglow": mat("Замын гэрлийн шил", (1, 0.8, 0.6), 0.5, emission=(WARM, 7.0)),
+        "birch": mat("Хусны холтос", (0.55, 0.52, 0.47), 0.8, bump=0.3, noise_var=0.9),
+        "leaves": NA.plant_mat("Навч", (0.032, 0.07, 0.012), (0.2, 0.29, 0.05), 0.42),
+        "hedge": NA.plant_mat("Бутны навч", (0.016, 0.04, 0.01), (0.1, 0.17, 0.045), 0.25, snow=snow),
+        "bloom": NA.plant_mat("Цэцэг", (0.55, 0.45, 0.5), (0.85, 0.8, 0.82), 0.3),
+        "reed": NA.plant_mat("Сүгт өвс", (0.1, 0.13, 0.035), (0.34, 0.33, 0.14), 0.35),
+        "plume": NA.plant_mat("Өвсний түрүү", (0.45, 0.34, 0.22), (0.72, 0.6, 0.44), 0.4),
+        "blade": NA.plant_mat("Зүлэгний ир", (0.036, 0.055, 0.014), (0.2, 0.24, 0.075), 0.35, 0.5),
+        "spruce": NA.plant_mat("Шилмүүс", (0.01, 0.026, 0.014), (0.05, 0.1, 0.045), 0.15, snow=snow),
     }
+    pavers(M["path"], 0.6, 0.3)
+    M["ground"].node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.0      # алсын зүлэг тэнгэрээр хөхрөхгүй
+    if not snow:
+        damp(M["asphalt"], 0.7, 0.16 if P["facade"] else 0.4)
     M["gable"] = M["wall"]
     if ext:        # фасадын зурагт сонгосон өнгө, материал
         look = {"wall": ("wall", 0.85, 0.0), "accent": ("accent", 0.55, 0.0), "plinth": ("plinth", 0.8, 0.0), "roof": ("roof", 0.45, 0.35),
@@ -835,6 +963,9 @@ def materials(P, ext=None):
             if role == "roof" and snow:
                 continue
             c, tex = tuple(ext["mats"][role]["rgb"]), ext["mats"][role]["tex"]
+            if tex == "batten":                     # модон өнгө дулаан гэрэлд улбар болохоос сэргийлнэ
+                g = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+                c = tuple(g + (v - g) * 0.78 for v in c)
             M[key] = mat("Фасад " + role, c, rough, metal=metal if tex == "seam" else 0.0, noise_var=0.35 if tex == "batten" else 0.06, bump=0.05)
             texture(M[key], tex, c)
         if ext["mats"]["roof"]["tex"] == "seam" and not snow:
@@ -866,7 +997,9 @@ def setup_render(quality, P, res=None):
                 continue
     cy.device = device
     final = quality == "final"
-    cy.samples = (256 if device == "GPU" else 128) if final else 32
+    cy.samples = (384 if device == "GPU" else 128) if final else 64 if device == "GPU" else 32
+    cy.use_adaptive_sampling, cy.adaptive_threshold = True, 0.01 if final else 0.04
+    cy.sample_clamp_indirect = 8.0
     cy.use_denoising = True
     cy.max_bounces = 8
     cy.transmission_bounces = 8
@@ -874,7 +1007,7 @@ def setup_render(quality, P, res=None):
         cy.denoiser = "OPENIMAGEDENOISE"
     except TypeError:
         pass
-    w, h = res or ((1920, 1080) if final else (960, 540))
+    w, h = res or ((2560, 1440) if final and device == "GPU" else (1920, 1080) if final else (1280, 720) if device == "GPU" else (960, 540))
     if os.environ.get("JARVIS_CHECK"):      # jarvis_health-ийн шалгалт
         cy.samples, w, h = 8, w * 384 // max(w, h), h * 384 // max(w, h)
     sc.render.resolution_x, sc.render.resolution_y = w, h
@@ -900,9 +1033,12 @@ def build(plan, preset="day", view="corner"):
             plan["levels"][li]["openings"][k]["look"] = look
     M = materials(P, ext)
     building(plan, M, P)
-    landscape(plan, M, P, view=view)
+    drapes(plan, M)
+    if P["facade"]:
+        washers(plan, M, P)
+    eye = camera(plan, view).location
+    landscape(plan, M, P, view=view, eye=(eye.x, eye.y))
     world(P)
-    camera(plan, view)
     return P
 
 
@@ -1042,6 +1178,7 @@ def main(argv):
     bpy.context.scene.render.filepath = out
     print(f"JARVIS_ARCHVIZ device={device} preset={preset} quality={quality}", flush=True)
     bpy.ops.render.render(write_still=True)
+    NA.polish(out, 0.3 if P["facade"] else 0.14)
     print("JARVIS_ARCHVIZ_DONE " + out, flush=True)
 
 
