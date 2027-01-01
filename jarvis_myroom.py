@@ -344,14 +344,15 @@ def _gap(busy, L, w):
 def build(spec):
     """Дотор хэмжээ яг spec-ийнх байх план: гадна ханын зузаан (380 мм) нэмэгдэнэ."""
     import jarvis_acadpro as PR
-    T = PR.EXT_WALL / 1000
+    adj = spec.get("adj") or []                    # jarvis_oneroom: өөр өрөөтэй залгаа талын хана нимгэн
+    T = {s: (PR.INT_WALL if s in adj else PR.EXT_WALL) / 1000 for s in SIDE_MN}
     ops = []
     for o in spec["openings"]:
         typ = "door" if o["type"] == "door" else "window"
-        ops.append({"type": typ, "side": o["side"], "pos": o["at"] + T, "width": o["w"]})
+        ops.append({"type": typ, "side": o["side"], "pos": o["at"] + T["left" if o["side"] in ("front", "back") else "front"], "width": o["w"]})
         if typ == "window":
             ops[-1].update(sill=o["sill"], height=o["h"])
-    w, d = spec["w"] + 2 * T, spec["d"] + 2 * T
+    w, d = spec["w"] + T["left"] + T["right"], spec["d"] + T["front"] + T["back"]
     lit = {o["side"] for o in ops if o["type"] == "window"}
     door = next((o for o in spec["openings"] if o["type"] == "door"), None)
     plan = {"w": w, "d": d, "floors": 1, "storey": spec["h"] + 0.3, "wall": 0.38, "roof": "flat", "purpose": "apartment", "solo": True, "isle": False,
@@ -359,6 +360,9 @@ def build(spec):
             "levels": [{"rooms": [{"name": spec["name"], "x": 0, "y": 0, "w": w, "d": d}], "openings": ops}]}
     if door and abs(door["h"] - 2.1) > 0.01:
         plan["door_h"] = door["h"]
+    if "adj" in spec:
+        plan.pop("blind")
+        plan["adj"] = list(adj)
     return jarvis_plan.normalize(plan)
 
 

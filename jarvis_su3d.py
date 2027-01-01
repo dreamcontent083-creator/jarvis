@@ -68,9 +68,11 @@ def walls(plan, li, side):
     """Нэг давхрын нэг талын хана, жинхэнэ нүхтэй."""
     if FM.custom(plan) or plan.get("yards"):
         return "\n".join(form_wall(plan, li, *q) for q in FM.walls(plan, li, plan["wall"]) if q[0] == side)
-    W, D, t, sh = plan["w"], plan["d"], plan["wall"], plan["storey"]
+    W, D, sh = plan["w"], plan["d"], plan["storey"]
+    thick = lambda s: FM.INNER if s in (plan.get("adj") or ()) else plan["wall"]
+    t = thick(side)
     z0, z1 = BASE + li * sh, BASE + (li + 1) * sh
-    a0, a1 = (0.0, W) if side in ("front", "back") else (t, D - t)      # булан давхцахгүй
+    a0, a1 = (0.0, W) if side in ("front", "back") else (thick("front"), D - thick("back"))      # булан давхцахгүй
     doors, holes = [], []
     for kind, k, a, b, p, q, win in _ops(plan, side):
         if k == li and win and win["geom"]["ring"]:       # нуман орой

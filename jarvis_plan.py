@@ -156,7 +156,7 @@ def normalize(plan):
         p["mine"] = list(dict.fromkeys(mine))[:20]
     if plan.get("furn"):                       # рендерийн тавилгын иж бүрдлийн дугаар (jarvis_models.SETS); хуучин зурагт байхгүй
         p["furn"] = int(_num(plan["furn"], 0, 0, 999))
-    for k in ("decor", "light", "deskled", "barseat", "isle", "zones", "closet"):               # ханын чимэглэл, давхаргат гэрэлтүүлэг; isle: том гал тогооны арал (байхгүй бол хуучин зураг, өмнөх дүрмээр)
+    for k in ("decor", "light", "deskled", "barseat", "isle", "zones", "closet", "roomy"):               # ханын чимэглэл, давхаргат гэрэлтүүлэг; isle: том гал тогооны арал (байхгүй бол хуучин зураг, өмнөх дүрмээр)
         if isinstance(plan.get(k), bool):
             p[k] = plan[k]
     if isinstance(plan.get("facade"), dict):    # гадна талын хэв маяг, өнгө (jarvis_facade)
@@ -167,8 +167,11 @@ def normalize(plan):
         import jarvis_window
         if jarvis_window.clean(plan["windows"]):
             p["windows"] = jarvis_window.clean(plan["windows"])
+    if solo and isinstance(plan.get("adj"), (list, tuple)) and any(s in plan["adj"] for s in SIDES):      # өөр өрөөтэй залгаа талууд: нимгэн, цонхгүй хана (jarvis_oneroom)
+        p["adj"] = [s for s in SIDES if s in plan["adj"]]
+        plan = dict(plan, blind=p["adj"])
     blind = [s for s in SIDES if s in (plan.get("blind") or [])] if isinstance(plan.get("blind"), (list, tuple)) else []
-    if blind and len(blind) < 4:               # хөрш айл, нийтийн коридорын талын битүү хана: цонхгүй (jarvis_condo)
+    if blind and (len(blind) < 4 or p.get("adj")):               # хөрш айл, нийтийн коридорын талын битүү хана: цонхгүй (jarvis_condo)
         p["blind"] = blind
     decks = clean_decks(plan.get("decks"), p["w"], p["d"], p["floors"], p["purpose"] == "apartment")
     if decks:
@@ -765,7 +768,7 @@ def render_plan(plan, path, px_per_m=None):
 
         def P(x, y):  # y=0 (урд тал) зургийн доод талд
             return ox + x * scale, oy + (d - y) * scale
-        dr.text((ox, pad - 10), "Зоорийн давхар" if i == plan["floors"] else "Нэг айлын байр" if plan.get("blind") and n == 1 else f"{i + 1}-р давхар", fill="black", font=f_t)
+        dr.text((ox, pad - 10), "Зоорийн давхар" if i == plan["floors"] else "Нэг өрөө" if plan.get("adj") else "Нэг айлын байр" if plan.get("blind") and n == 1 else f"{i + 1}-р давхар", fill="black", font=f_t)
         for r in lv["rooms"]:
             x0, y0 = P(r["x"], r["y"] + r["d"])
             x1, y1 = P(r["x"] + r["w"], r["y"])
@@ -773,6 +776,10 @@ def render_plan(plan, path, px_per_m=None):
             dr.rectangle([x0, y0, x1, y1], fill=fill, outline=(120, 120, 120))
             cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
             label = f"{r['name']}\n{r['w']:g}×{r['d']:g} м\n{r['w'] * r['d']:.1f} м²"
+            if plan.get("adj") and len(lv["rooms"]) == 1:                 # дотор хэмжээ: хэрэглэгчийн хэлсэн тоо
+                import jarvis_oneroom
+                iw, id_ = jarvis_oneroom.inner(plan)
+                label = f"{r['name']}\n{iw:g}×{id_:g} м\n{iw * id_:.1f} м²"
             dr.multiline_text((cx, cy), label, fill=(20, 20, 20), font=f_r, anchor="mm", align="center")
             if "Шат" in r["name"]:
                 steps = 8
@@ -804,6 +811,10 @@ def render_plan(plan, path, px_per_m=None):
         if plan.get("yards"):
             ps = [P(*q) for q in jarvis_form.outline(plan)]
             dr.line(ps + ps[:2], fill="black", width=tw)
+        elif plan.get("adj"):                   # өөр өрөөтэй залгаа хана нимгэн
+            for s, q in (("front", (x0, y1, x1, y1)), ("back", (x0, y0, x1, y0)), ("left", (x0, y0, x0, y1)), ("right", (x1, y0, x1, y1))):
+                e = (tw if s not in plan["adj"] else max(3, tw // 3)) // 2
+                dr.rectangle([q[0] - e, q[1] - e, q[2] + e, q[3] + e], fill="black")
         else:
             dr.rectangle([x0, y0, x1, y1], outline="black", width=tw)
         for op in lv["openings"]:
@@ -813,10 +824,10 @@ def render_plan(plan, path, px_per_m=None):
             seg = {"front": (P(a, k), P(b, k)), "back": (P(a, d - k), P(b, d - k)),
                    "left": (P(k, a), P(k, b)), "right": (P(w - k, a), P(w - k, b))}[op["side"]]
             dr.line(seg, fill=col, width=tw + 2)
-        # Хэмжээ
-        dr.text(((x0 + x1) / 2, y1 + 16), f"{w:g} м", fill="black", font=f_s, anchor="mm")
-        dr.text((x0 - 22, (y0 + y1) / 2), f"{d:g} м", fill="black", font=f_s, anchor="mm")
-        dr.text(((x0 + x1) / 2, y1 + 30), "цонхтой тал" if plan.get("blind") else "урд тал (орох хаалга)" if i == 0 else "урд тал", fill=(110, 110, 110),
+        # Хэмжээ (нэг өрөөний дотор хэмжээ нь дунд нь бичээстэй)
+        dr.text(((x0 + x1) / 2, y1 + 16), "" if plan.get("adj") else f"{w:g} м", fill="black", font=f_s, anchor="mm")
+        dr.text((x0 - 22, (y0 + y1) / 2), "" if plan.get("adj") else f"{d:g} м", fill="black", font=f_s, anchor="mm")
+        dr.text(((x0 + x1) / 2, y1 + 30), ("зэргэлдээ өрөө, коридор" if "front" in plan["adj"] else "гадна тал") if plan.get("adj") else "цонхтой тал" if plan.get("blind") else "урд тал (орох хаалга)" if i == 0 else "урд тал", fill=(110, 110, 110),
                 font=f_s, anchor="mm")
     img.save(path)
     return path
@@ -827,7 +838,8 @@ def summary(plan):
     unit = plan.get("purpose") == "apartment" and plan["floors"] == 1
     if unit:
         import jarvis_condo
-    lines = [jarvis_condo.describe(plan) if unit else f"{plan['floors']} давхар, {plan['w']:g}×{plan['d']:g} м ({jarvis_form.area(plan):.0f} м²/давхар), {roof} дээвэр"]
+    import jarvis_oneroom
+    lines = [jarvis_oneroom.line(plan) if plan.get("solo") else jarvis_condo.describe(plan) if unit else f"{plan['floors']} давхар, {plan['w']:g}×{plan['d']:g} м ({jarvis_form.area(plan):.0f} м²/давхар), {roof} дээвэр"]
     if plan.get("structure") == "steel_sandwich":
         lines[0] += ", метал рам + сэндвич хавтан хана"
     if plan.get("door_h"):
@@ -853,6 +865,8 @@ def summary(plan):
             lines.append(f"{li + 1}-р давхар налуу таазтай: цэвэр {net:.0f} м²-ийн {full:.0f} м² нь бүтэн өндөртэй, {low:.0f} м² нь 1.5 м-ээс нам")
     if plan.get("basement"):
         lines.append(f"Зоорь (өндөр {plan['basement']['h']:g} м): " + ", ".join(f"{r['name']} {r['w'] * r['d']:.0f}м²" for r in plan["basement"]["rooms"]) + ".")
+    if plan.get("adj"):                 # нэг өрөө: аль хана өөр өрөөтэй залгаа, хаалга, цонх хаана
+        return "\n".join(lines + [jarvis_oneroom.walls(plan)] + (["Планд тусгаагүй: " + "; ".join(plan["notes"])] if plan.get("notes") else []))
     for i, lv in enumerate(plan["levels"]):
         rooms = ", ".join(f"{r['name']} {r['w'] * r['d']:.0f}м²" for r in lv["rooms"])
         wins = sum(1 for o in lv["openings"] if o["type"] == "window")
@@ -939,7 +953,8 @@ def stage_bodies(plan, by_floor=False):
         for o, c, a, bb in walls:
             it = jarvis_form.PARTY if o == "v" and any(abs(c - v) < 0.02 for v in plan.get("party") or []) else 0.12
             holes = [(ga, gb) for go, gc, ga, gb in gaps if go == o and abs(gc - c) < 0.05]
-            a, bb = max(a, t), min(bb, (w if o == "h" else d) - t)
+            t0, t1 = (jarvis_form.INNER if s in (plan.get("adj") or ()) else t for s in (("left", "right") if o == "h" else ("front", "back")))
+            a, bb = max(a, t0), min(bb, (w if o == "h" else d) - t1)
             a, bb = jarvis_form.trim(plan, o, c, a, bb, t)
             for pa, pb in _subtract(a, bb, holes):
                 if low:
@@ -1220,31 +1235,6 @@ def join_request(text):
     t = str(text).lower()
     f = _f(t)
     return bool(_JOIN_ASK.search(t)) and any(k in f for k in ("гал тогоо", "gal togo", "kitchen")) and any(k in f for k in ("зочн", "zochn", "living"))
-
-
-_IN_ROOM = re.compile(r"(?<!\w)(?:өрөөнд|ороонд|oroond|uruund|uroond|oruund)(?!\w)")
-_NOT_ROOM = re.compile(r"байшин|baishin|bayshin|house|хаус|haus|давхар|davhar|байр(?!л)|bair(?!l)|кондо|kondo|condo|вилл|vill|сууц|suuts|унтла|untla|угаал|ugaal|жорлон|jorlon|ариун|ariun|гараж|garaj|коридор|koridor|"
-                       r"үүдний|uudnii|студи|studi|хүүхд|huuhd|ажлын өр|ajliin (?:or|ur)|оффис|offi|агуулах|aguulah|саун|saun")
-
-
-def open_room_request(text):
-    """"8x6 hemjeetei oroond gal togoo zochnii oroo 2 negdsen baidlaar zur": байшин биш, гал тогоо ба зочны өрөө хоёул байх НЭГ өрөө эсэх."""
-    t = str(text).lower()
-    f = _f(t)
-    both = any(k in f for k in ("гал тогоо", "gal togo", "kitchen")) and any(k in f for k in ("зочн", "zochn", "living"))
-    return both and not _NOT_ROOM.search(t) and bool(re.search(r"\d\s*(?:мм|mm|см|cm|м|m)?\s*[xх×*]\s*\d", t)) and bool(_JOIN_ASK.search(t) or _OPEN_ASK.search(t) or _IN_ROOM.search(t))
-
-
-def open_room(w, d):
-    """Гал тогоо, зочны өрөө хоёр нь хоорондоо ханагүй нэг өрөө: урд талд хаалга, урд хойд талд цонх. Хэт жижиг, том бол None."""
-    if min(w, d) < 4 or not 20 <= w * d <= 90:
-        return None
-    wide = w >= 6.5
-    door = {"type": "door", "side": "front", "pos": round(w / 2 - 0.5, 2) if wide else 0.6, "width": 1.0}
-    win = round(min(2.4, max(1.2, w * d / 8 / 1.5 / (4 if wide else 2))), 1)
-    spots = [("front", w / 4 - 0.25), ("front", 3 * w / 4 + 0.25), ("back", w / 4), ("back", 3 * w / 4)] if wide else [("front", (w + 1.6) / 2), ("back", w / 2)]
-    return normalize({"w": w, "d": d, "floors": 1, "levels": [{"rooms": [{"name": "Зочны өрөө, гал тогоо", "x": 0, "y": 0, "w": w, "d": d}],
-                      "openings": [door] + [{"type": "window", "side": s, "pos": round(c - win / 2, 2), "width": win} for s, c in spots]}]})
 
 
 def pass_request(text, plan):

@@ -168,6 +168,7 @@ class _Room:
         self.doors = _landings(B, rect)
         self.hard = list(B.doorz) + list(B.keep) + self.doors      # бичгийн хүрээг оруулахгүй: масштабаас хамаарч тавилга өөрчлөгдөх ёсгүй
         self.solid, self.use, self.high = [], [], 900
+        self.view = None                                 # буйдангаас ТВ хүртэлх харах зай (шинэ планд): ширээ, арал тавихгүй
         self.made = []                                   # хэрэглэгчийн засварт (jarvis_furnedit): тавилга бүр ямар зураас, зайтай
         nx0, ny0, _, _ = PR.net_rect(room, B.plan)
         li, (ox, oy), T = next(k for k, lv in enumerate(B.plan["levels"]) if lv is B.plan_lv), (rect[0] - nx0, rect[1] - ny0), PR.wall_t(B.plan)[0] / 1000
@@ -248,11 +249,18 @@ class _Room:
         c = JI._center(box)
         return min([math.dist(c, JI._center(z)) for z in self.doors] or [3000]) / 1000
 
-    def free(self, fn, sizes, want=None):
-        """Чөлөөт байрлалтай (ширээ). want: ойр байх цэг."""
+    def free(self, fn, sizes, want=None, fit=None, memo=None):
+        """Чөлөөт байрлалтай (ширээ). want: ойр байх цэг. memo: өрөө өөрчлөгдөөгүй үед чөлөөт байруудыг дахин хайхгүй."""
         x0, y0, x1, y1 = self.rect
         want = want or ((x0 + x1) / 2, (y0 + y1) / 2)
         for L, D in sizes:
+            got = memo.get((L, D)) if memo is not None else None
+            if got is not None:
+                got = [q for q in got if not fit or fit(q[1])]
+                if got:
+                    _, box, flat = min(got)
+                    return self.draw("center" if flat else "left", box, fn, L, D, 0)
+                continue
             got = []
             for w, d in {(L, D), (D, L)}:
                 for i in range(int((x1 - x0 - w - 200) // 100) + 1):
@@ -260,10 +268,78 @@ class _Room:
                         box = (x0 + 100 + i * 100, y0 + 100 + j * 100, x0 + 100 + i * 100 + w, y0 + 100 + j * 100 + d)      # ханын тавилга биш: дэлгээст орохгүй
                         if self.ok(box, box, False):
                             got.append((math.dist(JI._center(box), want), box, w == L))
+            if memo is not None:
+                memo[(L, D)] = got
+            got = [q for q in got if not fit or fit(q[1])]
             if got:
                 _, box, flat = min(got)
                 return self.draw("center" if flat else "left", box, fn, L, D, 0)
         return None
+
+
+# Хоолны ширээ (сандалтайгаа) бусад тавилга, хананаас: эхлээд чөлөөтэй гарц, багтахгүй бол шат шатаар ойртоно, мм
+ROOMY = ((750, 500), (600, 400), (600, 250), (450, 150), (300, 100))
+
+
+def _gaps(R, box):
+    """(хамгийн ойрын тавилга хүртэл, хана хүртэл) зай, мм."""
+    x0, y0, x1, y1 = R.rect
+    far = lambda q: math.hypot(max(q[0] - box[2], box[0] - q[2], 0), max(q[1] - box[3], box[1] - q[3], 0))
+    return min([far(q) for q in R.solid if q is not box] or [9e9]), min(box[0] - x0, box[1] - y0, x1 - box[2], y1 - box[3])
+
+
+_spots = {}              # ижил өрөөг хуудас бүрт дахин зурахад ширээний байрыг дахин хайхгүй: {өрөөний байдал: (хэмжээ, байр)}
+
+
+def _table(R, want=None, sizes=((2400, 1900), (1700, 1700), (1500, 1500))):
+    """Хоолны ширээ. Шинэ планд (roomy) сандлын ард гарц үлдэх байр, тийм байр байхгүй бол л жижиг зайтайг нь авна."""
+    fn = lambda L, D: PR._dining if L != D else JI._round_table
+    if not R.B.plan.get("roomy"):
+        return next((b for L, D in sizes for b in [R.free(fn(L, D), [(L, D)], want)] if b), None)
+    X, Y = R.rect[:2]
+    rel = lambda qs: tuple(tuple(round(v - (Y if k % 2 else X), 1) for k, v in enumerate(q)) for q in qs)
+    key = None if R.low else (rel([R.rect]), rel(R.hard), rel(R.solid), rel(R.use), rel([want or JI._center(R.rect)]), sizes, any(q is R.view for q in R.use))
+    if key in _spots:
+        got = _spots[key]
+        return got and R.draw(got[0], (got[1][0] + X, got[1][1] + Y, got[1][2] + X, got[1][3] + Y), fn(*got[2]), *got[2], 0)
+    box = _find_table(R, want, sizes, fn)
+    if key:
+        if len(_spots) > 400:
+            _spots.clear()
+        _spots[key] = box and (R.B.sides[box], (box[0] - X, box[1] - Y, box[2] - X, box[3] - Y), R.B.items[-1][2:])
+    return box
+
+
+def _find_table(R, want, sizes, fn):
+    tries = [(a, b, L, D) for a, b in ROOMY + ((0, 0),) for L, D in sizes]
+    if not R.solid:                 # тусдаа хоолны өрөө: 6 хүний ширээг түрүүлж
+        tries.sort(key=lambda t: sizes.index(t[2:]))
+    view = [q for q in R.use if q is R.view]
+    for clear in (True, False) if view else (True,):
+        if not clear:                   # буйдан, ТВ хоёрын голоос өөр газар багтсангүй
+            R.use[:] = [q for q in R.use if q is not R.view]
+        memo, gaps = {}, {}
+        for a, b, L, D in [t for t in tries if t[0] >= 300] if view and clear else tries:
+            box = R.free(fn(L, D), [(L, D)], want, lambda q: (lambda g: g[0] >= a and g[1] >= b)(gaps.get(q) or gaps.setdefault(q, _gaps(R, q))), memo)
+            if box:
+                R.use += [] if clear else view
+                return box
+    R.use += view
+    return None
+
+
+def _seat_gap(R):
+    """Хоолны ширээний сандлаас ойрын тавилга хүртэлх зай, мм; ширээгүй бол -1."""
+    got = [m["box"] for m in R.made if m["fn"] in (PR._dining, JI._round_table)]
+    return min(_gaps(R, b)[0] for b in got) if got else -1
+
+
+def _extra(R, put):
+    """Заавал биш тавилга (түшлэгтэй сандал, тавиур): шинэ планд хоолны сандлын гарцыг нарийсгавал тавихгүй."""
+    save, gap = _Save(R), _seat_gap(R)
+    put()
+    if R.B.plan.get("roomy") and _seat_gap(R) < min(gap, 600):
+        save.back()
 
 
 def _dining_elsewhere(B):
@@ -275,12 +351,49 @@ def _dining_elsewhere(B):
     return any(it[0] in ("_dining", "_round_table") for it in B.items)
 
 
-def _living(R, area, family=False, away=None):
+def _seating(R, found, table, opp):
+    """Шинэ планд буйдан, ТВ, хоолны ширээг хамтад нь сонгоно: ТВ цонхгүй хананд, хоёрын дунд юу ч байхгүй, сандлын ард гарцтай."""
+    picks, seen = [], set()
+    for q in sorted(found, key=lambda q: q[0], reverse=True):
+        key = (q[1], q[3], round(q[2][0] / 600), round(q[2][1] / 600))
+        if key not in seen:
+            seen.add(key)
+            picks.append(q)
+    groups = {}                        # хана, буйдангийн урт бүрээс хэдийг нь: нэг хананы ойролцоо байрууд бүх оролдлогыг эзлэхгүй
+    for q in picks:
+        groups.setdefault((q[1], q[3]), []).append(q)
+    ends = lambda v: {id(q): q for q in (v[0], min(v, key=lambda q: q[2][:2]), max(v, key=lambda q: q[2][:2]))}.values()
+    picks = sorted((q for v in groups.values() for q in ends(v)), key=lambda q: q[0], reverse=True)
+
+    def put(q):
+        _, side, box, L, tl, tv = q
+        R.draw(side, box, PR._sofa_set, L, 1900, 300)
+        R.draw(opp[side], tv, PR._tv, tl, 450, 500)
+        flat = side in ("back", "front")
+        lo, hi = (min(box[3], tv[3]), max(box[1], tv[1])) if flat else (min(box[2], tv[2]), max(box[0], tv[0]))
+        R.view = (tv[0], lo, tv[2], hi) if flat else (lo, tv[1], hi, tv[3])
+        R.use.append(R.view)
+        t = table() if table else None
+        return (bool(t), q[0][0], bool(t) and not PR._overlap(t, R.view), min(600, _seat_gap(R)) // 150)
+    top = None
+    for q in picks if table else picks[:1]:
+        save = _Save(R)
+        rank = put(q)
+        if not table or rank == (True, True, True, 4):
+            return q
+        save.back()
+        if top is None or rank > top[0]:
+            top = (rank, q)
+    put(top[1])
+    return top[1]
+
+
+def _living(R, area, family=False, away=None, table=None):
     """Буйдан ба ТВ нүүр тулж, нэг тэнхлэгт. away: энэ цэгээс (гал тогооны тавцан) хол байхыг илүүд үзнэ."""
     opp = {"back": "front", "front": "back", "left": "right", "right": "left"}
     art = ((R.B.plan.get("wallart") or {}).get("rooms") or {})
     wide = JT.WIDE if R.B.plan.get("solo") or art.get("living") in WD.SETS else ()      # ТВ ханын иж бүрдэл (jarvis_tvwall): урт тумба
-    best = None
+    best, roomy, found = None, R.B.plan.get("roomy"), []
     for L in (2600, 2200, 1900):
         for side, s, box in R.spots(L, 1900, 0, False):
             depth = _axis(R.rect, side)[1]
@@ -295,25 +408,35 @@ def _living(R, area, family=False, away=None):
                 if R.ok(tv, tv, False) and (not R.low or R.low(tv) >= HIGH["_tv"]) and not PR._overlap(tv, box):
                     window = any(PR._overlap(tv, w) for w in R.B.winz)
                     key = (L + tl) / 2000 + (min(tl, 3200) / 800 if wide else 0) + R.middle(side, s, box) - 1.5 * window - max(0, depth - 5200) / 1500 + (math.dist(JI._center(box), away) / 1000 if away else 0)
+                    key = (bool(roomy) and not window, key)                  # шинэ планд чөлөөт хана байвал ТВ цонхыг халхлахгүй
+                    found.append((key, side, box, L, tl, tv))
                     if best is None or key > best[0]:
-                        best = (key, side, box, L, tl, tv)
-        if best:
+                        best = found[-1]
+        if best and not roomy:                           # шинэ планд богино буйдантай байруудыг ч харьцуулна
             break
-    if best:
+    if roomy and area > 24 and not family and not table and not _dining_elsewhere(R.B):
+        table = lambda: _table(R, JI._center(best[2]) if best else JI._center(R.rect))
+    if best and roomy:
+        best = _seating(R, found, table, opp)
+    elif best:
         _, side, box, L, tl, tv = best
         R.draw(side, box, PR._sofa_set, L, 1900, 300)
         R.draw(opp[side], tv, PR._tv, tl, 450, 500)
+    if best:
+        box = best[2]
         if area > 18:
             c = JI._center(box)
-            R.wall(_armchair, [(800, 800)], 300, lambda s_, _, b: -math.dist(JI._center(b), c) / 1000)
+            _extra(R, lambda: R.wall(_armchair, [(800, 800)], 300, lambda s_, _, b: -math.dist(JI._center(b), c) / 1000))
     else:
         R.wall(PR._sofa_set, [(2200, 1900), (1900, 1900)], 0, R.middle)
         R.wall(PR._tv, [(1400, 450), (1200, 400)], 500, R.middle)
-    if area > 24 and not family and not _dining_elsewhere(R.B):
+    if table and (not best or not roomy):
+        table()
+    if area > 24 and not family and not roomy and not _dining_elsewhere(R.B):
         c = JI._center(best[2]) if best else JI._center(R.rect)
-        R.free(PR._dining, [(2400, 1900)], c) or R.free(JI._round_table, [(1700, 1700), (1500, 1500)], c)
+        _table(R, c)
     if area > 14:
-        R.wall(JI._shelf, [(1500, 400), (1200, 400), (900, 400)])
+        _extra(R, lambda: R.wall(JI._shelf, [(1500, 400), (1200, 400), (900, 400)]))
 
 
 def _bedroom(R, area, child):
@@ -456,13 +579,15 @@ def _open_living(R, area, studio):
 def _worth(R, save):
     """Энэ өрөөний гол тавилга: {нэр: урт}. Хоолны ширээ дугуй, тэгш өнцөгт аль нь ч болно, буйдан 2.2 м-ээс урт бол хангалттай."""
     out = {}
-    for name, _, L, _ in R.B.items[len(save.lists[1][2]):]:
+    for name, box, L, _ in R.B.items[len(save.lists[1][2]):]:
         if name in ("_dining", "_round_table"):
-            out["table"] = 1
+            out["table"] = 1 if not R.B.plan.get("roomy") else 1 + sum(g >= a for g in [_gaps(R, box)[0]] for a in (300, 450, 600))      # арал ширээг шахвал арлыг нь богиносгоно
         elif name == "_sofa_set":
             out[name] = min(L, 2200)
         elif name in ("_bed", "_wardrobe", "_island", "_kitchen", "_fridge", "_tv"):
             out[name] = 1 if name in ("_tv", "_island") else L
+    if R.B.plan.get("roomy") and R.view:           # буйдан, ТВ-ийн хооронд юу ч саадгүй
+        out["view"] = int(not any(q[0] not in ("_sofa_set", "_tv") and PR._overlap(q[1], R.view) for q in R.B.items[len(save.lists[1][2]):]))
     return out
 
 
@@ -477,13 +602,18 @@ def _open_set(R, area, studio, deep):
             if R.wall(PR._bed, [(L, 2000)], 500, far):
                 break
         R.wall(PR._wardrobe, [(1600, 600), (1200, 600), (900, 600)], 600)
-    _living(R, area, family=True, away=kit)
     c = [(a + b) / 2 for a, b in zip(kit, JI._center(R.rect))]
-    R.free(PR._dining, [(2400, 1900)], c) if area > 20 else None
-    if not any(it[0] == "_dining" and PR._overlap(it[1], R.rect) for it in R.B.items):
-        R.free(JI._round_table, [(1700, 1700), (1500, 1500)], c)
+    if R.B.plan.get("roomy"):           # ширээ нь түшлэгтэй сандал, тавиураас түрүүлж чөлөөтэй байраа авна
+        _living(R, area, family=True, away=kit, table=lambda: _table(R, c, ((2400, 1900), (1700, 1700), (1500, 1500)) if area > 20 else ((1700, 1700), (1500, 1500))))
+    else:
+        _living(R, area, family=True, away=kit)
+        R.free(PR._dining, [(2400, 1900)], c) if area > 20 else None
+        if not any(it[0] == "_dining" and PR._overlap(it[1], R.rect) for it in R.B.items):
+            R.free(JI._round_table, [(1700, 1700), (1500, 1500)], c)
     if got and not isle and area > 26:
-        _put_island(R, *got)
+        save, gap = _Save(R), _seat_gap(R)
+        if _put_island(R, *got) and R.B.plan.get("roomy") and _seat_gap(R) < min(gap, 600):
+            save.back()                 # арал хоолны сандалд тулна: аралгүй үлдээнэ
 
 
 def _fits_table(R):
@@ -493,7 +623,7 @@ def _fits_table(R):
 
 
 def _kitchen(R, area, name, extras=True):
-    n = PR._fold(name)
+    n, isle = PR._fold(name), None
     if "тогоо" in n or "кофе" in n or "togoo" in n:
         def hob(side, s, box):
             L = (box[2] - box[0]) if side in ("back", "front") else (box[3] - box[1])
@@ -518,10 +648,16 @@ def _kitchen(R, area, name, extras=True):
         R.wall(PR._fridge, [(700, 700), (600, 600)], 700, lambda side, s, b: (bool(got) and side == got[0]) - math.dist(JI._center(b), near) / 1000)
         if not extras:
             return got
-        if got and area > 14:
-            _put_island(R, *got)
+        save = _Save(R)
+        isle = _put_island(R, *got) if got and area > 14 else None
     if area > 8.5 or "хоолн" in n:
-        R.free(PR._dining, [(2400, 1900)]) or R.free(JI._round_table, [(1700, 1700), (1500, 1500)])
+        _table(R)
+        if isle and R.B.plan.get("roomy") and _seat_gap(R) < 450:
+            with_isle, lists = _seat_gap(R), _Save(R)
+            save.back()
+            _table(R)
+            if _seat_gap(R) <= with_isle:
+                lists.back()
 
 
 def _under_slope(R, items, zones):

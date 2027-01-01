@@ -11,6 +11,7 @@
 """
 import math
 
+INNER = 0.12                 # хоёр өрөөний хоорондын хана
 PARTY = 0.38                 # айл хоорондын хана: 380 мм тоосго (дуу, гал тусгаарлалтыг инженер батална)
 KNEE = 1.0                   # мансардын хажуу ханын өндөр; БНбД 31-01-22, 3 (нэр томьёо 18): дээвэр, фасадын огтлолцол шалнаас ≤1.5 м
 STEEP, UPPER, TOP_Z = 65.0, 28.0, 2.75       # мансардын доод, дээд налуу °, хугаралтын өндөр шалнаас
@@ -77,6 +78,10 @@ def mark(plan):
             lv["lean"] = ["v" if "front" in low else "h", round(0.38 + reach(plan, li, 2.15), 2)]
         for r in lv["rooms"]:
             r.pop("out", None), r.pop("edge", None)
+        if plan.get("adj"):                               # нэг өрөө: өөр өрөөтэй залгаа талын хана нимгэн
+            for r in lv["rooms"]:
+                on = {"left": r["x"] < E, "front": r["y"] < E, "right": r["x"] + r["w"] > W - E, "back": r["y"] + r["d"] > D - E}
+                r["edge"] = {s: INNER for s in plan["adj"] if on[s]}
         if not ys and not party:
             continue
         if ys:
