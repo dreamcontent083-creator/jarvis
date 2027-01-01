@@ -77,6 +77,8 @@ CHECKS = [
     ("blender", "Гал тогооны рендер", "gal togoonii render hii turgen", {"after": HOUSE, "files": "png"}),
     ("blender", "Ханын дэлгээсийн рендер", "zochnii oroonii haniin delgees render hii turgen", {"after": HOUSE, "files": "png"}),
     ("blender", "Гадна талын рендер", "gadna talaas render hii", {"after": HOUSE, "files": "png"}),
+    ("blender", "Гадна талын оройн рендер: үүл, мод, фасадын гэрэл", "gadna talaas oroin render hii", {"after": HOUSE, "files": "png"}),
+    ("blender", "Гадна талын өвлийн рендер, ар тал", "gadna talaas ardaas uvliin render hii", {"after": HOUSE, "files": "png"}),
     ("blender", "Оффисын рендер", "ajliin talbai render hii turgen", {"after": OFFICE, "files": "png"}),
     ("blender", "Барын рендер", "bariin render hii turgen", {"after": BAR, "files": "png"}),
     ("blender", "Дэлгүүрийн рендер", "zaaliin render hii turgen", {"after": SHOP, "files": "png"}),
@@ -96,7 +98,7 @@ KNOWN = set("""acad acadpro arch brain cad3d cadroom cafe carpet catalog ceiling
     office officeedit paint palette palettewin parquet plan planner planview render3d rules sconce screen screens shop shopsign sketchup skills story
     struct styles su3d sumat system tales tower trend tts update veneer venue wallpaint wallpaper walls web3d window""".split())
 KNOWN_3D = set("""bake_body bake_garments bake_goods bake_posters bake_soft jarvis_archviz jarvis_bpy_helpers jarvis_bridge jarvis_garment jarvis_interior3d
-    jarvis_models3d jarvis_shop3d jarvis_shopsign3d jarvis_soft jarvis_web3d""".split())
+    jarvis_models3d jarvis_nature jarvis_shop3d jarvis_shopsign3d jarvis_soft jarvis_web3d""".split())
 
 
 class Skip(Exception):
@@ -330,6 +332,32 @@ class Box:
         if re.search(r"ойлгосонгүй|чадсангүй|амжилтгүй", text):
             raise Bad(text[-300:])
         return OK, ""
+
+    def bundle(self, want):
+        """Захиалагчид өгөх багц (jarvis_bundle): файл бүр хавтсанд гарч, нээгддэг эсэх. mine: AutoCAD-ийн туршилтын зургаас."""
+        B, a = self.M.jarvis_bundle, self.app
+        if want.get("mine"):
+            self._mine()
+            if not (a._last_plan or {}).get("dwg"):
+                raise Skip("туршилтын зураг хадгалагдаагүй тул шалгаагүй")
+            a.last_app = "autocad"
+        else:
+            self.start(HOUSE)
+        self.say(want["cmd"])
+        out = Path(next((p for p in a.opened if "zahialagch" in p), ""))
+        kinds = {Path(n).suffix[1:]: n for n in B.NAMES.values()}
+        gone = [k for k in want["files"].split() if not (out / kinds[k]).is_file() or (out / kinds[k]).stat().st_size < 1000]
+        if not a.opened or gone:
+            raise Bad("багцад ороогүй: " + ", ".join(gone) + ". " + " / ".join(a.said[-1:])[-300:])
+        from openpyxl import load_workbook
+        rows = load_workbook(out / kinds["xlsx"])["Өнгөлгөө"].max_row
+        if rows < 6:
+            raise Bad("материалын тооцоо хоосон")
+        if "pdf" in want["files"]:
+            from pypdf import PdfReader
+            if not PdfReader(str(out / kinds["pdf"])).pages:
+                raise Bad("PDF хоосон")
+        return OK, f"{len(list(out.iterdir()))} файл"
 
     # ----- Blender -----
     def need_blender(self):

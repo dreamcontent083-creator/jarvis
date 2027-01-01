@@ -57,7 +57,7 @@ FINISH = {
     "mongolian": ("Шинэс модон паркет", "Шаргал керамогранит", "Дулаан цагаан шавардлага", "Гипсэн тааз, цагаан"),
     "japanese": ("Цайвар модон паркет", "Саарал чулуун хээтэй керамогранит", "Шавар өнгийн шавардлага", "Гипсэн тааз, модон рейк"),
     "hanok": ("Модон паркет", "Саарал керамогранит", "Цагаан шавардлага", "Гипсэн тааз, цагаан"),
-    "trend_2026": ("Бараан царс модон паркет", "Чулуун хээтэй матт керамогранит", "Шохойн шавардлага, эрдэс өнгө", "Гипсэн тааз, далд гэрэл"),
+    "trend_2026": ("Байгалийн царс модон паркет", "Чулуун хээтэй матт керамогранит", "Шохойн шавардлага, цайвар эрдэс өнгө", "Гипсэн тааз, далд гэрэл"),
     "tech_gaming": ("Хивсэн хавтан (бараан)", "Бараан керамогранит", "Бараан будаг, LED тууз", "Хар акустик хавтан"),
 }
 
@@ -915,13 +915,16 @@ def _front_sheets(res, plan, fin, floors, project, author):
         for key in [PR.type_key(pl, li, o) for o in lv["openings"]] + \
                 [("door", int(round((g[3] - g[2]) * 1000))) for g in gaps]:
             counts[key] = counts.get(key, 0) + 1
+    res["takeoff"] = {"finish": list(rows)}                  # захиалагчид өгөх Excel (jarvis_bundle) яг энэ тоогоор гарна
     fit = min(7, 188 / (len(rows) + min(10, sum(k in counts for k in res["types"])) + 2))      # будгийн өнгө олон бол хоёр хүснэгтийг шахаж багтаана
     y = PR._table(B, x2 + 500, top, "Өнгөлгөөний материал", [("Тэмдэг", 16), ("Материал", 124), ("Хэмжээ", 26)], rows, row_mm=fit)
     rows = [(t, PR.OPENING_MN[k[0]] + f" {k[1]}x{PR.opening_h(plan, k)} мм" + (f", {WN.TYPES[k[4]]['name'].lower()}, {WN.COLOR_MN[k[6]]} {WN.MATS[k[5]][0]}" if len(k) > 2 else ""), str(counts[k]))
             for k, t in sorted(res["types"].items(), key=lambda kv: (kv[1].split("-")[0], int(kv[1].split("-")[-1]))) if k in counts]
+    res["takeoff"]["openings"] = list(rows)
     PR._table(B, x2 + 500, y - B.h(12), "Цонх, хаалганы түүвэр", [("Тэмдэг", 16), ("Нэр, хэмжээ", 124), ("Тоо", 26)], rows[:10], row_mm=fit)
     frows, src = _furn_rows(plan, floors)
     items = frows + FN.art_rows(EL.collect(plan, furn), True, plan)
+    res["takeoff"]["furniture"] = list(items)
     cap = (42 if home else 28) - len(src)                # айлд мөр олон: хүснэгтийг шахаж багтаана
     if len(items) > cap:
         items = items[:cap - 1] + [(f"өөр {len(items) - cap + 1} нэр төрөл: тавилгын хуудсуудад", "", "")]
