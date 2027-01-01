@@ -115,6 +115,11 @@ def faces(w, name, a, b, ceil):
         return [(a, 100, b, 810)] + [(p, 1450, q, 2150) for p, q in cells if not EL._hit(p, q, busy)]
     if name == "_fridge":
         return [(a, 100, b, KT.top_z(ceil))]
+    import jarvis_wardrobe as WR
+    q = WR.of_wall(w, a, b, ceil) if name == "_wardrobe" else None
+    if q:                                              # таазанд тулсан шүүгээ: модон хавтан нь шургуулганы зурвас, хаалга нь цайвар
+        at = lambda u: EL.along(w, a, b, u / (b - a))
+        return [(min(at(p), at(r)), z0, max(at(p), at(r)), z1) for p, z0, r, z1, kind in WR.faces(q) if kind == "band"]
     lo, hi = CASES[name]
     return [(a, lo, b, hi)]
 

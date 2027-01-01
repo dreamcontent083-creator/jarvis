@@ -17,11 +17,7 @@ import jarvis_interior as JI
 import jarvis_kitchen as KT
 import jarvis_kitchen3d as K3
 import jarvis_tvwall as TW
-
-try:
-    import jarvis_wardrobe as WR                    # таазанд тулсан шүүгээ (v27.6)
-except ImportError:
-    WR = None
+import jarvis_wardrobe as WR
 
 HEALTH = [("draw", "Бүх өрөөний тавилгын хэмжээст зураг, хавтан эсгэлт", "buh oroonii tavilgiin hemjeest zurag garga, 18mm havtan 1mm irmeg naalt",
            {"after": "autocad deer 1 davhar 12x10 baishin zur, 3 untlagiin oroo", "files": "pdf xlsx", "count": 2})]
@@ -195,7 +191,7 @@ OWN = {"_front_desk", "_boss_set"}                          # оффисын и�
 
 def _tall(plan, L, D):
     """Таазанд тулсан шүүгээний хэсэгчлэл (jarvis_wardrobe), энэ зурагт хэрэглэдэггүй бол None."""
-    H_ = WR.height(plan) if WR else None
+    H_ = WR.height(plan)
     return WR.kit(L, H_, D) if H_ else None
 
 

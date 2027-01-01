@@ -17,6 +17,7 @@ import jarvis_plan
 import jarvis_tvwall as TW
 import jarvis_wallpaint as WP
 import jarvis_wallpaper as PP
+import jarvis_wardrobe as WR
 import jarvis_window as WN
 
 WORDS = ["дэлгээс", "delgees", "ханын зураг", "haniin zurag", "elevation", "развертка"]
@@ -79,7 +80,7 @@ def room_walls(B, plan, lv, idx, rect):
     ox, oy = rect[0] - nx0, rect[1] - ny0
     L = {"back": nx1 - nx0, "front": nx1 - nx0, "left": ny1 - ny0, "right": ny1 - ny0}
     # mirror: тавилгын зурагчийн u дэлгээсний u-тай эсрэг (дээд, доод хана)
-    out = {s: {"L": L[s], "door_h": PR.door_h(plan), "garage_h": PR.garage_h(plan), "open": [], "win": {}, "glass": [], "items": [], "mirror": s in ("back", "front"), "seed": KT.seed(plan)} for s in ORDER}
+    out = {s: {"L": L[s], "door_h": PR.door_h(plan), "garage_h": PR.garage_h(plan), "open": [], "win": {}, "glass": [], "items": [], "mirror": s in ("back", "front"), "seed": KT.seed(plan), "closet": bool(WR.height(plan))} for s in ORDER}
 
     def span(side, a, b):  # барилгын координат (мм) → u
         lo, hi = {"back": (a - nx0, b - nx0), "right": (ny1 - b, ny1 - a),
@@ -134,6 +135,8 @@ def room_walls(B, plan, lv, idx, rect):
             depth = (box[3] - box[1]) if s in ("back", "front") else (box[2] - box[0])
             face = abs((b - a) - wl) < 2 and abs(depth - wd) < 2
             out[s]["items"].append((name,) + span(s, a, b) + (face,))
+            if name == "_wardrobe" and face:                # таазанд тулсан шүүгээний хэсэгчлэлд гүн нь хэрэгтэй
+                out[s].setdefault("closets", []).append((*span(s, a, b), wd))
     for w in out.values():
         for k in ("open", "glass", "items"):
             w[k].sort(key=lambda t: t[-2] if k == "glass" else t[1])
@@ -325,7 +328,10 @@ def _item(D, name, a, b, face, w, ceil):
     import jarvis_cafe
     if jarvis_cafe.elev_item(D, name, a, b, face, w, ceil):
         return
-    if name in ("_shelf", "_rack", "_wardrobe"):
+    q = WR.of_wall(w, a, b, ceil) if name == "_wardrobe" else None
+    if q:
+        WR.elev(pl, ln, q, lambda u: along(w, a, b, u / (b - a)), face)
+    elif name in ("_shelf", "_rack", "_wardrobe"):
         top = 2100 if name == "_wardrobe" else 2000
         pl(a, 0, b, top)
         if face:
