@@ -208,6 +208,7 @@ def app(M, tmp):
         setattr(Headless, n, f)
     Headless._append = lambda self, t: self.said.append(str(t))
     Headless._ai_attempts = lambda self, mongolian=False: []
+    Headless._claude_ready = lambda self, use: False                 # шалгалт төлбөртэй AI дуудахгүй
     Headless.ask_yes_no = lambda self, *a: True
     Headless.plan_review = lambda self, *a, **k: ("draw", None)
     Headless.note_gap = lambda self, kind, detail, request="": self.gaps.append(f"{kind}: {detail}")
@@ -360,6 +361,22 @@ class Box:
         if gone or self.M.jarvis_page.warnings(text):
             raise Bad("хариу дутуу: " + ", ".join(gone or self.M.jarvis_page.warnings(text)))
         return OK, f"{len(text)} тэмдэгт"
+
+    # ----- Claude: сүлжээ, төлбөргүй. Түлхүүргүй бол оролцохгүй, зардлыг зөв тоолдог эсэх -----
+    def claude_ready(self, want):
+        C = self.M.jarvis_claude
+        with tempfile.TemporaryDirectory() as d:
+            m = C.Meter(d)
+            m.add("claude-sonnet-5-6", 1_000_000, 100_000)
+            if abs(m.month()["usd"] - 3.0) > 1e-6 or not C.key_problem("AIza123"):
+                raise Bad("зардлын тооцоо буруу")
+            try:
+                C.ask("x", C.DEFAULT_MODEL, [{"role": "user", "content": "a"}], m, 3.0)
+                raise Bad("сарын хязгаар ажиллахгүй байна")
+            except C.Error as e:
+                if e.reason != "limit":
+                    raise Bad(str(e))
+        return OK, "сарын хязгаар, зардлын тооцоо зөв"
 
     # ----- Захиалагчийн нэг өрөө (jarvis_myroom) -----
     def myroom(self, want):
