@@ -94,6 +94,7 @@ import jarvis_harmony
 import jarvis_palette
 import jarvis_palettewin
 import jarvis_wallpaint
+import jarvis_joinery
 import jarvis_wardrobe
 import jarvis_kitchen3d
 import jarvis_veneer
@@ -118,7 +119,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "27.6"
+APP_VERSION = "27.7"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -342,6 +343,8 @@ ASSISTANT_PROMPT = (
     "condensation check at -40 C. 'lgs zagvar haruul' shows the forms; 'dorvoljin bolgo', 'alham 400 bolgo', 'dulaalgiig huvun bolgo', 'facade modon ongolgoo bolgo' change it; 'lgs karkasiin render hii', 'ongolgootoi render hii' render it. "
     "KITCHEN DRAWING: 'gal togoonii hemjeest 3d zurag zur' makes a dimensioned 3D drawing (PDF) of the kitchen in the drawn plan with every cabinet's size; "
     "'delgees 4 gal togoog hemjeest 3d zur' picks the wall by its elevation number. "
+    "FURNITURE CUT LIST: 'buh oroonii tavilgiin hemjeest zurag garga' makes workshop drawings (PDF) and an Excel cut list for the furniture in every room of the drawn plan: "
+    "18 mm board, 1 mm edge banding deducted, hinges counted; 'untlagiin oroonii shuugeenii esgelt garga' does one room. "
     "MATERIAL SHOPS: JARVIS itself reads the public pages of the saved Mongolian shop sites (" + ", ".join(jarvis_catalog.SITES) + ") and lists real boards, "
     "paint, stone, flooring and office furniture with name, code, price, size and link: 'egger havtan hai' searches all of them, '2-iig songo' puts an item into the "
     "drawing, 'materialiin delguuruudiig haruul' lists the shops, and a site address followed by 'sait nem' adds one. It does not download product pictures and does not "
@@ -2310,6 +2313,14 @@ class JarvisApp:
                 self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
                 return
             threading.Thread(target=self.wardrobe_command, args=(command, want), daemon=True).start()
+            return
+        # Тавилгачинд өгөх хэмжээст зураг, хавтан эсгэлт: "buh oroonii tavilgiin hemjeest zurag garga". "gargah uu, ... baigaa yu" гэж хүссэн ч гаргана
+        want = jarvis_joinery.request(c, lambda ws: self._has(c, ws)) if self.mode == "chat" and not self._has(c, ["herhen", "хэрхэн", "yaaj", "яаж", "how"]) else None
+        if want:
+            if want["cad"] and self._acad_job:
+                self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
+                return
+            threading.Thread(target=self.joinery_drawing, args=(command, want), daemon=True).start()
             return
         # Модон өнгөлгөө, хулсан хавтан: "veneer-iin ongo haruul", "modon haniig tsaivar bolgo", "hulsan havtang zes zalgaastai bolgo", "9-r ongiig songo"
         want = None if self.mode != "chat" or self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + self.RENDER_WORDS + jarvis_dream.WORDS) \
@@ -4729,6 +4740,49 @@ class JarvisApp:
         finally:
             self._rendering = False
         return True
+
+    def joinery_drawing(self, command, want):
+        """Зурсан планы захиалгат тавилга бүрийн хэмжээст зураг (PDF), хавтан эсгэх жагсаалт (Excel); "autocad" гэвэл AutoCAD-д ч."""
+        J = jarvis_joinery
+        try:
+            last = self._render_plan()
+            if not last:
+                self.reply("Тавилгыг нь гаргах план алга. Эхлээд план зуруулаарай, жишээ нь \"3 oroo condo zur\" эсвэл \"autocad deer 12x10 baishin zur\".")
+                return
+            plan = jarvis_plan.repair(jarvis_plan.normalize(last["plan"]))[0]
+            if plan.get("purpose", "house") not in jarvis_harmony.HOME and plan.get("purpose") != "office":
+                self.reply("Тавилгын эсгэлтийн зургийг одоогоор байшин, орон сууц, оффисын планаас гаргадаг.")
+                return
+            self.reply("Тавилга бүрийн хэмжээст зураг, хавтан эсгэлтийг гаргаж байна...", speak="")
+            res = J.build(plan, want["zones"])
+            if not res:
+                self.reply("Энэ планы нэрлэсэн өрөөнд хавтангаар хийх тавилга алга.")
+                return
+            pdf, xlsx = J.save(res, Path.home() / "Pictures" / "JARVIS" / "tavilga" / f"{datetime.now():%Y%m%d_%H%M%S}")
+        except Exception as e:
+            log(f"joinery: {e!r}")
+            self.reply(f"Тавилгын зураг гаргаж чадсангүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
+            return
+        self.last_found = pdf
+        for f in (pdf, xlsx):
+            try:
+                os.startfile(f)
+            except Exception as e:
+                log(f"open joinery: {e}")
+        bad = [c for c in res["checks"] if c[0] != "pass"]
+        self.reply("\n".join(["Тавилгын хэмжээст зураг бэлэн: " + res["describe"] + "."] + J.summary(res) + (["Шалгалт:\n" + jarvis_acadpro.checks_text(bad)] if bad else []) + [pdf, xlsx]),
+                   speak="Тавилгын хэмжээст зураг бэлэн боллоо.")
+        if want["cad"]:
+            self._acad_job = {"stage": "тавилгын зургийг AutoCAD-д зурж байна", "start": time.time()}
+            keep, self._last_plan = self._last_plan, None          # тусдаа зураг: байшингийн үндсэн зургийн холбоос хэвээр үлдэнэ
+            try:
+                self._acad_run(res, "тавилгын хэмжээст зураг")
+            except Exception as e:
+                log(f"joinery autocad: {e!r}")
+                self.reply(f"AutoCAD-д зурж чадсангүй: {e}. PDF, Excel нь дээрх хавтсанд бэлэн байгаа.")
+            finally:
+                self._last_plan, self._acad_job = keep, None
+                self.ui(lambda: self.set_hud("idle"))
 
     def kitchen_drawing(self, command, want):
         """Зурсан планы гал тогоог хэмжээст 3D зураг (PDF, PNG) болгоно; "autocad" гэвэл AutoCAD-д ч шинэ зургаар гаргана."""
@@ -12514,6 +12568,13 @@ if __name__ == "__main__":
         assert idea("idea havtas nee")[0] and idea("data dotor idea gsn folder neechii")[0] and idea("idea havtasaa uz") == (False, True) and idea("pinterest har") == (False, False) == idea("facebook nee") and all(idea(t)[0] for t in ("idea hawtas neeh", "idea folder open", "idea nee"))
         pack = lambda t: jarvis_bundle.request(t, lambda ws: JarvisApp._has(t, ws))
         assert pack("захиалагчид өгөх багц гарга")["parts"] == set(jarvis_bundle.NAMES) and "dwg" not in pack("zahialagchid ogoh bagts garga dwg-gui")["parts"] and not pack("pdf garga")
+        join = lambda t: jarvis_joinery.request(t, lambda ws: JarvisApp._has(t, ws))
+        assert all(join(t) == {"zones": z, "cad": False} for t, z in (("buh oroond baih tavilgan ii hemjeest zurgiig gargah uu 18mm hemjeetei havtangaar goltsuu hiine 1mm irmeg naalt tootsno nugas bas bodno", []),
+                                                                      ("бүх өрөөний тавилгын хэмжээст зураг гарга", []), ("untlagiin oroonii shuugeenii esgelt garga", ["bed"])))
+        assert not any(join(t) for t in ("gal togoonii hemjeest 3d zurag zur", "gal togoonii tavilgiin hemjeest zurag zur", "12x10 baishin tavilgatai hemjeest zurag zur", "tavilgiin ongiig soli", "zochnii oroonii tavilga render hii", "fasadiin metal havtangiin zurag gargaa"))
+        import jarvis_cutlist
+        box = jarvis_cutlist.cab("т", 600, 860, 600, [("doors", 1, None)], shelves=[461], kick=100, top="rails")
+        assert next(p["cut"] for p in box["parts"] if p["name"] == "Хаалга") == (755, 595) and [jarvis_cutlist.hinges(500, h) for h in (700, 1500, 1900, 2300)] == [2, 3, 4, 5] and all(r[0] == "pass" for r in jarvis_cutlist.verify([box]))
         assert set(jarvis_scheme.SOFA) == {k[0] for k in jarvis_models.SOFAS} and all(v[0] in jarvis_ceiling.TYPES for v in jarvis_scheme.CEILINGS.values())
         from PIL import Image
         assert len(jarvis_gallery.split(Image.new("RGB", (400, 300), "white"))) == 1       # зураг хуваахад нэмэлт сан шаардахгүй
