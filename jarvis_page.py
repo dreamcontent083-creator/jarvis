@@ -14,6 +14,7 @@ import tkinter as tk
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from tkinter import filedialog, ttk
@@ -51,6 +52,7 @@ _WORDS = {"нэг": 1, "neg": 1, "nig": 1, "хоёр": 2, "hoyor": 2, "hoyr": 2,
 HOUSE = ["байшин", "baishin", "bayshin", "baishing", "хаус", "haus", "house", "амины", "aminii", "зуслан", "zuslan", "айлын", "ailiin"]
 OTHER = P.OTHER_WORDS + ["оффис", "offis", "ofis", "office", "агуулах", "aguulah", "кофе", "kofe", "coffee", "ресторан", "restoran", "салон", "salon", "гараж!", "garaj!", "тавилга", "tavilga"]
 # Хүсэлтийн төрөл. Үгийн эхлэлээр, кирилл ба латин бичлэгээр
+FURNITURE = ["тавилга", "tavilga"]
 KINDS = {"new": "шинээр барих", "repair": "засвар, шинэчлэл", "extend": "өргөтгөл", "interior": "интерьер, засал", "drawing": "зураг төсөл", "choose": "шинээр барих эсвэл засах", "other": "бусад барилга", "ask": "ерөнхий асуулт"}
 BUILD = ["шинээр", "shineer", "shineeer", "барих", "barih", "барина", "barina", "барья", "barya", "bariya", "бариул", "bariul", "баримаар", "barimaar", "бариад", "bariad", "бариж", "barij", "bariy", "build"]
 REPAIR = ["засвар", "zasvar", "zaswar", "zavsar", "zasvr", "засах", "zasah", "засуул", "zasuul", "засмаар", "zasmaar", "засаж", "zasaj", "шинэчл", "shinechl", "shinchl", "сэргээ", "sergee", "ремонт", "remont", "renovat", "repair",
@@ -89,6 +91,8 @@ def kind_of(t, has):
     if repair:
         return ("choose" if build and has(t, HOUSE) else "repair"), True
     if has(t, INTERIOR) and not (build and has(t, HOUSE)):
+        return "interior", True
+    if has(t, FURNITURE) and has(t, ROOMW) and not has(t, HOUSE + [w for w in OTHER if w not in FURNITURE]):      # "4x6 зочны өрөө, 3 mdf хавтан тавилга": өрөөний интерьер
         return "interior", True
     if has(t, OTHER) or has(t, ["хашаа", "hashaa"]) and not has(t, HOUSE):         # "хашаандаа байшин бариулах" бол шинэ байшин
         return "other", True
@@ -286,7 +290,7 @@ def questions(f):
     q = _questions(f)
     if f["seen"]:                       # зургаа явуулсан хүнээс дахин зураг нэхэхгүй
         q = [x for x in q if "зураг" not in x.lower() and "зургаа" not in x.lower() and "зургийг" not in x.lower()] or ["Юуг нь хамгийн түрүүнд өөрчлөхийг хүсэж байна вэ?"]
-    return q
+    return q[:2]
 
 
 def _questions(f):
@@ -294,8 +298,7 @@ def _questions(f):
     if wants_looks(f):
         q = [] if f["pick"] else ["Аль санаа нь таалагдаж байна вэ (1, 2, 3)?"]
         sized = f["w"] or f["area"]
-        q += [] if f["room"] and sized else ["Өрөөний хэмжээ хэд вэ?" if f["room"] else "Аль өрөө вэ?" if sized else "Аль өрөө вэ, хэмжээ нь хэд вэ?"]
-        return q + ["Өрөөнийхөө одоогийн байдлын хэдэн зураг явуулаарай."]
+        return q + ([] if f["room"] and sized else ["Өрөөний хэмжээ хэд вэ?" if f["room"] else "Аль өрөө вэ?" if sized else "Аль өрөө вэ, хэмжээ нь хэд вэ?"])
     size = [] if f["w"] or f["area"] else ["Хэмжээ нь хэд вэ?"]
     if k == "new":
         q = [] if f["w"] else ["Байшин ямар хэмжээтэй байх вэ (жишээ нь 8x10 м)?"]
@@ -379,7 +382,8 @@ def template(f):
     out = ["Сайн байна уу! Бидэнд хандсанд баярлалаа.", ""] + (seen_lines(f["seen"]) if f["seen"] else []) + body(f)
     if f["price"]:
         out += ["", "Үнэ нь хэмжээ, материал, байршлаас хамаардаг тул дэлгэрэнгүйг тодруулаад хариулъя."]
-    out += ["", "Илүү тохирсон санаа гаргахад:"] + ["• " + q for q in questions(f)]
+    q = questions(f)
+    out += ["", "Илүү тохирсон санаа гаргахад:"] + ["• " + x for x in q] if q else []
     return "\n".join(out + (["", NOTE] if f["kind"] == "new" else ["", SAFE] if needs_engineer(f) else []))
 
 
@@ -396,7 +400,8 @@ SYSTEM = (
     "Never promise structural, foundation, heating, electrical or plumbing design: a licensed engineer does those. Keep the engineer note at the end only when DRAFT has it; otherwise do not mention engineers. "
     "When DRAFT lists numbered looks, they are the answer: lead with all of them in the same order and numbers, keep their wall, floor, ceiling, light and colours, and do not replace them with a list of work steps. "
     "<photo> is what our image reader saw in the customer's photos. It may be mistaken: mention it in one natural sentence, fit the ideas to it, never state sizes, causes or safety from it, and do not ask for photos again. "
-    "End with one to three short questions that move the conversation forward; do not ask what the customer has already said.")
+    "Customers dislike being questioned: ask only the questions listed at the end of DRAFT, at most two, and none when DRAFT has none or the customer has already answered them. "
+    "Copy every number the customer wrote exactly (3 stays 3). When part of the message is unclear, repeat the customer's own words instead of guessing.")
 
 
 def mask(text):
@@ -415,7 +420,25 @@ def prompt(text, draft, info="", before=(), kind="ask", seen=None):
 def tidy(text):
     t = re.sub(r"(?m)^\s*#+\s*", "", str(text).strip().strip("`"))
     t = re.sub(r"(?m)^\s*[*-]\s+", "• ", re.sub(r"\*\*(.+?)\*\*", r"\1", t))
+    t = re.sub(r"(?m)^\s*•\s*(?=\d[.)]\s)", "", t)
     return re.sub(r"\n{3,}", "\n\n", t).strip()
+
+
+_SAID = {"хоёр": 2, "гурав": 3, "гурван": 3, "дөрөв": 4, "дөрвөн": 4, "таван": 5, "зургаан": 6, "долоон": 7, "найман": 8, "есөн": 9, "арав": 10, "арван": 10,
+         "hoyor": 2, "gurav": 3, "gurvan": 3, "dorov": 4, "dorvon": 4, "durvun": 4, "tavan": 5, "zurgaan": 6, "doloon": 7, "naiman": 8, "arav": 10, "arvan": 10}
+
+
+def numbers(text):
+    """{тоо: бичвэрт байгаа хэлбэр}. Жагсаалтын дугаар тоо биш."""
+    t = re.sub(r"(?m)^\s*\d[.)]\s", " ", str(text).lower())
+    out = {float(n.replace(",", ".")): n for n in re.findall(r"\d+(?:[.,]\d+)?", t)}
+    return {**{float(_SAID[w]): w for w in re.findall(r"[^\W\d_]+", t) if w in _SAID}, **out}
+
+
+def strange(reply, *sources):
+    """Захиалагч, ноорог, пэйжийн мэдээллийн алинд ч байхгүй, хариунд шинээр гарсан тоонууд: "3 mdf" → "Таван МДФ"."""
+    known = numbers("\n".join(map(str, sources)))
+    return [w for n, w in numbers(reply).items() if n not in known and not any(k >= 1000 and abs(k / 1000 - n) < 1e-6 for k in known)]
 
 
 def warnings(text, info=""):
@@ -434,8 +457,8 @@ def warnings(text, info=""):
     return out
 
 
-def compose(text, has, ai=None, info="", before=(), seen=None):
-    """(хариуны ноорог, тайлбар). ai(prompt, system) → бичвэр, эсвэл None. Өмнөх яриан дахь хэмжээг одоогийн мессежид хэлээгүй бол ашиглана."""
+def understand(text, has, before=(), seen=None):
+    """facts(), өмнөх яриа, зургаас харагдсаныг нэгтгэнэ. Өмнөх яриан дахь хэмжээг одоогийн мессежид хэлээгүй бол ашиглана."""
     mine = [m["text"] for m in before if not m["page"]][-5:]
     f = facts(text, has)
     if mine:
@@ -454,11 +477,23 @@ def compose(text, has, ai=None, info="", before=(), seen=None):
             f["pick"] = looks(old)[int(n.group(1)) - 1]
     if seen:
         use_photo(f, seen)
+    return f
+
+
+def compose(text, has, ai=None, info="", before=(), seen=None):
+    """(хариуны ноорог, тайлбар). ai(prompt, system) → бичвэр, эсвэл None."""
+    f = understand(text, has, before, seen)
     base, what = template(f), f"Ойлгосон нь: {KINDS[f['kind']]}. "
     if not ai:
         return base, what + "JARVIS-ийн бэлэн загвараар бичлээ (AI-гүй)."
+    ask, sources, odd = prompt(text, base, info, before, f["kind"], seen), (mask(text), base, info, *(m["text"] for m in before)), []
     try:
-        got = tidy(ai(prompt(text, base, info, before, f["kind"], seen), SYSTEM) or "")
+        got = tidy(ai(ask, SYSTEM) or "")
+        odd = strange(got, *sources)
+        if odd and not got.startswith("AI "):           # нэг удаа засуулна, дахин зөрвөл хэрэглэгчид сануулна
+            again = tidy(ai(ask + f"\n\nYour previous reply used numbers that are not in the message or DRAFT: {', '.join(odd)}. Write the reply again with the customer's exact numbers.", SYSTEM) or "")
+            if again and not again.startswith("AI "):
+                got, odd = again, strange(again, *sources)
     except Exception as e:
         return base, what + f"AI хариулсангүй ({type(e).__name__}), бэлэн загвараар бичлээ."
     if not got or got.startswith(("AI алдаа", "AI хоосон", "Энэ командыг ойлгосонгүй")):
@@ -466,7 +501,54 @@ def compose(text, has, ai=None, info="", before=(), seen=None):
     letters = re.findall(r"[^\W\d_]", got)
     if not f["english"] and sum("а" <= c.lower() <= "я" or c.lower() in "ёөү" for c in letters) < 0.6 * max(1, len(letters)):
         return base, what + "AI монголоор хариулсангүй, бэлэн загвараар бичлээ."
-    return got, what + "AI найруулсан. Илгээхээс өмнө уншаарай."
+    return got, what + "AI найруулсан. Илгээхээс өмнө уншаарай." + (f" ⚠ Захиалагчийн бичээгүй тоо орсон: {', '.join(odd)}." if odd else "")
+
+
+# ---------- Төлбөр төлсөн захиалагчид: санааг зургаар ----------
+ROOM_NAME = {"living": "Зочны өрөө", "bedroom": "Унтлагын өрөө", "kitchen": "Гал тогоо", "bath": "Угаалгын өрөө", "kids": "Хүүхдийн өрөө", "office": "Ажлын өрөө"}
+
+
+def picture_job(text, has, before=()):
+    """{"ask": хариу} хэмжээ, өрөө дутуу; {"no": шалтгаан} нэг өрөөний интерьер биш; эсвэл {"styles", "spec", "text"}: зурах хэв маягууд, өрөөний тодорхойлолт, хариу."""
+    import jarvis_myroom as R
+    f = understand(text, has, before)
+    t = re.sub(r"(?:сайн|sain)\s*(?:байна|baina|bn)?\s*(?:уу|uu)?", " ", str(text).lower())
+    asks = re.search(r"\?|\b(?:вэ|ве|бэ|уу|үү|юу|ve|be|we|uu|vv|yu|yuu)\b", t)
+    bare = f["kind"] == "ask" and not asks or f["kind"] == "other" and has(t, FURNITURE) and not has(t, HOUSE + [w for w in OTHER if w not in FURNITURE])      # "tolboroo tolson", "3 mdf tavilga": өрөө, хэмжээгээ хэлээгүй л байна
+    if not bare and f["kind"] not in ("repair", "interior") and not (f["room"] and f["kind"] in ("ask", "new", "drawing") and not has(str(text).lower(), HOUSE)):
+        return {"no": f"Санааг одоогоор нэг өрөөний интерьерт л зургаар гаргадаг (ойлгосон нь: {KINDS[f['kind']]})."}
+    if not f["room"] or not f["w"]:
+        need = "Аль өрөө вэ, хэмжээ нь хэд вэ (жишээ нь 4x6 м)?" if not f["room"] and not f["w"] else "Аль өрөө вэ?" if f["w"] else "Өрөөний урт, өргөн хэдэн метр вэ (жишээ нь 4x6)?"
+        return {"ask": "Баярлалаа! Өрөөнийхөө санааг зургаар бэлдэж өгье.\n\n• " + need + ("" if f["style"] else "\n• Дуртай загвар байвал нэрийг нь бичээрэй: цайвар, сонгодог, лофт, ретро. Үгүй бол 3 өөр загвараар үзүүлье.")}
+    t = R._norm(str(text))
+    spec = R.parse(t if R.room_size(t) else f"{f['d']:g}x{f['w']:g} м, {t}")          # хаалга, цонх, таазны өндрийг хэлсэн бол уншина
+    if spec.get("bad"):
+        return {"no": spec["bad"]}
+    spec["name"] = ROOM_NAME[f["room"]]
+    guess = any("цонх" in x or "хаалг" in x for x in spec["said"])
+    keys = [f["pick"]] if f["pick"] else looks(f)
+    names = [f"{n}. {LOOKS[k][0]}. Өнгө: {LOOKS[k][2]}." for n, k in enumerate(keys, 1)]
+    size = f"{min(spec['w'], spec['d']):g}x{max(spec['w'], spec['d']):g} м"
+    lines = [f"Сайн байна уу! Таны {spec['name'][0].lower() + spec['name'][1:]}ний".replace("тогооний", "тогооны") + f" ({size}) " + ("сонгосон санааг" if f["pick"] else f"{len(keys)} санааг") + " зургаар бэлдлээ:", ""]
+    lines += names if not f["pick"] else [names[0][3:]]
+    lines += ["", "Өөрчлөх зүйл байвал хэлээрэй." if f["pick"] else "Таалагдсан дугаараа бичээрэй."] + (["Хаалга, цонхны байрлалыг ойролцоогоор авсан, өөр бол хэлээрэй."] if guess else [])
+    return {"styles": keys, "spec": spec, "text": "\n".join(lines)}
+
+
+def label(src, dst, text):
+    """Рендерийг чатад явуулах JPG болгож, дугаар, нэрийг нь доод буланд бичнэ."""
+    from PIL import Image, ImageDraw
+    import jarvis_plan
+    with Image.open(src) as im:
+        im = im.convert("RGB")
+    im.thumbnail((2048, 2048))
+    font, d = jarvis_plan._font(max(16, im.width // 45)), ImageDraw.Draw(im)
+    x0, y0, x1, y1 = d.textbbox((0, 0), text, font=font)
+    p = im.width // 90
+    d.rectangle((0, im.height - (y1 - y0) - 3 * p, x1 - x0 + 3 * p, im.height), fill=(20, 24, 28))
+    d.text((1.5 * p - x0, im.height - (y1 - y0) - 1.5 * p - y0), text, font=font, fill="white")
+    im.save(dst, quality=90)
+    return str(dst)
 
 
 # ---------- Пэйжийн холболт (Graph API) ----------
@@ -508,21 +590,29 @@ class Page:
 
     def __init__(self, token, data_dir, opener=urllib.request.urlopen, base=GRAPH):
         self.token, self.open, self.base, self.file = token, opener, base, Path(data_dir) / "page_chat.json"
-        self.lock, self.me, self.chats, self.drafts = threading.Lock(), None, [], {}
+        self.lock, self.me, self.chats, self.drafts, self.art = threading.Lock(), None, [], {}, {}
         try:
-            self.skipped = dict(json.loads(self.file.read_text(encoding="utf-8"))["skipped"])
+            d = json.loads(self.file.read_text(encoding="utf-8"))
+            self.skipped, self.paid = dict(d["skipped"]), dict(d.get("paid") or {})
         except Exception:
-            self.skipped = {}
+            self.skipped, self.paid = {}, {}
 
     def ready(self):
         return bool(self.token())
 
-    def call(self, path, params=None, body=None):
+    def call(self, path, params=None, body=None, image=None):
+        """image: JPG файлын зам, body-той хамт multipart болж явна."""
         url = f"{self.base}/{path}" + ("?" + urllib.parse.urlencode(params) if params else "")
-        req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8") if body else None, method="POST" if body else "GET",
-                                     headers={"Authorization": "Bearer " + self.token(), "Content-Type": "application/json"})
+        data, kind = json.dumps(body).encode("utf-8") if body else None, "application/json"
+        if image:
+            mark = uuid.uuid4().hex
+            part = lambda name, more="": f'--{mark}\r\nContent-Disposition: form-data; name="{name}"{more}\r\n'.encode()
+            data = b"".join(part(k) + b"\r\n" + (v if isinstance(v, str) else json.dumps(v)).encode("utf-8") + b"\r\n" for k, v in body.items())
+            data += part("filedata", '; filename="sanaa.jpg"') + b"Content-Type: image/jpeg\r\n\r\n" + Path(image).read_bytes() + f"\r\n--{mark}--\r\n".encode()
+            kind = "multipart/form-data; boundary=" + mark
+        req = urllib.request.Request(url, data=data, method="POST" if body else "GET", headers={"Authorization": "Bearer " + self.token(), "Content-Type": kind})
         try:
-            with self.open(req, timeout=30) as r:
+            with self.open(req, timeout=120 if image else 30) as r:
                 return json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             try:
@@ -566,6 +656,7 @@ class Page:
             self.chats = sorted(chats, key=lambda c: -c["last"]["at"])
             live = {c["last"]["id"] for c in chats}
             self.drafts = {k: v for k, v in self.drafts.items() if k in live}
+            self.art = {k: v for k, v in self.art.items() if k in live}
             return self.chats
 
     @staticmethod
@@ -601,13 +692,23 @@ class Page:
                 continue
         return out
 
+    def _save(self):
+        self.file.write_text(json.dumps({"skipped": self.skipped, "paid": self.paid}), encoding="utf-8")
+
+    def set_paid(self, chat, on):
+        """Төлбөр төлснийг хэрэглэгч өөрөө тэмдэглэнэ: JARVIS төлбөр шалгадаггүй. Дараагийн мессежүүдэд нь ч хэвээр."""
+        self.paid.pop(chat["user"], None)
+        if on:
+            self.paid[chat["user"]] = f"{datetime.now():%Y-%m-%d}"
+        self._save()
+
     def skip(self, chat):
         self.skipped[chat["id"]] = chat["last"]["id"]
         self.skipped = dict(list(self.skipped.items())[-500:])
-        self.file.write_text(json.dumps({"skipped": self.skipped}), encoding="utf-8")
+        self._save()
         self.chats = [c for c in self.chats if c["id"] != chat["id"]]
 
-    def send(self, chat, text):
+    def send(self, chat, text, files=()):
         """Зөвхөн хэрэглэгч товч дарж зөвшөөрөхөд дуудна. Ноорог бэлдсэнээс хойш яриа өөрчлөгдсөн бол илгээхгүй."""
         text = text.strip()
         if not text or len(text) > LIMIT:
@@ -619,7 +720,13 @@ class Page:
             if self.left(now) <= 0:
                 raise PageError(_explain(10, 2018278))
             self.call("me/messages", body={"recipient": {"id": chat["user"]}, "messaging_type": "RESPONSE", "message": {"text": text}})
+            for n, p in enumerate(files):
+                try:
+                    self.call("me/messages", body={"recipient": {"id": chat["user"]}, "messaging_type": "RESPONSE", "message": {"attachment": {"type": "image", "payload": {}}}}, image=p)
+                except (PageError, OSError) as e:
+                    raise PageError(f"Бичвэр, {n} зураг явсан, үлдсэн {len(files) - n} нь явсангүй ({str(e).rstrip(chr(46))}). \"Зураг хуулах\" дараад чатдаа өөрөө тавиарай.") from None
             self.drafts.pop(chat["last"]["id"], None)
+            self.art.pop(chat["last"]["id"], None)
             self.chats = [c for c in self.chats if c["id"] != chat["id"]]
 
 
@@ -628,11 +735,13 @@ BG, DARK, FG, DIM = "#0b2030", "#06131e", "#e4f6fc", "#9ab7c5"
 
 
 class Window:
-    """app: ui(fn), draft(text, before, зургууд, яриа | None) → (ноорог, тайлбар), clip() → хуулсан PIL зураг | None, page: Page, info() → пэйжийн тухай бичвэр, settings()."""
+    """app: ui(fn), draft(text, before, зургууд, яриа | None) → (ноорог, тайлбар), clip() → хуулсан PIL зураг | None,
+    art: job(text, before) → picture_job, draw(job, явц(текст)) → JPG замууд, copy(замууд), open(замууд). page: Page, info() → пэйжийн тухай бичвэр, settings()."""
 
-    def __init__(self, root, ui, page, draft, info, settings, text="", clip=lambda: None):
+    def __init__(self, root, ui, page, draft, info, settings, text="", clip=lambda: None, art=None):
         self.ui, self.page, self.draft, self.info, self.chat, self.shown, self.busy, self.job = ui, page, draft, info, None, [], False, 0
         self.clip, self.photos, self.thumbs = clip, [], []
+        self.art, self.made, self.slot, self.drawing = art, [], 0, None
         w = self.win = tk.Toplevel(root)
         w.title("JARVIS - пэйжийн чат")
         w.configure(bg=BG)
@@ -664,6 +773,14 @@ class Window:
         ttk.Button(row, text="📷 Зураг нэмэх", command=self.add_files).pack(side="left", padx=(6, 0))
         ttk.Button(row, text="Хуулсан зураг", command=self.add_clip).pack(side="left", padx=(6, 0))
         tk.Label(row, text="Таныг дарахаас нааш хариу илгээхгүй.", fg=DIM, bg=BG).pack(side="left", padx=10)
+        self.paid = tk.BooleanVar(value=False)
+        if art:
+            line = tk.Frame(right, bg=BG)
+            line.pack(fill="x", pady=(0, 6))
+            tk.Checkbutton(line, text="💰 Төлбөр төлсөн: санааг зургаар үзүүлнэ", variable=self.paid, command=self.set_paid, fg=FG, bg=BG, selectcolor=DARK, activebackground=BG, activeforeground=FG,
+                           font=("Segoe UI", 10)).pack(side="left")
+            self.copy_b = ttk.Button(line, text="Зураг хуулах", command=self.copy_art)
+            self.open_b = ttk.Button(line, text="Зураг нээх", command=lambda: art.open(self.made))
         self.strip = tk.Frame(right, bg=BG)
         self.strip.pack(fill="x")
         self.out = self._text(right, 14, True)
@@ -705,6 +822,62 @@ class Window:
         t.delete("1.0", "end")
         t.insert("1.0", text)
 
+    # ----- төлсөн захиалагчид зургаар -----
+    def set_paid(self):
+        if self.chat:
+            self.page.set_paid(self.chat, self.paid.get())
+        if self.paid.get() and self.msg.get("1.0", "end").strip():
+            self.make()
+
+    def show_art(self):
+        """Бэлэн болсон санааны зургуудын товч."""
+        if self.art:
+            for b in (self.copy_b, self.open_b):
+                b.pack_forget()
+                if self.made:
+                    b.pack(side="left", padx=(8, 0))
+
+    def copy_art(self):
+        try:
+            self.art.copy(self.made)
+            self.note.set(f"{len(self.made)} зургийг хуулсан. Эхлээд бичвэрээ, дараа нь зургуудаа чатдаа Ctrl+V дарж тавина.")
+        except Exception:
+            self.note.set("Зургийг хуулж чадсангүй. \"Зураг нээх\" дараад хавтаснаас нь чат руугаа чирээрэй.")
+
+    def draw(self, job):
+        """Зургийг ард нь гаргана. Энэ хооронд өөр яриа руу шилжвэл зураг нь эзнийхээ ярианд үлдэнэ."""
+        slot, key = self.slot, self.chat["last"]["id"] if self.chat else None
+        self.drawing, self.made = slot, []
+        self._buttons()
+        self.show_photos()
+        self.put(self.out, job["text"])
+        here = lambda: self.slot == slot
+
+        def step(text):
+            self.ui(lambda: self.note.set(text) if self.alive() and here() else None)
+
+        def work():
+            files = self.art.draw(job, step)
+            if key:
+                self.page.art[key], self.page.drafts[key] = files, (job["text"], "Зураг бэлэн.")
+            return files
+
+        def done(files, err):
+            self.drawing = None
+            self._buttons()
+            if not here():
+                self.note.set(err or "Нөгөө захиалагчийн санааны зураг бэлэн боллоо." if key else err or "Өмнөх санааны зураг бэлэн, зургийн хавтсанд бий.")
+                return
+            if err:
+                self.put(self.out, "")
+                self.note.set(err)
+                return
+            self.made = files
+            self.show_photos()
+            self.note.set(self._check(job["text"], f"{len(files)} зураг бэлэн. Үзээд " + ("илгээнэ үү." if self.chat else "хуулж чатдаа тавина уу.")))
+        step("Зураг бэлдэж байна, хэдэн минут болно. Бэлэн болмогц энд гарна.")
+        self._run(work, done)
+
     # ----- зураг -----
     def show_photos(self):
         for w in self.strip.winfo_children():
@@ -713,9 +886,10 @@ class Window:
         n = len(self.page.pictures(self.chat)) if self.chat else 0
         if n:
             tk.Label(self.strip, text=f"Захиалагч {n} зураг явуулсан.", fg="#ffd27a", bg=BG).pack(side="left", padx=(0, 8), pady=(0, 6))
-        for raw in self.photos:
+        self.show_art()
+        for src in [io.BytesIO(raw) for raw in self.photos] + self.made:
             from PIL import Image, ImageTk
-            im = Image.open(io.BytesIO(raw))
+            im = Image.open(src)
             im.thumbnail((90, 60))
             self.thumbs.append(ImageTk.PhotoImage(im, master=self.win))
             tk.Label(self.strip, image=self.thumbs[-1], bg=BG).pack(side="left", padx=(0, 6), pady=(0, 6))
@@ -761,10 +935,11 @@ class Window:
 
     def _buttons(self):
         for b in (self.send_b, self.skip_b):
-            b.state(["!disabled" if self.chat and not self.busy else "disabled"])
+            b.state(["!disabled" if self.chat and not self.busy and self.drawing != self.slot else "disabled"])
 
     def manual(self, text=""):
-        self.chat, self.job, self.photos = None, self.job + 1, []
+        self.chat, self.job, self.photos, self.made, self.slot = None, self.job + 1, [], [], self.slot + 1
+        self.paid.set(False)
         self.show_photos()
         self.head.set("Үйлчлүүлэгчийн мессежийг энд буулгаарай")
         self.put(self.msg, text)
@@ -792,7 +967,9 @@ class Window:
             self.page.drafts[self.chat["last"]["id"]] = (text, "")
 
     def load(self, c):
-        self.chat, self.job, self.photos = c, self.job + 1, []
+        self.chat, self.job, self.photos, self.slot = c, self.job + 1, [], self.slot + 1
+        self.made = [p for p in self.page.art.get(c["last"]["id"], []) if Path(p).is_file()]
+        self.paid.set(c["user"] in self.page.paid)
         self.show_photos()
         self.head.set(f"{c['name']}, хариулах хугацаа {max(0, int(Page.left(c) // 3600))} цаг үлдсэн")
         text, pics = Page.asked(c)[0], self.page.pictures(c)
@@ -802,19 +979,37 @@ class Window:
         self.put(self.out, got[0] if got else "")
         self.note.set(self._check(*got) if got else "" if text or pics else "Бичвэргүй мессеж байна. Пэйжийн чатаа нээж үзээд хариугаа өөрөө бичнэ үү.")
         if (text or pics) and not got:
-            self.make()
+            self.make(draw=False)
 
     def _check(self, text, note=""):
         bad = warnings(text, self.info())
         return (note + (" " if note else "") + ("⚠ Шалгаарай: " + "; ".join(bad) + "." if bad else "")).strip()
 
-    def make(self):
+    def make(self, draw=True):
+        """draw=False: яриаг нээхэд зургийг өөрөө эхлүүлэхгүй, бичвэр л бэлдэнэ."""
         text = self.msg.get("1.0", "end").strip()
         chat, photos = self.chat, list(self.photos)
         if self.busy or not text and not photos and not (chat and self.page.pictures(chat)):
             return
+        before = Page.asked(chat)[1] if chat else []
+        why = ""
+        if self.art and self.paid.get():
+            plan = self.art.job(text, before)
+            if plan.get("ask"):                     # зөвхөн дутуу хэмжээ, загварыг асууна
+                self.job += 1
+                self.put(self.out, plan["ask"])
+                self.note.set("Зураг бэлдэхэд энэ л хэрэгтэй. Захиалагч хариулмагц зургийг нь гаргана.")
+                return
+            if plan.get("styles") and draw:
+                if self.drawing is not None:
+                    self.note.set("Өмнөх зураг дуусаагүй байна. Дуусмагц дахин \"Хариу бэлдэх\" дарна уу.")
+                    return
+                self.job += 1
+                self.draw(plan)
+                return
+            why = plan.get("no") or "Төлбөр төлсөн: \"Хариу бэлдэх\" дарвал санааг зургаар гаргана."
         self.job += 1
-        job, before = self.job, Page.asked(chat)[1] if chat else []
+        job = self.job
         self.note.set("Хариу бэлдэж байна...")
 
         def done(got, err):
@@ -822,7 +1017,7 @@ class Window:
                 return
             if got:
                 self.put(self.out, got[0])
-            self.note.set(err or self._check(*got))
+            self.note.set(err or (why + " " if why else "") + self._check(*got))
         self._run(lambda: self.draft(text, before, photos, chat), done)
 
     def refresh(self):
@@ -854,8 +1049,9 @@ class Window:
 
     def send(self):
         chat, text = self.chat, self.out.get("1.0", "end").strip()
-        if not chat or self.busy:
+        if not chat or self.busy or self.drawing == self.slot:
             return
+        files = list(self.made)
         self.busy, self.job = True, self.job + 1
         self._buttons()
         self.note.set("Илгээж байна...")
@@ -870,4 +1066,4 @@ class Window:
             self.fill()
             self.manual()
             self.note.set(f"{chat['name']}-д хариуг илгээлээ.")
-        self._run(lambda: self.page.send(chat, text), done)
+        self._run(lambda: self.page.send(chat, text, files), done)
