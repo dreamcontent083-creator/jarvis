@@ -440,6 +440,15 @@ def _item(D, name, a, b, face, w, ceil):
         if low > a:
             pl(a, 0, low, 860)
             ln((a, 822), (low, 822))
+    elif name == "_treadmill":
+        pl(a, 0, b, 220), pl(a, 1050, b, 1350)
+        ln((a + 60, 220), (a + 60, 1050)), ln((b - 60, 220), (b - 60, 1050))
+    elif name == "_weights":
+        pl(a, 0, b, 900)
+        for z in (300, 600):
+            ln((a, z), (b, z))
+    elif name == "_mat":
+        pl(a, 0, b, 30)
     elif name in ("_boss_set", "_desk") and face:
         pl(a, 710, b, 750)
         pl(a + 40, 0, a + 80, 710)

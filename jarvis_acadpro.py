@@ -743,13 +743,13 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
         for k, pts in enumerate(rows):
             off = base + sign * (B.h(11 + 7 * k) + deck[side])
             segs = [(a, b) for a, b in zip(pts, pts[1:]) if b - a >= 10]
-            where = _dim_text_slots(B, segs)
-            for (a, b), u in zip(segs, where):
-                moved = abs(u - (a + b) / 2) > 1
+            where = _dim_text_lanes(B, segs)
+            for (a, b), (u, low) in zip(segs, where):
+                moved = low or abs(u - (a + b) / 2) > 1
                 if horiz:
-                    B.dim(P(a, base), P(b, base), P((a + b) / 2, off), P(u, off + B.h(2.3)) if moved else None)
+                    B.dim(P(a, base), P(b, base), P((a + b) / 2, off), P(u, off + B.h(-2.1 if low else 2.3)) if moved else None)
                 else:
-                    B.dim(P(base, a), P(base, b), P(off, (a + b) / 2), P(off - B.h(2.3), u) if moved else None)
+                    B.dim(P(base, a), P(base, b), P(off, (a + b) / 2), P(off - B.h(-2.1 if low else 2.3), u) if moved else None)
     # Түвшний тэмдэг, хойд зүг, гарчиг
     lvl = li * plan["storey"] + plan.get("floor_z", 0.0)
     spots = []
@@ -952,6 +952,22 @@ def _bubble(B, c, label):
 
 def _dim_text_width(B, length):
     return B.h(len(f"{length:.0f}") * 2.5 * 0.72 + 1.0)
+
+
+def _dim_text_lanes(B, segs):
+    """[(бичгийн төв, шугамын доор бичих эсэх)]. Нэг эгнээнд багтахгүй бол бичгийг хэмжээсийн шугамын дээр, доор ээлжлүүлж өөрийнх нь хэсгийн голд тавина."""
+    row, width = _dim_text_slots(B, segs), [_dim_text_width(B, b - a) for a, b in segs]
+    hit = lambda i, u, k, v: abs(u - v) < (width[i] + width[k]) / 2
+    if not any(hit(i, row[i], i + 1, row[i + 1]) or row[i] > row[i + 1] for i in range(len(row) - 1)):
+        return [(u, False) for u in row]
+    out = []
+    for i, (a, b) in enumerate(segs):
+        m = (a + b) / 2
+        free = lambda u, low: not any(l == low and hit(i, u, k, v) for k, (v, l) in enumerate(out))
+        near = [(max([v + (width[i] + width[k]) / 2 + 1 for k, (v, l) in enumerate(out) if l == low], default=m), low) for low in (False, True)]
+        spots = [(m, False), (m, True)] + sorted((s for s in near if 0 < s[0] - m <= width[i] * 0.75), key=lambda s: s[0]) + [(v, low) for v in (b + width[i] / 2 + B.h(1), a - width[i] / 2 - B.h(1)) for low in (True, False)]
+        out.append(next((s for s in spots if free(*s)), (m, True)))
+    return out
 
 
 def _dim_text_slots(B, segs, hi=None):

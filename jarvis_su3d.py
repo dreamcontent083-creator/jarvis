@@ -133,7 +133,7 @@ def form_roof(plan):
     s, t = FM.shell(plan), 0.1
     out = ["rf = ents.add_group\nrf.name = 'Дээвэр'\nre = rf.entities"]
     for part in s["parts"]:
-        quads = ", ".join("[" + ", ".join(f"[{x:.3f}, {y:.3f}, {z + BASE + 0.03:.3f}]" for x, y, z in p) + "]" for p in part if len({(round(x, 3), round(y, 3)) for x, y, _ in p}) == 4)
+        quads = ", ".join("[" + ", ".join(f"[{x:.3f}, {y:.3f}, {z + BASE + 0.03:.3f}]" for x, y, z in dict.fromkeys(tuple(v) for v in p)) + "]" for p in part if len({(round(x, 3), round(y, 3)) for x, y, _ in p}) >= 3)
         out.append(f"[{quads}].each {{ |q| re.add_face(q.map {{ |p| JarvisSU.pt(*p) }}) }}")
     out.append("rf.material = f_roof")
     for side, k, line in s["gables"]:
@@ -291,12 +291,22 @@ def outside(plan):
     out, dh, sh = [], plan.get("door_h") or 2.1, plan["storey"]
     decked = lambda li, side, c: any(q["li"] == li and q["side"] == side and q["pos"] <= c <= q["pos"] + q["width"] for q in plan.get("decks") or [])
     can, ct, co = F.CANOPY_UP / 1000, F.CANOPY_T / 1000, F.CANOPY_OUT / 1000
+    gate, flags = F.portal(plan), F.look(plan)[2]
+    if gate:
+        out.append(f"JarvisSU.sheet(ents, {_poly('front', FM.wall_at(plan, 'front', gate['c']) - gate['out'], [(u, z + BASE) for u, z in gate['line']])}, [], {INTO['front']}, {gate['out']}, f_trim, 'Портал')")
+        a, z0, b, z1 = gate["band"]
+        out += _box(plan, "front", a, b, z0 + BASE, z1 + BASE, 0, 0.05, "frame", "Порталын тууз")
+    for side, u, z in F.lanterns(plan):
+        v = gate["out"] if gate and abs(abs(u - gate["c"]) - gate["half"]) < 0.4 else 0.0
+        out += _box(plan, side, u - 0.08, u + 0.08, z + BASE - 0.04, z + BASE, v, v + 0.18, "frame", "Дэнлүү") + _box(plan, side, u - 0.055, u + 0.055, z + BASE, z + BASE + 0.26, v + 0.03, v + 0.15, "glass", "Дэнлүүний шил")
+        out += _box(plan, side, u - 0.08, u + 0.08, z + BASE + 0.26, z + BASE + 0.32, v, v + 0.18, "frame", "Дэнлүү")
     for op in plan["levels"][0]["openings"]:
         c, side = op["pos"] + op["width"] / 2, op["side"]
         if op["type"] == "door" and not decked(0, side, c):
             out += _box(plan, side, c - 1.2, c + 1.2, 0, BASE, 0.3, 1.1, "plinth", "Орох тавцан")
             out += _box(plan, side, c - 1.2, c + 1.2, 0, BASE / 2, 1.1, 1.4, "plinth", "Гишгүүр")
-            out += _box(plan, side, c - 1.3, c + 1.3, BASE + dh + can, BASE + dh + can + ct, 0.0, co, "frame", "Саравч")
+            if not (gate and side == "front"):
+                out += _box(plan, side, c - 1.3, c + 1.3, BASE + dh + can, BASE + dh + can + ct, 0.0, co, "frame", "Саравч")
         elif op["type"] == "garage":
             a, b, n = op["pos"] - 0.15, op["pos"] + op["width"] + 0.15, 10
             for k in range(n):
@@ -313,6 +323,12 @@ def outside(plan):
         else:
             out += _box(plan, side, a, b, z - 0.22, z, 0.06, e, "roof", "Тагт")
             out += _box(plan, side, a + 0.03, b - 0.03, z - 0.24, z - 0.22, 0.06, e - 0.03, "accent", "Тагтны доод тал")
+            if "bars" in flags:                       # босоо төмөр хашлага
+                out += [r for u in F.rail_bars(a + 0.02, b - 0.02) for r in _box(plan, side, u - 0.008, u + 0.008, z + 0.08, z + 1.05, e - 0.04, e - 0.024, "frame", "Хашлага")]
+                out += [r for u in (a + 0.02, b - 0.02) for v in F.rail_bars(0.1, e - 0.14) for r in _box(plan, side, u - 0.008, u + 0.008, z + 0.08, z + 1.05, v - 0.008, v + 0.008, "frame", "Хашлага")]
+                for z0, z1 in ((z + 0.05, z + 0.08), (z + 1.05, z + 1.1)):
+                    out += _box(plan, side, a, b, z0, z1, e - 0.05, e - 0.01, "frame", "Бариул") + _box(plan, side, a, a + 0.04, z0, z1, 0.06, e - 0.05, "frame", "Бариул") + _box(plan, side, b - 0.04, b, z0, z1, 0.06, e - 0.05, "frame", "Бариул")
+                continue
             for u0, u1, v0, v1 in ((a, b, e - 0.04, e - 0.02), (a + 0.02, a + 0.04, 0.06, e - 0.04), (b - 0.04, b - 0.02, 0.06, e - 0.04)):
                 out += _box(plan, side, u0, u1, z + 0.05, z + 1.05, v0, v1, "glass", "Шилэн хашлага")
                 out += _box(plan, side, u0 - 0.01, u1 + 0.01, z + 1.05, z + 1.1, max(0.06, v0 - 0.01), v1 + 0.01, "frame", "Бариул")

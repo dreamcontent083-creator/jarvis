@@ -2,7 +2,7 @@
 2 түвшний кондо, пентхаус. AI-гүй: хувилбар бүрийг jarvis_planner-ийн шалгуураар оноож, зурж шалгана.
 
 "mansardtai baishin zur", "7x6 zuslangiin baishin zur", "9x11 a frame baishin zur", "hos ailiin baishin zur", "4 ailiin taunhaus zur", "zooritoi 12x10 baishin zur",
-"g helberiin baishin zur", "p helberiin baishin zur", "3 davhar 12x10 baishin zur", "2 tuvshnii condo zur", "penthouse zur".
+"songodog villa zur", "g helberiin baishin zur", "p helberiin baishin zur", "3 davhar 12x10 baishin zur", "2 tuvshnii condo zur", "penthouse zur".
 
 Өрөөний зарчим нь jarvis_planner-тай ижил: өмнө амьдрах өрөө | коридор | хойд талд шат, нойтон өрөө. Геометр (хашаа, налуу, дундын хана): jarvis_form.
 Норм: БНбД 31-01-22 (олон айлын орон сууц, амины байшинд жишиг): 5.5 зоорьт амьдрах өрөө хориотой; 5.7 мансардын унтлагын, гал тогоо ≥7 м²; 5.8 өндөр 2.7 м, налуу таазтай өрөөнд
@@ -25,12 +25,15 @@ HEALTH = [
     ("draw", "Зоорьтой байшин", "autocad deer 12x10 zooritoi baishin zur", {"sheets": 15, "plan": "basement", "names": ("Зоорийн план", "Зоорийн тавилга", "Зоорийн шал", "Зоорийн тааз, гэрэл", "Зоорийн залгуур", "байгуулалт")}),
     ("draw", "Хос айл, айл бүр гаражтай", "autocad deer hos ailiin garajtai baishin zur", {"sheets": 15, "rooms": ("Гараж",)}),
     ("draw", "Г хэлбэрийн гаражтай байшин", "autocad deer g helberiin garajtai baishin zur", {"sheets": 15, "rooms": ("Гараж",)}),
+    ("draw", "Сонгодог вилла", "autocad deer songodog villa zur", {"sheets": 25, "plan": "form yards decks", "rooms": ("Гараж",)}),
+    ("draw", "Сонгодог вилла: хэмжээ, гаражгүй", "autocad deer 14x12.6 garajgui villa zur", {"sheets": 20, "plan": "form yards decks"}),
     ("draw", "3 давхар гаражтай байшин", "autocad deer 3 davhar garajtai baishin zur", {"sheets": 20, "rooms": ("Гараж",)}),
     ("draw", "Зоорьтой, гаражтай байшин", "autocad deer zooritoi garajtai baishin zur", {"sheets": 20, "rooms": ("Гараж",), "names": ("Зоорийн тавилга",)}),
     ("draw", "3 давхар байшин", "autocad deer 3 davhar 12x10 baishin zur", {"sheets": 20}),
     ("draw", "Хоёр түвшний кондо", "autocad deer 2 tuvshnii condo zur", {"sheets": 10, "plan": "form"}),
     ("draw", "Пентхаус", "autocad deer penthouse zur", {"sheets": 10, "plan": "form"}),
     ("blender", "Мансардтай байшингийн гадна рендер", "gadna talaas render hii", {"after": "autocad deer mansardtai 11x9 baishin zur", "files": "png"}),
+    ("blender", "Сонгодог виллагийн гадна рендер", "gadna talaas render hii", {"after": "autocad deer songodog villa zur", "files": "png"}),
     ("blender", "Мансардын налуу таазтай өрөөний рендер", "untlagiin oroonii render hii turgen", {"after": "autocad deer mansardtai 11x9 baishin zur", "files": "png"}),
     ("blender", "A-frame-ийн дотор рендер", "zochnii oroonii render hii turgen", {"after": "autocad deer 9x11 a frame baishin zur", "files": "png"}),
     ("blender", "Г хэлбэрийн байшингийн гадна рендер", "gadna talaas render hii", {"after": "autocad deer g helberiin baishin zur", "files": "png"}),
@@ -44,6 +47,7 @@ _NUM = dict(N._NUM, зургаан=6, zurgaan=6)
 _N = r"(?<![\w.,])(\d+|" + "|".join(_NUM) + r")"
 
 WORDS = (
+    ("villa", r"вилл|vill"),
     ("pent", r"пент?\s?хаус|pent?\s?ha?o?u?[sz]"),
     ("duplex", r"дуплекс|du?plex|dupleks|(?:2|хоёр|hoyo?r)\s*(?:түвшн|тувшн|tuvshn|tvvshn|tuwshn|t[ou]vshn)\w*\s*(?:кондо|condo|kondo|байр|bair|орон|oron|апарт|apart)|(?:кондо|condo|kondo)\w*\s*(?:2|хоёр|hoyo?r)\s*(?:түвшн|тувшн|tuvshn|давхар|davhar)"),
     ("town", r"таун\s?хаус|(?:town|taun|tawn)\s?ha?o?u?[sz]|(?:залгаа|zalgaa|эгнээ|egnee)\w*\s*(?:байшин|baishin|хаус|haus)"),
@@ -326,6 +330,132 @@ def winged(W, D, u=False, floors=1, beds=3, storey=3.0, top=3, garage=0):
                             lv["openings"].append({"type": "window", "side": s, "pos": round((a + b - w) / 2, 2), "width": w})
     return N._ranked(best)[:top]
 
+# ---------- Сонгодог вилла ----------
+SET_G, NOOK = 0.6, 1.3                                 # гараж порталаас хойш суух зай; порталын ард гарах хонгилын өргөн
+VILLA_LOOK = {"style": "classic", "wall": "stone:beige", "accent": "plaster:white", "plinth": "stone:grey", "roof": "metal:blue", "frame": "metal:black", "door": "metal:black", "trim": "stone:beige",
+              "extra": ["portal", "lantern", "bars"]}
+VILLA_WIN = {"all": {"type": "arch", "mat": "steel", "color": "black"}, "rooms": {"wet": {"type": "standard", "mat": "steel", "color": "black"}, "service": {"type": "standard", "mat": "steel", "color": "black"}}}
+
+
+def villa(W, D, beds=5, storey=3.0, top=3, garage=2):
+    """Сонгодог 2 давхар вилла: урагш гарсан порталтай танхим голд, гараж (эсвэл ажлын өрөө) зүүн гарт, зочны өрөө баруун гарт хонхор талд.
+    Хойд эгнээ, шатыг _split-ээр туршина. Урд хонхрууд нь yards тул фронтон, фасад, SketchUp, рендер jarvis_form-оос гарна."""
+    R = lambda n, x, y, w, d: dict(name=n, x=round(x, 2), y=round(y, 2), w=round(w, 2), d=round(d, 2))
+    need, gw = N.stair_need(storey)[1] + T + TI / 2, N._garage_w(garage) or 4.4
+    found, down = {}, 1 if beds >= 4 else 0
+    fam, study, gym, dine = "Гэр бүлийн өрөө", "Ажлын өрөө", "Спортын өрөө", "Хоолны өрөө"
+    guest = (BED,) * down
+    low = [(KIT, TECH) + guest + e for e in ((), (dine,), (study,), (STORE,), (dine, STORE), (study, STORE))]
+    for s in ((round(SET_G + 6.4, 2),) if garage else (6.4, 7.0)):
+        c = 1.3
+        n = round(D - s - c, 2)
+        if not 2.6 <= n <= 6.2:
+            continue
+        sw = 2.5 if n >= need - 0.01 else round(need + 0.1, 1)
+        for hw in (3.4, 3.8):
+            lw = round(W - gw - hw, 2)
+            if not 4.4 <= lw <= 8.6:
+                continue
+            x1 = gw + hw
+            for q in (1.6, 2.0, 2.4):
+                if s - q < 3.6:
+                    continue
+                two = lw >= 6.39 and beds - down >= 3
+                h, k = round(s - 2.0, 2), 3.4                    # танхимын гүн; дээд давхрын өрөөний гүн
+                S0 = [R(GARAGE if garage else study, 0, SET_G, gw, s - SET_G), R(HALL, gw, 0, hw, h), R("Коридор", gw, h, NOOK, s - h), R(WC, gw + NOOK, h, hw - NOOK, s - h), R(LIVE, x1, q, lw, s - q)]
+                bw = 3.3 if gw > 5 else gw                       # мастерын угаалгын өрөө
+                own = R(N.OWN_BATH, 0, s - 2.1, bw, 2.1)
+                S1 = [R(BATH, gw + NOOK, k, hw - NOOK, s - k), R(study, gw, 0, hw, k), R("Коридор", gw, k, NOOK, s - k), R(MASTER, 0, SET_G, gw, s - SET_G - 2.1)] + ([R(STORE, bw, s - 2.1, gw - bw, 2.1)] if gw > 5 else [])
+                S1 += [R(BED, x1, q, lw / 2, s - q), R(BED, x1 + lw / 2, q, lw / 2, s - q)] if two else [R(BED, x1, q, lw, s - q)]
+                left = max(0, beds - down - 1 - (2 if two else 1))
+                up = [(BED,) * left + e for e in ((fam,), (fam, STORE), (fam, gym), (fam, gym, STORE), (fam, "Хувцасны өрөө")) if left or len(e) > 1]
+                spots = sorted({round(v, 1) for v in [0.0, W - sw, gw, x1 - sw, (W - sw) / 2] + [float(i) for i in range(2, int(W - sw - 1), 2)] if 0 <= v <= W - sw + 0.01})
+                for x in spots:
+                    got = []
+                    for li, (S, progs) in enumerate(((S0, low), (S1, up))):
+                        rows = []
+                        for prog in progs:
+                            for a, b in N._split(prog):
+                                A = N._band(tuple(a), 0.0, x, round(s + c, 2), D, True)
+                                B = N._band(tuple(b), round(x + sw, 2), W, round(s + c, 2), D, True) if A is not None else None
+                                if B is None or not A + B:
+                                    continue
+                                Nn = sorted(A + [R("Шат", x, s + c, sw, n)] + B, key=lambda r: r["x"])
+                                rows.append((N._fast(Nn, W, D), len(rows), Nn))
+                        rows.sort(key=lambda t: -t[0])
+                        out = []
+                        for _, _, Nn in rows[:12]:
+                            for rooms in N._with_corridor(S, Nn, W, D, s, c):
+                                cor = rooms[-1]
+                                if garage and not li and cor["x"] > gw - 1.25:
+                                    continue
+                                rooms = rooms + [dict(own)] if li else rooms
+                                out.append((N._fast(rooms, W, D), len(out), rooms))
+                        out.sort(key=lambda t: -t[0])
+                        got.append([r for *_, r in out[:5]])
+                        if not out:
+                            break
+                    if len(got) < 2 or not all(got):
+                        continue
+                    yards = [dict(x=0.0, y=0.0, w=gw, d=SET_G), dict(x=round(x1, 2), y=0.0, w=lw, d=q)]
+                    for a, b in itertools.product(*got):
+                        plan = _finish(_plan(W, D, [a, b], "villa", storey, "hip", yards=yards))
+                        if all(N._reach(lv, W, D) for lv in plan["levels"]):
+                            N._keep(found, _front(plan, gw, hw, lw, q), (round(x / 2.5), q), _day)
+    return N._best(found, top, _day)
+
+
+def villa_like(look, size=None):
+    """Үзүүлсэн зургийн хэв шинж (jarvis_housepic) сонгодог вилла шиг эсэх: 2 давхар, 4 налуу дээвэр, нуман цонх, тагттай; хэлсэн хэмжээ нь ч багтах ёстой."""
+    if not look or look.get("floors") != 2 or look.get("roof") != "hip" or (look.get("win") or {}).get("type") != "arch" or "balcony" not in look.get("feat", ()):
+        return False
+    return not size or 13 <= max(size) <= 20 and 11.5 <= min(size) <= 14
+
+
+def _day(plan):
+    """Гал тогоо зочны өрөөтэй залгаа эсэх: 1, үгүй бол 0. Өдрийн хэсэг нэг дор байсныг илүүд үзнэ."""
+    rs = plan["levels"][0]["rooms"]
+    a, b = (next(r for r in rs if r["name"] == n) for n in (KIT, LIVE))
+    return float(any(q - p > 1.2 for _, _, p, q in P._shared(a, b, 0.05)))
+
+
+def _front(plan, gw, hw, lw, q):
+    """Виллагийн урд тал: порталын голд хос хаалга, дээр нь нуман цонх; гаражийн дээр ба хонхор хэсэгт тагт, доор нь террас."""
+    W, x1 = plan["w"], gw + hw
+    mid = lambda a, b, w: round((a + b - w) / 2, 2)
+    g, up = plan["levels"]
+    for lv in plan["levels"]:
+        lv["openings"] = [o for o in lv["openings"] if o["side"] != "front"]
+    win = lambda pos, w: {"type": "window", "side": "front", "pos": round(pos, 2), "width": round(w, 2)}
+    door = lambda pos, w: {"type": "door", "side": "front", "pos": round(pos, 2), "width": round(w, 2)}
+    g["openings"].append(door(mid(gw, x1, 1.6), 1.6))
+    up["openings"].append(win(mid(gw, x1, 1.6), 1.6))
+    if any(r["name"] == GARAGE for r in g["rooms"]):
+        dw = 5.0 if gw > 6 else 2.6
+        g["openings"].append({"type": "garage", "side": "front", "pos": mid(0, gw, dw), "width": dw, "height": P.GARAGE_H})
+    else:
+        g["openings"] += [win(mid(0, gw, 1.8), 1.8)]
+
+    def row(a, b):
+        """Хаалга ба хоёр талдаа цонх: [(төрөл, байр, өргөн)] хонхор ханын a-b хэсэгт; зай хүрэхгүй бол нэг цонх, хаалга."""
+        c, ww = (a + b) / 2, min(1.6, (b - a - 1.0 - 4 * 0.45) / 2)
+        if ww >= 0.9:
+            return [door(c - 0.5, 1.0), win(c - 0.95 - ww, ww), win(c + 0.95, ww)]
+        t = min(1.6, b - a - 1.85 - 0.55)
+        return [door(a + 0.5, 1.0), win(a + 1.85, t)] if t >= 0.79 else [door(c - 0.5, 1.0)]
+    up["openings"] += row(0.0, gw)
+    n = 2 if lw < 6.6 else 3
+    ww = min(1.8, round(lw / n - 1.05, 2))
+    g["openings"] += [win(x1 + lw * (i + 0.5) / n - ww / 2, ww) for i in range(n)]
+    rooms = sorted((r for r in up["rooms"] if r["x"] > x1 - 0.05 and abs(r["y"] - q) < 0.05), key=lambda r: r["x"])
+    for r in rooms:
+        up["openings"] += row(r["x"], r["x"] + r["w"])
+    m = 0.3
+    plan["decks"] = [{"kind": "balcony", "li": 1, "side": "front", "pos": round(m + 0.1, 2), "width": round(gw - 2 * m - 0.1, 2), "depth": 1.0},
+                     {"kind": "balcony", "li": 1, "side": "front", "pos": round(x1 + 0.05, 2), "width": round(lw - 0.35, 2), "depth": round(min(1.6, q - 0.2), 2)}]
+    plan["facade"], plan["windows"] = dict(VILLA_LOOK), dict(VILLA_WIN)
+    return plan
+
 
 def cabin(W, D, beds=1, storey=3.0, roof="gable", top=3):
     """Зуслангийн жижиг байшин, 1 давхар."""
@@ -563,10 +693,10 @@ def _terrace(plan):
 
 # ---------- Хүсэлтээс ----------
 DEFAULT = {"mansard": lambda b, f: N.default_size(2, b), "cabin": lambda b, f: {0: (6.5, 5.0), 1: (8.0, 6.8)}.get(b, (9.0, 8.0)), "aframe": lambda b, f: (9.0, 9.5) if b <= 1 else (10.5, 10.5),
-           "twin": lambda b, f: (18.0, 9.5) if f > 1 else (22.0, 10.0), "ell": lambda b, f: (14.0, 13.0), "u": lambda b, f: (19.0, 13.0), "three": lambda b, f: (11.5, 9.5), "base": lambda b, f: (13.0, 10.0) if f == 1 else (11.5, 9.5),
+           "twin": lambda b, f: (18.0, 9.5) if f > 1 else (22.0, 10.0), "ell": lambda b, f: (14.0, 13.0), "villa": lambda b, f: (16.4, 12.6), "u": lambda b, f: (19.0, 13.0), "three": lambda b, f: (11.5, 9.5), "base": lambda b, f: (13.0, 10.0) if f == 1 else (11.5, 9.5),
            "duplex": lambda b, f: (9.0 if b <= 2 else 10.5, 9.0), "pent": lambda b, f: (14.0, 10.0)}
 LIMIT = {"mansard": "мансардтай байшин урт 8.5-24 м, богино 8-13 м", "cabin": "зуслангийн байшин 4.5-12 x 4.2-9 м, 0-2 унтлагын өрөө", "aframe": "A-frame 6-11 м өргөн, 6.5-14 м урт", "twin": "хос айл нийт урт 12-26 м, гүн 8-13 м",
-         "town": "таунхаус 3-6 айл, айл бүр 6-8.4 м өргөн, 10-13 м гүн, 2-3 давхар", "ell": "Г хэлбэр 12-22 x 10.6-18 м", "u": "П хэлбэр 16-26 x 10.6-18 м", "three": "3 давхар байшин урт 9.5-20 м, богино 8-13 м",
+         "town": "таунхаус 3-6 айл, айл бүр 6-8.4 м өргөн, 10-13 м гүн, 2-3 давхар", "ell": "Г хэлбэр 12-22 x 10.6-18 м", "villa": "вилла урт 13-20 м, гүн 11.5-14 м, 2 давхар, 3-6 унтлагын өрөө", "u": "П хэлбэр 16-26 x 10.6-18 м", "three": "3 давхар байшин урт 9.5-20 м, богино 8-13 м",
          "base": "зоорьтой байшин урт 9.5-20 м, богино 8-13 м", "duplex": "2 түвшний кондо цонхтой тал 7-14 м, гүн 7.5-12 м", "pent": "пентхаус 9-20 x 8-13 м"}
 MN = dict(FM.MN, three="3 давхар байшин", base="Зоорьтой байшин")
 
@@ -577,7 +707,7 @@ def _default(k, beds, floors, garage=0):
     if not garage:
         return w, d
     gw = N._garage_w(garage)
-    return {"twin": (w + 2 * gw, max(d, 10.0)), "ell": (w + (2.4 if garage > 1 else 0), 14.0), "u": (w + (2.4 if garage > 1 else 0), 14.0)}.get(k, (w + gw, d))
+    return {"villa": (w, d), "twin": (w + 2 * gw, max(d, 10.0)), "ell": (w + (2.4 if garage > 1 else 0), 14.0), "u": (w + (2.4 if garage > 1 else 0), 14.0)}.get(k, (w + gw, d))
 
 
 def start(text, size=None, floors=None, beds=None, storey=3.0, roof="gable", garage=0):
@@ -605,10 +735,13 @@ def start(text, size=None, floors=None, beds=None, storey=3.0, roof="gable", gar
         items = rowed(max(w, d), min(w, d), units, floors, beds or 3, storey, garage=garage)
         size_ = (max(w, d), min(w, d))
     else:
-        floors = {"mansard": max(1, min(2, floors or 1)), "cabin": 1, "aframe": 1, "three": 3, "duplex": 2, "pent": 2}.get(k, max(1, min({"twin": 3}.get(k, 2), floors or (2 if k == "twin" else 1))))
-        beds = beds if beds is not None else {"cabin": 1, "aframe": 1, "ell": 3, "u": 4, "three": 5, "duplex": 3, "pent": 3}.get(k, 3)
+        floors = {"mansard": max(1, min(2, floors or 1)), "cabin": 1, "aframe": 1, "three": 3, "duplex": 2, "pent": 2, "villa": 2}.get(k, max(1, min({"twin": 3}.get(k, 2), floors or (2 if k == "twin" else 1))))
+        beds = beds if beds is not None else {"cabin": 1, "aframe": 1, "ell": 3, "u": 4, "three": 5, "duplex": 3, "pent": 3, "villa": 5 if not size or max(size) >= 16.3 else 4}.get(k, 3)
         if k == "cabin" and size and beds0 is None:
             beds = 0 if size[0] * size[1] < 32 else 1 if size[0] * size[1] < 50 else 2
+        if k == "villa" and not garage and not re.search(r"(garaj|garage|гараж)\w*\s*(gui|гүй|bai?hgui)|garajgui|гаражгүй", text.lower()):
+            garage = 2 if not size or max(size) >= 15.9 else 1
+            notes.append(f"Вилланд {garage} машины гараж оруулсан. Хэрэггүй бол \"garajgui\" гэж нэмж бичээрэй.")
         garage = min(garage, 2)
         if garage and k in ("cabin", "aframe", "duplex", "pent"):
             if k in ("cabin", "aframe"):
@@ -619,7 +752,7 @@ def start(text, size=None, floors=None, beds=None, storey=3.0, roof="gable", gar
         W, D = size_
         make = {"mansard": lambda b: mansard(W, D, floors, b, storey, garage=garage), "cabin": lambda b: cabin(W, D, min(2, b), storey, roof) or cabin(D, W, min(2, b), storey, roof), "aframe": lambda b: aframe(W, D, b),
                 "twin": lambda b: rowed(W, D, 2, floors, b, storey, garage=garage), "ell": lambda b: winged(W, D, False, floors, b, storey, garage=garage), "u": lambda b: winged(W, D, True, floors, b, storey, garage=garage),
-                "three": lambda b: three(W, D, b, storey, roof, garage=garage), "base": lambda b: based(W, D, floors, b, storey, roof, garage=garage), "duplex": lambda b: duplex(W, D, max(1, min(4, b))), "pent": lambda b: duplex(W, D, max(1, min(5, b)), True)}[k]
+                "three": lambda b: three(W, D, b, storey, roof, garage=garage), "base": lambda b: based(W, D, floors, b, storey, roof, garage=garage), "villa": lambda b: villa(W, D, b, storey, garage=garage), "duplex": lambda b: duplex(W, D, max(1, min(4, b))), "pent": lambda b: duplex(W, D, max(1, min(5, b)), True)}[k]
         items = make(beds)
         if not items and beds0 is None:            # өрөөний тоог JARVIS сонгосон: өөрөөр үзнэ
             for b in [b for b in (beds - 1, beds + 1, beds - 2) if b >= 1]:
