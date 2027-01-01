@@ -192,7 +192,7 @@ def _structure(plan, li, H):
                     out["windows"].append({"box": [m(v) for v in box(a, look["sill"], b, look["top"])], "side": side, "ext": True, "look": WN.scene(look)})
                     continue
                 holes.append((a, 0 if door else EL.SILL, b, PR.opening_h(plan, (o["type"], 0)) if door else top))
-                out["doors" if door else "windows"].append({"box": [m(v) for v in box(*holes[-1])], "side": side, "ext": True})
+                out["doors" if door else "windows"].append({"box": [m(v) for v in box(*holes[-1])], "side": side, "ext": not (door and plan.get("solo"))})         # ганц өрөөний хаалга коридор руу: модон
         L = W if side in ("front", "back") else D
         for a, b, deep in FM.segments(plan, side):
             k, (a, b) = deep * 1000, (a * 1000, b * 1000)
@@ -355,6 +355,9 @@ def scene(plan, li=0, style="scandinavian", evening=False):
         if FR.role(plan, "_" + it["name"]) == "cab":
             it["skin"] = skin
     out["tones"] = HM.compose(out, plan)
+    if plan.get("solo") and (HM.clean(plan.get("tones")).get("all") or {}).get("wall"):      # нэг өрөөний хувилбар: шавардлагатай хана ч сонгосон өнгөөрөө
+        for r in out["rooms"]:
+            r.setdefault("pal", {})["plaster"] = HM.clean(plan["tones"])["all"]["wall"]
     asked = HM.clean(plan.get("tones"))                  # хэрэглэгчийн зохицолд нэрлэсэн мод: тэр өрөөнд дэлгүүрийн хавтан, veneer дарахгүй
     mine = {r["idx"] for r in out["rooms"] if HM.exact("wood", {**asked.get("all", {}), **asked.get(r["zone"], {})}.get("wood"))}
     for it in out["items"]:

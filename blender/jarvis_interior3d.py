@@ -1268,7 +1268,9 @@ def wall_mat(name):
         dark = kind in ("paint", "plaster", "concrete") and sum(rgb_(w)) < 459
         a, b, p, q = (P["fabric"], w, 0.2, 0.55) if dark else (P["fabric"], P["plaster"], 0.5, 0.5)
         return "paint:" + "".join(f"{round(x * p + y * q):02X}" for x, y in zip(rgb_(a), rgb_(b)))
-    return {"marble": "slab:ECE8E0_8F877B", "stone": "stone:9A8F80", "black": "powder:1C1B1A", "moss": "moss", "brick": "brick:A9674B", "concrete": "cement:9C9A95", "board": "board:" + (P["wall"][1] if P["wall"][0] == "concrete" else "A3A09A"),
+    if name == "lacquer":                                 # ТВ ханын будсан нүүр: өрөөний шавардлагаас цайвар
+        return "satin:" + "".join(f"{round(int(P['plaster'][i:i + 2], 16) * 0.35 + int('F1ECE2'[i:i + 2], 16) * 0.65):02X}" for i in (0, 2, 4))
+    return {"marble2": "slab:EFEFEE_4E5058", "graphite": "satin:35363A", "glass": "glass", "marble": "slab:ECE8E0_8F877B", "stone": "stone:9A8F80", "black": "powder:1C1B1A", "moss": "moss", "brick": "brick:A9674B", "concrete": "cement:9C9A95", "board": "board:" + (P["wall"][1] if P["wall"][0] == "concrete" else "A3A09A"),
             "paper": f"shell:FFF0D8_2700_{4.0 * max(0.15, S['groups']['Г2'] / 100.0):.2f}"}[name]
 
 
@@ -1362,6 +1364,8 @@ def relief(m, T, s):
         n = max(1, round(W / step))
         f = lambda u, z: 0.004 + d * abs(math.sin(math.pi * u * n / W)) ** 0.75
         nu, nv = n * 10, 2
+        if s.get("wrap"):                                 # бөөрөнхий булантай гофр шүүгээ: нэг талын булан нь ханаас дугуйрч гарна
+            return fluted_body(m, T, u0, u1, z0, z1, s["wrap"]["d"], s["wrap"]["round"], step)
     elif s["kind"] == "wave":
         sway = lambda z: 0.07 * math.sin(z / 0.26) + 0.035 * math.sin(z / 0.11 + 1)      # jarvis_walls._sway
         f = lambda u, z: 0.004 + d * (0.5 + 0.5 * math.sin(2 * math.pi * (u + u0 - sway(z + z0)) / step))
@@ -1370,6 +1374,133 @@ def relief(m, T, s):
         f = lambda u, z: d * (0.55 + 0.45 * math.sin(u * 95 + 3 * math.sin(z * 41)) * math.sin(z * 83 + 2 * math.sin(u * 57))) * min(1.0, min(u, W - u) / 0.012)
         nu, nv = max(8, int(W / 0.01)), int(H / 0.012)
     sheet(m, lambda a, b: T(u0 + W * a, f(W * a, H * b), z0 + H * b), nu, nv, W, H)
+
+
+def fluted_body(m, T, u0, u1, z0, z1, D, side, step=0.03, flute=0.008):
+    """Гофр нүүртэй бие: side талын (-1 зүүн, 1 баруун) урд булан нь бөөрөнхий."""
+    r = min(D - 0.01, u1 - u0 - 0.02)
+    arc = [(u0 + r - r * math.sin(math.radians(a)), D - r + r * math.cos(math.radians(a))) for a in range(90, -1, -3)]
+    pts = [(u0, 0.0)] + arc + [(u1, D)]
+    if side > 0:
+        pts = [(u0 + u1 - u, v) for u, v in pts]
+    acc = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        acc.append(acc[-1] + math.dist(a, b))
+    n, out = max(4, round(acc[-1] / step)), []
+    for i in range(n * 8 + 1):
+        s = acc[-1] * i / (n * 8)
+        k = min(next(j for j in range(len(acc)) if acc[j] >= s - 1e-9), len(acc) - 1) or 1
+        f = (s - acc[k - 1]) / max(1e-9, acc[k] - acc[k - 1])
+        (a, b), (c, d) = pts[k - 1], pts[k]
+        nx, ny = (d - b), -(c - a)
+        q = math.hypot(nx, ny) or 1.0
+        nx, ny = (-nx / q, -ny / q) if side < 0 else (nx / q, ny / q)
+        e = flute * (abs(math.sin(math.pi * i / 8)) ** 0.75 - 1)
+        out.append((a + (c - a) * f + nx * e, b + (d - b) * f + ny * e))
+    sheet(m, lambda a, b: T(*out[min(len(out) - 1, round(a * (len(out) - 1)))], z0 + (z1 - z0) * b), len(out) - 1, 2, acc[-1], z1 - z0)
+    for z, up in ((z1, True), (z0, False)):
+        ring = [(u, v) for u, v in out] + [(pts[-1][0], 0.0)]
+        ring = ring if (side < 0) != up else ring[::-1]
+        poly(m, [T(u, v, z) for u, v in ring], ring)
+
+
+def tv_set(it, room, w):
+    """ТВ ханын иж бүрдэл (jarvis_tvwall): тумба, дэлгэц, тавиурын эд зүйлс. Дэлгээсийн координатаар."""
+    d, T = w["design"], wall_frame(room["rect"], w["side"])
+    k, x0, x1, h, D = d["cab"], d["cab"]["x0"], d["cab"]["x1"], d["cab"]["h"], it["D"]
+    mat = lambda n: wall_mat({"cream": "lacquer", "dark": "graphite"}.get(n, n))
+    low = {"float": 0.17, "plinth": 0.07, "floor": 0.06}[k["base"]]
+    a, b, rd = x0, x1, k.get("round")
+    if rd:                                                # гофр бөөрөнхий үзүүр, дээр нь ижил хэлбэрийн тавцан
+        q = min(0.55, (x1 - x0) * 0.17)
+        a, b = (x0 + q, x1) if rd < 0 else (x0, x1 - q)
+        u = (x0, a) if rd < 0 else (b, x1)
+        fluted_body(mat(k["front"]), T, u[0], u[1], low, h - 0.03, D - 0.02, rd)
+        r = min(D - 0.01, q - 0.02)
+        arc = [(x0 + r - r * math.sin(math.radians(t)), D - r + r * math.cos(math.radians(t))) for t in range(90, -1, -5)]
+        pts = [(x0, 0.0), (x1, 0.0), (x1, D)] + arc[::-1]
+        pts = [(x0 + x1 - u_, v) for u_, v in pts][::-1] if rd > 0 else pts
+        prism(mat(k["top"]), pts, h - 0.03, h, T)
+    else:
+        box(mat(k["top"]), x0, 0, h - 0.03, x1, D, h, T, 0.003, along="u")
+    body, front_ = mat(k["body"]), mat(k["front"])
+    for u in (a, b - 0.02):
+        box(body, u, 0, low, u + 0.02, D - (0.0 if not rd else 0.02), h - 0.03, T, 0.001, along="z")
+    box(body, a, 0, low, b, D - 0.03, low + 0.02, T, 0, along="u")
+    n = max(2, round((b - a) / 0.65))
+    gap = (1 if d["show"] and d["show"][0]["u"][0] < (x0 + x1) / 2 else n - 2) if k.get("open") and n > 3 else None
+    for i in range(n):
+        p, q = a + 0.02 + (b - a - 0.04) * i / n, a + 0.02 + (b - a - 0.04) * (i + 1) / n
+        if i == gap:                                      # задгай хэсэг: бараан дотор, ном
+            box("powder:1B1A19", p, 0, low + 0.02, q, 0.02, h - 0.032, T)
+            for u in (p, q - 0.015):
+                box("powder:1B1A19", u, 0, low + 0.02, u + 0.015, D - 0.005, h - 0.032, T, 0.001)
+            box("powder:1B1A19", p, 0, low + 0.02, q, D - 0.005, low + 0.032, T)
+            if S.get("dress"):
+                shelf_things(T, p + 0.04, q - 0.04, low + 0.032, D * 0.55, h - low - 0.08, 0)
+            continue
+        box(body, p, 0.0, low + 0.02, q, D - 0.03, h - 0.03, T, 0, 0.7)
+        front(T, front_, p, q, D - 0.002, low + 0.004, h - 0.045, "u")
+    g = S["groups"]["Г2"] / 100.0
+    if k["base"] == "float":                              # тумбын доод далд гэрэл
+        led(T, x0 + 0.12, x1 - 0.12, D * 0.55, low - 0.004, 9.0 * max(0.05, g), 2700, 9.0 * max(0.05, g))
+    else:
+        box("powder:1B1A19" if k["base"] == "plinth" else body, x0 + 0.03, 0, 0, x1 - 0.03, D - (0.07 if k["base"] == "plinth" else 0.03), low, T)
+    c, back = (x0 + x1) / 2, d["back"]
+    V = lambda u, v, z: T(u, v + back, z)
+    box("plastic:0C0C0E", c - 0.725, 0.012, 0.79, c + 0.725, 0.042, 1.61, V, 0.004)
+    screen(V, c, 0.0432, 1.2, 1.436, 0.806, 1, "design")
+    if not S.get("dress"):
+        return
+    box("plastic:161618", c - 0.45, 0.16, h, c + 0.45, 0.24, h + 0.06, T, 0.012)      # саундбар
+    lo, hi = k["free"]
+    side = lo + 0.24 if c - lo > hi - c - 0.01 else hi - 0.24      # өндөр шүүгээнээс хол талдаа ваартай ургамал
+    M.put("vase", T, (side, 0.25, h), (0, 1), fit=(0.2, 0.2, 0.34), grow=True, i=2) or pampas(T, side, 0.25, h)
+    pampas(T, side, 0.25, h + 0.2, stem=True)
+    for e, s in enumerate(d["show"]):
+        for i, z in enumerate(s["z"]):
+            shelf_things(T, s["u"][0], s["u"][1], z, s["v"], s["h"], i + 2 * e)
+
+
+def pampas(T, u, v, z, stem=False):
+    """Хатаасан өвс: нарийн иш, сэвсгэр толгой."""
+    if not stem:
+        turned("satin:" + P["accent"] if "accent" in P else "ceramic", [(0.035, z), (0.07, z + 0.06), (0.06, z + 0.16), (0.028, z + 0.22), (0.034, z + 0.25)], (u, v), T, 32, cap=False)
+    for i in range(7):
+        a, n = i * 0.9, 0.06 + 0.02 * (i % 3)
+        du, dv, hh = math.cos(a) * n, abs(math.sin(a)) * n * 0.8, 0.28 + 0.05 * (i % 4)
+        pts = [(u + du * t ** 1.5, v + dv * t ** 1.5, z + hh * t) for t in (0, 0.3, 0.6, 1.0)]
+        path("plaster:B79B6E", pts, 0.0016, T)
+        e = pts[-1]
+        for j in range(9):
+            t = j / 8
+            r = 0.016 * math.sin(math.pi * min(1, 0.15 + t * 0.85)) + 0.003
+            p0 = (e[0] + du * 0.25 * t, e[1] + dv * 0.25 * t, e[2] - 0.05 + 0.15 * t)
+            tube("fabric:D9C3A0", T(*p0), T(p0[0] + du * 0.05, p0[1] + dv * 0.05, p0[2] + 0.022), r, 8)
+
+
+def shelf_things(T, a, b, z, v, h, i):
+    """Тавиурын нэг нүдэнд 1-3 зүйл: ном, ваар, ургамал, аяга. Нүд бүр өөр, зайтай."""
+    c, w, kind = (a + b) / 2, b - a, i % 4
+    if kind == 0:
+        u = a + w * 0.12
+        for n in range(max(3, int(w * 0.5 / 0.035))):
+            t, hh = 0.022 + 0.012 * ((n * 7 + i) % 3), min(h - 0.04, 0.17 + 0.03 * ((n * 5 + i) % 3))
+            box("fabric:" + ("CFC6B6", "2F3437", "A08E78", "E4DFD5", "6E5A48")[(n + i) % 5], u, v - 0.07, z, u + t, v + 0.07, z + hh, T, 0.002)
+            u += t + 0.002
+        if w > 0.34:
+            turned("metal:B48A4A", [(0.02, z), (0.036, z + 0.03), (0.022, z + 0.075), (0.01, z + 0.09)], (b - w * 0.18, v), T, 28)
+    elif kind == 1:
+        if not M.put("vase", T, (c, v, z), (0, 1), fit=(min(0.17, w - 0.06), 0.18, min(0.26, h - 0.04)), i=i):
+            turned("ceramic", [(0.03, z), (0.055, z + 0.05), (0.045, z + 0.12), (0.02, z + 0.17), (0.026, z + 0.19)], (c, v), T, 32, cap=False)
+    elif kind == 2:
+        if not M.put("plant", T, (c - w * 0.12, v, z), (0, 1), fit=(w * 0.6, 0.2, min(0.24, h - 0.04))):
+            herb(T, c - w * 0.15, v, z, min(0.8, h / 0.3))
+        jar(T, b - w * 0.2, v, z, 0.03, 0.1, "B98B4E")
+    else:
+        for n in range(3):
+            box("fabric:" + ("E4DFD5", "6E5A48", "2F3437")[n], c - 0.1 + 0.008 * n, v - 0.07, z + 0.026 * n, c + 0.1 - 0.006 * n, v + 0.07, z + 0.026 * (n + 1) - 0.001, T, 0.002)
+        turned("metal:B48A4A", [(0.001, z + 0.079), (0.03, z + 0.085), (0.04, z + 0.115), (0.03, z + 0.145), (0.001, z + 0.155)], (c, v), T, 32)
 
 
 def on_splash(room, p):
@@ -2097,7 +2228,13 @@ def cushion(T, u, v, z, s, c, turn=0.0):
         name, q, a = rnd.choice(("cush0", "cush1")), s / 0.46, 0.3
         ca, sa, ct, st = math.cos(a), math.sin(a), math.cos(turn * 0.5), math.sin(turn * 0.5)
 
+        X, mid, wide, high = s / 2, s / 2, *F.edge(name)
+        full = lambda t: 1 - 0.1 * t ** 6
+
         def at(x, y, h):
+            # физикээр бодсон дэрний тал нь хотойсон, булан нь шовх: ирмэгийг нь бөөрөнхий дөрвөлжин болгож тэгшилнэ
+            t, e = (h - mid) / mid, x / X
+            x, h = x / wide(t, x) * full(min(1.0, abs(t))), mid + (h - mid) / high(e, t) * full(min(1.0, abs(e)))
             y, h = y * ca - h * sa, h * ca + y * sa
             return u + x * ct - y * st, v + 0.1 + x * st + y * ct, z + 0.02 + h
         F.goods(name, T, ("velvet:" if rnd.random() < 0.3 else "fabric:") + c, (q, q, q), at, 0.003, flip=rnd.random() < 0.5)
@@ -2583,6 +2720,10 @@ def sofa(T, L, D, seats=2):
     if own and 0.8 < L / M.size(own[0])[0] < 1.25:        # үүнээс их сунгавал сангийн загвар гажна
         M.put("sofa", T, (L / 2, D / 2, 0), (0, 1), stretch=(L, D, M.size(own[0])[2]))
         return
+    if own and 0.72 < M.size(own[0])[0] / L <= 0.8 and L > 2.0:      # арай богино бодит загвар: сунгахгүй, голд нь
+        s = M.size(own[0])
+        M.put("sofa", T, (L / 2, min(D, s[1]) / 2 + 0.02, 0), (0, 1))
+        return
     couch(T, L, D, max(seats, round((L - 0.36) / 0.85)))
 
 
@@ -2939,6 +3080,8 @@ def item(it, room):
         for u in (L / 2 - 0.52, L / 2 + 0.52):
             for v in (1.38, 1.82):
                 path(m, [(u, v, 0.38), (u, v, 0)], 0.012, T)
+    elif k == "tv" and next((q for q in room["walls"] if q["side"] == it["side"] and (q.get("design") or {}).get("cab")), None):
+        tv_set(it, room, next(q for q in room["walls"] if q["side"] == it["side"] and (q.get("design") or {}).get("cab")))
     elif k == "tv":
         cabinet(T, 0, L, 0, D, 0.08, 0.45, max(2, round(L / 0.6)), w, False)
         box("plastic:101012", L * 0.15, 0.02, 0.8, L * 0.85, 0.06, 1.5, V, 0.004)
@@ -3022,6 +3165,11 @@ def item(it, room):
         box(w, 0.02, 0.02, 0.18, L - 0.02, D - 0.02, 0.2, T, 0.002, along="u")
         for u in (0, L - 0.03):
             box(w, u, 0, 0, u + 0.03, D, 0.42, T, 0.002, along="z")
+    elif k == "armchair" and M.parts("lounge"):           # сангийн фотель, өрөөний төв рүү бага зэрэг эргэсэн
+        o, e = T(L / 2, 0, 0), T(L / 2 + 0.5, 0, 0)
+        q = [(room["rect"][0] + room["rect"][2]) / 2, (room["rect"][1] + room["rect"][3]) / 2]
+        right = (q[0] - o[0]) * (e[0] - o[0]) + (q[1] - o[1]) * (e[1] - o[1]) > 0
+        M.put("lounge", T, (L / 2, D / 2 + 0.06, 0), (0.45 if right else -0.45, 1), fit=(L + 0.04, D + 0.1, None))
     elif k == "armchair":
         couch(T, L, D, 1, 0.8)
     elif k == "washer":
