@@ -784,6 +784,9 @@ def floor_ops(plan, li, sc, types, ox=0.0, oy=0.0, title=None, cols=None, grid=N
         if not any(_overlap(box, b) for b in B.boxes + door_zones):
             spot = (x, y)
             break
+    else:                   # сул зай алга: хамгийн бага давхцах газар
+        cut = lambda q: sum(max(0, min(q[2], b[2]) - max(q[0], b[0])) * max(0, min(q[3], b[3]) - max(q[1], b[1])) for b in B.boxes + door_zones)
+        spot = min(spots, key=lambda p: cut((ox + p[0] - B.h(2), oy + p[1], ox + p[0] + B.h(14), oy + p[1] + B.h(5))))
     _level(B, P(*spot), "±0.000" if lvl == 0 else f"{lvl:+.3f}")
     B.boxes.append((ox + spot[0], oy + spot[1], ox + spot[0] + B.h(14), oy + spot[1] + B.h(5)))
     name = title or (f"{li + 1}-р давхрын план" if len(plan["levels"]) > 1 else "План")

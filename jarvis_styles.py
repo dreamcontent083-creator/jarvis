@@ -63,7 +63,7 @@ LIBRARY["spa"] = ([("Терракот, элсэн шаргал, байгалий
 BY_TYPE = {"house": "scandinavian", "apartment": "scandinavian", "office": "green_office", "bar": "speakeasy", "lounge": "velvet_lounge", "cafe": "earthy_cafe", "restaurant": "trend_2026",
            "boutique": "beige_boutique", "petshop": "scandinavian", "cosmetics": "blush_beauty", "salon": "olive_salon", "beauty": "blush_beauty", "massage": "japandi", "spa": "clay_spa"}
 # Айлын ШИНЭ зурагт хэв маяг нэрлээгүй бол эндээс ээлжилнэ. Бараан, задгай таазтай (лофт, тех) болон ардын уламжлалт, Скандинав маягийг зөвхөн нэрлэхэд авна
-HOME_POOL = ["japandi", "mid_century", "warm_minimal", "organic_modern", "trend_2026", "modern_classic", "luxury_modern"]
+HOME_POOL = ["trend_2026", "organic_modern", "mid_century", "japandi"]      # 2026 оны чиг хандлагад нийцэх нь; сонгодог, тансаг, цайвар минимализмыг нэрлэхэд авна
 POOLS = {   # бусад төрлийн шинэ зурагт ээлжлэх нь: тухайн газрын уур амьсгалд тохирох маягууд
     "office": ["green_office", "concrete", "warm_minimal", "soft_loft", "japandi", "mid_century", "organic_modern", "trend_2026", "luxury_modern"],
     "bar": ["speakeasy", "concrete_bar", "neo_bar", "soft_loft", "velvet_lounge", "luxury_modern", "mid_century"],

@@ -17,6 +17,7 @@ import jarvis_interior as JI
 import jarvis_kitchen as KT
 import jarvis_kitchen3d as K3
 import jarvis_tvwall as TW
+import jarvis_modern as MD
 import jarvis_wardrobe as WR
 
 HEALTH = [("draw", "Бүх өрөөний тавилгын хэмжээст зураг, хавтан эсгэлт", "buh oroonii tavilgiin hemjeest zurag garga, 18mm havtan 1mm irmeg naalt",
@@ -182,6 +183,21 @@ def kitchen(k):
     return [q if "parts" in q else dict(q, face="kitchen") for q in out]
 
 
+def pantry(L, D, ceil):
+    """Агуулахын өндөр шүүгээ: голдоо кофены нүхтэй доод хэсэг, таазанд хүрэх дээд хэсэг (jarvis_modern.elev-тэй ижил түвшин)."""
+    _, mid, z0, z1 = MD.PANTRY
+    n = MD.doors(L)
+    top = KT.top_z(ceil)
+    fill = FILL if top >= ceil - 1 else 0
+    w = math.floor(L / n)
+    out = [dict(name="Агуулах, кофены шүүгээ, доод хэсэг", W=w, H=mid, D=D, fronts=[("doors", _doors(w), z0 - 100), ("open", z1 - z0), ("doors", _doors(w), None)], shelves=[461, z0, z1, 1750], kick=100,
+                leaf=_leaf(i, n), notes=["Кофены нүхэнд гэрэл, залгуурын нүхийг ар хавтанд гаргана."], face="kitchen") for i in range(n)]
+    if top - mid - fill >= 200:
+        out += [dict(name="Агуулах, кофены шүүгээ, дээд хэсэг", W=w, H=top - mid - fill, D=D, fronts=[("doors", _doors(w), None)], filler=fill, leaf=_leaf(i, n), face="kitchen",
+                     notes=[f"Доод ирмэг шалнаас {mid} мм."]) for i in range(n)]
+    return out
+
+
 MAKE = {"_wardrobe": wardrobe, "_nightstand": nightstand, "_tv": tv, "_shelf": shelf, "_bench": bench,
         "_desk": lambda L, D: [_table("Ажлын ширээ", L, D, 40, "Шургуулга ороогүй.")], "_bed": lambda L, D: [bed(L, D)],
         "_dining": lambda L, D: [_table("Хоолны ширээ", *H.SIZE["_dining"](L, D), 100, "Сандал ороогүй.")]}
@@ -239,10 +255,12 @@ def collect(plan, zones=()):
                     add(counter(L, D, ups.get((li, idx), [])), room)
                 elif name == "_wardrobe" and li < len(plan["levels"]) and (li, idx, B.sides.get(box)) not in sloped and _tall(plan, L, D):
                     add(WR.cabs(_tall(plan, L, D)), room)
-                elif name in MAKE:
+                elif name == "_pantry":
+                    add(pantry(L, D, EL.ceiling_z(plan)), room)
+                elif name in MAKE and not (name == "_dining" and MD.on(plan)):      # зууван тавцангийн эсгэлтийг тэгш өнцөгтөөр гаргахгүй
                     add(MAKE[name](L, D), room)
                 else:
-                    what = H.NAMES.get(name) or JI.FURN_MN.get(name) or PLAIN.get(name) or name.strip("_")
+                    what = MD.label(plan, name) or H.NAMES.get(name) or JI.FURN_MN.get(name) or PLAIN.get(name) or name.strip("_")
                     what += " (оффисын дэталь зурагт)" if name in OWN else ""
                     buy[what] = buy.get(what, 0) + 1
     cabs = list(group.values())

@@ -12,6 +12,7 @@ import jarvis_finish as FN
 import jarvis_fronts as FR
 import jarvis_walls as WD
 import jarvis_kitchen as KT
+import jarvis_modern as MD
 import jarvis_light as LT
 import jarvis_plan
 import jarvis_tvwall as TW
@@ -28,9 +29,9 @@ SOCKET_Z, COUNTER_Z, SWITCH_Z = 300, 1100, 900
 BED_Z = 650                      # орны хажуугийн залгуур
 SCREEN_Z = 1400                  # хурлын өрөөний дэлгэцийн төв ба ардах залгуур
 TILE_Z = 2100                    # нойтон өрөөний хавтангийн өндөр
-POINTS = {"_washer": COUNTER_Z, "_tv": 1150, "_tank": 1650, "_boiler": 1500, "_fridge": SOCKET_Z}      # айлын тусдаа залгууртай хэрэгсэл
+POINTS = {"_washer": COUNTER_Z, "_tv": 1150, "_tank": 1650, "_boiler": 1500, "_fridge": SOCKET_Z, "_pantry": 1150}      # айлын тусдаа залгууртай хэрэгсэл
 F, E_, T_ = "I-FURN", "I-ELEC", "A-ANNO-TEXT"
-TALL = {"_shelf", "_rack", "_fridge", "_wardrobe", "_stall", "_fridge2", "_freezer", "_combi", "_oven", "_dishwasher", "_boiler", "_tank"}
+TALL = {"_shelf", "_rack", "_fridge", "_wardrobe", "_stall", "_fridge2", "_freezer", "_combi", "_oven", "_dishwasher", "_boiler", "_tank", "_pantry"}
 
 
 _WORD = r"(?:дэлгээс|дэлгэс|delgees|delges|dlgees|elevation)\w*"
@@ -80,7 +81,7 @@ def room_walls(B, plan, lv, idx, rect):
     ox, oy = rect[0] - nx0, rect[1] - ny0
     L = {"back": nx1 - nx0, "front": nx1 - nx0, "left": ny1 - ny0, "right": ny1 - ny0}
     # mirror: тавилгын зурагчийн u дэлгээсний u-тай эсрэг (дээд, доод хана)
-    out = {s: {"L": L[s], "door_h": PR.door_h(plan), "garage_h": PR.garage_h(plan), "open": [], "win": {}, "glass": [], "items": [], "mirror": s in ("back", "front"), "seed": KT.seed(plan), "closet": bool(WR.height(plan))} for s in ORDER}
+    out = {s: {"L": L[s], "door_h": PR.door_h(plan), "garage_h": PR.garage_h(plan), "open": [], "win": {}, "glass": [], "items": [], "mirror": s in ("back", "front"), "seed": KT.seed(plan), "modern": MD.on(plan), "closet": bool(WR.height(plan))} for s in ORDER}
 
     def span(side, a, b):  # барилгын координат (мм) → u
         lo, hi = {"back": (a - nx0, b - nx0), "right": (ny1 - b, ny1 - a),
@@ -356,6 +357,8 @@ def _item(D, name, a, b, face, w, ceil):
             ln((a, 1200), (b, 1200))
     elif name == "_kitchen":
         _kitchen(D, a, b, face, w, ceil)
+    elif name == "_pantry":
+        MD.elev(pl, ln, a, b, face, KT.top_z(ceil))
     elif name == "_counter":
         pl(a, 0, b, 850)
         ln((a, 810), (b, 810))
@@ -400,7 +403,10 @@ def _item(D, name, a, b, face, w, ceil):
             ln((a, 740), (b, 740))
             D.circle(F, ((a + b) / 2, 400), 180)
     elif name in ("_couch", "_sofa_set", "_armchair"):
-        pl(a, 100, b, 800)
+        if w.get("modern"):           # намхан, дугуйрсан
+            D.pl(F, MD.rounded(a, 60, b, 780, 60, 60, 220, 220))
+        else:
+            pl(a, 100, b, 800)
         if face:
             ln((a, 420), (b, 420))
     elif name == "_stall":      # ариун цэврийн тасалгаа: хаалт h=2000, доороо 150 зайтай
@@ -434,7 +440,12 @@ def _item(D, name, a, b, face, w, ceil):
         pl(a, 0, b, 580)
     elif name == "_bed":
         pl(a, 0, b, 500)
-        if face:
+        if face and w.get("modern"):  # босоо зүймэлтэй зөөлөн түшлэг
+            D.pl(F, MD.rounded(a, 500, b, 1000, 0, 0, 90, 90))
+            n = max(4, round(L / 200))
+            for k in range(1, n):
+                ln((a + L * k / n, 500), (a + L * k / n, 1000))
+        elif face:
             pl(a, 500, b, 1000)
     elif name == "_tv":
         pl(a, 0, b, 450)
