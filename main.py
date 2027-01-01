@@ -111,6 +111,7 @@ import jarvis_technews
 import jarvis_window
 import jarvis_page
 import jarvis_claude
+import jarvis_phone
 import subprocess
 import webbrowser
 from pathlib import Path
@@ -119,7 +120,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "27.7"
+APP_VERSION = "27.8"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -166,6 +167,9 @@ DEFAULT_CONFIG = {
     "claude_model": jarvis_claude.DEFAULT_MODEL,
     "claude_month_usd": jarvis_claude.MONTH_USD,  # сарын зардлын хязгаар, $
     "page_ai": True,       # чатын хариуг AI-аар найруулуулах эсэх (мессеж AI үйлчилгээ рүү явна)
+    "telegram_token": "",  # утасны Telegram бот (jarvis_phone). Зөвхөн энд хадгална
+    "telegram_owner": None,  # команд өгөх эрхтэй цорын ганц Telegram бүртгэл
+    "telegram_voice": False,  # дуут командад дуугаар хариулах эсэх
     "sketchup_path": ""
 }
 
@@ -318,6 +322,7 @@ ASSISTANT_PROMPT = (
     "script. DESIGN IDEAS: the user opens a picture on Pinterest and says 'pinterest har': JARVIS looks at that window once and saves the "
     "design idea with a number; 'huulsan zurgaas sanaa av' does the same for a copied picture, 'gal togoonii sanaa hai' searches openly licensed "
     "photos, 'sanaanuudaa haruul' lists them, '5-r gal togoog hii' designs with idea 5. "
+    "FROM THE PHONE: 'telegram holboh' connects the user's phone through their own Telegram bot; then typed and Mongolian voice commands work from anywhere while this PC is on, and pictures and PDFs come back. "
     "HOUSE FROM A PICTURE: the user opens a house picture (facade, floor plans) on Pinterest and says 'pinterest deerh zurag shig baishin zur': JARVIS reads its character once, shows what it "
     "understood and designs a new house in that spirit in AutoCAD; 'iim hev mayagtai 15x10 baishin zur' reuses it for any size, 'ene hev mayagiig minii pland oruul' puts it into the drawn plan "
     "without moving rooms, 'baishingiin zagvaruudaa haruul' lists the saved ones. "
@@ -440,7 +445,7 @@ def load_config():
                     old = _parse_config(cand)
                     if _has_keys(old):
                         base = data or {}
-                        data = {**old, **{k: v for k, v in base.items() if k not in SECRET_KEYS + ("fb_page_token",) or str(v or "").strip()}}
+                        data = {**old, **{k: v for k, v in base.items() if k not in SECRET_KEYS + ("fb_page_token", "telegram_token", "telegram_owner") or str(v or "").strip()}}
                         restored_from = str(cand)
                         break
             except Exception:
@@ -893,6 +898,7 @@ class JarvisApp:
         self._news_busy = threading.Lock()
         self.page = jarvis_page.Page(lambda: str(CONFIG.get("fb_page_token") or "").strip(), DATA_DIR)      # Facebook пэйжийн чат
         self._page_win = None
+        self.phone = jarvis_phone.Phone(self, lambda: CONFIG, save_config, DATA_DIR, log, BASE_DIR)      # утаснаас Telegram-аар команд авах
         self.rules = jarvis_rules.Rules(DATA_DIR)           # reels, хэрэглэгчийн үгнээс гаргасан, зөвшөөрсөн дизайны дүрэм
         self._reel = None                                   # нээлттэй "Reels-ээс сурах" цонх
         self.palettes = jarvis_palette.Palettes(DATA_DIR)      # хэрэглэгчийн өөрийн өнгө, материалын зохицол
@@ -978,6 +984,7 @@ class JarvisApp:
         threading.Thread(target=self._health_after_update, daemon=True).start()
         threading.Thread(target=self._news_loop, daemon=True).start()
         threading.Thread(target=self._page_loop, daemon=True).start()
+        threading.Thread(target=self._phone_loop, daemon=True).start()
         if CONFIG.get("start_minimized", False) and not self.hidden_start:
             self.root.after(800, self.minimize_to_tray)
 
@@ -1137,7 +1144,7 @@ class JarvisApp:
         if threading.current_thread() is threading.main_thread():
             fn()
         else:
-            self._ui_queue.put(fn)
+            self._ui_queue.put(jarvis_phone.carry(fn))
 
     def _poll_ui_queue(self):
         try:
@@ -1157,8 +1164,19 @@ class JarvisApp:
             self.console.see("end")
         self.ui(do)
         log(text)
+        job = jarvis_phone.current()
+        if job is not None:          # утаснаас өгсөн командын хариу
+            job.say(text)
+
+    def _phone_loop(self):
+        threading.Thread(target=self.phone.sender, daemon=True).start()
+        self.phone.loop()
 
     def _speak(self, text):
+        job = jarvis_phone.current()
+        if job is not None:          # хүн хажууд нь байхгүй: компьютер дээр дуугарахгүй
+            job.spoken.append(text or "")
+            return
         if not text or not CONFIG.get("speak_replies", True) or self.dictating:
             return
         def run():
@@ -2139,6 +2157,14 @@ class JarvisApp:
             self.reply("За, шинэ хувилбар гарвал сул үедээ өөрөө суулгаж байна." if want == "on" else
                        "За, шинэ хувилбарыг өөрөө суулгахаа болилоо. Асахдаа шалгаад танаас асууна.")
             return
+        # Утаснаас команд өгөх: "telegram holboh", "utasnaas komand ogoh"
+        if self.mode == "chat" and jarvis_phone.request(c):
+            on = self.phone.owner()
+            if jarvis_phone.current() is None:
+                self.ui(lambda: self.settings(phone_first=True))
+            self.reply("Утас холбогдсон байна. Telegram ботдоо командаа бичээд эсвэл 🎤 дуугаар явуулаарай." if on else
+                       "Утсаа холбохын тулд (Тохиргооны \"Утаснаас удирдах\" хэсэгт):\n" + jarvis_phone.STEPS, speak="Утсаа холбох зааврыг бичлээ.", raw=True)
+            return
         # Claude: "claude-aas asuu: ...", "claude zardal"
         want = jarvis_claude.request(self._turn["user"]) if self.mode == "chat" else None
         if want:
@@ -2899,10 +2925,10 @@ class JarvisApp:
                     self.reply(f"{label} нээлээ.")
                 return
         if has(["унтра", "untra", "shutdown"]):
-            self.ui(lambda: self._confirm_power("shutdown"))
+            self._confirm_power("shutdown")
             return
         if has(["restart", "дахин асаа", "dahin asaa"]):
-            self.ui(lambda: self._confirm_power("restart"))
+            self._confirm_power("restart")
             return
         if has(["цэгцэл", "tsegtsel", "organize", "ангил", "angil"]):
             self.ui(self.organize_folder)
@@ -3471,6 +3497,9 @@ class JarvisApp:
 
     def review_code(self, title, intro, code):
         """Код/өөрчлөлтийг гүйлгэх цонхонд харуулж зөвшөөрөл авна. Ажлын thread-ээс ч дуудаж болно."""
+        job = jarvis_phone.current()
+        if job is not None:
+            return job.review(title, intro, code)
         done, result = threading.Event(), {"ok": False}
 
         def show():
@@ -6031,6 +6060,9 @@ class JarvisApp:
             if act["action"] == "task":
                 self.screen_task(act["task"])
                 return
+            if jarvis_phone.current() is not None and not self.ask_yes_no("JARVIS - дэлгэц", f"Компьютерийн нээлттэй цонхон дээр үүнийг хийх үү?\n{jarvis_screen.describe_step(act)}"):
+                self.reply("За, хийсэнгүй.")
+                return
             ok, text = self.screen.do(act)
             log(f"screen {act} -> {ok}: {text}")
             self.reply(text)
@@ -6645,7 +6677,10 @@ class JarvisApp:
     BACK_WORDS = ["буцаа", "butsaa", "butsaaj", "өмнөх план", "omnoh plan", "umnuh plan", "omnohoor", "umnuhuur", "өмнөхөөр", "undo"]
 
     def plan_review(self, plan, image_path, text, draw_label="🏗 SketchUp-д зурах", title=None, hint=None):
-        """Планыг цонхонд харуулна. ('draw', None) / ('change', 'текст') / ('cancel', None)."""
+        """Планыг цонхонд (утаснаас өгсөн команд бол утсан дээр) харуулна. ('draw', None) / ('change', 'текст') / ('cancel', None)."""
+        job = jarvis_phone.current()
+        if job is not None:
+            return job.plan(image_path, text, draw_label)
         done, result, heading = threading.Event(), {"v": ("cancel", None)}, title
 
         def show():
@@ -9648,6 +9683,9 @@ class JarvisApp:
 
     def _pick_rules(self, lines):
         """Чагттай жагсаалт: зөвшөөрсөн мөрүүдийн дугаар. Цонхыг хаавал юу ч сонгоогүй."""
+        job = jarvis_phone.current()
+        if job is not None:
+            return list(range(len(lines))) if job.ask("", "Эдгээр дүрмийг шинэ зураг бүрт хэрэглэх үү?\n\n" + "\n".join("• " + t for t in lines)) else []
         done, out = threading.Event(), []
 
         def show():
@@ -11385,13 +11423,13 @@ class JarvisApp:
 
     def _confirm_power(self, action):
         if action == "shutdown":
-            if messagebox.askyesno("JARVIS - Баталгаажуулалт", "Компьютерийг унтраах уу?"):
+            if self.ask_yes_no("JARVIS - Баталгаажуулалт", "Компьютерийг унтраах уу?"):
                 subprocess.Popen(["shutdown", "/s", "/t", "10"])
                 self.reply("Компьютер 10 секундын дараа унтарна. Цуцлах бол shutdown /a ажиллуулна уу.")
             else:
                 self.reply("Унтраах үйлдлийг цуцаллаа.")
         else:
-            if messagebox.askyesno("JARVIS - Баталгаажуулалт", "Компьютерийг дахин асаах уу?"):
+            if self.ask_yes_no("JARVIS - Баталгаажуулалт", "Компьютерийг дахин асаах уу?"):
                 subprocess.Popen(["shutdown", "/r", "/t", "10"])
                 self.reply("Компьютер 10 секундын дараа дахин асна. Цуцлах бол shutdown /a ажиллуулна уу.")
             else:
@@ -11914,7 +11952,10 @@ Rules:
 - Output ONLY the code in one ```python block, at most about 250 lines."""
 
     def ask_yes_no(self, title, message):
-        """Ажлын thread-ээс ч дуудаж болох баталгаажуулалт."""
+        """Ажлын thread-ээс ч дуудаж болох баталгаажуулалт. Утаснаас өгсөн командынхыг утсан дээр асууна."""
+        job = jarvis_phone.current()
+        if job is not None:
+            return job.ask(title, message)
         if threading.current_thread() is threading.main_thread():
             return messagebox.askyesno(title, message)
         done, result = threading.Event(), {}
@@ -12191,6 +12232,59 @@ Rules:
         except Exception as e:
             log(f"Open render error: {e}")
 
+    def _phone_settings(self, win):
+        """Тохиргооны утас холбох хэсэг. Холбох, салгах товч нь шууд хадгална."""
+        P, bg, phone = jarvis_phone, "#0b2030", self.phone
+        box = tk.LabelFrame(win, text=" 📱 Утаснаас удирдах (Telegram, үнэгүй) ", fg="#6fd3ff", bg=bg, padx=10, pady=8)
+        box.pack(fill="x", padx=18, pady=(16, 4))
+        tk.Label(box, text=P.STEPS, fg="#c6e8f3", bg=bg, wraplength=590, justify="left").pack(anchor="w", pady=(2, 6))
+        row = tk.Frame(box, bg=bg)
+        row.pack(fill="x")
+        key, info = tk.StringVar(value=CONFIG.get("telegram_token", "")), tk.StringVar()
+        ttk.Button(row, text="Салгах", command=lambda: (phone.unpair(), key.set(""), shown.update(text="Салгалаа. Утаснаас команд авахгүй."))).pack(side="right")
+        ttk.Button(row, text="Холбох", command=lambda: pair()).pack(side="right", padx=6)
+        ttk.Entry(row, textvariable=key, show="*").pack(side="left", fill="x", expand=True)
+        tk.Label(box, textvariable=info, fg="#ffd27a", bg=bg, wraplength=590, justify="left", font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=6)
+        voice = tk.BooleanVar(value=CONFIG.get("telegram_voice", False))
+        ttk.Checkbutton(box, text="Дуут командад дуугаар бас хариулах", variable=voice,
+                        command=lambda: (CONFIG.__setitem__("telegram_voice", voice.get()), save_config())).pack(anchor="w")
+        tk.Label(box, text="Зөвхөн таны холбосон бүртгэлээс команд авна. Команд, зураг, PDF Telegram-ын серверээр, дуут мессеж Google-ийн дуу таних үйлчилгээгээр дамжина.",
+                 fg="#9ab7c5", bg=bg, wraplength=590, justify="left").pack(anchor="w", pady=(4, 0))
+        shown = {"text": "", "name": ""}
+
+        def pair():
+            token = "".join(key.get().split())
+            shown["text"] = "Шалгаж байна..."
+
+            def work():
+                try:
+                    shown["name"], _ = phone.pair(token)
+                    shown["text"] = ""
+                except P.PhoneError as e:
+                    shown["text"] = str(e)
+                except Exception as e:
+                    log(f"phone pair: {type(e).__name__}")
+                    shown["text"] = "Холбож чадсангүй. Дахин оролдоно уу."
+            threading.Thread(target=work, daemon=True).start()
+
+        def tick():
+            if not box.winfo_exists():
+                return
+            left = int(phone.code_until - time.time())
+            if shown["text"]:
+                text = shown["text"]
+            elif phone.code and phone.tries <= 0:
+                text = "Код олон удаа буруу орлоо. \"Холбох\" дахин дарж шинэ код аваарай."
+            elif phone.code and left > 0:
+                text = f"Утаснаасаа @{shown['name']} ботод энэ кодыг явуулна уу: {phone.code}   ({left // 60}:{left % 60:02d})"
+            elif phone.owner():
+                text = f"Холбогдсон ✓ {CONFIG['telegram_owner'].get('name', '')}" + (f"\n{phone.status}" if phone.status not in ("", "ok") else "")
+            else:
+                text = "Холбогдоогүй байна."
+            info.set(text)
+            box.after(700, tick)
+        tick()
+
     def _claude_settings(self, win):
         """Тохиргооны Claude хэсэг. Буцаах функц нь CONFIG-д хадгалж, асуудалтай бол бичвэр буцаана."""
         C, bg = jarvis_claude, "#0b2030"
@@ -12255,7 +12349,7 @@ Rules:
             return ""
         return get
 
-    def settings(self):
+    def settings(self, phone_first=False):
         top = tk.Toplevel(self.root)
         top.title("JARVIS тохиргоо")
         top.configure(bg="#0b2030")
@@ -12267,6 +12361,8 @@ Rules:
         bottom.pack(side="bottom", fill="x")  # "Хадгалах" товч үргэлж харагдана
         outer, win = scroll_frame(top, "#0b2030")
         outer.pack(fill="both", expand=True)
+        if phone_first:
+            self._phone_settings(win)
         tk.Label(win, text="Үндсэн AI (Gemini монгол хэлэнд хамгийн сайн)", fg="#c6e8f3",
                  bg="#0b2030").pack(anchor="w", padx=18, pady=(18, 5))
         provider_var = tk.StringVar(value=CONFIG.get("ai_provider", "gemini"))
@@ -12289,6 +12385,8 @@ Rules:
         model_var = tk.StringVar(value=CONFIG.get("nvidia_model", DEFAULT_CONFIG["nvidia_model"]))
         ttk.Entry(win, textvariable=model_var, width=65).pack(fill="x", padx=18)
         claude_get = self._claude_settings(win)
+        if not phone_first:
+            self._phone_settings(win)
         tk.Label(win, text="Facebook пэйжийн түлхүүр (Page token). Пэйжийн чатын мессежийг татаж, таны зөвшөөрсөн хариуг илгээнэ", fg="#c6e8f3",
                  bg="#0b2030").pack(anchor="w", padx=18, pady=(12, 5))
         fb_var = tk.StringVar(value=CONFIG.get("fb_page_token", ""))
@@ -12643,6 +12741,8 @@ if __name__ == "__main__":
         assert jarvis_update.request("avtomat shinechleltiig asaa") == "on" and not any(jarvis_update.request(t) for t in ("shinechle", "ooroo shinechlegdeh uu", "shinechleltiin daraa shalgahaa boli", "avtomat haalga zur"))
         merged = ["Merge pull request #3 from a/b\n\nТааз (v26.7)\n\nx", "v26.7: давхар", "Merge pull request #2 from a/c\n\nv26.6: чат", "Merge pull request #1 from a/d\n\nХуучин (v26.5)"]
         assert jarvis_update.titles_between(merged, "26.5", "26.7") == ["Тааз", "чат"] and jarvis_update.titles_between(merged, "26.6", "26.7") == ["Тааз"]
+        assert jarvis_phone.request("telegram holboh") and jarvis_phone.request("утаснаас команд өгөх") and not any(jarvis_phone.request(t) for t in ("utasnii dugaar hai", "tsahilgaanii utas holboh zurag"))
+        assert jarvis_phone.YES.fullmatch("за") and jarvis_phone.NO.fullmatch("Үгүй.") and not jarvis_phone.YES.fullmatch("zagvar haruul") and not jarvis_phone.key_problem("123456789:" + "a" * 35)
         print("SELFTEST OK", APP_VERSION)
         sys.exit(0)
     if "--health" in sys.argv:      # тусдаа процесс: AutoCAD, Blender хэсгийн шалгалт

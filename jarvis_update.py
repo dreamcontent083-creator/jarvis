@@ -389,7 +389,7 @@ class AutoUpdate:
     FRESH = 120                  # дөнгөж ассан: хэрэглэгч ажил эхлүүлээгүй бол шууд
     TELL = 24 * 3600             # ийм удаан хүлээвэл юунаас болсныг нэг удаа хэлнэ
     # Байнга ажилладаг арын давталтууд. Өөр нэртэй thread ажиллаж байвал ажил гэж үзнэ: шинэ команд нэмэхэд энд юу ч бичихгүй.
-    SERVICE = {"_coach_loop", "_news_loop", "_page_loop", "_voice_loop", "_health_after_update", "_check_overwritten", "_render_loop",
+    SERVICE = {"_coach_loop", "_news_loop", "_page_loop", "_phone_loop", "sender", "_voice_loop", "_health_after_update", "_check_overwritten", "_render_loop",
                "_loop", "_worker", "loop", "_reclaim", "notify", "run"}
 
     def __init__(self, app, base, main_file, version, on, latest, log):
@@ -441,6 +441,9 @@ class AutoUpdate:
             self.worked = now
             return f"\"{window}\" цонх нээлттэй"
         work = self._working()
+        if a.phone.busy():
+            self.worked = now
+            return "утаснаас өгсөн ажил явж байгаа"
         if work or a._acad_job or a._rendering or a._both_busy or a._vray_busy or a._health_busy or a.dictating or a.command_pending:
             self.worked = now
             self.work = work

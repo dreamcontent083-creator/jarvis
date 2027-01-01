@@ -239,7 +239,7 @@ def _picture(path):
 def _hide(text):
     """Тайланд хэрэглэгчийн нэртэй зам, түлхүүр оруулахгүй."""
     text = re.sub(r"(?i)([a-z]:[\\/]+users[\\/]+|/home/|/Users/)[^\\/\s\"']+", r"\1~", str(text))
-    return re.sub(r"\b(?:AIza|nvapi-|sk-|ghp_|EAA)[\w\-]{8,}", "***", text)
+    return re.sub(r"\b(?:(?:AIza|nvapi-|sk-|ghp_|EAA)[\w\-]{8,}|\d{5,}:[\w\-]{30,})", "***", text)
 
 
 class Box:
@@ -392,6 +392,33 @@ class Box:
         if len(job.get("styles") or []) != 3 or not self.M.jarvis_page.picture_job("oroogoo goyo bolgoh", self.app._has).get("ask"):
             raise Bad("төлсөн захиалагчийн зургийн санаа буруу")
         return OK, f"{len(text)} тэмдэгт, 3 зургийн санаа"
+
+    # ----- Утас: дуураймал Telegram-аар. Интернэт, хэрэглэгчийн бот руу хүрэхгүй -----
+    def phone(self, want):
+        P, sent = self.M.jarvis_phone, []
+        me = {"telegram_token": "123456789:" + "x" * 35, "telegram_owner": {"bot": "123456789", "user": 7}}
+        with tempfile.TemporaryDirectory() as d:
+            ph = P.Phone(self.app, lambda: me, lambda: None, d, lambda t: None)
+            ph.run, ph.say = lambda text, voice=False: sent.append(text), lambda text: None
+            msg = lambda user, text, date=1000, **k: {"update_id": 1, "message": {"from": {"id": user}, "chat": {"id": user, "type": "private"}, "date": date, "text": text, **k}}
+            ph.take(msg(8, "untraa"), 1000)                                   # танихгүй хүн
+            ph.take(msg(7, "untraa", date=1), 1000)                           # хуучин команд: эхлээд асууна
+            if sent or len(ph._waiting("say")) != 1:
+                raise Bad("танихгүй хүний эсвэл хуучин командыг биелүүлж байна")
+            ph.take(msg(7, "render hii"), 1000)
+            if sent != ["render hii"] or ph._waiting("say"):
+                raise Bad("командыг хүлээж авсангүй")
+        try:
+            import numpy
+            import soundfile
+            f = io.BytesIO()
+            soundfile.write(f, numpy.sin(numpy.arange(48000) / 20).astype("float32"), 48000, format="OGG", subtype="OPUS")
+            data, rate = P.pcm(f.getvalue())
+        except ImportError:
+            return WARN, "дуут мессеж таних сан (soundfile) суугаагүй, install.bat ажиллуулна уу. Бичгэн команд ажиллана"
+        if rate != 16000 or abs(len(data) / 32000 - 1) > 0.1:
+            raise Bad("дуут мессежийг хөрвүүлсэнгүй")
+        return OK, "зөвхөн холбосон хүнээс команд авна, дуут мессеж уншина"
 
     # ----- Claude: сүлжээ, төлбөргүй. Түлхүүргүй бол оролцохгүй, зардлыг зөв тоолдог эсэх -----
     def claude_ready(self, want):
