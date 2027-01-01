@@ -168,6 +168,17 @@ def size(ob):
     return tuple(ob["jsize"])
 
 
+def top(slot, i, width, x, y):
+    """width өргөнтэй тавьсан загварын дээд гадаргуугийн өндөр голоос (x, y) м зайд. Хөл, ирмэг нь цухуйсан ширээнд ч зүйл нь хөвөхгүй."""
+    src = parts(slot, i)[0]
+    s = size(src)
+    k = width / max(s[0], 1e-6)
+    from mathutils.bvhtree import BVHTree                     # үзэгдэлд ороогүй эх загварт object.ray_cast ажиллахгүй
+    tree = BVHTree.FromPolygons([v.co for v in src.data.vertices], [q.vertices for q in src.data.polygons])
+    p = tree.ray_cast(Vector((x / k, y / k, s[2] + 1.0)), Vector((0, 0, -1)))[0]
+    return (p.z if p else s[2]) * k + 0.001
+
+
 def put(slot, T, at, face, fit=None, i=0, part=0, k=None, center=False, turn=0.0, stretch=None, back=False, grow=False):
     """Загварыг тавина. T: тухайн тавилгын координат, at: (u, v, z) доод төв, face: (du, dv) урд тал нь харах зүг.
     fit: (өргөн, гүн, өндөр) энэ хайрцагт жигд масштабаар багтаана (None утга = хамаагүй); stretch: яг энэ хэмжээтэй болгоно; k: шууд масштаб.

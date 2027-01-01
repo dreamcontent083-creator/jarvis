@@ -122,7 +122,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "28.1"
+APP_VERSION = "28.3"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -8216,7 +8216,7 @@ class JarvisApp:
         if ruled and "accent" in plan:
             used = jarvis_rules.wood(plan, self.rules.items)
         if "accent" in plan and "wallart" not in plan:           # ханын загвар зураг бүрт өөр; "numan hanatai" гэж нэрлэж болно
-            plan["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 2}
+            plan["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 2, "calm": 1}
             style = jarvis_arch.style_of(plan, command)          # модны өнгө, хулсан хавтангийн гадаргуу, залгаас зураг бүрт өөр
             plan["veneer"] = jarvis_veneer.auto(style, plan.get("purpose"), plan.get("veneer"))
             for part in re.split(r"[,.;]", c):                   # "tsagaan tsars veneertei, zes zalgaastai hulsan havtantai"
@@ -9329,7 +9329,7 @@ class JarvisApp:
             plan["lamps"] = jarvis_lamps.choose(restyle, plan)
             plan["ceilings"] = jarvis_ceiling.fresh(random.randrange(1000), restyle)
             plan["sconces"] = {"v": random.randrange(1000), "rooms": {}}
-            plan["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 2}
+            plan["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 2, "calm": 1}
             plan["veneer"] = jarvis_veneer.auto(restyle, plan.get("purpose"))
             plan.pop("products", None)
             plan.pop("paints", None)

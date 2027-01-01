@@ -58,6 +58,7 @@ CHECKS = [
     ("draw", "Хивсэнцэр", "50x50 saaral droj devs", {"after": OFFICE, "changed": "carpets", "sheets": 8}),
     ("draw", "Ханын обой", "untlagiin oroond tsetsegtei oboi naa", {"after": HOUSE, "changed": "papers", "sheets": 15}),
     ("draw", "Ханын загвар", "untlagiin oroonii haniig numan bolgo", {"after": HOUSE, "changed": "wallart", "sheets": 15}),
+    ("draw", "Айлын гипсэн тааз, Egger хавтан", "@egger", {}),
     ("draw", "Таазны загвар", "zochnii oroonii taaziig kesson bolgo", {"after": HOUSE, "changed": "ceilings", "sheets": 15}),
     ("draw", "Ханын гэрэл", "untlagiin haniin gerliig oor bolgo", {"after": HOUSE, "changed": "sconces", "sheets": 15}),
     ("draw", "Модон өнгөлгөө", "modon haniig tsaivar bolgo", {"after": HOUSE, "changed": "veneer", "sheets": 15}),
@@ -480,6 +481,50 @@ class Box:
             if not scenes[0]["items"]:
                 raise Bad("тавилга байрласангүй")
         return OK, "3 өрөө, хэмжээ тохирсон"
+
+    # ----- Айлын гипсэн тааз, дэлгүүрийн хавтан (jarvis_ceiling, jarvis_fronts) -----
+    def egger(self, want):
+        """Айлд рейкэн тааз өөрөө сонгогдохгүй, нэрлэвэл сонгогдоно. Тавилга, ханын загварын аль нэг нь л мод; хавтангийн код дэлгээс, түүвэр, эсгэлт, рендерт ижил."""
+        import jarvis_elev as EL
+        import jarvis_light as LT
+        import jarvis_render3d as R3
+        M = self.M
+        CL, F, JN = M.jarvis_ceiling, M.jarvis_fronts, M.jarvis_joinery
+        for style in CL.POOL:
+            for v in range(7):
+                p = {"purpose": "apartment", "style": style, "ceilings": {"v": v, "rooms": {}, "raw": 1}}
+                if any(CL.pick(p, z, 0, w, d) == "slats" for z in CL.ORDER for w, d in ((1200, 4000), (3600, 4800))):
+                    raise Bad(f"{style}: айлд рейкэн тааз өөрөө сонгогдлоо")
+        if CL.pick({"purpose": "house", "style": "japandi", "ceilings": {"v": 0, "rooms": {"living": "slats"}}}, "living", 0, 3600, 4800) != "slats":
+            raise Bad("нэрлэсэн рейкэн тааз сонгогдсонгүй")
+        self.start(HOUSE)
+        base, ways, last = self.app._last_plan["plan"], set(), None
+        names = ("U156 ST9 Sand Beige", "U740 ST9 Dark Taupe", "U665 ST9 Stone Green", "F416 ST10 Beige Textile", "F206 ST9 Black Pietra Grigia", "H3157 ST12 Vicenza Oak", "W1000 ST9 Premium White")
+        rows = [{"name": n, "brand": "Egger", "price": 290000, "url": f"https://b2b-f.mn/mn/product/{n[:5].strip().lower()}", "size": "2800x2070x18 мм", "sold": False, "order": False, "code": n.split(" ")[0],
+                 "unit": "ш", "date": "", "kind": "board", "group": "ДСП хавтан", "old": False} for n in names]
+        shops = type("Shops", (), {"links": lambda s: [{"site": F.SITE, "url": ""}], "rows": lambda s, *a, **k: (rows, [], []), "detail": lambda s, r: (r, "")})()
+        walls_of = lambda p: EL.collect(p, LT.furniture_fn(p))
+        for v in range(1, 13):
+            plan = copy.deepcopy(base)
+            plan.update(products={}, wallart={"v": v, "rooms": {"living": "float"}, "new": 2, "calm": 1})
+            got, errors = F.fill(shops, plan, plan["style"], walls_of(plan))
+            plan["products"] = got
+            if "deco" not in F.needs(plan, walls_of(plan)):      # энэ хувилбарын ханын загварт хавтан орохгүй
+                continue
+            last = plan
+            if errors or "deco" not in got or F.is_wood(got["cab"]) and F.is_wood(got["deco"]):
+                raise Bad(f"хавтангийн сонголт буруу: {errors or {k: r['name'] for k, r in got.items()}}")
+            ways.add((F.is_wood(got["cab"]), F.is_wood(got["deco"])))
+        if len(ways) < 3:
+            raise Bad(f"хавтан бүх айлд ижил хэлбэрээр сонгогдлоо: {ways}")
+        plan, got = last, last["products"]
+        walls, code = walls_of(plan), got["deco"]["code"]
+        area = sum(EL.quantities(t["wall"], t["wet"], EL.ceiling_z(plan), t.get("mat")).get("ТХ-3", 0) for t in walls)
+        sc = R3.scene(plan, 0, plan["style"])
+        seen = {w["design"].get("deco") for r in sc["rooms"] for w in r["walls"] if w.get("design")}
+        if area <= 0 or code not in F.names(plan)["ТХ-3"] or not any(code in n for n in JN.boards(plan)[1]) or F.material(got["deco"]) not in seen:
+            raise Bad(f"{code} хавтан дэлгээс, түүвэр, эсгэлт, рендерт зөрлөө ({area:.1f} м², {seen})")
+        return OK, f"{len(ways)} хувилбар, ТХ-3 {area:.1f} м²"
 
     # ----- ТВ ханын жор, зургийн сан (jarvis_tvwall, jarvis_gallery) -----
     def tvwall(self, want):

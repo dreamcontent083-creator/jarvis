@@ -551,6 +551,8 @@ def draw_wall(D, w, dev, title, tag, wet, ceil, x, y, mat=None, art=(), lamps=()
         zs.add(door_h)
         if door_h < 1900:                              # налуу доорх агуулахын нам хаалга
             S.text(T_, "Люк", ((doors[0][0] + doors[0][1]) / 2, door_h / 2), 2.0)
+    if w.get("deco"):                                              # загварын дэлгүүрээс сонгосон хавтан (jarvis_fronts)
+        tag += f" / {FR.CODE['deco']}"
     solid = [(a, 0, b, ceil if t == "pass" else w.get("garage_h", 2200) if t == "garage" else door_h) if t != "window" else (a - 50, max(0, _sill(w, a, b) - 30), b + 50, w["win"][(a, b)]["top"] if (a, b) in w["win"] else min(SILL + PR.WIN_H, ceil - 50))
              for t, a, b in w["open"]]          # онцлох ханын хээ эдгээрийн цаагуур орохгүй
     for name, a, b, face in w["items"]:

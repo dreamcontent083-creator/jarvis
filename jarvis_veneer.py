@@ -93,6 +93,8 @@ def clean(v):
             rooms[str(k)[:30]] = c
     if rooms:
         out["rooms"] = rooms
+    if v.get("named") and "wood" in out:                   # модны өнгийг хэрэглэгч өөрөө нэрлэсэн: тавилга, ханын хавтан модоороо үлдэнэ (jarvis_fronts)
+        out["named"] = 1
     return out
 
 
@@ -408,6 +410,8 @@ def assign(plan, want, base="8A6446"):
             rooms.update({f"{mat}:{r}": key for r in want["rooms"]})
         else:
             v[mat] = key
+            if mat == "wood":
+                v["named"] = 1
             rooms = {k: c for k, c in rooms.items() if not k.startswith(mat + ":")}
     v["rooms"] = rooms
     v.update({k: want[k] for k in ("trim", "gap", "lay") if want.get(k)})

@@ -120,6 +120,8 @@ def clean(value):
     out = {"v": v, "rooms": {k: t for k, t in rooms.items() if (k == "*" or k in ORDER) and (t == "none" or t in TYPES)}}
     if value.get("new"):
         out["new"] = 2 if value["new"] == 2 else 1
+    if value.get("calm"):                                  # v28.3-аас хойшхи айлын зураг: модон загвар ихдээ нэг (choose)
+        out["calm"] = 1
     for k in ("first", "no"):
         rows = [str(m)[:20] for m in value.get(k) or []] if isinstance(value.get(k), (list, tuple)) else []
         if rows:
@@ -194,6 +196,11 @@ def pool_of(plan):
     return pool
 
 
+def woody(key):
+    """Нэр нь өөрөө модон загвар (ёлк, рейк, тор) эсвэл хэрэглэгчийн зургаас авсан жор: хавтан нь модон хээтэй л байна."""
+    return key in SETS or bool(re.search("(?i)мод|рейк|торон", TYPES.get(key, {}).get("name", "")))
+
+
 def options(plan, c, zone="", no=()):
     """Энэ хананд багтах загварууд: хэв маягт зохих нь түрүүнд."""
     pool, new = pool_of(plan), (clean(plan.get("wallart")) or {}).get("new")
@@ -245,6 +252,8 @@ def choose(plan, walls, ceil, done=()):
             key = want
         else:
             keys = [k for k in keys if k in pool] or keys
+            if own.get("calm") and plan.get("purpose") in ("house", "apartment", "dormitory", None) and (own["v"] % 2 == 0 or any(woody(k) for k in used)):
+                keys = [k for k in keys if not woody(k)] or keys      # мод нь онцлох хэсэг: айлын тал хувьд огт үгүй, үлдсэнд нь нэг хананд л
             if z == "bedroom" and plan.get("papers"):      # обойтой унтлагын өрөөний орны ард: будаг, молдинг биш, тансаг хавтан
                 keys = [k for k in keys if k not in ("curve", "boiserie", "brick", "concrete", "boardform")] or keys
             if not keys:
@@ -782,7 +791,8 @@ def bill(d):
             run[m] = run.get(m, 0) + (max(math.dist(a, b) for a in s["p"] for b in s["p"]) if s["k"] == "poly" else max(r[2] - r[0], r[3] - r[1]))
         else:
             m2[m] = m2.get(m, 0) + (_area(s["p"]) if s["k"] == "poly" else (r[2] - r[0]) * (r[3] - r[1]))
-    out = [(MAT_MN[m], m2[m] / 1e6, "м²") if m in m2 else (MAT_MN[m], run[m] / 1000, "м") for m in order]
+    name = {**MAT_MN, **({"wood": d["deco"], "wood2": d["deco"] + ", бараан"} if d.get("deco") else {})}      # дэлгүүрээс сонгосон хавтан (jarvis_fronts)
+    out = [(name[m], m2[m] / 1e6, "м²") if m in m2 else (name[m], run[m] / 1000, "м") for m in order]
     if d["leds"]:
         out.append(("шигтгэсэн LED профайл 2700K" if d["key"] in NEW else "далд LED 2700K", led_m(d), "м"))
     return [(n, round(q, 1), u) for n, q, u in out if q >= 0.05]

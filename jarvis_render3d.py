@@ -362,12 +362,18 @@ def scene(plan, li=0, style="scandinavian", evening=False):
     for it in out["items"] if skin else ():
         if FR.role(plan, "_" + it["name"]) == "cab":
             it["skin"] = skin
+    panel = FR.skin(plan, "deco")                    # ханын загварын хавтан; тавилга нь модгүй айлд дотор хаалга ч тавилгынхаа хавтангаар
+    for t in walls if panel else ():
+        if FR.deco(plan, t):
+            next(w for r in out["rooms"] if r["idx"] == t["idx"] for w in r["walls"] if w["n"] == t["n"])["design"]["deco"] = panel
     out["tones"] = HM.compose(out, plan)
     if plan.get("solo") and (HM.clean(plan.get("tones")).get("all") or {}).get("wall"):      # нэг өрөөний хувилбар: шавардлагатай хана ч сонгосон өнгөөрөө
         for r in out["rooms"]:
             r.setdefault("pal", {})["plaster"] = HM.clean(plan["tones"])["all"]["wall"]
     asked = HM.clean(plan.get("tones"))                  # хэрэглэгчийн зохицолд нэрлэсэн мод: тэр өрөөнд дэлгүүрийн хавтан, veneer дарахгүй
     mine = {r["idx"] for r in out["rooms"] if HM.exact("wood", {**asked.get("all", {}), **asked.get(r["zone"], {})}.get("wood"))}
+    if skin and FR.home(plan) and not mine and skin.startswith("matt"):
+        out["leaf"] = skin
     for it in out["items"]:
         if it["room"] in mine:
             it.pop("skin", None)

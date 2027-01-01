@@ -60,8 +60,8 @@ KIND_MN = {"paint": "будаг", "board": "хавтан", "tile": "плита",
 CODE = {"paint": "ХӨ-1", "tile": "ХӨ-2", "board": "ХӨ-11", "floor": "Ш-1", "stone": "ХӨ-5"}         # зургийн жагсаалтын тэмдэг
 FURN = {"desk": "ажлын ширээ", "chair": "ажлын, хурлын сандал", "mtable": "хурлын ширээ", "boss": "захирлын ширээ", "sofa": "буйдан", "dchair": "зоогийн сандал"}
 KIND_MN.update(FURN)
-KIND_MN.update(front="гал тогооны нүүрний хавтан", cab="тавилгын нүүрний хавтан")      # хавтангаас сонгоно (jarvis_fronts)
-CODE.update(front="ТХ-1", cab="ТХ-2")
+KIND_MN.update(front="гал тогооны нүүрний хавтан", cab="тавилгын нүүрний хавтан", deco="ханын загварын хавтан")      # хавтангаас сонгоно (jarvis_fronts)
+CODE.update(front="ТХ-1", cab="ТХ-2", deco="ТХ-3")
 CODE.update({k: f"Т-{i + 1}" for i, k in enumerate(FURN)})
 
 BRANDS = {"Samhwa": ["samhwa", "самхва", "самхуа", "samhva"], "Noroo": ["noroo", "нороо", "нооро", "nooroo", "нүүрү"],
