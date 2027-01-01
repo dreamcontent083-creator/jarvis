@@ -18,6 +18,11 @@ import jarvis_kitchen as KT
 import jarvis_kitchen3d as K3
 import jarvis_tvwall as TW
 
+try:
+    import jarvis_wardrobe as WR                    # таазанд тулсан шүүгээ (v27.6)
+except ImportError:
+    WR = None
+
 HEALTH = [("draw", "Бүх өрөөний тавилгын хэмжээст зураг, хавтан эсгэлт", "buh oroonii tavilgiin hemjeest zurag garga, 18mm havtan 1mm irmeg naalt",
            {"after": "autocad deer 1 davhar 12x10 baishin zur, 3 untlagiin oroo", "files": "pdf xlsx", "count": 2})]
 FILL = 40                                  # таазанд тулсан шүүгээний дээд хаалт: таазны тэгш бусыг нөхнө
@@ -188,6 +193,12 @@ DONE = {"_kitchen", "_island", "_car"}                      # гал тогоо�
 OWN = {"_front_desk", "_boss_set"}                          # оффисын иж бүрдэлд өөрийн дэталь зурагтай
 
 
+def _tall(plan, L, D):
+    """Таазанд тулсан шүүгээний хэсэгчлэл (jarvis_wardrobe), энэ зурагт хэрэглэдэггүй бол None."""
+    H_ = WR.height(plan) if WR else None
+    return WR.kit(L, H_, D) if H_ else None
+
+
 def collect(plan, zones=()):
     """({корпусууд}, {худалдаж авах тавилга: тоо}, [багтаагүй]). Ижил корпус нэг удаа, тоотойгоо."""
     group, buy, lost, many = {}, {}, [], len(plan["levels"]) > 1
@@ -209,8 +220,10 @@ def collect(plan, zones=()):
             g["rooms"][room] = g["rooms"].get(room, 0) + 1
     kits = K3.find(plan) if plan.get("purpose", "house") in FR.HM.HOME else []
     built = {(k["level"], k["room"].split(" ", 1)[1]) for k in kits if k["fridge"] and k["fridge"][3]}
-    ups = {}
+    ups, sloped = {}, set()
     for t in EL.collect(plan, K3.LT.furniture_fn(plan)):
+        if t["wall"].get("lean"):
+            sloped.add((t["level"], t["idx"], t["side"]))
         for name, a, b, face in t["wall"]["items"]:
             if name == "_counter" and face:
                 ups.setdefault((t["level"], t["idx"]), [(p, r) for p, z, r, _ in FR.faces(t["wall"], name, a, b, EL.ceiling_z(plan)) if z == 1450])
@@ -228,6 +241,8 @@ def collect(plan, zones=()):
                     continue
                 if name == "_counter":
                     add(counter(L, D, ups.get((li, idx), [])), room)
+                elif name == "_wardrobe" and li < len(plan["levels"]) and (li, idx, B.sides.get(box)) not in sloped and _tall(plan, L, D):
+                    add(WR.cabs(_tall(plan, L, D)), room)
                 elif name in MAKE:
                     add(MAKE[name](L, D), room)
                 else:
