@@ -69,6 +69,7 @@ import jarvis_ideas
 import jarvis_rules
 import jarvis_housepic
 import jarvis_gallery
+import jarvis_scheme
 import jarvis_hint
 import jarvis_models
 import jarvis_myroom
@@ -5036,6 +5037,10 @@ class JarvisApp:
             self._gallery_fresh()                           # data\\idea хавтсанд шинэ зураг байвал эхлээд үзнэ: ТВ хана, буйдангийн сонголтод орно
         for k in styles:                                    # сайтгүй, дүрэмгүй: хувилбарууд зөвхөн хэв маягаараа ялгаатай, хурдан гарна
             plans.append(jarvis_plan.normalize(self._office_finish("saitgui duremgui", M.variant(plan, k, used.count(k)))))
+        # Тааз, хана, шал, мод, буйдан, ТВ ханыг хамтад нь тааруулна; таны зургийн санаа зохивол нэг хувилбарт
+        suited = jarvis_scheme.suit(plans, self.ideas.items, max([used.count(k) for k in styles] + [0]))
+        plans = [jarvis_plan.normalize(p) for p, _ in suited]
+        matched = [f"{i}. {jarvis_scheme.line(p, told)}" for i, (p, (_, told)) in enumerate(zip(plans, suited), 1)]
         scenes = M.scenes(plans)
         if not scenes:
             self.reply("Энэ хэмжээтэй өрөөнд рендерлэх өнцөг олдсонгүй. Хэмжээгээ шалгаад дахин бичээрэй.")
@@ -5046,7 +5051,7 @@ class JarvisApp:
             spec = dict(spec, said=list(spec.get("said") or []) + [f"энэ хэмжээнд багтаагүй: {', '.join(lack)}"])
         names = ", ".join(f"{i}. {jarvis_arch.STYLES[k][0]}" for i, k in enumerate(styles, 1))
         self.reply("Ингэж ойлголоо:\n" + "\n".join("• " + t for t in M.describe(spec)) + ("\nАнхаарах: " + "; ".join(spec["said"]) + "." if spec.get("said") else "") +
-                   f"\nХувилбарууд: {names}. Бүгдийг ижил өнцгөөс рендерлэж байна, дуусмагц хэлнэ.", raw=True, speak="Өрөөг чинь ойлголоо. Хувилбаруудыг рендерлэж байна.")
+                   f"\nХувилбарууд: {names}.\n" + "\n".join(matched) + "\nБүгдийг ижил өнцгөөс рендерлэж байна, дуусмагц хэлнэ.", raw=True, speak="Өрөөг чинь ойлголоо. Хувилбаруудыг рендерлэж байна.")
         out_dir = Path.home() / "Pictures" / "JARVIS" / "minii_uruu" / f"{datetime.now():%Y%m%d_%H%M%S}"
         out_dir.mkdir(parents=True, exist_ok=True)
         t0, device, rows, credits = time.time(), "?", [], []
@@ -12037,6 +12042,7 @@ if __name__ == "__main__":
         assert jarvis_palette.request("gal togoog travertin, tsars mod, huren gantig zohitsoloor hii")["parts"]["top"]["m"] == "emperador" and jarvis_palettewin.Window
         idea = lambda t: (jarvis_gallery.open_request(t, lambda ws: JarvisApp._has(t, ws)), jarvis_gallery.read_request(t, lambda ws: JarvisApp._has(t, ws)))
         assert idea("idea havtas nee")[0] and idea("data dotor idea gsn folder neechii")[0] and idea("idea havtasaa uz") == (False, True) and idea("pinterest har") == (False, False) == idea("facebook nee") and all(idea(t)[0] for t in ("idea hawtas neeh", "idea folder open", "idea nee"))
+        assert set(jarvis_scheme.SOFA) == {k[0] for k in jarvis_models.SOFAS} and all(v[0] in jarvis_ceiling.TYPES for v in jarvis_scheme.CEILINGS.values())
         from PIL import Image
         assert len(jarvis_gallery.split(Image.new("RGB", (400, 300), "white"))) == 1       # зураг хуваахад нэмэлт сан шаардахгүй
         assert {v[0] for v in jarvis_gallery.SOFAS.values()} <= {k[0] if isinstance(k, tuple) else k for k in jarvis_models.SOFAS} and len(jarvis_tvwall.RECIPES) >= 10
