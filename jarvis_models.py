@@ -46,6 +46,7 @@ SLOTS = {
     "side": ("кофе шоп, зочны сандал", ["зочны сандал", "zochnii sandal", "кофе шопын сандал", "kofe shopiin sandal", "coffee shop sandal", "хоолны сандал", "hoolnii sandal"], r"CHAIR", r"dining|side chair|kitchen"),
     "chair": ("оффисын сандал", ["сандал", "sandal", "chair"], r"CHAIR", r"office|desk|swivel|mesh"),
     "sofa": ("буйдан", ["буйдан", "buidan", "диван", "divan", "sofa"], r"SOFA", r""),
+    "lounge": ("фотель", ["фотел", "fotel", "fotol", "зөөлөн сандал", "zuulun sandal", "zoolon sandal", "armchair"], r"CHAIR", r"accent|lounge|living room chair|armchair"),
     "vase": ("ваар", ["ваар", "vaar", "vase"], r"VASE", r""),
     "plant": ("ургамал", ["ургамал", "urgamal", "цэцэг", "tsetseg", "plant"], None, r"potted_plant"),
     "books": ("ном", ["ном", "nom!", "book"], None, r"\bbook"),
@@ -100,6 +101,34 @@ PICK = {
     "bottles": {"*": ["ph:wine_bottles_01"]},
     "cakes": {"*": ["ph:croissant", "ph:carrot_cake", "ph:strawberry_chocolate_cake"]},
 }
+PICK["lounge"] = {k: ["abo:" + v] for k, v in {"*": "B0853NYVZ3", "scandinavian": "B082QDLG2M", "warm_minimal": "B0853VY3JP", "japandi": "B071J7Q9X4", "mid_century": "B07124WN69", "modern_classic": "B07124WCZY",
+                  "organic_modern": "B0853VY3JP", "luxury_modern": "B075X4JB1L", "trend_2026": "B0854SBWPQ", "soft_loft": "B0853N8T7M", "mongolian": "B082VL6WKP"}.items()}
+# 2 м-ээс урт буйдан: (код, өргөн м, гүн, өнгө, зохих хэв маяг зохих дарааллаар). Хэв маягийн нэг дор жагссан 1.4-1.9 м загварууд урт буйданд таардаггүй
+SOFAS = (("B07K94M78Y", 2.26, 0.88, "light", ("japandi", "organic_modern", "warm_minimal", "scandinavian", "trend_2026")), ("B07HYYBHNK", 2.42, 0.97, "light", ("modern_classic", "warm_minimal", "beige_boutique")),
+         ("B07K9JL76J", 2.30, 0.96, "dark", ("trend_2026", "soft_loft", "tech_gaming", "speakeasy")), ("B07QFP4ZRG", 2.29, 0.99, "light", ("modern_classic", "mid_century", "luxury_modern")),
+         ("B075X4PTRL", 2.21, 0.89, "dark", ("luxury_modern", "velvet_lounge", "speakeasy", "mid_century")), ("B072C8Q9N5", 2.21, 0.87, "light", ("warm_minimal", "organic_modern", "modern_classic", "mongolian")),
+         ("B07B4G5YWH", 2.24, 0.90, "light", ("organic_modern", "trend_2026", "japandi", "clay_spa")), ("B07B4MDGDF", 2.22, 0.86, "light", ("scandinavian", "luxury_modern", "japandi", "green_office")),
+         ("B082QCW3NJ", 2.27, 0.96, "light", ("scandinavian", "mid_century", "japandi")), ("B072C8Q9RF", 2.31, 0.97, "dark", ("luxury_modern", "soft_loft", "tech_gaming", "neo_bar")),
+         ("B07JBB5PHH", 2.58, 1.10, "warm", ("soft_loft", "trend_2026", "mongolian", "earthy_cafe")), ("B0831X3864", 2.16, 0.77, "light", ("modern_classic", "luxury_modern", "hanok")),
+         ("B07JW75VPC", 2.36, 0.90, "dark", ("soft_loft", "japanese", "japandi", "scandinavian")), ("B07K8YVLGH", 2.19, 0.90, "dark", ("soft_loft", "trend_2026", "tech_gaming")),
+         ("B082QDZLRC", 2.27, 0.95, "warm", ("mid_century", "soft_loft", "mongolian", "earthy_cafe")), ("B082TCF1YZ", 2.25, 1.02, "dark", ("trend_2026", "velvet_lounge", "modern_classic")))
+
+LIKED = {}               # {код: тоо}: хэрэглэгчийн зургийн санд (jarvis_gallery) олон гарсан хэлбэр
+
+
+def sofas(style, L, area=20.0):
+    """L м урт буйданы байранд зохих загварууд, зохих дарааллаар. Жижиг өрөөнд цайвар, гүехэн нь түрүүнд."""
+    out = []
+    for i, (k, w, d, tone, styles) in enumerate(SOFAS):
+        if not 0.78 <= w / L <= 1.06:
+            continue
+        s = 6.0 - styles.index(style) if style in styles else 3.0 - styles.index(LIKE[style]) * 0.5 if LIKE.get(style) in styles else 0.0
+        s += min(2.5, 1.2 * LIKED.get(k, 0)) * (1.0 if s else 0.5)
+        s -= abs(1 - w / L) * 4 + (1.5 if area < 16 and tone == "dark" else 0) + (1.0 if area < 16 and d > 0.97 else 0)
+        out.append((s, -i, k))
+    return ["abo:" + k for s, _, k in sorted(out, reverse=True) if s > 0]
+
+
 # Өөрийн сонголтгүй хэв маяг ойролцоо маягийнхаа загварыг авна
 LIKE = {"speakeasy": "luxury_modern", "neo_bar": "soft_loft", "velvet_lounge": "luxury_modern", "earthy_cafe": "organic_modern", "green_office": "scandinavian", "mid_century": "organic_modern", "beige_boutique": "warm_minimal", "olive_salon": "organic_modern",
         "blush_beauty": "warm_minimal", "clay_spa": "organic_modern", "concrete": "soft_loft", "concrete_bar": "soft_loft"}
@@ -207,7 +236,7 @@ class Library:
     def _fits(slot, e):
         x, y, z = e
         return {"clock": 0.25 < x < 0.6 and abs(x - y) < 0.05, "art": 0.5 < x < 1.6 and 0.4 < y < 1.6, "stool": 0.58 < y < 1.12, "side": x < 0.65 and 0.7 < y < 1.0,
-                "sofa": 1.3 < x < 2.4,
+                "sofa": 1.3 < x < 2.65, "lounge": 0.6 < x < 0.95 and z < 1.0,
                 "rug": 1.8 < x < 3.6 and 1.2 < z < 2.8, "table": 0.7 < x < 1.5 and y < 0.55, "flamp": y > 1.2, "tlamp": 0.3 < y < 0.75, "pot": 0.24 < x < 0.42 and y > 0.25}.get(slot, True)
 
     # ---------- Татах ----------
@@ -315,12 +344,16 @@ class Library:
         d = self.root / "minii" / slot
         return ["my:" + p.relative_to(self.root / "minii").as_posix() for p in sorted(d.rglob("*")) if p.suffix.lower() in MODELS] if d.is_dir() else []
 
-    def keys(self, slot, style, furn=0):
+    def keys(self, slot, style, furn=0, wide=None):
         """Энэ төрөлд тавих загварууд: өөрийн файл, хэрэглэгчийн сонголт, эсвэл хэв маягийнх нь. furn: тавилгын иж бүрдлийн дугаар."""
         base = "art" if slot.startswith("art") else slot
         own = self.mine(base) or self.data["pick"].get(base)
         if own:
             return list(own)
+        if slot == "sofa" and wide:                                   # wide: (буйданы урт, өрөөний талбай) м
+            rows = sofas(style, *wide)
+            if rows:
+                return [rows[furn % len(rows)]]
         more = [s[SET_SLOTS.index(slot)] for s in SETS.get(style, [])] if slot in SET_SLOTS else MORE.get(slot, {}).get(style, ())
         n = furn % (len(more) + 1)
         if n:
@@ -337,9 +370,9 @@ class Library:
         self.data["pick"] = {}
         self.save()
 
-    def prepare(self, slots, style, progress=None, furn=0):
+    def prepare(self, slots, style, progress=None, furn=0, wide=None):
         """Рендерт хэрэгтэй загваруудыг бэлдэнэ: {төрөл: [{'key', 'file'}]}. Татаж чадаагүйг алгасна (тэр зүйл өөрийн загвараар гарна)."""
-        want = {s: self.keys(s, style, furn) for s in slots}
+        want = {s: self.keys(s, style, furn, wide) for s in slots}
         need = list(dict.fromkeys(k for ks in want.values() for k in ks if not self.have(k)))
         if need and progress:
             progress(len(need))
@@ -398,6 +431,13 @@ def request(c, has):
     return slot_of(c, has) or "list"
 
 
+def long_sofa(sc):
+    """(хамгийн урт буйдан, түүний өрөөний талбай) м; 2 м-ээс урт буйдангүй бол None."""
+    it = max((i for i in sc["items"] if i["name"] == "sofa_set" and i["L"] >= 2.0), key=lambda i: i["L"], default=None)
+    r = next((r["rect"] for r in sc["rooms"] if it and r["idx"] == it["room"]), None)
+    return (it["L"], (r[2] - r[0]) * (r[3] - r[1])) if r else None
+
+
 def slots_for(sc):
     """Сценд хэрэгтэй төрлүүд."""
     names, things = {i["name"] for i in sc["items"]}, {t[0] for t in sc["things"]}
@@ -429,6 +469,8 @@ def slots_for(sc):
         out.append("stool")
     if names & {"couch", "sofa_set", "waitsofa"}:
         out.append("sofa")
+    if "armchair" in names:
+        out.append("lounge")
     if "nail" in names:
         out.append("chair")
     if "sofa_set" in names:

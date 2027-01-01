@@ -20,6 +20,8 @@ import jarvis_kitchen as KT
 import jarvis_light as LT
 import jarvis_mep as MEP
 import jarvis_plan
+import jarvis_tvwall as JT
+import jarvis_walls as WD
 import jarvis_window as WN
 
 FULL = ("house", "apartment")          # тусад нь хэлээгүй ч бүрэн иж бүрдэл гардаг төрөл (ажилчдын байр: дэлгээс хүссэн үед)
@@ -271,19 +273,23 @@ def _dining_elsewhere(B):
 def _living(R, area, family=False, away=None):
     """Буйдан ба ТВ нүүр тулж, нэг тэнхлэгт. away: энэ цэгээс (гал тогооны тавцан) хол байхыг илүүд үзнэ."""
     opp = {"back": "front", "front": "back", "left": "right", "right": "left"}
+    art = ((R.B.plan.get("wallart") or {}).get("rooms") or {})
+    wide = JT.WIDE if R.B.plan.get("solo") or art.get("living") in WD.SETS else ()      # ТВ ханын иж бүрдэл (jarvis_tvwall): урт тумба
     best = None
     for L in (2600, 2200, 1900):
         for side, s, box in R.spots(L, 1900, 0, False):
             depth = _axis(R.rect, side)[1]
-            for tl in (1800, 1400):
+            for tl in (*wide, 1800, 1400):
                 c = s + L / 2 - tl / 2
                 along = _axis(R.rect, side)[0]
                 if c < 0 or c + tl > along or depth < 1900 + 450 + 500:
                     continue
                 tv = _box(R.rect, opp[side], c, tl, 450)
+                if tl > 1800 and any(PR._overlap((tv[0] - 150, tv[1] - 150, tv[2] + 150, tv[3] + 150), z) for z in R.hard):
+                    continue                                 # хаалганы хүрээнд тулахгүй
                 if R.ok(tv, tv, False) and (not R.low or R.low(tv) >= HIGH["_tv"]) and not PR._overlap(tv, box):
                     window = any(PR._overlap(tv, w) for w in R.B.winz)
-                    key = (L + tl) / 2000 + R.middle(side, s, box) - 1.5 * window - max(0, depth - 5200) / 1500 + (math.dist(JI._center(box), away) / 1000 if away else 0)
+                    key = (L + tl) / 2000 + (min(tl, 3200) / 800 if wide else 0) + R.middle(side, s, box) - 1.5 * window - max(0, depth - 5200) / 1500 + (math.dist(JI._center(box), away) / 1000 if away else 0)
                     if best is None or key > best[0]:
                         best = (key, side, box, L, tl, tv)
         if best:

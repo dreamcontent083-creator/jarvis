@@ -11,6 +11,7 @@
 Дөрөв дэх нь юу гарах ёстой вэ (EXPECT). Аль ч шалгалтад ороогүй шинэ файлыг uncovered() олж тайланд бичнэ.
 """
 import copy
+import io
 import json
 import os
 import platform
@@ -377,6 +378,83 @@ class Box:
             if not scenes[0]["items"]:
                 raise Bad("тавилга байрласангүй")
         return OK, "3 өрөө, хэмжээ тохирсон"
+
+    # ----- ТВ ханын жор, зургийн сан (jarvis_tvwall, jarvis_gallery) -----
+    def tvwall(self, want):
+        """Жор бүр ханандаа багтаж зурагдана; сонголт хэв маяг, өргөнөөс хамаарна; жижиг хананд санал болгохгүй."""
+        R, TW, WD = self.M.jarvis_myroom, self.M.jarvis_tvwall, self.M.jarvis_walls
+        import jarvis_elev as EL
+        import jarvis_light as LT
+        plan = R.build(R.parse("minii zochnii uruu 5.2x3.8, undur 2.7, haalga urd, tsonh ard 1.8x1.5"))
+        c = next(c for _, c in WD.targets(plan, EL.collect(plan, LT.furniture_fn(plan)), EL.ceiling_z(plan)) if c["at"] == WD.TV)
+        for k in TW.RECIPES:
+            d = WD.shape(k, c)
+            if not d["parts"] or not WD.bill(d) or not WD.scene(d):
+                raise Bad(f"{k}: зурагдсангүй")
+        picked = {s: R.tv_wall(plan, s) for s in ("japandi", "mid_century", "modern_classic", "trend_2026")}
+        if len(set(picked.values())) < 3 or R.tv_wall(plan, "japandi", 1) == picked["japandi"]:
+            raise Bad(f"хэв маяг бүрт ижил загвар сонгогдлоо: {picked}")
+        if R.tv_wall(R.build(R.parse("minii zochnii uruu 2.2x2.4, undur 2.6, haalga urd, tsonh ard 1.2x1.4")), "japandi"):
+            raise Bad("багтахгүй хананд ТВ ханын иж бүрдэл сонгогдлоо")
+        return OK, f"{len(TW.RECIPES)} загвар, сонголт: " + ", ".join(picked.values())
+
+    def gallery(self, want):
+        """Холимог зурагтай хавтас: хуудсыг хуваана, гадна тал дотор засалд орохгүй, нэг зургийг хоёр удаа илгээхгүй. AI-ийн оронд бэлэн хариу."""
+        import numpy as np
+        from PIL import Image
+        G, WD, MD = self.M.jarvis_gallery, self.M.jarvis_walls, self.M.jarvis_models
+        home = self.tmp / "gallery"
+        (home / "idea" / "gadna").mkdir(parents=True)
+        rng = np.random.default_rng(1)
+        pic = lambda w, h: Image.fromarray(rng.integers(0, 255, (h, w, 3), np.uint8))
+        page = Image.new("RGB", (1500, 900), "white")
+        for i in range(6):
+            page.paste(pic(440, 300), (30 + i % 3 * 490, 120 + i // 3 * 380))
+            page.paste(Image.new("RGB", (120, 12), "#222222"), (40 + i % 3 * 490, 430 + i // 3 * 380))
+        page.save(home / "idea" / "huudas.png")
+        pic(500, 400).save(home / "idea" / "gadna" / "baishin.png")
+        tv = {"left": [["slat", 0.2]], "right": [["shelf", 0.15]], "mid": "marble", "panel": "none", "cove": True, "cab": {"front": "cream", "body": "wood", "top": "wood", "base": "float"}}
+        sent = []
+
+        def ask(system, prompt, shots):
+            out = []
+            for i, s in enumerate(shots, 1):
+                with Image.open(io.BytesIO(s)) as im:
+                    outside = abs(im.size[0] / im.size[1] - 1.25) < 0.02
+                sent.append(outside)
+                out.append({"i": i, "kind": "exterior" if outside else "tvwall" if len(sent) < 3 else "sofa", "tv": tv, "sofa": "curved", "styles": ["japandi", "buruu"]})
+            return json.dumps(out)
+        types, sets, liked, codes = set(WD.TYPES), set(WD.SETS), dict(MD.LIKED), dict(WD.CODE)
+        old, G.folders = G.folders, lambda d: [Path(d) / "idea", Path(d) / "alga"]
+        try:
+            g = G.Gallery(home)
+            r = g.learn(ask)
+            if len(sent) != 7 or sent.count(True) != 1 or r["kinds"].get("exterior") != 1:
+                raise Bad(f"хуудаснаас {len(sent) - 1} зураг ялгалаа, 6 байх ёстой: {r['kinds']}")
+            if len(g.walls) != 1 or g.walls[0]["pic"] != ("huudas.png") or g.sofas.get(G.SOFAS["curved"][0]) != 6 or g.outside() != ["baishin.png"]:
+                raise Bad(f"жор, буйдан буруу бүртгэгдлээ: {g.walls} {g.sofas}")
+            n = len(sent)
+            again = G.Gallery(home)
+            again.learn(ask)
+            if len(sent) != n or len(again.walls) != 1:
+                raise Bad("үзсэн зургийг дахин илгээлээ")
+            R = self.M.jarvis_myroom
+            got = R.tv_wall(R.build(R.parse("minii zochnii uruu 5.2x3.8, undur 2.7, haalga urd, tsonh ard 1.8x1.5")), "japandi")
+            if got != f"tv_mine{again.walls[0]['id']}":
+                raise Bad(f"таны зургийн загварын оронд {got} сонгогдлоо")
+        finally:
+            G.folders = old
+            for k in set(WD.TYPES) - types:
+                self.M.jarvis_finish.MATS.pop(k, None)
+                self.M.jarvis_finish.CODES.pop(WD.CODE.get(k), None)
+                WD.TYPES.pop(k)
+            for k in set(WD.SETS) - sets:
+                WD.SETS.pop(k)
+            WD.CODE.clear()
+            WD.CODE.update(codes)
+            MD.LIKED.clear()
+            MD.LIKED.update(liked)
+        return OK, "хуудаснаас 6 зураг, 1 гадна тал, 1 шинэ ТВ хана"
 
     # ----- AutoCAD план → 3D (AutoCAD-гүй) -----
     def cad3d(self, want):

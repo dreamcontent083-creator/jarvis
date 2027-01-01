@@ -10,6 +10,8 @@ shape() нэг загварыг хэсгүүдэд задална: хайрца�
 import math
 import re
 
+import jarvis_tvwall as TW
+
 BASE = 80                        # плинтусын өндөр: загвар үүнээс дээш
 WIDE = 4800                      # үүнээс урт хананд орны, ТВ-ийн голоос хоёр тийш
 SCREEN = (780, 1520)             # ТВ-ийн дэлгэцийн өндөр: ард нь тэгш гадаргуу хэрэгтэй
@@ -76,11 +78,13 @@ TYPES = {   # түлхүүр: нэр, материал, газар, хамгий
     "betonled": {"name": "Том бетон хавтан, заадсын LED", "info": "1200 мм өргөн бетон хавтан шалнаас тааз хүртэл, заадас бүрд босоо LED шугам", "at": (TV, ANY, BED), "min": 1800, "light": "led", "has": ("concrete", "led"),
                  "words": ["бетон led", "beton led", "бетон лед", "beton gereltei", "бетон гэрэлтэй", "гэрэлтэй бетон", "gereltei beton", "led бетон", "led beton"]},
 }
+TYPES.update(TW.types())          # ТВ ханын иж бүрдэл (v26.2): тавиур, тумбатай нь
 NEW = ("ledline", "ledwood", "ledslat")      # v23.7-оос хойшхи зурагт ("new") өөрөө сонгогдоно; хуучин зургийн хана өөрчлөгдөхгүй
 LAST = ("boardform", "betonled")      # v24.4-өөс хойшхи зурагт ("new": 2)
 LAST_POOL = {"soft_loft": ("boardform", "betonled"), "neo_bar": ("betonled", "boardform"), "tech_gaming": ("betonled",), "trend_2026": ("boardform",), "green_office": ("boardform",), "velvet_lounge": ("boardform",)}
 CODE = {k: f"ХЗ-{i}" for i, k in enumerate(TYPES, 1)}
-MAT_MN = {"wood": "мод", "wood2": "бараан мод", "fabric": "даавуун зөөлөн хавтан", "leather": "арьсан зөөлөн хавтан", "marble": "гантиг", "stone": "чулуун хавтан", "metal": "металл зураас", "plaster": "чимэглэлийн шавардлага",
+SETS = dict(TW.RECIPES)           # түлхүүр: жор. Хэрэглэгчийн зургаас гаргасан нь add_set-ээр нэмэгдэнэ
+MAT_MN = {"marble2": "хар судалтай цагаан гантиг", "graphite": "бараан МДФ хавтан", "lacquer": "будсан МДФ хавтан", "glass": "шилэн хаалга", "wood": "мод", "wood2": "бараан мод", "fabric": "даавуун зөөлөн хавтан", "leather": "арьсан зөөлөн хавтан", "marble": "гантиг", "stone": "чулуун хавтан", "metal": "металл зураас", "plaster": "чимэглэлийн шавардлага",
           "tint": "өнгөт будаг, гипсэн хавтан", "black": "хар металл", "bronze": "хүрэл толь", "moss": "хөвдөн", "brick": "тоосгон хавтанцар", "concrete": "бетон хавтан", "board": "банзан хэвний бетон гадаргуу", "paper": "гэрэлтэх цаасан хавтан"}
 
 POOL = {    # хэв маягт зохих загварууд
@@ -149,6 +153,9 @@ def place(t, ceil):
         c = min(max((p + q) / 2, a + WIDE / 2), b - WIDE / 2)
         a, b = c - WIDE / 2, c + WIDE / 2
     c = {"x0": a, "x1": b, "z1": ceil, "p": p, "q": q, "at": ANCHOR[hit[0]] if hit else ANY}
+    if c["at"] == TV and q - p >= TW.MIN:                 # иж бүрдлийн өндөр шүүгээ хаалганаас хол талдаа
+        near = min((o[1:] for o in w["open"] if o[0] in jarvis_plan.DOORS), key=lambda o: min(abs(o[0] - q), abs(p - o[1])), default=None)
+        c["door"] = None if not near else "right" if near[0] >= q - 1 else "left"
     if c["at"] == BAR:                                    # хаалгаар хуваагдсан ар тавиур: хоёр хэсэгт нь ижил загвар
         rest = [(max(e, s - 60), min(f, g + 60)) for n, s, g, _ in w["items"] if n == "_backbar" for e, f in every if e <= (s + g) / 2 <= f and not e <= (a + b) / 2 <= f]
         c["more"] = [(e, f) for e, f in rest if f - e > 600]
@@ -166,6 +173,8 @@ def zone_of(t):
 def fits(key, c):
     v = TYPES[key]
     side = max(c["p"] - c["x0"], c["x1"] - c["q"])
+    if key in SETS:                                       # иж бүрдлийн өргөн нь тумбаных
+        return c["at"] == TV and c["q"] - c["p"] >= v["min"]
     if c["at"] == BAR:
         return key in BARS and c["x1"] - c["x0"] >= min(v["min"], 1800)
     return c["at"] in v["at"] and c["x1"] - c["x0"] >= v["min"] and not (key == "niche" and side < 420)
@@ -188,7 +197,7 @@ def pool_of(plan):
 def options(plan, c, zone="", no=()):
     """Энэ хананд багтах загварууд: хэв маягт зохих нь түрүүнд."""
     pool, new = pool_of(plan), (clean(plan.get("wallart")) or {}).get("new")
-    return [k for k in (*pool, *(k for k in TYPES if k not in pool and (new or k not in NEW) and (new == 2 or k not in LAST))) if fits(k, c) and not set(TYPES[k]["has"]) & set(no)]
+    return [k for k in (*pool, *(k for k in TYPES if k not in pool and (new or k not in NEW) and (new == 2 or k not in LAST) and k not in SETS)) if fits(k, c) and not set(TYPES[k]["has"]) & set(no)]
 
 
 def targets(plan, walls, ceil, done=()):
@@ -356,13 +365,17 @@ def spans(d):
 
 def _shape(key, c, v=0):
     """Нэг загвар: {'key','x0','x1','z1','parts','leds','light'}."""
+    if key in SETS:
+        c = dict(c, x0=c["p"], x1=c["q"])
     M = _Make(c)
     x0, x1, z0, z1, p, q = c["x0"], c["x1"], BASE, c["z1"], c["p"], c["q"]
     mid, W, H = (p + q) / 2, x1 - x0, z1 - z0
     tv, bed = c["at"] == TV, c["at"] == BED
     rnd = lambda i, j: _mix(i, j, v)
     flat = lambda a, e, b, f: tv and a < q - 60 and b > p + 60 and e < SCREEN[1] and f > SCREEN[0]
-    if key == "channel":
+    if key in SETS:
+        more = TW.shape(M, SETS[key], c.get("door"))
+    elif key == "channel":
         top = min(1500, z1 - 700)
         for a, b in _cells(x0, x1, 190):
             M.box("fabric", a + 2, z0, b - 2, top, 55, soft=True, var=0.03)
@@ -728,8 +741,9 @@ def _shape(key, c, v=0):
             M.led(e + 40, lo + 25, f - 40, lo + 25, (0, -1), 44)
         for u, sg in ((a, -1), (b, 1)):
             M.led(u + sg * 4, hi + 60, u + sg * 4, z1 - 40, (sg, 0), 12)
-    back = max([s["b"] + s["d"] for s in M.parts if tv and _over(s, (p + 250, SCREEN[0], q - 250, SCREEN[1]))] or [0])
-    return {"key": key, "x0": x0, "x1": x1, "z1": z1, "at": c["at"], "back": back, "parts": M.parts, "leds": M.leds}
+    half = TW.TV_W / 2 - 60 if key in SETS else (q - p) / 2 - 250
+    back = max([s["b"] + s["d"] for s in M.parts if tv and _over(s, ((p + q) / 2 - half, SCREEN[0], (p + q) / 2 + half, SCREEN[1]))] or [0])
+    return {"key": key, "x0": x0, "x1": x1, "z1": z1, "at": c["at"], "back": back, "parts": M.parts, "leds": M.leds, **(more if key in SETS else {})}
 
 
 def _bounds(s):
@@ -890,13 +904,28 @@ def scene(d):
             r["bev"] = m(s["bev"])
         if "step" in s:
             r["step"] = m(s["step"])
+        if "wrap" in s:
+            r["wrap"] = dict(s["wrap"], d=m(s["wrap"]["d"]))
         out["parts"].append(r)
+    if d.get("cab"):                                      # ТВ ханын иж бүрдэл: тумба, тавиурын дотор
+        k = d["cab"]
+        out["cab"] = dict(k, x0=m(k["x0"]), x1=m(k["x1"]), h=m(k["h"]), free=[m(e) for e in k["free"]], n=TW.doors(k["x1"] - k["x0"]))
+        out["show"] = [{"u": [m(e) for e in s["u"]], "z": [m(e) for e in s["z"]], "h": m(s["h"]), "v": m(s["v"])} for s in d["show"]]
     return out
+
+
+def add_set(key, name, recipe, words=()):
+    """Хэрэглэгчийн зургаас гаргасан ТВ ханын жорыг (jarvis_tvwall.clean) дугаартай загвар болгоно."""
+    import jarvis_finish as FN
+    TYPES[key], SETS[key] = TW.wall_type(name, recipe, words), recipe
+    CODE.setdefault(key, f"ХЗ-{len(CODE) + 1}")
+    FN.MATS[key] = {"code": CODE[key], "layer": LAYER, "short": name[0].lower() + name[1:], "name": name}
+    FN.CODES[CODE[key]] = key
 
 
 # ---------- Хувилбарын зураг ----------
 TONE = {"wood": "wood", "fabric": "fabric", "leather": "seat", "metal": "metal", "plaster": "plaster"}
-FIXED = {"marble": "E9E5DC", "stone": "9A8F80", "black": "242322", "bronze": "7A5C44", "moss": "55703A", "brick": "A9674B", "concrete": "9C9A95", "board": "A3A09A", "paper": "FFE9C4"}
+FIXED = {"marble2": "EFEFED", "graphite": "3A3B3E", "lacquer": "E6DECF", "glass": "C9D3D2", "marble": "E9E5DC", "stone": "9A8F80", "black": "242322", "bronze": "7A5C44", "moss": "55703A", "brick": "A9674B", "concrete": "9C9A95", "board": "A3A09A", "paper": "FFE9C4"}
 
 
 def _mul(h, k):
@@ -971,6 +1000,16 @@ def paint(d, pal, size=(760, 520), L=None, things=()):
             e = min(12, (b[0] - a[0]) / 4)
             for i in range(int(e)):
                 dr.rectangle((a[0] + i, a[1] + i, b[0] - i, b[1] - i), outline=_mul("%02X%02X%02X" % c, 0.72 + 0.3 * i / e))
+        elif s["m"] == "marble2":                          # цагаан гантиг, бараан салаа судал
+            w, h = b[0] - a[0], b[1] - a[1]
+            for i in range(5):
+                t, x, y = r[0] * 0.013 + i * 2.1, a[0] + w * ((i * 0.37 + r[0] * 0.0007) % 1), a[1]
+                pts = []
+                while y < b[1] and a[0] <= x <= b[0]:
+                    pts.append((x, y))
+                    x, y = x + w * 0.09 * math.sin(t + y * 0.021), y + h / 26
+                if len(pts) > 1:
+                    dr.line(pts, fill=(86, 88, 94), width=1 + i % 2)
         elif s["m"] == "marble":
             w, h = b[0] - a[0], b[1] - a[1]
             for z, t, g in ((0.1, 0.0, 3), (0.42, 0.3, 2), (0.7, 0.6, 3), (0.3, 0.8, 1)):
@@ -1038,6 +1077,20 @@ def paint(d, pal, size=(760, 520), L=None, things=()):
                     R(u, 60, u + 470, 500, color("wood", pal, 0.8))
                     R(u + 200, 500, u + 270, 640, color("metal", pal))
                     R(u + 130, 640, u + 340, 840, (255, 240, 212), 12)
+        elif name == TV and d.get("cab"):
+            cab, x0, x1 = d["cab"], d["x0"], d["x1"]
+            tone = {"cream": "lacquer", "wood": "wood", "dark": "graphite", "tint": "tint", "marble": "marble"}
+            low = {"float": 170, "plinth": 70, "floor": 60}[cab["base"]]
+            if cab["base"] != "float":
+                R(x0 + 30, 0, x1 - 30, low, (30, 29, 28), 0)
+            R(x0, low, x1, 450, color(tone[cab["body"]], pal, 0.9), 0)
+            n = TW.doors(x1 - x0)
+            for i in range(n):
+                R(x0 + 20 + (x1 - x0 - 40) * i / n + 4, low + 12, x0 + 20 + (x1 - x0 - 40) * (i + 1) / n - 4, 415, color(tone[cab["front"]], pal), 0)
+            R(x0, 420, x1, 450, color(tone[cab["top"]], pal), 0)
+            c = (x0 + x1) / 2
+            R(c - TW.TV_W / 2, TW.TV_Z[0], c + TW.TV_W / 2, TW.TV_Z[1], (18, 18, 20), 5)
+            R(c - TW.TV_W / 2 + 12, TW.TV_Z[0] + 12, c + TW.TV_W / 2 - 12, TW.TV_Z[1] - 12, (34, 40, 50), 3)
         elif name == TV:
             R(a, 60, b, 450, color("wood", pal, 0.78))
             R(a + (b - a) * 0.15, 800, b - (b - a) * 0.15, 1500, (18, 18, 20), 5)
@@ -1048,12 +1101,13 @@ def paint(d, pal, size=(760, 520), L=None, things=()):
 def sample(key, at=None, v=1):
     """Каталогт зориулсан жишээ хана 4.4x2.7 м."""
     at = at or TYPES[key]["at"][0]
-    mid, half = 2200, {BED: 800, TV: 900, ANY: 800}[at]
+    mid, half = 2200, 1700 if key in SETS else {BED: 800, TV: 900, ANY: 800}[at]
     c = {"x0": 0, "x1": 4400, "z1": 2700, "p": mid - half, "q": mid + half, "at": at}
     return shape(key, c, v), [(at, mid - half, mid + half)] if at != ANY else []
 
 
 LOOK = {k: next((s for s in ("luxury_modern", "modern_classic", "mongolian", "japandi", "soft_loft", "tech_gaming", "green_office", "organic_modern", "mid_century", "scandinavian") if k in POOL[s]), "japandi") for k in TYPES}
+LOOK.update({k: v["styles"][0] for k, v in SETS.items()})
 
 
 def picture(path, keys=None, at=None, style=None, cols=4):
@@ -1069,7 +1123,7 @@ def picture(path, keys=None, at=None, style=None, cols=4):
     for i, k in enumerate(keys):
         x, y = pad + (i % cols) * (cw + pad), pad + (i // cols) * (ch + head + pad)
         d, things = sample(k, at if at in TYPES[k]["at"] else None)
-        im.paste(paint(d, R3.PALETTE.get(style or LOOK[k], R3.PALETTE["scandinavian"]), (cw, ch), 4400, things), (x, y + head))
+        im.paste(paint(d, R3.PALETTE.get(style or LOOK.get(k), R3.PALETTE["scandinavian"]), (cw, ch), 4400, things), (x, y + head))
         n = str(list(TYPES).index(k) + 1)
         dr.rounded_rectangle((x, y + 6, x + 54, y + head - 8), 8, fill=(40, 38, 36))
         dr.text((x + 27, y + 30), n, font=PR._font(28), fill=(255, 255, 255), anchor="mm")
@@ -1093,7 +1147,7 @@ ROOMS = {"living": ["зочны", "zochnii", "zochny"], "bedroom": ["унтла�
 
 def named_type(c, has):
     """Нэрлэсэн загвар: "хагас дугуй" (гофр) нь "дугуй"-гаас, "давхарласан" нь бусдаас түрүүнд."""
-    return next((k for k in ("betonled", "boardform", "ledwood", "ledslat", "ledline", "fluted", "marble_slat", "quilt", "channel", *TYPES) if has(TYPES[k]["words"])), None)
+    return next((k for k in (*SETS, "betonled", "boardform", "ledwood", "ledslat", "ledline", "fluted", "marble_slat", "quilt", "channel", *TYPES) if has(TYPES[k]["words"])), None)
 
 
 def request(c, has, shown=()):
@@ -1167,10 +1221,16 @@ def assign(plan, want, walls, ceil):
             new["rooms"], new["v"] = {}, old["v"] + 1
         return new, ""
     key = want["key"]
+    if key in SETS and not any(fits(key, c) for _, c in there):      # тумбыг нь уртасгаж дахин байрлуулна
+        import jarvis_elev as EL
+        import jarvis_light as LT
+        wide = dict(plan, wallart=dict(new, rooms=dict(new["rooms"], living=key)))
+        bare = [dict(t, mat=None) for t in EL.collect(wide, LT.furniture_fn(wide))]
+        there = [(t, c) for t, c in targets(wide, bare, ceil) if zone_of(t) == "living"] or there
     ok = [(t, c) for t, c in there if fits(key, c)]
     if not ok:
         v, c = TYPES[key], there[0][1]
-        why = f"хамгийн багадаа {v['min'] / 1000:.1f} м сул хана хэрэгтэй" if c["at"] in v["at"] and c["x1"] - c["x0"] < v["min"] else \
+        why = f"зочны өрөөний ТВ-ийн хананд {v['min'] / 1000:.1f} м сул зай хэрэгтэй" if key in SETS else f"хамгийн багадаа {v['min'] / 1000:.1f} м сул хана хэрэгтэй" if c["at"] in v["at"] and c["x1"] - c["x0"] < v["min"] else \
             {(BED,): "зөвхөн орны ар талын хананд зориулсан", (TV,): "зөвхөн ТВ-ийн хананд зориулсан, хажуудаа 420 мм зай хэрэгтэй"}.get(v["at"], "энэ өрөөнд тохирохгүй")
         good = ", ".join(f"{list(TYPES).index(k) + 1}. {TYPES[k]['name']}" for k in options(plan, c)[:4])
         return None, f"\"{v['name']}\" загвар {why}." + (f" Энд тохирох нь: {good}." if good else "")

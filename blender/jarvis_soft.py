@@ -35,6 +35,21 @@ def size(name):
     return (v.max(0) - v.min(0)) / 1e4
 
 
+def edge(name):
+    """Дэрний хүрээ: (өргөний, өндрийн) хагас нь хамгийн ихтэйгээ харьцуулсан хувь, -1..1 байрлалаар."""
+    v = _data[name + ".v"].astype(float)
+    x, z = v[:, 0] / np.abs(v[:, 0]).max(), v[:, 2] / v[:, 2].max() * 2 - 1
+    c = np.linspace(-1, 1, 15)
+
+    def table(a, b):
+        rows = []
+        for sg in (-1, 1):                                # хоёр тал нь өөр өөр хотойсон байдаг
+            r = np.array([(a[np.abs(b - q) < 0.09] * sg).max() for q in c])
+            rows.append(np.convolve(np.pad(r, 1, mode="edge"), (0.25, 0.5, 0.25), "valid"))
+        return lambda q, side: max(0.6, float(np.interp(q, c, rows[side > 0])))
+    return table(x, z), table(z, x)
+
+
 def goods(name, T, material, k=(1, 1, 1), at=None, seam=0.0, second=None, flip=False, trim=None):
     """Бэлэн загварыг тавина. k: тэнхлэг бүрийн масштаб, at(u, v, z): загварын → тавилгын координат, second: дотор талын материал,
     seam: оёдлын хөвөөний радиус (м), trim: хөвөөний материал."""

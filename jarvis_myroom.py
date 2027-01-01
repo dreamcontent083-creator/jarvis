@@ -424,7 +424,28 @@ def variant(plan, style, turn=0):
         p["tones"] = {"all": {k: v for k, v in zip(("main", "accent", "wall"), LOOK[style]) if v}}
         if style in COOL:
             p["tones"]["all"]["temp"] = "cool"
+    key = tv_wall(plan, style, turn)
+    if key:
+        p["wallart"] = {"v": turn, "rooms": {"living": key}, "new": 2}
     return p
+
+
+def tv_wall(plan, style, turn=0):
+    """Зочны өрөөний ТВ хананд хамгийн зохих иж бүрдэл; turn: дахин хүсэхэд дараагийнх нь. Тохирох зайгүй бол None."""
+    import jarvis_elev as EL
+    import jarvis_light as LT
+    import jarvis_tvwall as TW
+    import jarvis_walls as WD
+    walls = EL.collect(plan, LT.furniture_fn(plan))
+    ceil = EL.ceiling_z(plan)
+    c = next((c for t, c in WD.targets(plan, [dict(t, mat=None) for t in walls], ceil) if WD.zone_of(t) == "living" and c["at"] == WD.TV), None)
+    if not c or c["q"] - c["p"] < TW.MIN:
+        return None
+    lv = plan["levels"][0]
+    w, d = plan["w"] - 0.76, plan["d"] - 0.76
+    glass = sum(o["width"] * o.get("height", 1.5) for o in lv["openings"] if o["type"] == "window")
+    rows = TW.rank(style, c["q"] - c["p"], w * d, min(w, d), glass / (w * d), WD.SETS)
+    return rows[turn % len(rows)][0]
 
 
 HERO = ("sofa_set", "bed", "kitchen", "couch", "desk", "dining", "basin", "bath")      # үндсэн өнцөгт заавал багтах тавилга, чухлаас нь
@@ -446,6 +467,17 @@ def angles(sc, room):
     main = R.cameras(sc, dict(room, walls=walls), 1)
     if not main:
         return R.cameras(sc, room, 2)
+    tv = next((w for w in room["walls"] if (w.get("design") or {}).get("cab")), None)
+    if tv:                                             # ТВ ханын иж бүрдлийг бүтнээр нь, эсрэг хананаас эгцлэн
+        (x0, y0, x1, y1), side, k = room["rect"], tv["side"], tv["design"]["cab"]
+        depth = (y1 - y0 if side in ("front", "back") else x1 - x0) - 0.35
+        u = (k["x0"] + k["x1"]) / 2
+        u += 0.35 if u < tv["L"] / 2 else -0.35        # яг голоос биш: гүн нь мэдрэгдэнэ
+        pos = {"back": (x0 + u, y1 - depth), "front": (x1 - u, y0 + depth), "left": (x0 + depth, y0 + u), "right": (x1 - depth, y1 - u)}[side]
+        mid = (k["x0"] + k["x1"]) / 2
+        aim = {"back": (x0 + mid, y1), "front": (x1 - mid, y0), "left": (x0, y0 + mid), "right": (x1, y1 - mid)}[side]
+        fov = min(1.5, 2 * math.atan(max((k["x1"] - k["x0"] + 1.3) / 2, min(room.get("ceil") or sc["ceil"], 3.0) * 1.03) / depth))
+        return main + [dict(main[0], pos=[round(pos[0], 3), round(pos[1], 3), 1.3], yaw=round(math.atan2(aim[1] - pos[1], aim[0] - pos[0]) % (2 * math.pi), 4), fov=round(fov, 4))]
     turn = lambda q: abs((q["yaw"] - main[0]["yaw"] + math.pi) % (2 * math.pi) - math.pi)
     return main + [q for q in R.cameras(sc, room, 4) if turn(q) > math.radians(80)][:1]
 

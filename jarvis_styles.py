@@ -303,7 +303,7 @@ LOOK_PROMPT = ("For each of the {n} pictures, in order, return one object in a J
                'type "other" when the picture is not a building interior, facade or plan.')
 
 
-def pictures(folder):
+def pictures(folder, most=-1):
     """Хавтас, дэд хавтас, доторх zip (Google Photos-оос татсан)-ийн зургууд, шинэ нь түрүүнд. ([(нэр, зам, zip доторх нэр)], нийт, уншихгүй файл)"""
     found, other = [], 0
     for p in Path(folder).rglob("*"):
@@ -323,8 +323,10 @@ def pictures(folder):
                 other += 1
         other += ext in PHONE
     found.sort(key=lambda f: (-f[0], f[1]))
-    uniq = list({f[1]: f for f in reversed(found)}.values())[::-1]     # zip ба задалсан хавтас хоёулаа байвал давхардуулахгүй
-    return [f[1:] for f in uniq[:MAX_PICS]], len(uniq), other
+    size = lambda f: f[2].stat().st_size if f[3] is None else 0
+    uniq = list({(f[1], size(f)) if most is None else f[1]: f for f in reversed(found)}.values())[::-1]      # most=None: бүгд, ижил нэртэй өөр зураг ч
+    most = MAX_PICS if most == -1 else most     # zip ба задалсан хавтас хоёулаа байвал давхардуулахгүй
+    return [f[1:] for f in uniq[:most]], len(uniq), other
 
 
 def read(pic):
