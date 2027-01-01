@@ -114,7 +114,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "26.6"
+APP_VERSION = "26.7"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -8085,10 +8085,40 @@ class JarvisApp:
         box.focus_set()
 
     # ---------- Facebook пэйжийн чат (jarvis_page) ----------
-    def _page_draft(self, text, before=()):
-        """(хариуны ноорог, тайлбар). Мессеж зөвхөн найруулах AI руу явна: үйлдэл хийх, ярианы түүхэд орох замгүй."""
-        ai = (lambda p, system: self.ask_ai(p, system=system)) if CONFIG.get("page_ai", True) and self._ai_attempts(False) else None
-        return jarvis_page.compose(text, self._has, ai, str(CONFIG.get("page_info") or ""), before)
+    def _page_draft(self, text, before=(), photos=(), chat=None, ask=True):
+        """(хариуны ноорог, тайлбар). Мессеж, зураг зөвхөн AI руу явна: үйлдэл хийх, ярианы түүхэд орох замгүй. ask=False: арын шалгалт, зөвшөөрөл асуухгүй."""
+        on = CONFIG.get("page_ai", True)
+        ai = (lambda p, system: self.ask_ai(p, system=system)) if on and self._ai_attempts(False) else None
+        seen, why = None, ""
+        if photos or chat and self.page.pictures(chat):
+            why = self._page_photo_ready(ask)
+            if not why:
+                try:
+                    photos = (list(photos) + (self.page.fetch(chat) if chat else []))[:jarvis_page.PHOTOS]
+                    if photos:
+                        seen = jarvis_page.look(photos, self._check_look)
+                    else:
+                        why = "Захиалагчийн зургийг татаж чадсангүй, \"Зураг нэмэх\"-ээр оруулж болно."
+                except Exception as e:
+                    log(f"page photo: {type(e).__name__}")
+                    why = "Зургийг уншуулж чадсангүй, зөвхөн бичвэрээр нь бэлдлээ."
+        got, note = jarvis_page.compose(text, self._has, ai, str(CONFIG.get("page_info") or ""), before, seen)
+        return got, (f"Зургийг үзлээ: {seen['summary'] or 'тодорхойгүй'}. " if seen else why + " " if why else "") + note
+
+    def _page_photo_ready(self, ask):
+        """Захиалагчийн зургийг Gemini-д үзүүлж болох бол "", үгүй бол шалтгаан. Зөвшөөрлийг нэг удаа асууна."""
+        if not CONFIG.get("page_ai", True):
+            return "AI унтраалттай тул зургийг уншаагүй."
+        if not any(a[0] == "gemini" for a in self._ai_attempts(False)):
+            return "Зураг уншихад Gemini түлхүүр хэрэгтэй."
+        if not CONFIG.get("page_photo_ok"):
+            if not ask or not self.ask_yes_no("JARVIS - захиалагчийн зураг", "Захиалагчийн явуулсан зургийг Google Gemini руу илгээж, өрөө, хана, шал, тааз, гэмтлийг нь таниулах уу?\n\n"
+                                              "Зургийг жижигрүүлж, байршлын мэдээллийг нь хасаж илгээнэ. JARVIS зургийг хадгалахгүй. Зурган дээр хүн, хувийн мэдээлэл байж болохыг анхаараарай.\n\n"
+                                              "Зөвшөөрвөл дараа нь дахин асуухгүй."):
+                return "Зөвшөөрөл өгөөгүй тул зургийг уншаагүй."
+            CONFIG["page_photo_ok"] = True
+            save_config()
+        return ""
 
     def page_window(self, text=""):
         """💬 Пэйжийн чат. Зөвхөн цонхны thread-ээс. Нээлттэй бол шинэ мессежийг түүнд нь тавина."""
@@ -8099,7 +8129,7 @@ class JarvisApp:
             w.win.deiconify()
             w.win.lift()
             return
-        self._page_win = jarvis_page.Window(self.root, self.ui, self.page, self._page_draft, lambda: str(CONFIG.get("page_info") or ""), self.settings, text)
+        self._page_win = jarvis_page.Window(self.root, self.ui, self.page, self._page_draft, lambda: str(CONFIG.get("page_info") or ""), self.settings, text, self._clip_picture)
 
     def _page_loop(self):
         """Пэйж холбосон үед минут тутам шинэ мессеж шалгаж, ноорог бэлдээд мэдэгдэнэ. Өөрөө хэзээ ч илгээхгүй."""
@@ -8126,8 +8156,8 @@ class JarvisApp:
                 told.add(c["last"]["id"])
                 text, before = self.page.asked(c)
                 try:
-                    if text and c["last"]["id"] not in self.page.drafts:
-                        got = self._page_draft(text, before)
+                    if (text or self.page.pictures(c)) and c["last"]["id"] not in self.page.drafts:
+                        got = self._page_draft(text, before, chat=c, ask=False)
                         self.page.drafts.setdefault(c["last"]["id"], got)
                 except Exception as e:
                     log(f"page draft: {type(e).__name__}")
@@ -11621,7 +11651,7 @@ Rules:
         info_box.insert("1.0", CONFIG.get("page_info", ""))
         info_box.pack(fill="x", padx=18)
         page_ai_var = tk.BooleanVar(value=CONFIG.get("page_ai", True))
-        ttk.Checkbutton(win, text="Чатын хариуг AI-аар найруулуулах (мессежийг утас, имэйлгүйгээр AI руу илгээнэ)", variable=page_ai_var).pack(anchor="w", padx=18, pady=4)
+        ttk.Checkbutton(win, text="Чатын хариуг AI-аар найруулуулах (мессежийг утас, имэйлгүйгээр, зургийг зөвшөөрсөн бол AI руу илгээнэ)", variable=page_ai_var).pack(anchor="w", padx=18, pady=4)
         speak_var = tk.BooleanVar(value=CONFIG.get("speak_replies", True))
         ttk.Checkbutton(win, text="Хариуг дуугаар унших", variable=speak_var).pack(anchor="w", padx=18, pady=(12, 4))
         voice_names = {"Есүй — монгол эмэгтэй хоолой (онлайн)": "mn-MN-YesuiNeural",

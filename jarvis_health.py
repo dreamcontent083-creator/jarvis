@@ -428,7 +428,7 @@ class Box:
             for p, sc in zip(done, R.scenes(done)):
                 q, r = p["scheme"], sc["rooms"][0]
                 if "floor" in q and list(sc["palette"]["floor"]) != q["floor"] or sc.get("sofa") != q.get("sofa") or "ceil" in q and sc["palette"]["ceil"] != q["ceil"] \
-                        or r["ceiling"]["key"] != p["ceilings"]["rooms"]["living"]:
+                        or (r.get("ceiling") or {"key": "slot"})["key"] != p["ceilings"]["rooms"]["living"]:      # slot нь тэгш тааз: 3D-д тусдаа хэлбэргүй
                     raise Bad(f"сонгосон шал, тааз, буйдан рендерт орсонгүй: {q}")
         return OK, f"{len(styles)} хувилбар, оноо {before} → {[p['scheme']['score'] for p in done]}"
 
