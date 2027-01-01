@@ -112,7 +112,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "26.2"
+APP_VERSION = "26.3"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -2206,7 +2206,7 @@ class JarvisApp:
             return
         # Зургийн сан data\\idea: "idea havtas nee", "idea havtasaa uz"
         has = lambda ws: self._has(c, ws)
-        want = self.mode == "chat" and not self._is_capability_question(c) and ("open" if jarvis_gallery.open_request(c, has) else "read" if jarvis_gallery.read_request(c, has) else None)
+        want = self.persona != "kiti" and not self._is_capability_question(c) and ("open" if jarvis_gallery.open_request(c, has) else ("again" if jarvis_gallery.again_request(c) else "read") if jarvis_gallery.read_request(c, has) else None)
         if want:
             threading.Thread(target=self.gallery_command, args=(want,), daemon=True).start()
             return
@@ -9245,23 +9245,28 @@ class JarvisApp:
         folder = DATA_DIR / "idea"
         try:
             folder.mkdir(parents=True, exist_ok=True)
+            if want == "again":
+                self.gallery.again()
             n, bad = len(self.gallery.fresh()), jarvis_gallery.files(DATA_DIR)[1]
+            have = self.gallery.now
             if bad:
                 self.reply(f"{bad} файлыг (HEIC г.м.) уншиж чадахгүй, JPG эсвэл PNG болговол үзнэ.", speak="")
-            if want == "open" or not n and not self.gallery.seen:
+            if self.gallery.bad:
+                self.reply("Нээгдэхгүй файл: " + "; ".join(self.gallery.bad[:5]), speak="")
+            if want == "open" or not have:
                 try:
                     os.startfile(str(folder))
                 except Exception as e:
                     log(f"open idea folder: {e}")
                 self.reply(f"Таалагдсан зургуудаа энэ хавтсанд хийгээрэй: {folder}\nБуйдан, ТВ хана, өрөө, гадна талын зураг, Pinterest-ийн бүтэн хуудасны зураг холилдсон байж болно, би өөрөө ялгана." +
-                           (f"\nҮзээгүй {n} зураг байна: \"idea havtasaa uz\" гээрэй." if n else ""), raw=True, speak="Зургийн хавтас.")
+                           (f"\nОдоо {len(have)} зураг байна, үүнээс {n}-ийг үзээгүй" + (": \"idea havtasaa uz\" гээрэй." if n else ".") if have else "\nОдоо хавтас хоосон байна (.png, .jpg, .webp, .bmp уншина)."), raw=True, speak="Зургийн хавтас.")
                 return
             if not n:
-                self.reply(f"Хавтсанд шинэ зураг алга. Санд таны зургаас гаргасан ТВ ханын {len(self.gallery.walls)} загвар байна." +
-                           "".join(f"\n• №{w['id']}: {jarvis_tvwall.info(w['recipe'])}" for w in self.gallery.walls[-8:]), raw=True)
+                self.reply(f"Хавтсанд {len(have)} зураг байна, бүгдийг үзсэн:\n{jarvis_gallery.table(self.gallery.state())}\nТаны зургаас гаргасан ТВ ханын {len(self.gallery.walls)} загвар санд байна." +
+                           "".join(f"\n• №{w['id']}: {jarvis_tvwall.info(w['recipe'])}" for w in self.gallery.walls[-8:]) + "\nДахин үзүүлэх: \"idea havtasaa dahin uz\".", raw=True)
                 return
             if self._gallery_ready():
-                self.reply(f"Зургийн хавтсанд шинэ {n} файл байна, үзэж байна...")
+                self.reply(f"Зургийн хавтсанд шинэ {n} файл байна, үзэж байна. Бүтэн хуудас олон бол хэдэн минут болно, дуусмагц хэлнэ.")
                 self._gallery_learn()
         except Exception as e:
             log(f"gallery {want}: {type(e).__name__}: {e}")
@@ -9292,7 +9297,7 @@ class JarvisApp:
     def _gallery_learn(self, quiet=False):
         """Шинэ зургуудыг үзэж ТВ хана, буйдан, өрөөний санааг санд нэмнэ. Тайланг хэлж, үр дүнг буцаана."""
         self.ui(lambda: self.set_hud("thinking"))
-        r = self.gallery.learn(self._check_look, self._check_stage)
+        r = self.gallery.learn(self._check_look, self._check_stage, *(() if quiet else (jarvis_gallery.MAX_ALL, time.sleep)))
         for e in r["errors"]:
             log(f"gallery: {e}")
         new, _ = self.ideas.add(r["ideas"], "таны хавтас")
@@ -11777,7 +11782,9 @@ if __name__ == "__main__":
         assert jarvis_catalog.question("b2b-f.mn ene sitnaas havtan tatan avch baigaa yu", lambda ws: "havtan" in ws)["site"] == "b2b-f.mn" and jarvis_fronts.ROLES
         assert jarvis_palette.request("gal togoog travertin, tsars mod, huren gantig zohitsoloor hii")["parts"]["top"]["m"] == "emperador" and jarvis_palettewin.Window
         idea = lambda t: (jarvis_gallery.open_request(t, lambda ws: JarvisApp._has(t, ws)), jarvis_gallery.read_request(t, lambda ws: JarvisApp._has(t, ws)))
-        assert idea("idea havtas nee")[0] and idea("data dotor idea gsn folder neechii")[0] and idea("idea havtasaa uz") == (False, True) and idea("pinterest har") == (False, False) == idea("facebook nee")
+        assert idea("idea havtas nee")[0] and idea("data dotor idea gsn folder neechii")[0] and idea("idea havtasaa uz") == (False, True) and idea("pinterest har") == (False, False) == idea("facebook nee") and all(idea(t)[0] for t in ("idea hawtas neeh", "idea folder open", "idea nee"))
+        from PIL import Image
+        assert len(jarvis_gallery.split(Image.new("RGB", (400, 300), "white"))) == 1       # зураг хуваахад нэмэлт сан шаардахгүй
         assert {v[0] for v in jarvis_gallery.SOFAS.values()} <= {k[0] if isinstance(k, tuple) else k for k in jarvis_models.SOFAS} and len(jarvis_tvwall.RECIPES) >= 10
         assert jarvis_rules.FIELDS.keys() == jarvis_rules.ROOMS.keys() and jarvis_rules.clean({"use": {"metal": "brass"}})
         assert JarvisApp and jarvis_veneer.WOODS and jarvis_parquet.split("herring/120x600/oak/wood") and set(jarvis_parquet.CYCLE) <= set(jarvis_parquet.WOODS) and all(jarvis_carpet.split(f"50x50/one/one/loop/{c}") for q in jarvis_carpet.POOL.values() for v in q for c in v.split("+")) and SkillAPI and jarvis_files and jarvis_skills and jarvis_venue.WORDS and jarvis_shopsign.brand('"Bella" nertei butik') == "BELLA" and jarvis_shopsign.posters and jarvis_check.WORDS and jarvis_trend.IDEAS and jarvis_styles.LIBRARY and jarvis_ideas.ROOMS and jarvis_housepic.FEATURES and jarvis_hint.WORDS and jarvis_walls.TYPES and set(jarvis_wallpaper.POOL) <= set(jarvis_interior.FINISH) and all(map(jarvis_wallpaper.split, sum(jarvis_wallpaper.POOL.values(), ()))) and jarvis_models.PICK and jarvis_models.INDEX.exists() and jarvis_screens.ALL and jarvis_lamps.STYLE.keys() >= jarvis_styles.BUILTIN.keys() and jarvis_ceiling.POOL.keys() >= jarvis_interior.FINISH.keys() and jarvis_cost.MONEY and jarvis_furnish.SIZED and jarvis_render3d.PALETTE.keys() >= jarvis_interior.FINISH.keys() and jarvis_code and jarvis_office and jarvis_tts and jarvis_house.is_full({}) and jarvis_house.SHEETS and jarvis_planner.CRITERIA and jarvis_layout.CRITERIA and jarvis_condo.request("3 oroo condo zur")["beds"] == 2 and jarvis_homes.request("penthouse zur")["kind"] == "pent" and jarvis_homes.villa_like({"floors": 2, "roof": "hip", "win": {"type": "arch"}, "feat": ["balcony"]}, (16.4, 12.6)) and not jarvis_homes.villa_like({"floors": 1, "roof": "hip", "win": {"type": "arch"}, "feat": ["balcony"]}) and jarvis_homes.request("12x10 zooritoi baishin zur")["base"] and jarvis_window.TYPES and set(jarvis_sconce.POOL) == set(jarvis_ceiling.POOL) and jarvis_kitchen3d.request("gal togoo 3d", lambda ws: "3d" in ws or "gal togoo" in ws) and all((jarvis_web3d.WEB / n).exists() for n in ("viewer.html", "tower.html", "tower.js", "rooms.js", "land.js", "real.js", "three.min.js", "onest.css")) and jarvis_web3d.request("shilen fasadtai web 3d", lambda ws: any(w in "shilen fasadtai web 3d" for w in ws))["glass"] and jarvis_tower.request("9 davhar 15x45 oron suuts web 3d", lambda ws: "oron suuts" in ws or "3d" in ws or "web" in ws)["floors"] == 9

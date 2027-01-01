@@ -23,7 +23,8 @@ HEALTH = [
 
 KINDS = {"tvwall": "ТВ хана", "sofa": "буйдан", "living": "зочны өрөө", "kitchen": "гал тогоо", "bedroom": "унтлагын өрөө", "interior": "бусад дотор засал", "exterior": "байшингийн гадна тал",
          "plan": "план зураг", "other": "хамаарахгүй"}
-BATCH, MAX_RUN = 6, 36                 # нэг асуултад, нэг удаад үзэх зургийн дээд тоо (Gemini-ийн үнэгүй хязгаар)
+BATCH, MAX_RUN, MAX_ALL = 5, 36, 400   # нэг асуултад, дизайн сонгохын өмнө өөрөө, хүссэн үед нэг удаад үзэх зургийн дээд тоо
+PAGE_IDEAS = 6                         # нэг хуудаснаас дугаартай санаа болгох хамгийн сайн зургийн тоо
 KEEP = 60                              # сангийн ТВ ханын дээд тоо
 # Буйдангийн хэлбэр → jarvis_models.SOFAS-ийн код
 SOFAS = {"rounded": ("B07K94M78Y", "bulky soft rounded light sofa"), "slim": ("B07HYYBHNK", "slim straight arms, loose cushions"), "curved": ("B07K9JL76J", "curved wrap-around shell"),
@@ -49,45 +50,65 @@ def files(data_dir):
     return out, bad
 
 
-def open_request(c, has):
-    """"idea havtas nee", "sanaanii havtsaa neegeerei"."""
-    return bool(has(["idea", "санааны", "sanaanii", "санаа", "sanaa", "зургийн", "zurgiin"]) and has(["хавтас", "хавтс", "havtas", "havts", "folder", "фолдер", "сан!", "san!", "санг", "sangaa", "sang!"])
-                and has(["нээ", "nee!", "neeg", "neej", "neech", "neegeed", "хаана", "haana"]))
+_IDEA = re.compile(r"(?<!\w)(?:idea|ideya|idee|айдиа|санааны|sanaanii|sanaanii?|санаа|sanaa|зургийн|zurgiin|zurgiinhaa)")
+_FOLDER = re.compile(r"(?<!\w)(?:ха[вб]т[аы]?с|ha[vwb]+t[aiu]?s|folder|foldr|фолдер|papk|папк|сангаа|sangaa)|(?<!\w)(?:сан|san|санг|sang)(?!\w)")
+_LOOK = re.compile(r"(?<!\w)(?:үз|уз|uz|vz|хар(?!д)|har(?!d)|унш|unsh|шинэчл|shinechl|ялга|yalga|сур(?!г)|sur(?!g)|scan|read)")
+_OPEN = re.compile(r"(?<!\w)(?:нээ|nee|ne(?!\w)|open|хаана|haana|харуул|haruul)")
+_OTHER = re.compile(r"(?<!\w)(?:устга|ustga|хуул|huul|зөө|zuu|zoo|нэрлэ|nerle|нэрий|neriig|үүсгэ|uusge|код|kod|төсөл|tusul|project|санаануу|sanaanuu)")
 
 
-def read_request(c, has):
+def open_request(c, has=None):
+    """"idea havtas nee", "idea hawtas neeh", "idea folder open", "idea nee": нээхээс өөр зүйл хэлээгүй бол хавтас гэсэн үг дангаараа ч хангалттай."""
+    if _OTHER.search(c) or not _IDEA.search(c):
+        return False
+    strict = re.search(r"(?<!\w)(?:idea|ideya)(?![\w.])", c)
+    return bool(_FOLDER.search(c) and (_OPEN.search(c) or strict and not read_request(c)) or strict and _OPEN.search(c) and len(c.split()) <= 3)
+
+
+def read_request(c, has=None):
     """"idea havtasaa uz", "idea dahi shine zurguudiig unsh"."""
-    return bool(has(["idea", "санааны", "sanaanii"]) and has(["хавтас", "хавтс", "havtas", "havts", "folder", "фолдер", "зураг", "зург", "zurag", "zurg"])
-                and has(["үз!", "uz!", "vz!", "үзээд", "uzeed", "үзээрэй", "uzeerei", "хар!", "har!", "хараад", "haraad", "унш", "unsh", "шинэчл", "shinechl", "ялга", "yalga", "сур!", "sur!"]))
+    return bool(not _OTHER.search(c) and _IDEA.search(c) and re.search(r"(?<!\w)(?:idea|ideya|санааны|sanaanii)", c)
+                and (_FOLDER.search(c) or re.search(r"(?<!\w)(?:зур[аг]|zur[ag])", c)) and _LOOK.search(re.sub(r"харуул\w*|haruul\w*", "", c)))
+
+
+def again_request(c):
+    """"idea havtasaa dahin uz": үзсэн зургуудыг ч дахин үзнэ."""
+    return bool(re.search(r"(?<!\w)(?:дахин|dahin|дахиад|dahiad|бүгдийг|bugdiig|шинээр|shineer)", c))
 
 
 # ---------- Хуудас хуваах ----------
 def split(im, least=(150, 110)):
     """Хуудасны дэлгэцийн зураг → доторх зургууд [PIL], том нь түрүүнд. Ганц зураг бол өөрийг нь. Дэвсгэр өнгийн босоо, хэвтээ завсраар ээлжлэн хуваана."""
-    import numpy as np
-    from PIL import Image
+    from PIL import Image, ImageChops, ImageStat              # numpy хэрэглэхгүй: хэрэглэгчийн компьютерт суудаггүй
     im = im.convert("RGB")
     W, H = im.size
     k = max(1, round(max(W, H) / 1000))
-    a = np.asarray(im.resize((max(1, W // k), max(1, H // k)), Image.BOX)).astype(int)
-    tones, n = np.unique((a // 6).reshape(-1, 3), axis=0, return_counts=True)
-    back = tones[n.argmax()] * 6 + 3
-    if n.max() < 0.12 * n.sum():                              # нэг өнгийн дэвсгэр алга: ганц зураг
+    a = im.resize((max(1, W // k), max(1, H // k)), Image.BOX)
+    many, tone = max(a.point([v // 6 for v in range(256)] * 3).getcolors(a.size[0] * a.size[1]))
+    if many < 0.12 * a.size[0] * a.size[1]:                   # нэг өнгийн дэвсгэр алга: ганц зураг
         return [im]
-    ink = np.abs(a - back).max(2) > 10
+    r, g, b = ImageChops.difference(a, Image.new("RGB", a.size, tuple(v * 6 + 3 for v in tone))).split()
+    ink = ImageChops.lighter(ImageChops.lighter(r, g), b).point([255 if v > 10 else 0 for v in range(256)])
     found = []
 
+    def share(part, ax):
+        """Мөр (ax=0), багана (ax=1) бүрийн дүүргэлт 0-1."""
+        w, h = part.size
+        return [v / 255 for v in part.resize((w, 1) if ax else (1, h), Image.BOX).tobytes()]
+
     def cut(x0, y0, x1, y1, turn):
-        part = ink[y0:y1, x0:x1]
-        ys, xs = np.where(part.mean(1) > 0.02)[0] if part.size else [], np.where(part.mean(0) > 0.02)[0] if part.size else []
-        if not len(ys) or not len(xs):
+        if x1 <= x0 or y1 <= y0:
+            return
+        part = ink.crop((x0, y0, x1, y1))
+        ys, xs = ([n for n, v in enumerate(share(part, ax)) if v > 0.02] for ax in (0, 1))
+        if not ys or not xs:
             return
         x0, x1, y0, y1 = x0 + xs[0], x0 + xs[-1] + 1, y0 + ys[0], y0 + ys[-1] + 1
         if (x1 - x0) * k < least[0] or (y1 - y0) * k < least[1]:
             return
-        part = ink[y0:y1, x0:x1]
+        part = ink.crop((x0, y0, x1, y1))
         for ax in (1, 0) if turn % 2 == 0 else (0, 1):
-            empty, gaps, i = part.mean(1 - ax) < 0.03, [], 0
+            empty, gaps, i = [v < 0.03 for v in share(part, ax)], [], 0
             while i < len(empty):
                 j = i
                 while j < len(empty) and empty[j]:
@@ -104,9 +125,9 @@ def split(im, least=(150, 110)):
                         cut(x0, y0 + p, x1, y0 + q, turn + 1)
                 return
         w, h = x1 - x0, y1 - y0
-        if part.mean() > 0.8 and a[y0:y1, x0:x1].std() > 18 and 0.35 < w / h < 3.2:      # бичиг, товч, хоосон талбай биш
+        if ImageStat.Stat(part).mean[0] > 204 and max(ImageStat.Stat(a.crop((x0, y0, x1, y1))).stddev) > 18 and 0.35 < w / h < 3.2:      # бичиг, товч, хоосон талбай биш
             found.append((w * h, (x0 * k, y0 * k, min(W, x1 * k), min(H, y1 * k))))
-    cut(0, 0, a.shape[1], a.shape[0], 0)
+    cut(0, 0, *a.size, 0)
     if len(found) < 3:                                        # цагаан хүрээтэй ганц зураг, 2 зурагтай самбар
         return [im]
     return [im.crop(r) for _, r in sorted(found, key=lambda f: -f[0])]
@@ -137,34 +158,80 @@ EXTRA = ('. Also add to every object: "kind": "' + "|".join(KINDS) + '" (tvwall 
          + '. When a sofa is clearly visible add "sofa": "' + "|".join(SOFAS) + '" = the closest shape (' + ", ".join(f"{k}: {v[1]}" for k, v in SOFAS.items()) + "). Omit what you cannot see.")
 
 
-def parse(text, n):
-    """AI-ийн хариунаас: [{"i", "kind", "tv" (цэвэрлэсэн жор | None), "sofa" (код | None), "styles"}]. Танихгүй утгыг хаяна."""
-    m = re.search(r"\[.*\]", text or "", re.S)
-    out = []
-    try:
-        rows = json.loads(m.group(0)) if m else []
-    except ValueError:
-        rows = []
-    for r in rows:
-        if not isinstance(r, dict) or not isinstance(r.get("i"), int) or not 1 <= r["i"] <= n or r.get("kind") not in KINDS or any(o["i"] == r["i"] for o in out):
+def objects(text, n):
+    """AI-ийн хариуны бүтэн мөр бүр. Хариу дундаа тасарсан, код хүрээтэй, нэг мөр нь эвдэрсэн ч бусдыг нь авна; дугаарыг 1-ээс болгоно."""
+    text, out, k = text or "", [], 0
+    dec = json.JSONDecoder()
+    while (k := text.find("{", k)) >= 0:
+        try:
+            r, k = dec.raw_decode(text, k)
+        except ValueError:
+            k += 1
             continue
-        inside = r["kind"] not in ("exterior", "plan", "other")
+        for q in r["items"] if isinstance(r.get("items"), list) else [r]:
+            if isinstance(q, dict) and {"kind", "room", "tv", "i"} & q.keys():
+                out.append(q)
+    for r in out:
+        try:
+            r["i"] = int(r.get("i"))
+        except (TypeError, ValueError):
+            r["i"] = None
+    nums = [r["i"] for r in out]
+    if 0 in nums and n not in nums:
+        for r in out:
+            r["i"] = None if r["i"] is None else r["i"] + 1
+    elif None in nums and len(out) == n:
+        for j, r in enumerate(out, 1):
+            r["i"] = j
+    return [r for r in out if r["i"]]
+
+
+def _recipe(tv):
+    """AI {"zone", "width"} хэлбэрээр эсвэл хувиар (20) бичсэн ч жор болгоно."""
+    if not isinstance(tv, dict):
+        return None
+    tv = dict(tv)
+    for side in ("left", "right"):
+        rows = []
+        for z in tv.get(side) if isinstance(tv.get(side), list) else []:
+            z = [z.get("zone"), z.get("width")] if isinstance(z, dict) else [z, 0.15] if isinstance(z, str) else z
+            if isinstance(z, list) and len(z) == 2 and isinstance(z[0], str):
+                rows.append([z[0].strip().lower(), z[1] / 100 if isinstance(z[1], (int, float)) and z[1] > 1 else z[1]])
+        tv[side] = rows
+    return TW.clean(tv)
+
+
+def parse(rows, n):
+    """objects-оос: [{"i", "kind", "tv" (цэвэрлэсэн жор | None), "sofa" (код | None), "styles"}]. Танихгүй утгыг хаяна."""
+    out = []
+    for r in rows:
+        kind = str(r.get("kind") or "").strip().lower()
+        if kind not in KINDS:
+            kind = "tvwall" if isinstance(r.get("tv"), dict) else {"living": "living", "kitchen": "kitchen", "bedroom": "bedroom"}.get(r.get("room"), "interior" if r.get("room") in I.ROOMS else None)
+        if not kind or not 1 <= r["i"] <= n or any(o["i"] == r["i"] for o in out):
+            continue
+        inside = kind not in ("exterior", "plan", "other")
         styles = [s for s in r.get("styles") if isinstance(s, str) and s in S.AR.STYLES][:3] if isinstance(r.get("styles"), list) else []
-        out.append({"i": r["i"], "kind": r["kind"], "tv": TW.clean(r.get("tv")) if inside else None, "sofa": SOFAS[r["sofa"]][0] if inside and isinstance(r.get("sofa"), str) and r["sofa"] in SOFAS else None,
+        out.append({"i": r["i"], "kind": kind, "tv": _recipe(r.get("tv")) if inside else None, "sofa": SOFAS[r["sofa"]][0] if inside and isinstance(r.get("sofa"), str) and r["sofa"] in SOFAS else None,
                     "styles": styles})
     return out
 
 
 def look(shots, ask, page=False):
-    """(зураг бүрийн төрөл, жор; jarvis_ideas-ийн санаанууд). Нэг асуултаар хоёуланг нь. page: хуваагдаагүй нэг хуудасны зураг."""
+    """(зураг бүрийн төрөл, жор; jarvis_ideas-ийн санаанууд). Нэг асуултаар хоёуланг нь. page: хуваагдаагүй нэг хуудасны зураг. Хариу огт уншигдахгүй бол ValueError."""
     n = I.MAX_SHOT if page else len(shots)
     text = ask(I.SYSTEM, (I.SHOT if page else I.PHOTOS).format(n=n) + EXTRA, shots)
-    got = parse(text, n)
+    rows = objects(text, n)
+    got = parse(rows, n)
+    if not got and not page:
+        raise ValueError("Gemini-ийн хариуг уншиж чадсангүй" + (f": {' '.join(text.split())[:80]}" if text else " (хоосон)"))
     outside = {r["i"] for r in got if r["kind"] in ("exterior", "plan", "other")}
-    try:
-        ideas = [r for r in I.parse(text, n) if r["i"] not in outside]
-    except ValueError:
-        ideas = []
+    ideas = []
+    for r in rows:                                            # нэг мөр нь буруу бол бусад нь үлдэнэ
+        try:
+            ideas += [q for q in I.parse(json.dumps([r]), n) if q["i"] not in outside]
+        except (ValueError, TypeError, KeyError, AttributeError):
+            pass
     return got, ideas
 
 
@@ -175,6 +242,7 @@ class Gallery:
     def __init__(self, data_dir):
         self.dir, self.path = Path(data_dir), Path(data_dir) / "idea_index.json"
         self.seen, self.walls, self.sofas, self.rows, self.next = {}, [], {}, [], 1
+        self.now, self.bad = {}, []
         try:
             d = json.loads(self.path.read_text(encoding="utf-8"))
             self.seen = {str(k): v for k, v in d["seen"].items() if isinstance(v, dict)}
@@ -186,6 +254,8 @@ class Gallery:
             self.sofas = {k: int(v) for k, v in d["sofas"].items() if k in known}
             self.rows = [r for r in d.get("rows") or [] if isinstance(r, dict) and S.parse_look(json.dumps([r]), 1)][-200:]
             self.next = max([int(d["next"])] + [w["id"] + 1 for w in self.walls])
+            if d.get("v") != 2:                               # v26.2: уншигдаагүй хариуг ч "үзсэн" гэж тэмдэглэдэг байсан тул бүгдийг нэг удаа дахин үзнэ
+                self.seen, self.sofas, self.rows = {}, {}, []
         except FileNotFoundError:
             pass
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -200,7 +270,7 @@ class Gallery:
 
     def save(self):
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"seen": self.seen, "walls": self.walls, "sofas": self.sofas, "rows": self.rows[-200:], "next": self.next}, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.write_text(json.dumps({"v": 2, "seen": self.seen, "walls": self.walls, "sofas": self.sofas, "rows": self.rows[-200:], "next": self.next}, ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(self.path)
 
     @staticmethod
@@ -244,86 +314,147 @@ class Gallery:
         return ideas, [w for w in self.walls if w["id"] in {k[0] for k in got}], [k[0] for k in got if k[1]]
 
     def fresh(self):
-        """Үзээгүй зургууд: [(нэр, хээ, агуулга)]. Уншигдахгүй файлыг алгасна."""
-        out = []
+        """Үзээгүй зургууд: [(нэр, хээ, агуулга)]. self.now: хавтсанд одоо байгаа бүх зургийн {хээ: нэр}; self.bad: уншигдаагүй файлууд."""
+        out, self.now, self.bad = [], {}, []
         rows, _ = files(self.dir)
         for p in rows:
             try:
                 raw = S.read(p)
-            except Exception:                                 # эвдэрсэн, хуулж дуусаагүй файл
+            except Exception as e:                            # эвдэрсэн, хуулж дуусаагүй файл
+                self.bad.append(f"{p[0]}: {type(e).__name__}")
                 continue
             d = hashlib.sha1(raw).hexdigest()[:16]
-            if d not in self.seen and all(d != o[1] for o in out):
-                out.append((p[0], d, raw))
+            if d not in self.now:
+                self.now[d] = p[0]
+                if d not in self.seen:
+                    out.append((p[0], d, raw))
         return out
 
-    def learn(self, ask, stage=None, rows=None):
-        """Шинэ зургуудыг үзэж санд нэмнэ: {"pics", "parts", "kinds": {төрөл: тоо}, "walls": [дугаар], "ideas": [...], "left", "errors"}."""
-        rows = self.fresh() if rows is None else rows
-        out = {"pics": 0, "parts": 0, "kinds": {}, "walls": [], "ideas": [], "left": 0, "errors": []}
-        queue, todo = [], {}
-        for n, (name, d, raw) in enumerate(rows):
-            if len(queue) >= MAX_RUN:
-                out["left"] = len(rows) - n
-                break
+    def again(self):
+        """Хавтсанд байгаа бүх зургийг дахин үзүүлэхээр болгоно. Гаргасан загварууд үлдэнэ."""
+        self.seen, self.sofas, self.rows = {}, {}, []
+        MD.LIKED.clear()
+
+    def learn(self, ask, stage=None, most=MAX_RUN, wait=None):
+        """Шинэ зургуудыг үзэж санд нэмнэ: {"pics", "parts", "kinds": {төрөл: тоо}, "walls": [дугаар], "plain", "ideas": [...], "left", "errors", "files": [(нэр, мөр)]}.
+        AI хариулаагүй, дутуу хариулсан, нээгдээгүй зургийг "үзсэн" гэж тэмдэглэхгүй: дараа дахин оролдоно. Файл бүр дуусмагц хадгална.
+        wait(сек): үнэгүй хязгаар (429) хүрэхэд хүлээгээд үргэлжлүүлэх функц."""
+        out = {"pics": 0, "parts": 0, "kinds": {}, "walls": [], "plain": 0, "ideas": [], "left": 0, "errors": [], "files": []}
+        ready = []
+        for name, d, raw in self.fresh():
             try:
-                got = pieces(raw)
+                ready.append((name, d, pieces(raw)))
             except Exception as e:
-                out["errors"].append(f"{name}: {type(e).__name__}")
-                self.seen[d] = {"name": name, "kinds": ["other"]}
+                out["errors"].append(f"{name}: зургийг нээж чадсангүй ({type(e).__name__})")
+                if type(e).__name__ == "UnidentifiedImageError":      # зураг биш файл: дахин оролдоод нэмэргүй
+                    self.seen[d] = {"name": name, "kinds": [], "walls": []}
+                    self.save()
+        ready.sort(key=lambda r: len(r[2]) > 1)               # томоор нь хийсэн ганц зургууд түрүүнд, дараа нь хуудсууд
+        queue, todo = [], {}
+        for name, d, got in ready:
+            if queue and len(queue) + len(got) > most:        # хуудсыг дундуур нь таслахгүй
+                out["left"] += 1
                 continue
-            got = got[:max(1, MAX_RUN - len(queue))]
-            todo[d] = {"name": name, "need": len(got), "kinds": []}
+            todo[d] = {"name": name, "kinds": [], "walls": [], "need": len(got), "ideas": []}
             queue += [(d, name, s) for s in got]
-        for i in range(0, len(queue), BATCH):
-            part = queue[i:i + BATCH]
-            if stage:
-                stage(f"Зургийн сан: {i}/{len(queue)}")
-            try:
-                found, ideas = look([s for _, _, s in part], ask)
-            except Exception as e:                            # энэ багцын зургууд "үзсэн" болохгүй: дараа дахин оролдоно
-                out["errors"].append(str(e)[:120] or type(e).__name__)
-                for d, _, _ in part:
-                    todo[d]["fail"] = True
-                continue
-            by = {r["i"]: r for r in found}
-            for j, (d, name, _) in enumerate(part, 1):
-                r = by.get(j) or {"kind": "other", "tv": None, "sofa": None, "styles": []}
-                out["parts"] += 1
-                out["kinds"][r["kind"]] = out["kinds"].get(r["kind"], 0) + 1
-                todo[d]["kinds"].append(r["kind"])
-                wall, new = self._keep(r, name)
-                if new:
-                    out["walls"].append(wall)
-            out["ideas"] += [dict(r, pic=part[r["i"] - 1][0]) for r in ideas]
-            self.rows += [r["row"] for r in ideas]
+        total, waits, stop = len(queue), 0, False
+        for size in (BATCH, 1):                               # дутуу хариулсан зургийг ганцаарчлан дахин асууна
+            missed, i = [], 0
+            while i < len(queue):
+                part = queue[i:i + size]
+                if stage:
+                    stage(f"Зургийн сан: {out['parts']}/{total}")
+                try:
+                    found, ideas = look([s for _, _, s in part], ask)
+                except ValueError as e:                       # хариу ирсэн ч уншигдсангүй
+                    missed += part
+                    i += size
+                    if size == 1:
+                        out["errors"].append(f"{part[0][1]}: {e}")
+                    continue
+                except Exception as e:
+                    if wait and "429" in str(e) and waits < 6:
+                        waits += 1
+                        wait(40)
+                        continue
+                    out["errors"].append(str(e)[:120] or type(e).__name__)
+                    stop = True                               # хязгаар хэтэрсэн, интернэтгүй: үлдсэнийг дараа үзнэ
+                    break
+                i += size
+                by = {r["i"]: r for r in found}
+                for r in ideas:
+                    if r["i"] in by:
+                        todo[part[r["i"] - 1][0]]["ideas"].append(r)
+                for j, (d, name, shot) in enumerate(part, 1):
+                    r, t = by.get(j), todo[d]
+                    if not r:
+                        missed.append((d, name, shot))
+                        continue
+                    out["parts"] += 1
+                    out["kinds"][r["kind"]] = out["kinds"].get(r["kind"], 0) + 1
+                    t["kinds"].append(r["kind"])
+                    wall, new = self._keep(r, name)
+                    if wall and wall not in t["walls"]:
+                        t["walls"].append(wall)
+                    out["plain"] += r["kind"] == "tvwall" and not wall
+                    if new:
+                        out["walls"].append(wall)
+                    if len(t["kinds"]) == t["need"]:
+                        self.seen[d] = {"name": name, "kinds": t["kinds"], "walls": t["walls"]}
+                        self.rows += [q["row"] for q in t["ideas"]]
+                        out["pics"] += 1
+                        out["ideas"] += [dict(q, pic=d) for q in sorted(t["ideas"], key=lambda q: -q["good"])[:PAGE_IDEAS]]
+                        self.save()
+            queue = missed
+            if stop or not queue:
+                break
         for d, t in todo.items():
-            if not t.get("fail"):
-                self.seen[d] = {"name": t["name"], "kinds": t["kinds"]}
-                out["pics"] += 1
-        if out["pics"] or out["walls"]:
+            if d in self.seen:
+                out["files"].append((t["name"], brief(t)))
+            elif t["kinds"]:
+                out["files"].append((t["name"], brief(t) + f" ({len(t['kinds'])}/{t['need']} зураг, дараа үргэлжлүүлнэ)"))
+            else:
+                out["files"].append((t["name"], "үзэж амжаагүй, дараа үзнэ"))
+        if out["walls"]:
             self.save()
         return out
+
+    def state(self):
+        """Хавтсанд одоо байгаа зургууд юу болсон: [(нэр, мөр)]. fresh()-ийн дараа."""
+        return [(name, brief(self.seen[d]) if d in self.seen else "үзээгүй") for d, name in self.now.items()]
 
     def outside(self):
         """Гадна талын зургуудын нэр."""
         return [v["name"] for v in self.seen.values() if "exterior" in (v.get("kinds") or [])]
 
 
+def brief(t):
+    """Нэг файлын дүн: "ТВ хана 2, буйдан 1 → №3, №4"."""
+    kinds = {k: t["kinds"].count(k) for k in dict.fromkeys(t.get("kinds") or [])}
+    text = ", ".join(KINDS.get(k, k) + (f" {n}" if n > 1 else "") for k, n in sorted(kinds.items(), key=lambda v: -v[1])) or "нээгдэхгүй, эвдэрсэн файл"
+    return text + (" → загвар " + ", ".join(f"№{w}" for w in t["walls"]) if t.get("walls") else "")
+
+
+def table(rows, most=30):
+    return "\n".join([f"• {name}: {text}" for name, text in rows[:most]] + ([f"• ... мөн {len(rows) - most} файл"] if len(rows) > most else []))
+
+
 def report(r, walls):
     """Үзсэний тайлан. walls: Gallery.walls."""
-    if not r["pics"] and not r["errors"]:
+    if not r["pics"] and not r["errors"] and not r["files"]:
         return "Шинэ зураг алга."
-    kinds = ", ".join(f"{KINDS[k]} {n}" for k, n in sorted(r["kinds"].items(), key=lambda v: -v[1]) if k != "other")
-    out = [f"{r['pics']} файлаас {r['parts']} зураг ялгаж үзлээ" + (f": {kinds}." if kinds else ".")]
+    out = [f"{r['pics']} файлаас {r['parts']} зураг ялгаж үзлээ:" if r["pics"] else "Зургуудыг үзэж чадсангүй:", table(r["files"])]
     new = [w for w in walls if w["id"] in r["walls"]]
     if new:
         out.append(f"ТВ ханын {len(new)} шинэ загвар сандаа нэмлээ:")
         out += [f"• №{w['id']}: {TW.info(w['recipe'])}" for w in new[:6]] + ([f"• ... мөн {len(new) - 6}"] if len(new) > 6 else [])
+    elif r["pics"]:
+        out.append("ТВ ханын шинэ загвар гарсангүй: " + (f"{r['plain']} ТВ хана нь энгийн, рейк, тавиур, хавтан нь танигдсангүй." if r["plain"] else
+                   "санд аль хэдийн байгаатай ижил." if any("№" in t for _, t in r["files"]) else "эдгээр зурагт ТВ хана таниагүй.") + " Өнгө, материал, буйдангийн хэлбэрийг нь авсан.")
     if r["kinds"].get("exterior"):
         out.append(f"Гадна талын {r['kinds']['exterior']} зургийг дотор засалд хэрэглэхгүй. Байшин зуруулах бол зургаа хуулаад \"huulsan zurag shig baishin zur\" гээрэй.")
     if r["left"]:
         out.append(f"Үлдсэн {r['left']} файлыг дараагийн удаа үзнэ: \"idea havtasaa uz\".")
     if r["errors"]:
-        out.append(f"⚠️ Зарим зургийг үзэж чадсангүй: {r['errors'][0]}")
+        out.append("⚠️ Алдаа: " + "; ".join(dict.fromkeys(r["errors"]))[:300])
     return "\n".join(out)
