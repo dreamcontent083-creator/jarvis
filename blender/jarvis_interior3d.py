@@ -2682,6 +2682,78 @@ def wardrobe(T, L, D, w, whole=False):
         path(line, [(h, D - 0.002, 0.85), (h, D + 0.026, 0.85), (h, D + 0.026, 1.45), (h, D - 0.002, 1.45)], 0.006, T)
 
 
+def tall_wardrobe(T, L, D, w, q, up=0.0, opened=False):
+    """Таазанд тулсан хувцасны шүүгээ (jarvis_wardrobe.kit, зурагтай ижил хавтан, нүүр). opened: хаалга 84° нээлттэй, нэг шургуулга татаастай."""
+    white, inner, line, d = "satin:" + P["linen"], "satin:EFE9DF", metal(), D - 0.02
+    for u0, u1, v0, v1, z0, z1, role in q["panels"]:
+        if role == "kick":
+            box("plastic:1B1A19", u0, v0, z0, u1, v1, z1, T)
+        elif role == "fill":
+            box(white, u0, v0, z0, u1, v1, z1 + up, T, 0.001)
+        elif role == "back":                                  # ханын өнгөлгөөтэй давхцахгүй
+            box(w if opened else inner, u0, 0.008, z0, u1, 0.012, z1, T, 0, 1.0, "z")
+        else:
+            edge = role == "case" and u1 - u0 < 0.02 and (u0 < 0.001 or u1 > L - 0.001)      # гадна хажуу нь хаалгатай ижил
+            box(white if edge else inner, u0, v0, z0, u1, v1, z1, T, 0.0008, 1.0, "z")
+    pulled = next((i for i, s in enumerate(q["bays"]) if s["kind"] != "long"), 0)
+    for (a, z0, b, z1, kind), h in zip(q["faces"], q["handles"]):
+        n = next(i for i, s in enumerate(q["bays"]) if s["a"] - 0.001 <= a and b <= s["b"] + 0.001)
+        s, out = q["bays"][n], 0.0
+        if kind == "band":
+            out = 0.32 if opened and n == pulled else 0.0
+            M_ = lambda u, v, z, o=out: T(u, v + o, z)
+            if out:                                           # шургуулганы хайрцаг, дотор нь эвхсэн хувцас
+                for p in ((a + 0.03, 0.06, b - 0.03, 0.075), (a + 0.03, 0.06, a + 0.045, d), (b - 0.045, 0.06, b - 0.03, d)):
+                    box(inner, p[0], p[1], z0 + 0.03, p[2], p[3], z1 - 0.045, M_, 0.0008)
+                box(inner, a + 0.03, 0.06, z0 + 0.03, b - 0.03, d, z0 + 0.04, M_)
+                k = max(1, int((b - a - 0.1) / 0.32))
+                for i in range(k):
+                    SHOP.fold(M_, a + (b - a) * (i + 0.5) / k, D - 0.2, z0 + 0.041, 3, 0.27, 0.24)
+        elif opened:
+            k = 1 if h[0] > (a + b) / 2 else -1               # бариул баруун талдаа бол нугас нь зүүн талд
+            c0, ca, sa = a if k > 0 else b, math.cos(math.radians(84)), math.sin(math.radians(84))
+            M_ = lambda u, v, z, c0=c0, k=k: T(c0 + (u - c0) * ca - k * sa * (v - D), D + k * (u - c0) * sa + ca * (v - D), z)
+        else:
+            M_ = T
+        front(M_, w if kind == "band" else white, a, b, D, z0, z1, "u" if kind == "band" else "z")
+        pts = [(h[0], D - 0.001, h[1]), (h[0], D + 0.026, h[1]), (h[2], D + 0.026, h[3]), (h[2], D - 0.001, h[3])]
+        path(line, pts, 0.0055, M_)
+    if not opened:
+        return
+    tones = rnd.sample(SHOP.CLOTH, 5)
+    for s in q["bays"]:
+        a, b, lo = s["a"] + 0.018, s["b"] - 0.018, q["band"] + 0.018
+        led(T, a + 0.01, b - 0.01, d - 0.03, q["end"] - 0.019, 6.0, 3000)
+        for u in (a + 0.003, b - 0.003):                      # хажуугийн босоо гэрэлт тууз
+            box("glow:3000-5", u - 0.003, d - 0.03, lo + 0.02, u + 0.003, d - 0.022, q["end"] - 0.03, T)
+        led(T, a + 0.01, b - 0.01, d - 0.03, q["base"] - 0.01, 3.0, 3000)
+        below = lo
+        for z in s["rails"]:
+            lift = s["lift"] and abs(z - s["lift"]) < 0.001
+            path(line, [(a + (0.03 if lift else 0), d / 2, z), (b - (0.03 if lift else 0), d / 2, z)], 0.0125, T)
+            if lift:                                          # татдаг механизм: хоёр талын гар, голын татуурга
+                for u, k in ((a, 1), (b, -1)):
+                    box("steel", u, d / 2 - 0.05, z - 0.3, u + k * 0.028, d / 2 + 0.05, z - 0.14, T, 0.004)
+                    path("steel", [(u + k * 0.03, d / 2, z - 0.22), (u + k * 0.03, d / 2, z)], 0.006, T)
+                c = (a + b) / 2
+                path("steel", [(c, d / 2, z), (c, d / 2 + 0.2, z - 0.06), (c, d / 2 + 0.2, z - 0.5)], 0.0045, T)
+            SHOP.hang(T, a + 0.06, b - 0.06, d / 2, z, min(z - below - 0.1, 1.25 if s["kind"] == "long" else 0.8), tones, 0.5)
+            below = z
+        rows = [z + 0.018 for z in s["shelves"]]
+        for z in rows:
+            if s["rails"]:
+                SHOP.bag(T, a + (b - a) * 0.3, d * 0.55, z, room=q["end"] - z - 0.06)
+                SHOP.fold(T, a + (b - a) * 0.72, d * 0.55, z, 4, 0.27, 0.25)
+        if s["kind"] == "shelf":
+            for z in [lo] + rows:
+                for i in range(max(1, int((b - a) / 0.36))):
+                    SHOP.fold(T, a + 0.19 + 0.36 * i, d * 0.5, z, 5, 0.28, 0.25)
+        for z in (q["kick"] + 0.018, (q["kick"] + q["base"]) / 2 + 0.018):
+            k = max(1, int((b - a) / 0.27))
+            for i in range(k):
+                SHOP.shoes(T, a + (b - a) * (i + 0.5) / k, d - 0.2, z)
+
+
 def shelf(T, L, D, w=None):
     w, n = w or wood(), max(1, round(L / 0.6))
     box("plastic:2A2A2A", 0.02, 0, 0, L - 0.02, D - 0.04, 0.1, T)
@@ -3060,7 +3132,9 @@ def item(it, room):
         for i in range(9):
             box("plastic:26282B", 0.05, D, 0.15 + 0.2 * i, L - 0.05, D + 0.006, 0.31 + 0.2 * i, T, 0.002)
     elif k == "wardrobe":
-        if "linen" in P:
+        if it.get("closet") and "linen" in P:
+            tall_wardrobe(T, L, D, w, it["closet"], it.get("up") or 0.0, bool(it.get("open")))
+        elif "linen" in P:
             wardrobe(T, L, D, w, bool(it.get("skin")))
         else:
             cabinet(T, 0, L, 0, D, 0.08, 2.1, max(2, round(L / 0.5)), w)

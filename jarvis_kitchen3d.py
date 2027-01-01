@@ -710,7 +710,7 @@ def pages(res, tint, px=7):
     return out
 
 
-def save(res, tint, folder, px=7):
+def save(res, tint, folder, px=7, name="gal_togoo_hemjeest_3d"):
     """[PNG замууд], PDF зам."""
     from pathlib import Path
     folder = Path(folder)
@@ -720,7 +720,7 @@ def save(res, tint, folder, px=7):
         f = folder / (re.sub(r"[^\w ]", "", sh["name"]).replace(" ", "_") + ".png")
         im.save(f, dpi=(px * 25.4, px * 25.4))
         files.append(str(f))
-    pdf = folder / "gal_togoo_hemjeest_3d.pdf"
+    pdf = folder / f"{name}.pdf"
     ims[0].save(pdf, save_all=True, append_images=ims[1:], resolution=px * 25.4)
     return files, str(pdf)
 

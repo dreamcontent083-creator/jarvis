@@ -25,6 +25,7 @@ import jarvis_norms as NM
 import jarvis_parquet as PQ
 import jarvis_plan
 import jarvis_walls as WD
+import jarvis_wardrobe as WR
 
 LAYERS = {
     "I-FURN": (8, 18, "Continuous", "Оффисын тавилга"),
@@ -757,7 +758,7 @@ def schedule(floors):
             if B.plan.get("purpose", "house") in FN.HOME:
                 import jarvis_house
                 size = jarvis_house.size(fn, L, D)
-            key = (FURN_MN.get(fn) or JC.EQUIP.get(fn[1:], (fn.strip("_"),))[0], size)
+            key = (WR.label(B.plan, fn) or FURN_MN.get(fn) or JC.EQUIP.get(fn[1:], (fn.strip("_"),))[0], size)
             out[key] = out.get(key, 0) + n
     return [(a, b or "жишиг загвар", n) for (a, b), n in out.items()]
 
