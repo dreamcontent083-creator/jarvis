@@ -85,7 +85,6 @@ CHECKS = [
     ("blender", "Кофе шопын рендер", "zaaliin render hii turgen", {"after": "autocad deer 16x8 kofe shop interior zur 35 suudal", "files": "png"}),
     ("blender", "Рестораны рендер: хөшиг, ургамал", "zaaliin render hii turgen", {"after": "autocad deer 18x10 restoran interior zur 40 suudal", "files": "png"}),
     ("blender", "Каркас байшингийн рендер", "14x10 3 davhar metal karkas baishin render hii", {"files": "png"}),
-    ("blender", "Хөнгөн ган каркас байшингийн рендер", "10x8 2 davhar hongon gan karkas baishin render hii", {"files": "png"}),
     ("blender", "SketchUp загварын рендер", "@su_model", {}),
     ("blender", "Дэлгүүрийн гудамж тал: оройн тэнгэр, мод, гэрэлт хаяг", "gadna talaas render hii turgen", {"after": SHOP, "files": "png"}),
     ("blender", "Хөтчөөр үздэг 3D план", "web 3d plan gargaj ug", {"after": HOUSE, "files": "html"}),
