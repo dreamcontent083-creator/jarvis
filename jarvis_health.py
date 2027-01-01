@@ -360,7 +360,10 @@ class Box:
         gone = [k for k in ("5x8", "Унтлагын өрөө", "Угаалгын өрөө", "Хана:", "инженер") if k not in text]
         if gone or self.M.jarvis_page.warnings(text):
             raise Bad("хариу дутуу: " + ", ".join(gone or self.M.jarvis_page.warnings(text)))
-        return OK, f"{len(text)} тэмдэгт"
+        job = self.M.jarvis_page.picture_job("4*6 zochnii oroo", self.app._has)
+        if len(job.get("styles") or []) != 3 or not self.M.jarvis_page.picture_job("oroogoo goyo bolgoh", self.app._has).get("ask"):
+            raise Bad("төлсөн захиалагчийн зургийн санаа буруу")
+        return OK, f"{len(text)} тэмдэгт, 3 зургийн санаа"
 
     # ----- Claude: сүлжээ, төлбөргүй. Түлхүүргүй бол оролцохгүй, зардлыг зөв тоолдог эсэх -----
     def claude_ready(self, want):

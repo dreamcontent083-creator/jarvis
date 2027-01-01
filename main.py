@@ -13,6 +13,7 @@ import math
 import random
 import tempfile
 import threading
+import types
 import queue
 import glob
 import jarvis_system
@@ -8231,7 +8232,65 @@ class JarvisApp:
             w.win.deiconify()
             w.win.lift()
             return
-        self._page_win = jarvis_page.Window(self.root, self.ui, self.page, self._page_draft, lambda: str(CONFIG.get("page_info") or ""), self.settings, text, self._clip_picture)
+        self._page_win = jarvis_page.Window(self.root, self.ui, self.page, self._page_draft, lambda: str(CONFIG.get("page_info") or ""), self.settings, text, self._clip_picture,
+                                            types.SimpleNamespace(job=lambda t, b=(): jarvis_page.picture_job(t, self._has, b), draw=self._page_art, copy=self._copy_files, open=self._page_show))
+
+    def _page_art(self, job, step=lambda t: None):
+        """Төлбөр төлсөн захиалагчийн өрөөний санаанууд: нэр, дугаартай JPG файлууд. Хэрэглэгчийн өөрийн "minii uruu"-г өөрчлөхгүй."""
+        M, E = jarvis_myroom, jarvis_page.PageError
+        blender = self._find_program("blender")
+        if not blender:
+            raise E("Зураг гаргахад Blender хэрэгтэй, олдсонгүй. Тохиргоонд blender.exe-ийн замыг оруулаарай эсвэл blender.org-оос суулгаарай.")
+        if self._rendering:
+            raise E("JARVIS өөр рендер хийж байна. Дуусмагц \"Хариу бэлдэх\" дахин дарна уу.")
+        self._rendering = True
+        try:
+            plan, styles = M.build(job["spec"]), job["styles"]
+            plans = [jarvis_plan.normalize(self._office_finish("saitgui duremgui", M.variant(plan, k))) for k in styles]
+            plans = [jarvis_plan.normalize(p) for p, _ in jarvis_scheme.suit(plans, [])]
+            scenes = M.scenes(plans)
+            if not scenes:
+                raise E("Энэ хэмжээтэй өрөөнд зургийн өнцөг олдсонгүй. Хэмжээг нь захиалагчаас тодруулаарай.")
+            out_dir = Path.home() / "Pictures" / "JARVIS" / "peijiin_chat" / f"{datetime.now():%Y%m%d_%H%M%S}"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            files, device = [], "?"
+            for i, sc in enumerate(scenes, 1):
+                step(f"Зураг {i}/{len(scenes)} бэлдэж байна, хэдэн минут болно...")
+                if len(scenes) > 1:
+                    sc["views"] = sc["views"][:1]                # олон санаа: тус бүр үндсэн нэг өнцгөөр, хурдан
+                for k, v in enumerate(sc["views"]):
+                    v["out"] = str(out_dir / f"render_{i}_{k + 1}.png")
+                self._dress_scene(sc, out_dir, False)
+                path = out_dir / f"scene_{i}.json"
+                path.write_text(json.dumps(sc, ensure_ascii=False), encoding="utf-8")
+                _, device = self._blender_rooms(blender, sc, path, out_dir, "good", len(files), sum(len(q["views"]) for q in scenes), device)
+                name = jarvis_page.LOOKS[styles[i - 1]][0]
+                files += [jarvis_page.label(v["out"], out_dir / f"sanaa_{i}_{k + 1}.jpg", (f"{i}. " if len(scenes) > 1 else "") + name)
+                          for k, v in enumerate(sc["views"]) if os.path.exists(v["out"])]
+            if len(files) < sum(len(q["views"]) for q in scenes):          # хариунд дурдсан бүх санаа зурагтай байх ёстой
+                raise E(f"Рендер дутуу гарлаа ({len(files)} зураг). Дэлгэрэнгүй нь data\\jarvis.log-д. \"Хариу бэлдэх\" дарж дахин оролдоно уу.")
+            return files
+        except E:
+            raise
+        except Exception as e:
+            log(f"page art: {e!r}")
+            raise E(f"Зураг гаргаж чадсангүй ({type(e).__name__}). Дэлгэрэнгүй нь data\\jarvis.log-д.") from None
+        finally:
+            self._rendering = False
+
+    @staticmethod
+    def _copy_files(files):
+        """Файлуудыг Explorer-ийн "Copy" шиг хуулна: чат, хавтсанд Ctrl+V дарж тавина."""
+        names = ",".join("'" + str(f).replace("'", "''") + "'" for f in files)
+        subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", f"Set-Clipboard -LiteralPath {names}"], check=True, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    @staticmethod
+    def _page_show(files):
+        """Зургуудын хавтсыг нээнэ."""
+        try:
+            os.startfile(str(Path(files[0]).parent))
+        except Exception as e:
+            log(f"open page art: {e}")
 
     def _page_loop(self):
         """Пэйж холбосон үед минут тутам шинэ мессеж шалгаж, ноорог бэлдээд мэдэгдэнэ. Өөрөө хэзээ ч илгээхгүй."""
@@ -12154,6 +12213,8 @@ if __name__ == "__main__":
         assert jarvis_page.facts("5*8 baishin barina", JarvisApp._has)["w"] == 8 and "Унтлагын өрөө" in jarvis_page.compose("5*8 baishin barina", JarvisApp._has)[0]
         assert jarvis_claude.request("claude-aas asuu: 20 m2 zochnii uruug yaj tomruulah ve")["do"] == "ask" and jarvis_claude.request("claude zardal") == {"do": "cost"} and not jarvis_claude.request("claude gej yu ve")
         assert jarvis_claude.hard("zochnii uruund dizain sanal bolgooch", JarvisApp._has) and not jarvis_claude.hard("sain uu yu baina", JarvisApp._has)
+        job = jarvis_page.picture_job("4*6 zochnii oroo, 3 mdf havtan tavilga", JarvisApp._has)
+        assert len(job["styles"]) == 3 and jarvis_page.picture_job("oroogoo goyo bolgoh", JarvisApp._has).get("ask") and jarvis_page.strange("Таван МДФ", "3 mdf") and not jarvis_page.strange("3 МДФ", "3 mdf")
         kind = lambda t: jarvis_page.facts(t, JarvisApp._has)["kind"]
         assert kind("baishin zasvar hiilgeh") == "repair" and kind("шинээр байшин барих") == "new" and kind("угаалгын өрөө засах") == "repair" and kind("zochnii oroonii interior") == "interior" and kind("sain bnuu") == "ask"
         tech = lambda t: (jarvis_buildtech.request(t, JarvisApp._has) or {}).get("do")
