@@ -643,7 +643,8 @@ def build_office(plan, project="Оффисын интерьер", style=None, au
     types = PR.opening_types(plan)
     grid = PR.shared_axes(plan)
     vw, vh = PR.VIEW[2] - PR.VIEW[0] - 10, PR.VIEW[3] - PR.VIEW[1] - 4
-    fin = FINISH.get(style, FINISH["scandinavian"])
+    import jarvis_scheme
+    fin = jarvis_scheme.finish(plan, FINISH.get(style, FINISH["scandinavian"]))
     food = venue(plan)                     # кофе шоп, бар (jarvis_cafe) эсвэл дэлгүүр, салон, спа (jarvis_shop)
     if food:
         pre = [PR.floor_ops(plan, i, 100, types, grid=grid, furniture_fn=furniture, tables=False)[0] for i in range(len(plan["levels"]))]

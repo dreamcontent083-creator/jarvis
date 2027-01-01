@@ -205,6 +205,10 @@ def normalize(plan):
         import jarvis_veneer
         if jarvis_veneer.clean(plan["veneer"]):
             p["veneer"] = jarvis_veneer.clean(plan["veneer"])
+    if plan.get("solo") and isinstance(plan.get("scheme"), dict):      # нэг өрөөний тааз, шал, буйдангийн зохицол
+        import jarvis_scheme
+        if jarvis_scheme.clean(plan["scheme"]):
+            p["scheme"] = jarvis_scheme.clean(plan["scheme"])
     if isinstance(plan.get("parquet"), dict):  # зигзаг шал (jarvis_parquet)
         import jarvis_parquet
         if jarvis_parquet.clean(plan["parquet"]):

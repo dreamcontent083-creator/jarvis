@@ -116,8 +116,10 @@ SOFAS = (("B07K94M78Y", 2.26, 0.88, "light", ("japandi", "organic_modern", "warm
 LIKED = {}               # {код: тоо}: хэрэглэгчийн зургийн санд (jarvis_gallery) олон гарсан хэлбэр
 
 
-def sofas(style, L, area=20.0):
+def sofas(style, L, area=20.0, chosen=None):
     """L м урт буйданы байранд зохих загварууд, зохих дарааллаар. Жижиг өрөөнд цайвар, гүехэн нь түрүүнд."""
+    if chosen and any(s[0] == chosen for s in SOFAS):        # өрөөний өнгөнд тааруулж сонгосон (jarvis_scheme)
+        return ["abo:" + chosen]
     out = []
     for i, (k, w, d, tone, styles) in enumerate(SOFAS):
         if not 0.78 <= w / L <= 1.06:
@@ -435,7 +437,7 @@ def long_sofa(sc):
     """(хамгийн урт буйдан, түүний өрөөний талбай) м; 2 м-ээс урт буйдангүй бол None."""
     it = max((i for i in sc["items"] if i["name"] == "sofa_set" and i["L"] >= 2.0), key=lambda i: i["L"], default=None)
     r = next((r["rect"] for r in sc["rooms"] if it and r["idx"] == it["room"]), None)
-    return (it["L"], (r[2] - r[0]) * (r[3] - r[1])) if r else None
+    return (it["L"], (r[2] - r[0]) * (r[3] - r[1]), sc.get("sofa")) if r else None
 
 
 def slots_for(sc):

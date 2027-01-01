@@ -430,8 +430,8 @@ def variant(plan, style, turn=0):
     return p
 
 
-def tv_wall(plan, style, turn=0):
-    """Зочны өрөөний ТВ хананд хамгийн зохих иж бүрдэл; turn: дахин хүсэхэд дараагийнх нь. Тохирох зайгүй бол None."""
+def tv_ranked(plan, style):
+    """ТВ хананд зохих иж бүрдлүүд, зохих дарааллаар. Зайгүй бол []."""
     import jarvis_elev as EL
     import jarvis_light as LT
     import jarvis_tvwall as TW
@@ -440,12 +440,17 @@ def tv_wall(plan, style, turn=0):
     ceil = EL.ceiling_z(plan)
     c = next((c for t, c in WD.targets(plan, [dict(t, mat=None) for t in walls], ceil) if WD.zone_of(t) == "living" and c["at"] == WD.TV), None)
     if not c or c["q"] - c["p"] < TW.MIN:
-        return None
+        return []
     lv = plan["levels"][0]
     w, d = plan["w"] - 0.76, plan["d"] - 0.76
     glass = sum(o["width"] * o.get("height", 1.5) for o in lv["openings"] if o["type"] == "window")
-    rows = TW.rank(style, c["q"] - c["p"], w * d, min(w, d), glass / (w * d), WD.SETS)
-    return rows[turn % len(rows)][0]
+    return [k for k, *_ in TW.rank(style, c["q"] - c["p"], w * d, min(w, d), glass / (w * d), WD.SETS)]
+
+
+def tv_wall(plan, style, turn=0):
+    """Зочны өрөөний ТВ хананд хамгийн зохих иж бүрдэл; turn: дахин хүсэхэд дараагийнх нь. Тохирох зайгүй бол None."""
+    rows = tv_ranked(plan, style)
+    return rows[turn % len(rows)] if rows else None
 
 
 HERO = ("sofa_set", "bed", "kitchen", "couch", "desk", "dining", "basin", "bath")      # үндсэн өнцөгт заавал багтах тавилга, чухлаас нь
@@ -515,8 +520,9 @@ def _hex(v):
 
 def swatches(sc):
     """[(нэр, өнгө)]: рендерт ашигласан яг тэр өнгө."""
+    import jarvis_scheme as SC
     pal = {**sc["palette"], **(sc["rooms"][0].get("pal") or {})}
-    rows = [("Хана", pal.get("wall")), ("Шал", pal.get("wet" if sc["rooms"][0]["wet"] else "floor")), ("Мод", pal.get("wood")), ("Даавуу", pal.get("fabric")), ("Металл", pal.get("metal"))]
+    rows = [("Тааз", pal.get("ceil")), ("Хана", pal.get("wall")), ("Шал", pal.get("wet" if sc["rooms"][0]["wet"] else "floor")), ("Мод", pal.get("wood")), ("Буйдан" if sc.get("sofa") else "Даавуу", SC.SOFA.get(sc.get("sofa")) or pal.get("fabric")), ("Металл", pal.get("metal"))]
     return [(n, _hex(v)) for n, v in rows if v and _hex(v)]
 
 

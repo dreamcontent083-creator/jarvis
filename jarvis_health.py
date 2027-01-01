@@ -406,6 +406,32 @@ class Box:
             raise Bad("багтахгүй хананд ТВ ханын иж бүрдэл сонгогдлоо")
         return OK, f"{len(TW.RECIPES)} загвар, сонголт: " + ", ".join(picked.values())
 
+    def scheme(self, want):
+        """Тааз, хана, шал, буйдан хамтдаа зохино: тааруулсан нь муудахгүй, рендерт яг орно; хэрэглэгчийн санаа зөвхөн нэг хувилбарт, өөр өрөөнийх орохгүй."""
+        R, SC, a = self.M.jarvis_myroom, self.M.jarvis_scheme, self.app
+        bad = {"ceil": "D8D2C6", "wall": "9A6B45", "floor": "9C6A42", "floor_kind": "plank", "wood": "A87850", "sofa": "9A6A44", "accent": "2F7FB0", "ceiling": "slats", "tv": self.M.jarvis_tvwall.RECIPES["tv_walnut"],
+               "area": 12.0, "h": 2.5, "glass": 0.05, "dark": False}
+        good = dict(bad, ceil="F5F2EA", wall="E8DFCF", floor="B8946A", wood="6B4A33", sofa="D4D4CE", accent="8A9A78", ceiling="slot", tv=None)
+        if SC.judge(good)[0] - SC.judge(bad)[0] < 25:
+            raise Bad(f"зохисон {SC.judge(good)[0]}, зохиогүй {SC.judge(bad)[0]} оноо ялгарахгүй байна")
+        colors = {"floor": "B08A5E", "wall": "E4DACA", "ceil": "F4F0E8", "wood": "A9805A", "plaster": "D9CBB4", "metal": "2A2724", "fabric": "8C9482", "seat": "6B5D4E", "top": "E0D8CA", "wet": "C8C0B2"}
+        idea = {"id": 7, "room": "living", "ceiling": "slats", "tones": {"main": "8C9482", "accent": "B5785A"}, "row": {"type": "house", "floor": "herringbone", "wall": "plaster", "feature": [], "dark": False, "colors": colors}}
+        plan, styles = R.build(R.parse("minii zochnii uruu 5.2x3.8, undur 2.7, haalga urd, tsonh ard 1.8x1.5")), ("japandi", "mid_century", "modern_classic")
+        plans = [self.M.jarvis_plan.normalize(a._office_finish("saitgui duremgui", R.variant(plan, k))) for k in styles]
+        before = [SC.judge(SC.parts(p))[0] for p in plans]
+        for rows, n in (([], 0), ([idea], 1), ([dict(idea, room="kitchen")], 0)):
+            done = [self.M.jarvis_plan.normalize(p) for p, _ in SC.suit(plans, rows)]
+            if sum("from" in p["scheme"] for p in done) != n:
+                raise Bad(f"таны санаа {n} хувилбарт орох ёстой: {[p['scheme'] for p in done]}")
+            if any(p["scheme"]["score"] < b - 8 or p["scheme"]["score"] < 70 for p, b in zip(done, before)):
+                raise Bad(f"зохицол муудлаа: {before} → {[p['scheme']['score'] for p in done]}")
+            for p, sc in zip(done, R.scenes(done)):
+                q, r = p["scheme"], sc["rooms"][0]
+                if "floor" in q and list(sc["palette"]["floor"]) != q["floor"] or sc.get("sofa") != q.get("sofa") or "ceil" in q and sc["palette"]["ceil"] != q["ceil"] \
+                        or r["ceiling"]["key"] != p["ceilings"]["rooms"]["living"]:
+                    raise Bad(f"сонгосон шал, тааз, буйдан рендерт орсонгүй: {q}")
+        return OK, f"{len(styles)} хувилбар, оноо {before} → {[p['scheme']['score'] for p in done]}"
+
     def gallery(self, want):
         """Холимог зурагтай хавтас: хуудсыг хуваана, гадна тал дотор засалд орохгүй, нэг зургийг хоёр удаа илгээхгүй. AI-ийн оронд бэлэн хариу."""
         import random
