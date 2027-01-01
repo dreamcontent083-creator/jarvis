@@ -13,6 +13,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jarvis_archviz as A
+import jarvis_nature as NA
 
 GROUND = -0.15
 CLAD = {"wood": (0.52, 0.29, 0.13), "dark": (0.075, 0.05, 0.036), "white": (0.72, 0.71, 0.68), "grey": (0.27, 0.28, 0.29)}
@@ -281,64 +282,42 @@ def terrace(slab, storey, z, M):
 
 
 # ---------- Орчин ----------
-def tree(name, M, seed, h):
-    """Навч бүр нь жижиг хавтгай: ойроос ч мод шиг харагдана. Нэг тор, олон хуулбар."""
-    rnd = random.Random(seed)
-    v, f = [], []
-    blobs = [(rnd.uniform(-0.21, 0.21) * h, rnd.uniform(-0.21, 0.21) * h, h * rnd.uniform(0.3, 0.9), h * rnd.uniform(0.12, 0.2)) for _ in range(17)]
-    for _ in range(1500 if CHECK else 20000):
-        bx, by, bz, r = rnd.choice(blobs)
-        a, c = rnd.uniform(0, 6.283), rnd.uniform(-1, 1)
-        q = r * rnd.uniform(0.55, 1.0)
-        k = math.sqrt(1 - c * c)
-        p = (bx + q * k * math.cos(a), by + q * k * math.sin(a), bz + q * c * 0.85)
-        u = [rnd.gauss(0, 1) for _ in range(3)]
-        w = [rnd.gauss(0, 1) for _ in range(3)]
-        e = rnd.uniform(0.05, 0.09) * (2.2 if CHECK else 1.0)
-        lu, lw = math.sqrt(sum(x * x for x in u)), math.sqrt(sum(x * x for x in w))
-        b = len(v)
-        v += [[p[j] + e * (s * u[j] / lu + t * w[j] / lw * 0.6) for j in range(3)] for s, t in ((-1, 0), (0, -1), (1, 0), (0, 1))]
-        f.append((b, b + 1, b + 2, b + 3))
-    leaves = A.mesh(name, v, f, M["leaves"])
-    trunk = A.cylinder(name + " их бие", (0, 0, 0), h * 0.026, h * 0.55, M["bark"], 9)
-    return leaves, trunk
+def tree(M, seed, h):
+    """Навчит мод, гацуур (jarvis_nature). Нэг тор, олон хуулбар."""
+    return NA.spruce(seed, h, M["bark"], M["spruce"]) if seed == 1 else NA.leafy(seed, h, M["birch"], M["leaves"])
 
 
-def place(obs, x, y, turn, k):
-    for ob in obs:
-        c = bpy.data.objects.new(ob.name, ob.data)
-        bpy.context.scene.collection.objects.link(c)
-        a, b = math.cos(turn), math.sin(turn)
-        lx, ly, lz = ob.location
-        c.location = (x + (lx * a - ly * b) * k, y + (lx * b + ly * a) * k, GROUND + lz * k)
-        c.rotation_euler, c.scale = (0, 0, turn), (k, k, k)
+def place(me, x, y, turn, k):
+    NA.put(me, x, y, GROUND, turn, k)
 
 
 def grass(M, zone, blocked):
-    """1x1 м талбайн өвсийг олон хувилж тавина."""
-    rnd, v, f = random.Random(3), [], []
-    for _ in range(250 if CHECK else 1300):
-        x, y, h, a, l = rnd.random(), rnd.random(), rnd.uniform(0.035, 0.075), rnd.uniform(0, 6.283), rnd.uniform(-0.02, 0.02)
-        dx, dy, b = math.cos(a) * 0.004, math.sin(a) * 0.004, len(v)
-        v += [(x - dx, y - dy, 0), (x + dx, y + dy, 0), (x + l, y + l * 0.6, h)]
-        f.append((b, b + 1, b + 2))
-    src = A.mesh("Өвс", v, f, M["blade"])
+    """zone доторх ширхэгтэй зүлэг. blocked(x, y): зам, байшин."""
     x0, y0, x1, y1 = zone
-    for i in range(int(x0), int(x1)):
-        for j in range(int(y0), int(y1)):
-            if not blocked(i + 0.5, j + 0.5):
-                c = bpy.data.objects.new("Өвс", src.data)
-                bpy.context.scene.collection.objects.link(c)
-                c.location, c.rotation_euler = (i + 0.5, j + 0.5, GROUND), (0, 0, rnd.randrange(4) * math.pi / 2)
-                c.location.x += -0.5 * math.cos(c.rotation_euler.z) + 0.5 * math.sin(c.rotation_euler.z)
-                c.location.y += -0.5 * math.sin(c.rotation_euler.z) - 0.5 * math.cos(c.rotation_euler.z)
-    bpy.data.objects.remove(src)
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    NA.lawn(M["blade"], (cx, cy), lambda x, y, r: not (x0 < x < x1 and y0 < y < y1) or any(blocked(x + p * r, y + q * r) for p in (-1, 1) for q in (-1, 1)), reach=math.hypot(x1 - x0, y1 - y0) / 2, z=GROUND)
+
+
+def beds(M, R, off, blocked):
+    """Байшин тойрсон ургамал: бут, сүглэгэр өвс. R: Ring, off: түүнээс хэдэн метр гадагш."""
+    rnd, s = random.Random(5), 0.3
+    while s < R.len - 0.2:
+        (x, y), _ = R.at(s, off + rnd.uniform(-0.08, 0.08))
+        if not blocked(x, y):
+            me = NA.shrub(rnd.randrange(3), M["hedge"]) if rnd.random() < 0.55 else NA.tuft(rnd.randrange(2), M["reed"], M["plume"])
+            NA.put(me, x, y, GROUND, rnd.uniform(0, 6.3), rnd.uniform(0.6, 0.95))
+        s += rnd.uniform(0.6, 1.0)
+
+
+def backdrop(P):
+    NA.hills(*(((0.42, 0.46, 0.5), (0.6, 0.66, 0.74)) if P["snow"] else ((0.13, 0.16, 0.07), (0.26, 0.33, 0.4))))
 
 
 def surroundings(S, M, P, mode):
     L, B = S["L"], S["B"]
     big = 160
     A.box("Газар", -big, -big, GROUND - 0.05, 2 * big + L, 2 * big + B, 0.05, M["ground"])
+    backdrop(P)
     rnd = random.Random(11)
     if mode == "frame":                          # барилгын талбай: бетон суурь, шороо
         A.box("Талбай", -4, -4, GROUND - 0.02, L + 8, B + 8, 0.03, M["soil"])
@@ -357,7 +336,7 @@ def surroundings(S, M, P, mode):
     if P["snow"]:
         kinds = []
     else:
-        kinds = [tree(f"Мод {i}", M, i, h) for i, h in enumerate((6.5, 8.0, 5.2))]
+        kinds = [tree(M, i, h) for i, h in enumerate((6.5, 8.0, 5.2))]
         spots = [(-7.5, 4.0), (-10, B * 0.8), (-6, B + 6), (L + 12, B * 0.5), (L + 11, B + 3)] + [(-24 + i * (L + 48) / 13 + rnd.uniform(-1.2, 1.2), B + 13 + rnd.uniform(-2, 5)) for i in range(14)]
         spots += [(L + 18 + rnd.uniform(-2, 4), -4 + i * 4.5) for i in range(6)] + [(-19 + rnd.uniform(-4, 2), -2 + i * 4.5) for i in range(6)]
         back = [(-70 + i * 4.2 + rnd.uniform(-1.5, 1.5), B + 30 + rnd.uniform(-4, 8)) for i in range(int((L + 150) / 4.2))]
@@ -366,11 +345,9 @@ def surroundings(S, M, P, mode):
             place(kinds[rnd.randrange(3)], x, y, rnd.uniform(0, 6.28), rnd.uniform(1.1, 1.7))
         for i, (x, y) in enumerate(spots):
             place(kinds[i % 3], x, y, rnd.uniform(0, 6.28), rnd.uniform(0.85, 1.3))
-        for q in kinds:
-            for ob in q:
-                bpy.data.objects.remove(ob)
         pad = Ring(S["slabs"][0])
         if mode == "house":
+            beds(M, Ring([(-1.2, -2.6), (L + 1.2, -2.6), (L + 1.2, B + 1.0), (-1.2, B + 1.0)]), 0.35, lambda x, y: L * 0.52 - 0.5 < x < L * 0.52 + 2.9 and y < 0 or x > L + 1.3)
             grass(M, (-16, -20, L + 22, 3), lambda x, y: L * 0.52 - 0.5 < x < L * 0.52 + 2.9 and -10 < y < 0.5 or -1.7 < x < L + 1.7 and y > -3.1 or L + 2.5 < x < L + 7.7 and y > -6.0 or inside((x, y), pad.pts))
 
 
@@ -382,11 +359,8 @@ def materials(S, P):
         "soffit": A.mat("Доод өнгөлгөө", tuple(min(1, v * 1.05) for v in c), 0.55, noise_var=0.25), "dark": A.mat("Бараан мембран", (0.018, 0.017, 0.016), 0.8),
         "steel": A.mat("Будсан ган", (0.045, 0.13, 0.25), 0.38, metal=0.15), "stone": A.mat("Цоколь", (0.30, 0.30, 0.29), 0.8, bump=0.1), "deck": A.mat("Дэнжийн банз", (0.36, 0.26, 0.17), 0.6, noise_var=0.3),
         "soil": A.mat("Шороо", (0.30, 0.235, 0.165), 0.95, bump=0.5, noise_var=0.35), "water": A.mat("Ус", (0.03, 0.20, 0.25), 0.03, metal=0.1, bump=0.03),
-        "blade": A.mat("Өвс", (0.13, 0.27, 0.05), 0.6), "roof": A.mat("Хавтгай дээвэр", (0.9, 0.92, 0.95) if P["snow"] else (0.2, 0.2, 0.2), 0.8),
+        "roof": A.mat("Хавтгай дээвэр", (0.9, 0.92, 0.95) if P["snow"] else (0.2, 0.2, 0.2), 0.8),
     })
-    if not P["snow"]:
-        M["ground"] = A.mat("Зүлэг", (0.095, 0.17, 0.035), 0.95, bump=0.4, noise_var=0.35)
-        M["leaves"] = A.mat("Навч", (0.075, 0.15, 0.03), 0.6)
     M["glass"] = window_glass()
     return M
 
@@ -455,7 +429,7 @@ def main(argv):
     A.clear()
     P = dict(A.PRESETS.get(preset, A.PRESETS["day"]))
     if preset == "day":
-        P["sun_rot"], P["sun_elev"], P["sun_strength"], P["exposure"] = 232 if mode == "frame" else 305, 42, 4.6, -0.5
+        P["sun_rot"] = 232 if mode == "frame" else 305
     M = materials(S, P)
     if mode == "frame":
         steel(S, M["steel"])
@@ -471,6 +445,7 @@ def main(argv):
     bpy.context.scene.render.filepath = out
     print(f"JARVIS_ARCHVIZ device={device} mode={mode}", flush=True)
     bpy.ops.render.render(write_still=True)
+    NA.polish(out, 0.3 if P["facade"] else 0.14)
     print("JARVIS_ARCHVIZ_DONE " + out, flush=True)
 
 

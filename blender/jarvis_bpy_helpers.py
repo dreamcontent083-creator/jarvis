@@ -257,6 +257,56 @@ def cinematic_style():
             break
         except TypeError:
             continue
+    for look in ("AgX - Medium High Contrast", "Medium High Contrast"):
+        try:
+            bpy.context.scene.view_settings.look = look
+            break
+        except TypeError:
+            continue
+
+
+def studio(target=(0, 0, 1), size=8.0, color=(0.62, 0.53, 0.43)):
+    """Бараа, тавилга, дүрсний студи: заадасгүй муруй дэвсгэр, том зөөлөн гол гэрэл, дулаан арын гэрэл. size: зураглах зүйлсийн өргөн, м."""
+    s, r, n = max(size, 1.0), max(size, 1.0) * 0.5, 24
+    back, top, side = s * 0.9, s * 3.0, s * 6.0
+    line = [(-s * 6.0, 0.0), (back, 0.0)] + [(back + r * math.sin(math.pi / 2 * i / n), r - r * math.cos(math.pi / 2 * i / n)) for i in range(1, n + 1)] + [(back + r, top)]
+    verts = [(x, y, z) for y, z in line for x in (-side, side)]
+    me = bpy.data.meshes.new("JARVIS_Studio")
+    me.from_pydata(verts, [], [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(len(line) - 1)])
+    for p in me.polygons:
+        p.use_smooth = True
+    ob = bpy.data.objects.new("JARVIS_Studio", me)
+    bpy.context.scene.collection.objects.link(ob)
+    apply_material(ob, pbr_material("Studio", color, 0.7))
+    k = (s / 8.0) ** 2
+    x, y, z = target
+    add_light("AREA", (x - s * 0.7, y - s * 0.55, z + s * 0.8), 1000 * k, (1.0, 0.93, 0.84), s * 0.55, target)
+    add_light("AREA", (x + s * 0.9, y - s * 0.4, z + s * 0.3), 220 * k, (0.85, 0.92, 1.0), s * 0.8, target)
+    add_light("AREA", (x + s * 0.55, y + s * 0.6, z + s * 0.7), 750 * k, (1.0, 0.8, 0.58), s * 0.25, target)
+    set_world((0.9, 0.82, 0.74), 0.22)
+    return ob
+
+
+def sky(sun_elevation=28, sun_rotation=215, strength=1.0):
+    """Гадна орчны тэнгэр, нар: бодит тэнгэрийн загвар."""
+    world = set_world((0.5, 0.65, 0.9), 0.18 * strength)
+    nt = world.node_tree
+    tex = nt.nodes.new("ShaderNodeTexSky")
+    for kind in ("MULTIPLE_SCATTERING", "SINGLE_SCATTERING", "NISHITA", "HOSEK_WILKIE"):
+        try:
+            tex.sky_type = kind
+            break
+        except TypeError:
+            continue
+    try:
+        tex.sun_elevation, tex.sun_rotation, tex.sun_disc = math.radians(sun_elevation), math.radians(sun_rotation), False
+    except AttributeError:
+        pass
+    nt.links.new(tex.outputs[0], nt.nodes["Background"].inputs["Color"])
+    sun = add_light("SUN", (0, 0, 20), 4.5 * strength, (1.0, 0.88, 0.72))
+    sun.data.angle = math.radians(0.8)
+    sun.rotation_euler = (math.pi / 2 - math.radians(sun_elevation), 0, math.radians(sun_rotation) + math.pi / 2)
+    return world
 
 
 def render_to(path):
@@ -270,6 +320,14 @@ def render_to(path):
     if os.environ.get("JARVIS_CHECK"):      # jarvis_health-ийн шалгалт
         scene.render.resolution_percentage = 25
     bpy.ops.render.render(write_still=True)
+    if scene.render.engine == "CYCLES" and not scene.render.film_transparent and globals().get("JARVIS_LIB"):      # бодит рендерт линзний зөөлөн туяа
+        try:
+            import sys
+            sys.path.insert(0, JARVIS_LIB)              # noqa: F821
+            import jarvis_nature
+            jarvis_nature.polish(path)
+        except Exception as e:
+            print("JARVIS polish:", e)
 
 
 def save_blend(path):

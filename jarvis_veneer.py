@@ -72,10 +72,11 @@ ALL = [("wood", k) for k in WOODS] + [("bamboo", k) for k in SKINS]      # ка�
 _LIGHT = (("white_oak", "ash", "birch", "maple", "oak", "beech"), ("white_oak", "linen", "oak", "ash", "natural"), ("black", "silver", "gold"))
 _WARM = (("oak", "white_oak", "greige_oak", "elm", "larch", "maple"), ("oak", "travertine", "beige_cloth", "white_oak", "cream_leather"), ("gold", "copper", "bronze"))
 _RICH = (("walnut_l", "teak", "elm", "cherry", "walnut", "greige_oak"), ("walnut_l", "calacatta", "travertine", "walnut", "cream_leather"), ("gold", "rose", "copper", "black"))
+_DARK = (("walnut", "walnut_l"), ("walnut", "walnut_l", "marquina", "cream_leather"), ("gold", "copper", "bronze"))      # бар, лаунж: бараавтар хушга
 _LOFT = (("honey", "elm", "grey_oak", "walnut_l", "teak", "larch"), ("concrete", "grey_oak", "walnut_l", "grey_cloth", "oak"), ("black", "copper", "silver"))
 POOL = {"scandinavian": _LIGHT, "japandi": _LIGHT, "japanese": _LIGHT, "green_office": _LIGHT, "blush_beauty": _LIGHT, "warm_minimal": _WARM, "organic_modern": _WARM,
         "earthy_cafe": _WARM, "beige_boutique": _WARM, "clay_spa": _WARM, "luxury_modern": _RICH, "modern_classic": _RICH, "trend_2026": _RICH, "mid_century": _RICH,
-        "mongolian": _RICH, "hanok": _RICH, "speakeasy": _RICH, "velvet_lounge": _RICH, "soft_loft": _LOFT, "neo_bar": _LOFT, "concrete": _WARM, "concrete_bar": _RICH, "olive_salon": _WARM,
+        "mongolian": _RICH, "hanok": _RICH, "speakeasy": _DARK, "velvet_lounge": _DARK, "soft_loft": _LOFT, "neo_bar": _LOFT, "concrete": _WARM, "concrete_bar": _DARK, "olive_salon": _WARM,
         "tech_gaming": (("grey_oak", "silver_oak", "black_oak"), ("concrete", "grey_oak", "marquina"), ("black", "silver"))}
 
 
@@ -115,10 +116,10 @@ def wood_hex(plan, zone=None):
 
 
 def lit(h):
-    """Рендерт өгөх өнгө: шаргал гэрэл, зургийн тодосгол модыг улбар шар болгодог тул ханалтыг нь урьдчилж зөөлрүүлнэ."""
+    """Рендерт өгөх өнгө: шаргал гэрэл, зургийн тодосгол модыг улбар шар болгодог тул бага зэрэг зөөлрүүлнэ (үлдсэнийг материал өөрөө хийнэ)."""
     import jarvis_harmony as HM
     L, C, H = HM.lch(h)
-    return HM.hexa(L, C * (0.5 + 0.2 * min(1.0, max(0.0, (L - 0.55) / 0.25))), H + 8)
+    return HM.hexa(L, C * (0.72 + 0.1 * min(1.0, max(0.0, (L - 0.55) / 0.25))), H + 8)
 
 
 def skin(plan, zone=None):

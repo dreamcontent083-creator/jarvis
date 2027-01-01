@@ -260,7 +260,7 @@ def tuft(seed, leaf, plume=None):
     return _KEEP[key]
 
 
-def lawn(leaf, near, blocked, reach=26.0, step=0.6, seed=5):
+def lawn(leaf, near, blocked, reach=26.0, step=0.6, seed=5, z=0.0):
     """Ширхэгтэй зүлэг: камерын ойролцоо (near) reach м хүртэл. blocked(x, y, зай): зам, байшин."""
     rnd = np.random.default_rng(seed)
     kinds = []
@@ -276,12 +276,12 @@ def lawn(leaf, near, blocked, reach=26.0, step=0.6, seed=5):
             x, y = near[0] + i * step, near[1] + j * step
             if math.hypot(x - near[0], y - near[1]) > reach or blocked(x, y, step * 0.58):
                 continue
-            put(kinds[rnd.integers(0, 5)], x, y, 0.0, rnd.integers(0, 4) * math.pi / 2, 1.0, rnd.uniform(0.85, 1.25))
+            put(kinds[rnd.integers(0, 5)], x, y, z, rnd.integers(0, 4) * math.pi / 2, 1.0, rnd.uniform(0.85, 1.25))
             count += 1
     return count
 
 
-def hills(near, far, snow=False):
+def hills(near, far, at=(0.0, 0.0)):
     """Тэнгэрийн хаяанд гурван эгнээ уул: холдох тусам манантаж цайрна."""
     for k, (R, H, c) in enumerate(((260, 15, near), (520, 42, None), (1000, 105, far))):
         c = c or tuple((a + b) / 2 for a, b in zip(near, far))
@@ -290,16 +290,50 @@ def hills(near, far, snow=False):
         a = np.arange(n) * 2 * math.pi / n
         y = sum(np.sin(a * q + rnd.uniform(0, 6.3)) / q ** 0.85 for q in (2, 3, 5, 8, 13, 21, 34))
         y = H * (0.5 + 0.5 * (y - y.min()) / np.ptp(y))
-        v = np.concatenate([np.stack([R * np.cos(a), R * np.sin(a), 0 * a - 2], 1), np.stack([R * 1.35 * np.cos(a), R * 1.35 * np.sin(a), y], 1)])
-        f = np.stack([np.arange(n), (np.arange(n) + 1) % n, (np.arange(n) + 1) % n + n, np.arange(n) + n], 1)
+        v = np.concatenate([np.stack([R * np.cos(a), R * np.sin(a), 0 * a - 2], 1), np.stack([R * 1.35 * np.cos(a), R * 1.35 * np.sin(a), y], 1), np.stack([R * 1.75 * np.cos(a), R * 1.75 * np.sin(a), 0 * a - 2], 1)])      # ар бэл нь дээрээс харахад
+        f = np.concatenate([np.stack([np.arange(n), (np.arange(n) + 1) % n, (np.arange(n) + 1) % n + n, np.arange(n) + n], 1) + n * q for q in (0, 1)])
         m = bpy.data.materials.new(f"Уул {k}")
         m.use_nodes = True
         b = m.node_tree.nodes["Principled BSDF"]
         b.inputs["Base Color"].default_value, b.inputs["Roughness"].default_value = (*c, 1), 1.0
         b.inputs["Specular IOR Level"].default_value = 0.0
-        me = _mesh(f"Уул {k}", v, f, np.zeros(n), [m])
-        me.polygons.foreach_set("use_smooth", np.ones(n, dtype=bool))
-        put(me, 0, 0)
+        me = _mesh(f"Уул {k}", v, f, np.zeros(2 * n), [m])
+        me.polygons.foreach_set("use_smooth", np.ones(2 * n, dtype=bool))
+        put(me, *at)
+
+
+def potted(seed, leaf, bark):
+    """Тасалгааны мод (чидун маягийн), 1.5 м: нэг ишнээс цацарсан титэм."""
+    key = f"Тасалгааны мод {seed}"
+    if key in _KEEP:
+        return _KEEP[key]
+    rnd = np.random.default_rng(seed + 70)
+    segs, tips = [], []
+    for _ in range(3):                           # сунасан нарийн ишнүүд
+        p, d = rnd.normal(size=3) * [0.02, 0.02, 0], _unit(np.array([0, 0, 1.0]) + rnd.normal(size=3) * 0.12)
+        for i in range(7):
+            q = p + d * 0.125
+            segs.append((p, q, 0.011 - i * 0.0009, 0.011 - (i + 1) * 0.0009))
+            d = _unit(d + rnd.normal(size=3) * 0.13 + np.array([0, 0, 0.1]))
+            p = q
+            if i >= 3:
+                for _ in range(3):
+                    a = rnd.uniform(0, 2 * math.pi)
+                    b, r = _unit(np.array([math.cos(a), math.sin(a), rnd.uniform(0.3, 1.2)])), p
+                    for j in range(4):
+                        t = r + b * rnd.uniform(0.07, 0.11)
+                        segs.append((r, t, 0.0045 - j * 0.0008, 0.0037 - j * 0.0008))
+                        b, r = _unit(b + rnd.normal(size=3) * 0.28), t
+                        tips.append(t)
+    tips = np.array(tips)
+    v, f = _tubes(segs, 6)
+    n = 400 if LIGHT else 2600
+    p = tips[rnd.integers(0, len(tips), n)] + rnd.normal(size=(n, 3)) * 0.05
+    q, lf = _leaves(p, 0.024, rnd, up=0.4, long=3.0, lean=np.array([0, 0, 0.3]))
+    tone = np.concatenate([np.full(len(f), 0.4), np.clip(rnd.normal(0.45, 0.25, n), 0, 1)])
+    which = np.concatenate([np.zeros(len(f)), np.ones(n)])
+    _KEEP[key] = _mesh(key, np.concatenate([v, q]), np.concatenate([f, lf + len(v)]), tone, [bark, leaf], which)
+    return _KEEP[key]
 
 
 # ---------------------------------------------------------------- тэнгэр
@@ -358,8 +392,9 @@ def clouds(nt, color, low, high, shade, cover=0.5, scale=1.0):
 
 
 # ---------------------------------------------------------------- бэлэн зураг
-def polish(path, glow=0.16):
-    """Линзний зөөлөн туяа: гэрэл, цонхны эргэн тойронд. Blender-ийн compositor видео картгүй үед унадаг тул бэлэн PNG дээр numpy-аар. Болохгүй бол зураг хэвээр."""
+def polish(path, glow=0.16, around=False):
+    """Линзний зөөлөн туяа: гэрэл, цонхны эргэн тойронд. Blender-ийн compositor видео картгүй үед унадаг тул бэлэн PNG дээр numpy-аар. around: 360° зураг, хоёр зах нь залгаатай.
+    Болохгүй бол зураг хэвээр."""
     try:
         im = bpy.data.images.load(path)
         w, h = im.size
@@ -375,7 +410,7 @@ def polish(path, glow=0.16):
         def blur(q, r):
             for ax in (0, 1):
                 for _ in range(3):
-                    z = np.cumsum(np.pad(q, [(r + 1, r) if i == ax else (0, 0) for i in range(3)], mode="constant"), ax)
+                    z = np.cumsum(np.pad(q, [(r + 1, r) if i == ax else (0, 0) for i in range(3)], mode="wrap" if around and ax == 1 else "constant"), ax)
                     q = (np.take(z, range(2 * r + 1, z.shape[ax]), ax) - np.take(z, range(0, z.shape[ax] - 2 * r - 1), ax)) / (2 * r + 1)
             return q
         g = 0.5 * blur(s, 3) + 0.3 * blur(s, 9) + 0.2 * blur(s, 24)
@@ -387,8 +422,8 @@ def polish(path, glow=0.16):
         c = 1 - (1 - np.clip(c, 0, 1)) * (1 - np.clip(g * glow, 0, 1))
         a[..., :3] = c ** (1 / 2.2)
         im.pixels.foreach_set(a.ravel())
-        im.filepath_raw, im.file_format = path, "PNG"
-        im.save()
+        im.filepath_raw, im.file_format = path, "JPEG" if path.lower().endswith((".jpg", ".jpeg")) else "PNG"
+        im.save(quality=90)
         bpy.data.images.remove(im)
     except Exception as e:
         print(f"JARVIS polish: {e!r}", flush=True)

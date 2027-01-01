@@ -452,6 +452,7 @@ def pano(sc, quality):
         s.render.resolution_x, s.render.resolution_y, s.cycles.samples = w, h, n
         print(f"JARVIS_WEB_START {i} exposure={ev:.2f}", flush=True)
         J.shoot(v["out"])
+        J.NA.polish(v["out"], around=True)
         if os.path.exists(v["out"]):
             print(f"JARVIS_WEB_DONE {i} {v['out']}", flush=True)
 
