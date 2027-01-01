@@ -82,7 +82,11 @@ CHECKS = [
     ("blender", "Оффисын рендер", "ajliin talbai render hii turgen", {"after": OFFICE, "files": "png"}),
     ("blender", "Барын рендер", "bariin render hii turgen", {"after": BAR, "files": "png"}),
     ("blender", "Дэлгүүрийн рендер", "zaaliin render hii turgen", {"after": SHOP, "files": "png"}),
-    ("blender", "Дэлгүүрийн гэрэлт хаяг", "gadna talaas render hii turgen", {"after": SHOP, "files": "png"}),
+    ("blender", "Кофе шопын рендер", "zaaliin render hii turgen", {"after": "autocad deer 16x8 kofe shop interior zur 35 suudal", "files": "png"}),
+    ("blender", "Рестораны рендер: хөшиг, ургамал", "zaaliin render hii turgen", {"after": "autocad deer 18x10 restoran interior zur 40 suudal", "files": "png"}),
+    ("blender", "Каркас байшингийн рендер", "14x10 3 davhar metal karkas baishin render hii", {"files": "png"}),
+    ("blender", "SketchUp загварын рендер", "@su_model", {}),
+    ("blender", "Дэлгүүрийн гудамж тал: оройн тэнгэр, мод, гэрэлт хаяг", "gadna talaas render hii turgen", {"after": SHOP, "files": "png"}),
     ("blender", "Хөтчөөр үздэг 3D план", "web 3d plan gargaj ug", {"after": HOUSE, "files": "html"}),
     ("blender", "Өрөөний 360° зураг", "zochnii oroonii 360 render hii turgen", {"after": HOUSE, "files": "html"}),
     ("autocad", "Холбогдох, тусдаа шинэ зураг нээх", "@acad_open", {}),
@@ -381,6 +385,21 @@ class Box:
         if dev != "GPU":
             return WARN, f"Blender {ver}. Видео картыг ашиглаж чадахгүй байгаа тул рендер процессороор, удаан явна"
         return OK, f"{ver}, {names}"
+
+    def su_model(self, want):
+        """SketchUp-гүйгээр: жижиг OBJ хайрцгийг загварын оронд рендерлэнэ."""
+        exe = self.need_blender()
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            v = [(x, y, z) for z in (0, 3) for x, y in ((0, 0), (8, 0), (8, 6), (0, 6))]
+            f = ((1, 4, 3, 2), (5, 6, 7, 8), (1, 2, 6, 5), (2, 3, 7, 6), (3, 4, 8, 7), (4, 1, 5, 8))
+            (d / "model.obj").write_text("".join("v %s %s %s\n" % p for p in v) + "".join("f %s %s %s %s\n" % q for q in f), encoding="utf-8")
+            (d / "view.json").write_text(json.dumps({"eye": [-8, -12, 1.7], "target": [4, 3, 1.5], "perspective": True, "fov": 40, "faces": 6}), encoding="utf-8")
+            p = subprocess.run([exe, "-b", "--factory-startup", "-P", str(HERE / "blender" / "jarvis_archviz.py"), "--", str(d / "view.json"), str(d / "out.png"), "evening", "preview", "sketchup"], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=600, env=dict(os.environ, JARVIS_CHECK="1"), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if "JARVIS_ARCHVIZ_DONE" not in (p.stdout or "") or not (d / "out.png").exists():
+                raise Bad("SketchUp загварын рендер гарсангүй: " + (p.stderr or p.stdout or "").strip()[-300:])
+            return OK, f"{(d / 'out.png').stat().st_size // 1024} KB"
 
     # ----- Пэйжийн чатын хариу (интернэт, AI-гүй) -----
     def page_reply(self, want):

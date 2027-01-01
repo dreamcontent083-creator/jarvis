@@ -1139,6 +1139,37 @@ def model_camera(view_data, lo, hi, view, aspect=16 / 9):
     return ob
 
 
+def around_model(M, P, lo, hi, flo, fhi, cam):
+    """SketchUp загварын эргэн тойрон: газар, алсын уул, ар талын мод, барилга орчмын зүлэг. Загварын дотор болон камерын өмнө юу ч тавихгүй."""
+    import random
+    rnd = random.Random(7)
+    z = lo.z - 0.01
+    cx, cy, half = (flo.x + fhi.x) / 2, (flo.y + fhi.y) / 2, math.hypot(fhi.x - flo.x, fhi.y - flo.y) / 2
+    box("Газар", lo.x - 1500, lo.y - 1500, z - 0.05, hi.x - lo.x + 3000, hi.y - lo.y + 3000, 0.05, M["ground"])
+    NA.hills(*(((0.42, 0.46, 0.5), (0.6, 0.66, 0.74)) if P["snow"] else ((0.13, 0.16, 0.07), (0.26, 0.33, 0.4))), at=(cx, cy))
+    if not 2.2 < fhi.z - lo.z < 60 or half > 60:             # тавилга, эсвэл хороолол: мод хэмжээ нь таарахгүй
+        return
+    if P["facade"]:                                          # орой: цонхоор дулаан гэрэл
+        for k in range(max(1, min(5, round((fhi.z - lo.z - 1.0) / 3.0)))):
+            for u, v in ((-0.25, -0.2), (0.25, -0.2), (0.0, 0.25)):
+                at = (cx + u * (fhi.x - flo.x), cy + v * (fhi.y - flo.y), lo.z + 2.3 + 3.0 * k)
+                if not bpy.context.scene.ray_cast(bpy.context.evaluated_depsgraph_get(), at, (0, 0, 1))[0]:      # дээр нь тааз, дээвэр алга: барилгын гадна
+                    continue
+                bpy.ops.object.light_add(type="POINT", location=at)
+                q = bpy.context.active_object.data
+                q.energy, q.color, q.shadow_soft_size = 45.0, WARM, 0.2
+    e, view = cam.location, math.pi / 2 + cam.rotation_euler.z
+    hit = lambda x, y, r: lo.x - r < x < hi.x + r and lo.y - r < y < hi.y + r
+    for _ in range(60):
+        a, r = view + rnd.uniform(-1.9, 1.9), half + rnd.uniform(5, 60)
+        x, y = cx + r * math.cos(a), cy + r * math.sin(a)
+        if hit(x, y, 3.0) or math.hypot(x - e[0], y - e[1]) < 12:
+            continue
+        NA.put(NA.spruce(rnd.randrange(3), 7.0, M["bark"], M["spruce"]) if rnd.random() < 0.5 else NA.leafy(rnd.randrange(3), 6.0, M["birch"], M["leaves"], bare=P["snow"]), x, y, z, rnd.uniform(0, 6.3), rnd.uniform(0.9, 1.4))
+    if not P["snow"]:
+        NA.lawn(M["blade"], (cx, cy), lambda x, y, r: hit(x, y, r), reach=min(28.0, half + 10), z=z)
+
+
 def build_model(view_path, preset="day", view="sketchup"):
     clear()
     with open(view_path, encoding="utf-8") as f:
@@ -1148,9 +1179,7 @@ def build_model(view_path, preset="day", view="sketchup"):
     tune_materials(vd.get("materials") or {})
     lo, hi = model_bounds(objs)
     size = hi - lo
-    big = max(size.x, size.y, 10.0)
     M = materials(P)
-    box("Газар", lo.x - big * 3, lo.y - big * 3, lo.z - 0.06, size.x + big * 6, size.y + big * 6, 0.05, M["ground"])
     sun = vd.get("sun")
     if preset == "day" and sun and sun[2] > 0.15:
         P["sun_elev"] = math.degrees(math.asin(max(-1.0, min(1.0, sun[2]))))
@@ -1158,7 +1187,7 @@ def build_model(view_path, preset="day", view="sketchup"):
     world(P)
     flo, fhi = model_bounds(objs, focus=True)
     flo.z = lo.z
-    model_camera(vd, flo, fhi, view)
+    around_model(M, P, lo, hi, flo, fhi, model_camera(vd, flo, fhi, view))
     print(f"JARVIS_ARCHVIZ model faces={vd.get('faces')} size={tuple(round(v, 1) for v in size)}", flush=True)
     return P
 
