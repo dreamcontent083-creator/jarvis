@@ -12522,7 +12522,7 @@ if __name__ == "__main__":
         for L_, H_ in ((900, 2500), (2000, 2700), (3000, 3000), (2400, 2300)):      # таазанд тулсан шүүгээ: хэсгүүд нийлээд яг урт, таазны өндөр
             q = W.kit(L_, H_)
             assert q["top"] + W.FILL == H_ and q["bays"][-1]["b"] == L_ and all(0 <= p[0] < p[1] <= L_ and p[4] < p[5] <= H_ for p in W.panels(q)) and W.flip(W.flip(q)) == q
-            assert abs(sum((c - a) * (d - b) for a, b, c, d, _ in W.faces(q)) - L_ * (q["top"] - W.KICK)) < 1 and all(450 <= s["b"] - s["a"] <= 1050 for s in q["bays"])
+            assert abs(sum((c - a) * (d - b) for a, b, c, d, _ in W.faces(q)) - L_ * (q["top"] - W.KICK)) < 1 and all(450 <= s["b"] - s["a"] <= 940 for s in q["bays"])
         assert W.kit(2400, 2200) is None and say("shuugeeg taaz hurtel bolgo") == {"do": "tall"} and say("shuugeeg namhan bolgo") == {"do": "low"}
         assert say("shuugeeg neelttei render hii") == {"do": "render", "open": [True]} and say("huvtsasnii shuugeenii hemjeest zurag zur")["do"] == "draw"
         assert not any(say(c) for c in ("gal togoonii shuugeeg taaz hurtel bolgo", "taaziig oor bolgo", "12x10 baishin zur, huvtsasnii shuugeetei", "untlagiin oroog render hii", "shuugee hed ve"))

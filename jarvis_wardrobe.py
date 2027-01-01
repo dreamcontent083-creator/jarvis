@@ -9,6 +9,7 @@ import math
 import re
 
 T, KICK, FILL, BAND, GAP = 18, 80, 40, 200, 3      # хавтан, цоколь, таазны зурвас, шургуулганы нүүр, нүүр хоорондын завсар
+WIDE = 940                                         # хэсгийн хамгийн их өргөн: 18 мм тавиур 900 мм-ээс урт бол хотойно
 DOOR = 20                                          # хаалганы зузаан (18) + 2 мм зай: их биеийн гүн = D - 20
 BASE, LOW = (300, 520), 2300                       # доод хаалганы өндрийн хязгаар; үүнээс нам өрөөнд h=2100 шүүгээ хэвээр
 SPLIT, LOFT = 2700, 260                            # үүнээс дээш үлдсэн зай LOFT-оос их бол тусдаа антресоль
@@ -53,9 +54,9 @@ def request(c, has):
 
 # ---------- Хэсэгчлэл ----------
 def bays(L, D=600):
-    """Хэсгүүдийн өргөн: 450-1050 мм, аль болох 2 хаалгатай тэнцүү хэсгүүд."""
-    n = max(1, math.ceil((L - 1) / 1050))
-    return [(L * i / n, L * (i + 1) / n) for i in range(n)]
+    """Тэнцүү хэсгүүд, 470-940 мм."""
+    n = max(1, math.ceil((L - 1) / WIDE))
+    return [(round(L * i / n), round(L * (i + 1) / n)) for i in range(n)]
 
 
 def kit(L, H, D=600):
@@ -163,6 +164,20 @@ def panels(q):
                 (a + T, b - T, 4, d, z0, z0 + T, "case"), (a + T, b - T, 4, d, z1 - T, z1, "case")]
         out += [(a + T, b - T, 4, d, c["split"], c["split"] + T, "case")] if c["split"] else []
         out += [(a + T, b - T, 4, d - 20, z, z + T, "shelf") for z in c["shelves"]]
+    return out
+
+
+def cabs(q):
+    """Их бие бүрийг 18 мм хавтангийн эсгэлтийн тооцоонд (jarvis_cutlist.cab) өгөх утгууд. Цоколь, таазны зурвасыг доод, дээд биед тооцно."""
+    out = []
+    for c in cases(q):
+        s, low, last = c["bay"], c["kind"] == "low", c["z1"] == q["top"]
+        row = {"name": NAMES[c["kind"]], "W": c["b"] - c["a"], "H": c["z1"] - c["z0"] + (q["kick"] if low else 0), "D": q["D"], "kick": q["kick"] if low else 0,
+               "fronts": [("doors", s["doors"], None)] + ([("drawer", BAND)] if low else []), "shelves": [z - c["z0"] + (q["kick"] if low else 0) for z in c["shelves"]],
+               "rods": [z - c["z0"] for z in s["rails"]] if c["kind"] == s["kind"] else [], "filler": FILL if last else 0}
+        if s["lift"] and c["kind"] == s["kind"]:
+            row["notes"] = ("Дээд саваа нь доош татдаг механизм: загвараа сонгоод бэхлэх өндрийг зааврыг нь үзэж тогтооно.",)
+        out.append(row)
     return out
 
 
