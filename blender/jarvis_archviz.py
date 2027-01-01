@@ -1152,7 +1152,10 @@ def around_model(M, P, lo, hi, flo, fhi, cam):
     if P["facade"]:                                          # орой: цонхоор дулаан гэрэл
         for k in range(max(1, min(5, round((fhi.z - lo.z - 1.0) / 3.0)))):
             for u, v in ((-0.25, -0.2), (0.25, -0.2), (0.0, 0.25)):
-                bpy.ops.object.light_add(type="POINT", location=(cx + u * (fhi.x - flo.x), cy + v * (fhi.y - flo.y), lo.z + 2.3 + 3.0 * k))
+                at = (cx + u * (fhi.x - flo.x), cy + v * (fhi.y - flo.y), lo.z + 2.3 + 3.0 * k)
+                if not bpy.context.scene.ray_cast(bpy.context.evaluated_depsgraph_get(), at, (0, 0, 1))[0]:      # дээр нь тааз, дээвэр алга: барилгын гадна
+                    continue
+                bpy.ops.object.light_add(type="POINT", location=at)
                 q = bpy.context.active_object.data
                 q.energy, q.color, q.shadow_soft_size = 45.0, WARM, 0.2
     e, view = cam.location, math.pi / 2 + cam.rotation_euler.z
