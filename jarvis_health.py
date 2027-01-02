@@ -404,6 +404,96 @@ class Box:
                 raise Bad("SketchUp загварын рендер гарсангүй: " + (p.stderr or p.stdout or "").strip()[-300:])
             return OK, f"{(d / 'out.png').stat().st_size // 1024} KB"
 
+    # ----- Дэлгүүрийн буйдангийн өөрийнх нь 3D файл (интернэт, хэрэглэгчийн сангүй) -----
+    @staticmethod
+    def _sofa_glb(path):
+        """Сайтаас гардаг шиг 1 нэгжид багтсан, урт тал нь буруу тэнхлэгт, түшлэг нь урд талдаа байгаа жижиг буйдан."""
+        import struct
+        pts, tri = [], []
+        for x0, x1, y0, y1, z0, z1 in ((-0.2, 0.2, 0, 0.2, -0.5, 0.5), (0.12, 0.2, 0.2, 0.4, -0.5, 0.5)):      # суудал, түшлэг; glTF: Y дээш
+            n = len(pts)
+            pts += [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+            tri += [n + i for i in (0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3)]
+        v, f = b"".join(struct.pack("<3f", *p) for p in pts), struct.pack(f"<{len(tri)}H", *tri)
+        doc = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}],
+               "buffers": [{"byteLength": len(v + f)}], "bufferViews": [{"buffer": 0, "byteLength": len(v)}, {"buffer": 0, "byteOffset": len(v), "byteLength": len(f)}],
+               "accessors": [{"bufferView": 0, "componentType": 5126, "count": len(pts), "type": "VEC3", "min": [min(p[i] for p in pts) for i in range(3)], "max": [max(p[i] for p in pts) for i in range(3)]},
+                             {"bufferView": 1, "componentType": 5123, "count": len(tri), "type": "SCALAR"}]}
+        j, b = json.dumps(doc).encode(), v + f
+        j, b = j + b" " * (-len(j) % 4), b + bytes(-len(b) % 4)
+        Path(path).write_bytes(struct.pack("<4sII", b"glTF", 2, 28 + len(j) + len(b)) + struct.pack("<I4s", len(j), b"JSON") + j + struct.pack("<I4s", len(b), b"BIN\0") + b)
+
+    def shopmodel(self, want):
+        """Зураг татах, татсан файлыг тухайн бараанд л холбох, эргүүлэх, салгах: командаар нь."""
+        a, S, D = self.app, self.M.jarvis_shopmodel, self.M.jarvis_models
+        self.start(HOUSE)
+        row = {"name": "Буйдан Beige", "size": "2200x950x800 мм", "url": "https://next.mn/mn/product/test", "price": 900000, "brand": "", "code": "", "date": "2027-01-02"}
+        plan = a._last_plan["plan"]
+        plan["products"] = {"sofa": row}
+        page = '<meta property="og:image" content="https://cdn.next.mn/a.png?1&amp;b=2"/><meta property="og:image:width" content="553"/>'
+        if S.photos(page, row["url"]) != ["https://cdn.next.mn/a.png?1&b=2"]:
+            raise Bad("барааны зургийн хаяг уншигдсангүй")
+        root = self.tmp / "shopmodel"
+        lib, real = D.Library(root), a._library
+        web = types.SimpleNamespace(get=lambda u: page, allowed=lambda u: True)
+        pic, why = S.photo(lib, types.SimpleNamespace(web=web), row, lambda u: b"\x89PNG\r\n\x1a\n" + bytes(50))
+        if not pic:
+            raise Bad("барааны зураг хадгалагдсангүй: " + why)
+        down = self.tmp / "Downloads"
+        down.mkdir(exist_ok=True)
+        a._library = lambda: lib
+        try:
+            self.M.threading.Thread, never = _Now, self.M.threading.Thread
+            try:
+                self.say("songoson buidang 3d bolgo")
+                if not any(str(pic.parent) == p for p in a.opened) or not lib.data.get("asked"):
+                    raise Bad("зургийн хавтас нээгдсэнгүй: " + " / ".join(a.said)[-300:])
+                self._sofa_glb(down / "sample.glb")
+                os.utime(down / "sample.glb", (time.time() + 5,) * 2)
+                self.say("3d file belen")
+                sc = {"bought_sofa": S.bought(plan)}
+                got = S.models(lib, sc).get("sofa")
+                if not got or got[0]["size"] != [2.2, 0.95, 0.8]:
+                    raise Bad("3D файл бараанд холбогдсонгүй: " + " / ".join(a.said)[-300:])
+                if S.models(lib, {"bought_sofa": {"url": row["url"] + "2", "size": [None] * 3}}):
+                    raise Bad("өөр буйданд энэ файл орж байна")
+                self.say("buidangiin 3d zagvariig erguul")
+                if S.models(lib, sc)["sofa"][0]["turn"] != 180:
+                    raise Bad("загвар эргэсэнгүй: " + " / ".join(a.said)[-300:])
+                self.say("buidangiin 3d zagvariig has")
+                if S.models(lib, sc):
+                    raise Bad("загвар салсангүй")
+            finally:
+                self.M.threading.Thread = never
+        finally:
+            a._library = real
+        (down / "bad.glb").write_bytes((down / "sample.glb").read_bytes()[:300])
+        if not S.check(down / "bad.glb"):
+            raise Bad("дутуу татагдсан файлыг таньсангүй")
+        wrong = [t for t, w in (("songoson buidang 3d bolgo", "make"), ("сонгосон буйданг 3д болго", "make"), ("3d failaa tatsan", "file"), ("3д файл бэлэн", "file"), ("3d sangaas buidan hai", None),
+                                ("buidantai zochnii oroog 3d bolgo", None), ("web 3d plan gargaj ug", None), ("buidang tsonh ruu erguul", None), ("pdf plang 3d bolgo", None)) if S.request(t) != w]
+        if wrong:
+            raise Bad("команд буруу танигдлаа: " + ", ".join(wrong))
+        return OK, "зураг, файл, эргүүлэх, салгах"
+
+    def shopmodel_3d(self, want):
+        """Буруу тал руугаа харсан загвар зөв эргэж, барааны бичсэн хэмжээгээр тавигдана."""
+        exe, f = self.need_blender(), self.tmp / "sofa_test.glb"
+        self._sofa_glb(f)
+        code = ("import sys, bpy; sys.path.insert(0, %r); import jarvis_interior3d as I; I.M.MODELS['sofa'] = [{'key': 'shop:test', 'file': %r, 'size': [2.2, 0.95, 0.8], 'turn': 0}]; "
+                "old = set(bpy.data.objects); I.sofa(lambda u, v, z: (u, v, z), 2.2, 0.95); bpy.context.view_layer.update(); o = [o for o in bpy.context.scene.objects if o not in old][0]; "
+                "p = [o.matrix_world @ v.co for v in o.data.vertices]; t = [q.y for q in p if q.z > 0.7]; "
+                "print('JARVIS_SOFA', *[round(max(q[i] for q in p) - min(q[i] for q in p), 2) for i in range(3)], round(sum(t) / len(t), 2), sep='|')") % (str(HERE / "blender"), str(f))
+        p = subprocess.run([exe, "-b", "--factory-startup", "--python-exit-code", "1", "--python-expr", code], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        m = re.search(r"JARVIS_SOFA\|(.*?)\|(.*?)\|(.*?)\|(\S+)", p.stdout or "")
+        if not m:
+            raise Bad("загвар тавигдсангүй: " + (p.stderr or p.stdout or "").strip()[-300:])
+        L, D, H, back = map(float, m.groups())
+        if (L, D, H) != (2.2, 0.95, 0.8) or back > 0.3:          # T: v=0 нь хана, түшлэг тэр талдаа
+            raise Bad(f"хэмжээ эсвэл харах зүг буруу: {L}x{D}x{H}, түшлэг {back}")
+        return OK, "хэмжээ, харах зүг зөв"
+
     # ----- Пэйжийн чатын хариу (интернэт, AI-гүй) -----
     def page_reply(self, want):
         text, _ = self.app._page_draft("5*8 baishin barina")

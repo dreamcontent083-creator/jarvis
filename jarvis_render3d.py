@@ -23,6 +23,7 @@ import jarvis_modern as MD
 import jarvis_lamps as LP
 import jarvis_sconce as SC
 import jarvis_shop as SH
+import jarvis_shopmodel as SM
 import jarvis_shopsign as SG
 import jarvis_ceiling as CL
 import jarvis_light as LT
@@ -365,6 +366,7 @@ def scene(plan, li=0, style="scandinavian", evening=False):
             it["skin"] = skin
     out["tones"] = HM.compose(out, plan)
     out["sofa_pick"] = bool((plan.get("products") or {}).get("sofa")) and plan.get("purpose", "house") in ("house", "apartment")
+    out["bought_sofa"] = SM.bought(plan)
     if plan.get("solo") and (HM.clean(plan.get("tones")).get("all") or {}).get("wall"):      # нэг өрөөний хувилбар: шавардлагатай хана ч сонгосон өнгөөрөө
         for r in out["rooms"]:
             r.setdefault("pal", {})["plaster"] = HM.clean(plan["tones"])["all"]["wall"]
