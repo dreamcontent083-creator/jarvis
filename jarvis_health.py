@@ -471,6 +471,24 @@ class Box:
             raise Bad(f"Claude, Gemini-ийн хуваарь буруу: {got}")
         return OK, "сарын хязгаар, зардлын тооцоо, Gemini-тэй хуваарилалт зөв"
 
+    def claude_balance(self, want):
+        """Хэлж өгсөн үлдэгдлээс зардлыг хасаж, цэнэглэх цагийг мэдэж, дууссан, сэргэснийг ялгадаг эсэх."""
+        C = self.M.jarvis_claude
+        with tempfile.TemporaryDirectory() as d:
+            m, seen = C.Meter(d), []
+            m.add("claude-sonnet-5-6", 0, 0, 7.0)               # хэлэхээс өмнөх зардал үлдэгдлээс хасагдахгүй
+            look = lambda: seen.append((m.state(), None if m.left() is None else round(m.left(), 2)))
+            look(); m.set_left(5); look(); m.add("claude-sonnet-5-6", 0, 0, 4.5); look(); m.set_left(10, add=True); look()
+            m.mark(out=True); look(); m.revive(); look()
+            if seen != [("", None), ("ok", 5.0), ("low", 0.5), ("ok", 10.5), ("out", 0.0), ("", None)] or abs(m.month()["usd"] - 11.5) > 1e-6:
+                raise Bad(f"үлдэгдлийн тооцоо буруу: {seen}")
+        asks = {"claude uldegdel": "left", "claude uldegdel 4,5": "set", "claude 10$ tseneglelee": "paid", "Claude цэнэглэсэн 10": "paid", "claude tsenegleh": "topup",
+                "cluade tsenegleh heregtei yu": "left", "claude zardal": "cost"}
+        bad = [t for t, do in asks.items() if (C.request(t) or {}).get("do") != do] + [t for t in ("utsaa tsenegleh", "claude gej yu ve") if C.request(t)]
+        if bad or C.request("claude uldegdel 4,5")["usd"] != 4.5 or C.request("claude 10$ tseneglelee")["usd"] != 10:
+            raise Bad(f"команд таниагүй: {bad}")
+        return OK, "үлдэгдэл багасах, дуусах, сэргэхийг зөв хэлнэ"
+
     def furnish(self, want):
         """Айлын зурагт дэлгүүрийн буйдан, ширээ, сандал: зохицох өнгө, багтах хэмжээ сонгогдож, таарахгүй нь JARVIS-ийн өөрийн зургаар үлдэнэ."""
         import jarvis_furnish as F
