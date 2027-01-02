@@ -4946,7 +4946,7 @@ class JarvisApp:
         """Дотор талын өнгөт рендер: өрөөнүүд, эсвэл ханын дэлгээс. Зурагтай ижил материал, гэрэл, тавилга (jarvis_render3d).
         False: дотор рендер биш, барилгын гадна талыг рендерлэнэ."""
         R = jarvis_render3d
-        walls = has(jarvis_elev.WORDS + ["хана!", "ханын", "ханаа", "ханануу", "hana!", "haniin", "hanaa", "hananuu"])
+        walls = has(jarvis_elev.WORDS + ["хана!", "ханын", "ханаа", "ханануу", "хананы", "ханаг", "hana!", "haniin", "hanaa", "hananuu", "hananii", "hananiig", "hanaig", "hanag", "hana bur", "hanyn"])
         now = (self._render_plan() or {}).get("plan") if has(R.OUTSIDE + jarvis_shopsign.WORDS) else None
         # дэлгүүр, салоны нүүр: гэрэлт хаягтай гудамжны зураг (өвлийн зураг, шинэ хэмжээтэй барилга бол хуучнаараа)
         front = jarvis_shop.is_shop(now) and now.get("floors", 1) == 1 and not re.search(r"\d+\s*[*xх]\s*\d+", c) and \
@@ -5410,7 +5410,7 @@ class JarvisApp:
         except Exception as e:
             log(f"open render: {e}")
         more = "" if len(done) == todo else f" ⚠️ {todo - len(done)} нь гарсангүй, шалтгаан нь data\\jarvis.log-д."
-        tip = "Нэг өрөөг: \"hurliin uruunii delgees render hii\"." if walls else "Оройн гэрлээр: \"oroin render hii\". Ханын дэлгээс: \"haniin delgees render hii\"."
+        tip = "Нэг өрөөг: \"hurliin uruunii delgees render hii\"." if walls else "Оройн гэрлээр: \"oroin render hii\". Өрөө бүрийн дөрвөн ханыг дэлгээстэй нь ижил: \"buh hananii render hii\"."
         if closet:
             tip = ("" if jarvis_wardrobe.height(last["plan"]) else "Зураг дээр шүүгээ 2100 мм хэвээр. Зурагт ч ийм болгох бол \"shuugeeg taaz hurtel bolgo\" гэнэ.\n") + "Тавилгачинд өгөх зураг: \"huvtsasnii shuugeenii hemjeest zurag zur\"."
         shown = {v["name"] for v in done}

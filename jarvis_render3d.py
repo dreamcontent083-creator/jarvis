@@ -376,6 +376,10 @@ def scene(plan, li=0, style="scandinavian", evening=False):
     mine = {r["idx"] for r in out["rooms"] if HM.exact("wood", {**asked.get("all", {}), **asked.get(r["zone"], {})}.get("wood"))}
     if skin and FR.home(plan) and not mine and skin.startswith("matt"):
         out["leaf"] = skin
+    if FR.home(plan) and not mine and style not in WOODEN:
+        out.setdefault("leaf", "satin:E9E4DA")       # тавилга нь модон бол дотор хаалга будмал: нэг өрөөнд бүх зүйл мод болохгүй
+    if FR.home(plan):
+        out["calm"] = "wood" if style in WOODEN else "plain"      # жижиг зүйлс (хүрээ, ширээ, орны суурь) модыг давтахгүй
     for it in out["items"]:
         if it["room"] in mine:
             it.pop("skin", None)
@@ -521,6 +525,11 @@ def cameras(sc, room, n=1):
               if i["room"] == room["idx"] and i["name"] in ("front_desk", "boss_set", "frontbar", "sofa_set", "bed", "screen", "kitchen", "island", "cashdesk", "recdesk", "station", "rail", "jacuzzi", "massbed", "saunabench", "testbar", "aquarium", "lightbox", "deskback")]
     if sc.get("sofa_pick"):                          # айлд дэлгүүрээс сонгосон буйдан зураг дээр заавал харагдана
         goals += [((i["box"][0] + i["box"][2]) / 2, (i["box"][1] + i["box"][3]) / 2, 45.0) for i in sc["items"] if i["room"] == room["idx"] and i["name"] == "sofa_set"]
+    for w in room["walls"] if sc["purpose"] in HM.HOME else ():      # цонхны хоёр талын хөшиг: камерын дэргэд таарвал зургийг халхална
+        for a, _, b, _ in w["win"]:
+            for u in (a - 0.1, b + 0.1):
+                x, y = _on(room, w["side"], min(max(u, 0), w["L"]))
+                boxes.append((x - 0.2, y - 0.2, x + 0.2, y + 0.2, 0.85))
     block = [b[:4] for b in boxes if b[4] > 1.5]
     cand = []
     nx, ny = max(2, int(W / 0.45)), max(2, int(D / 0.45))
@@ -570,6 +579,71 @@ def cameras(sc, room, n=1):
     return [{"pos": [round(p[0], 3), round(p[1], 3), eye], "yaw": round(yaw, 4), "fov": round(fov, 4)} for _, p, yaw in out[:n]]
 
 
+WOODEN = ("japandi", "japanese", "hanok", "mongolian", "mid_century", "scandinavian")      # мод нь өөрөө хэв маягийн гол материал
+HERO = {"bed": 10, "kitchen": 9, "sofa_set": 8.6, "tv": 8, "wardrobe": 4, "shelf": 3, "bench": 3}      # айлд урдаас нь харах гол тавилга
+
+
+def heroes(sc, room):
+    """Өрөөний гол ханууд, чухлаас нь: [(жин, тал, төв u)]. Ор, гал тогоо, ТВ, загвартай хана."""
+    x0, y0, x1, y1 = room["rect"]
+    along = lambda b, s: {"back": (b[0] + b[2]) / 2 - x0, "right": y1 - (b[1] + b[3]) / 2, "front": x1 - (b[0] + b[2]) / 2, "left": (b[1] + b[3]) / 2 - y0}[s]
+    got = {}
+    for i in sc["items"]:
+        if i["room"] == room["idx"] and i["name"] in HERO and i["side"] != "center":
+            got.setdefault(i["side"], []).append((HERO[i["name"]], along(i["box"], i["side"]), i["name"] in ("sofa_set", "bed", "tv")))
+    for w in room["walls"]:
+        d = w.get("design")
+        if d:
+            got.setdefault(w["side"], []).append((7.5 if got.get(w["side"]) else 3.5, (d["x0"] + d["x1"]) / 2, False))      # тавилгагүй хоосон хана ганцаараа зураг болохгүй
+        elif w["art"]:
+            got.setdefault(w["side"], []).append((2, w["L"] / 2, False))
+    return sorted(((max(v)[0] + 0.1 * len(v), s, max(v)[1], max(v)[2]) for s, v in got.items()), key=lambda t: (-t[0], t[1]))
+
+
+def front(sc, room, side, u, low=False):
+    """Гол ханыг эгц урдаас нь, сэтгүүлийн зураг шиг 50 градусын дуран: камер өрөөний гадна зогсож, өмнөх хана нь зүсэгдэнэ (clip). Ингэснээр жижиг өрөө ч гажихгүй.
+    Өмнөх талын тавилга ар талаараа зураг халхлахгүй. low: гол тавилга нь намхан (буйдан, ор), тиймээс урдуур нь ширээ, сандал бүү ор. Багтахгүй бол None."""
+    x0, y0, x1, y1 = room["rect"]
+    L, deep = ((x1 - x0), (y1 - y0)) if side in ("back", "front") else ((y1 - y0), (x1 - x0))
+    if sc.get("slopes") or deep < 1.3 or L < 1.3:
+        return None
+    side_on = {"back": lambda b: (b[0] - x0, b[2] - x0), "right": lambda b: (y1 - b[3], y1 - b[1]), "front": lambda b: (x1 - b[2], x1 - b[0]), "left": lambda b: (b[1] - y0, b[3] - y0)}[side]
+    span = lambda b: {"back": (y1 - b[3], y1 - b[1]), "front": (b[1] - y0, b[3] - y0), "left": (b[0] - x0, b[2] - x0), "right": (x1 - b[2], x1 - b[0])}[side]
+    wide = max(sc["ceil"] * 1.95, min(L, 5.6) * 1.06)            # зурагт багтах өргөн, гол ханан дээр: шалнаас тааз хүртэл бас багтана
+    fov = math.radians(50)
+    dist = wide / 2 / math.tan(fov / 2)
+    u = L / 2 if L <= wide else min(max(u, wide / 2), L - wide / 2)
+    boxes = [(*span(b), b[4], 0.0 if side_on(b)[0] < u < side_on(b)[1] else min(abs(u - q) for q in side_on(b))) for b in _spots_in(sc, room) if b[0] < x1 and b[2] > x0 and b[1] < y1 and b[3] > y0]
+    see = EYE / (math.tan(fov / 2) * 9 / 16 * 1.14)              # камераас үүнээс ойр шал зурагт орохгүй: зүслэг нь харагдахгүй
+    best = None
+    for k in range(200):
+        c = deep - 0.14 - 0.05 * k                               # 0.14: өмнөх ханын хөшиг, хавтан зүслэгт үлдэхгүй
+        if c < 0.9:
+            break
+        cost = 0.5 * k * 0.05 + 0.8 * max(0.0, dist - see - c)  # гүехэн өрөөнд камер ойртож, хана захаараа тайрагдана
+        for a, b, h, off in boxes:
+            if a < 0.3:                                          # гол ханын тавилга бүтэн
+                cost += 9 if b + 0.1 > c else 0
+            elif a - (0.08 if h > 1.3 else 0.2) < c < b + 0.03:      # сандлын түшлэг хөлийнхөө хэмжээнээс гадагш гардаг
+                cost += 6 if h > 1.3 else 3.5 if off < 0.5 else min(1.2, max(0.05, 8 * (1 - off / ((min(dist, c + see) - c) * math.tan(fov / 2)))))      # зурагны голд тасарсан тавилга бүү байг; захад нь намхан зүйл зүсэгдэж болно
+            elif b <= c:                                         # урд талд үлдсэн өндөр зүйл ар талаараа халхална
+                cost += max(0.0, h - 0.45) * ((6 if h > 1.3 else 5 if low else 0.25) if off < 0.45 else 0.1)
+        if best is None or cost < best[0] - 1e-6:
+            best = (cost, c)
+    if not best or best[0] > 8:
+        return None
+    c = best[1]
+    dist = min(dist, c + see, c + L * 0.49 / math.tan(fov / 2))      # зүслэгийн хавтгай дээр зураг өрөөнөөс өргөн бол хөрш өрөө харагдана
+    px, py = _on(room, side, u)
+    nx, ny = {"back": (0, -1), "front": (0, 1), "left": (1, 0), "right": (-1, 0)}[side]
+    at = lambda v: (px + nx * v, py + ny * v)
+    yaw = math.atan2(-ny, -nx)
+    q = [(x + nx * v, y + ny * v) for x, y in (_on(room, side, 0), _on(room, side, L)) for v in (c - 1.5, c + 0.2)]
+    clear = [min(p[0] for p in q), min(p[1] for p in q), max(p[0] for p in q), max(p[1] for p in q)]      # энэ зурваст мод, шалны гэрэл тавихгүй (dress)
+    p = at(dist)
+    return {"pos": [round(p[0], 3), round(p[1], 3), EYE], "yaw": round(yaw, 4), "fov": round(fov, 4), "clip": round(dist - c, 3), "clear": [round(v, 3) for v in clear]}
+
+
 def _pick(sc, kinds, everything):
     """Рендерлэх өрөөнүүд, чухлаас нь. Нэрлэсэн өрөө олдохгүй бол хоосон."""
     rooms = [r for r in sc["rooms"] if r["zone"] != "stairs"]
@@ -601,8 +675,14 @@ def views(sc, kinds=(), everything=False, limit=4):
     few = not everything and len(pick) <= 2
     for r in pick:
         big = r["area"] > 35 or few and r["area"] > 12
-        for k, c in enumerate(cameras(sc, r, 2 if big else 1)):
-            out.append(dict(c, room=r["idx"], name=r["name"], view=k + 1, rank=k))
+        best = heroes(sc, r) if sc["purpose"] in HM.HOME and r["kind"] != "wc" else []
+        pair = {i["name"] for i in sc["items"] if i["room"] == r["idx"]} >= {"sofa_set", "tv"}      # зочны өрөө: буйдангийн хана, ТВ-ийн хана хоёулаа
+        if max(r["rect"][2] - r["rect"][0], r["rect"][3] - r["rect"][1]) > 4 * min(r["rect"][2] - r["rect"][0], r["rect"][3] - r["rect"][1]):
+            best = []                                             # урт коридор: уртааш нь харна
+        shots = [q for q in (front(sc, r, s, u, lo) for w, s, u, lo in best[:2 if big or pair or r.get("kit") else 1] if w >= 2) if q]      # айлд: гол ханаа эгц урдаас, дараа нь булангаас
+        shots += cameras(sc, r, 2 if big else 1)[:1 if shots and not big else 2]
+        for k, c in enumerate(shots if big or few else shots[:max(1, sum("clip" in q for q in shots)) if r.get("kit") or pair and best else 1]):
+            out.append(dict(c, room=r["idx"], name=r["name"], view=k + 1, rank=0 if "clip" in c else k))
     if not everything:
         out = sorted(out, key=lambda v: v["rank"])[:limit]
         shots = [q for r in pick if r["idx"] in {v["room"] for v in out} for q in [closeup(sc, r)] if q]
@@ -676,7 +756,7 @@ def _cut(sc, room, side):
         if d > depth - 0.06:
             break
         own = 6 * sum(a < 0.07 and b + 0.06 > d for a, b in items)                       # энэ ханын тавилга бүтэн харагдана
-        cost = own + sum(3 for a, b in items if a >= 0.07 and a + 0.01 < d < b - 0.01) + sum(1 if a < d < b else 0.6 if b <= d else 0 for a, b in free)
+        cost = own + sum(3 for a, b in items if a >= 0.07 and a - 0.12 < d < b + 0.05) + sum(1 if a < d < b else 0.6 if b <= d else 0 for a, b in free)
         if best is None or cost < best[0] - 1e-6:
             best = (cost, d)
     return best[1] if best else max(0.3, depth - 0.1)

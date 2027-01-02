@@ -11,7 +11,8 @@ import bpy
 from mathutils import Matrix, Vector
 
 MODELS = {}                     # төрөл → [{'key', 'file'}] (сценээс)
-PARTS = {}                      # файл → [объект (сценд холбоогүй)]
+TONE = {"abo:B07JBB5PHH": (0.66, 0.8), "abo:B082QDZLRC": (0.75, 0.85)}      # загвар эсвэл төрөл → (өнгөний ханалт, тод байдал): улбар шар арьс нь жинхэнэ коньяк арьсны өнгөтэй болно
+TREES, PARTS = {}, {}                      # файл → [объект (сценд холбоогүй)]
 MANY = ("books", "bottles", "tree")     # нэг файлд олон тусдаа зүйлтэй төрлүүд
 SIZE = {"art_tall": 2048, "art_wide": 2048, "clock": 1024, "mouse": 512, "mug": 512, "keyboard": 1024}      # текстурын дээд хэмжээ
 # Урд тал нь -Y биш загварууд: Z тэнхлэгээр эргүүлэх градус
@@ -124,6 +125,17 @@ def _alive(o):
         return False
 
 
+def _tone(obs, sat, val):
+    """Загварын өөрийн зургийн өнгийг номхруулна."""
+    for m in {m for o in obs for m in o.data.materials if m and m.node_tree}:
+        t = m.node_tree
+        for b in [n for n in t.nodes if n.type == "BSDF_PRINCIPLED" and n.inputs["Base Color"].is_linked]:
+            x, src = t.nodes.new("ShaderNodeHueSaturation"), b.inputs["Base Color"].links[0].from_socket
+            x.inputs["Saturation"].default_value, x.inputs["Value"].default_value = sat, val
+            t.links.new(src, x.inputs["Color"])
+            t.links.new(x.outputs[0], b.inputs["Base Color"])
+
+
 def parts(slot, i=0):
     """Төрлийн i дахь загварын объектууд. Уншиж чадахгүй бол []."""
     es = MODELS.get(slot) or []
@@ -144,6 +156,8 @@ def parts(slot, i=0):
                 bpy.data.libraries.write(ready + ".tmp", set(obs), fake_user=True, compress=True)
                 os.replace(ready + ".tmp", ready)
         obs.sort(key=lambda o: o.name)
+        if e["key"] in TONE or slot in TONE:
+            _tone(obs, *(TONE.get(e["key"]) or TONE[slot]))
         for o in obs:
             for c in list(o.users_collection):
                 c.objects.unlink(o)
@@ -168,14 +182,21 @@ def size(ob):
     return tuple(ob["jsize"])
 
 
+def hit(slot, at, way, i=0):
+    """Загварын өөрийн координатаар (урд тал -Y) цацраг тусах цэг эсвэл None."""
+    from mathutils.bvhtree import BVHTree                     # үзэгдэлд ороогүй эх загварт object.ray_cast ажиллахгүй
+    src = parts(slot, i)[0]
+    if src.name not in TREES:
+        TREES[src.name] = BVHTree.FromPolygons([v.co for v in src.data.vertices], [q.vertices for q in src.data.polygons])
+    return TREES[src.name].ray_cast(Vector(at), Vector(way))[0]
+
+
 def top(slot, i, width, x, y):
     """width өргөнтэй тавьсан загварын дээд гадаргуугийн өндөр голоос (x, y) м зайд. Хөл, ирмэг нь цухуйсан ширээнд ч зүйл нь хөвөхгүй."""
     src = parts(slot, i)[0]
     s = size(src)
     k = width / max(s[0], 1e-6)
-    from mathutils.bvhtree import BVHTree                     # үзэгдэлд ороогүй эх загварт object.ray_cast ажиллахгүй
-    tree = BVHTree.FromPolygons([v.co for v in src.data.vertices], [q.vertices for q in src.data.polygons])
-    p = tree.ray_cast(Vector((x / k, y / k, s[2] + 1.0)), Vector((0, 0, -1)))[0]
+    p = hit(slot, (x / k, y / k, s[2] + 1.0), (0, 0, -1), i)
     return (p.z if p else s[2]) * k + 0.001
 
 
