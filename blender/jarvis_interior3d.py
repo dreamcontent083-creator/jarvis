@@ -3172,18 +3172,19 @@ def item(it, room):
     elif k == "couch":
         sofa(T, L, D)
     elif k == "sofa_set":
-        sofa(T, L, 0.9, 3)
+        deep = D - 1.0 if D > 1.7 else 0.9                 # буйдангийн гүн: багцынхаас намхан ширээний зайг хассан
+        sofa(T, L, deep, 3)
         if S.get("dress") and "accent" in P:
             for u, c, a, q in ((0.36, P["accent"], 0.2, 0.46), (0.68, P["linen"], -0.12, 0.42), (L - 0.38, P["accent"], -0.2, 0.46)):
                 cushion(T, u, 0.36, 0.46, q, c, a)
         if S.get("dress") and not (room or {}).get("carpet"):
             M.put("rug", T, (L / 2, 1.5, 0), (0, 1), fit=(max(L, 2.4), 2.2, None))
         if S.get("modern"):                               # хоёр дугуй ширээ: байр, хэмжээ нь планыхтай ижил (jarvis_modern.tables)
-            for u, v, r, z, q in ((L / 2 - 0.17, 1.6, 0.3, 0.38, w), (L / 2 + 0.33, 1.68, 0.2, 0.47, "stone:" + P["top"] if "top" in P else w)):
+            for u, v, r, z, q in ((L / 2 - 0.17, deep + 0.7, 0.3, 0.38, w), (L / 2 + 0.33, deep + 0.78, 0.2, 0.47, "stone:" + P["top"] if "top" in P else w)):
                 turned(q, [(0.001, z - 0.035), (r - 0.012, z - 0.035), (r, z - 0.024), (r, z - 0.008), (r - 0.008, z), (0.001, z)], (u, v), T, 72)
                 turned(w, [(r * 0.62, 0), (r * 0.5, z * 0.5), (r * 0.62, z - 0.035)], (u, v), T, 56)
             if S.get("dress"):
-                M.put("vase", T, (L / 2 - 0.25, 1.6, 0.38), (0, 1), fit=(0.18, 0.18, 0.26), i=1)
+                M.put("vase", T, (L / 2 - 0.25, deep + 0.7, 0.38), (0, 1), fit=(0.18, 0.18, 0.26), i=1)
             return None
         if M.put("table", T, (L / 2, 1.6, 0), (0, 1), fit=(1.3, 0.75, None)):
             if S.get("dress"):
@@ -3214,7 +3215,7 @@ def item(it, room):
             side_chair(facing(x, y, math.atan2(o[1] - y, o[0] - x)))
     elif k == "dining":
         if S.get("modern"):                               # зууван тавцан, хоёр өргөн хөл
-            prism(w, outline(0.45, 0.55, L - 0.45, D - 0.55, 0.4, 28), 0.715, 0.75, T)
+            prism(w, outline(0.45, 0.55, L - 0.45, D - 0.55, 0.4 if abs(L - 2.4) + abs(D - 1.9) < 0.01 else 0.06, 28), 0.715, 0.75, T)
             for u in (0.95, L - 0.95):
                 turned(w, [(0.2, 0), (0.13, 0.36), (0.2, 0.715)], (u, D / 2), T, 56)
         else:

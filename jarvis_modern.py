@@ -43,15 +43,16 @@ def rounded(x0, y0, x1, y1, *r):
             for x, y, q, t in ((x0 + a, y0 + a, a, 180), (x1 - b, y0 + b, b, 270), (x1 - c, y1 - c, c, 0), (x0 + d, y1 - d, d, 90)) for k in range(7)]
 
 
-def tables(L):
+def tables(L, D=1900):
     """Буйдангийн өмнөх хоёр дугуй ширээ: [(u, v, радиус)], мм. Рендер яг үүгээр."""
-    return [(L / 2 - 170, 1600, 300), (L / 2 + 330, 1680, 200)]
+    return [(L / 2 - 170, D - 300, 300), (L / 2 + 330, D - 220, 200)]
 
 
 def _sofa_set(L, D):
-    out = [("pl", rounded(0, 0, L, 900, 280, 280, 200, 200)), ("pl", rounded(200, 230, L - 200, 900, 180, 180, 90, 90))]
-    out += [("line", (200 + (L - 400) * k / 3, 230), (200 + (L - 400) * k / 3, 900)) for k in (1, 2)]
-    return out + [("circle", (u, v), r) for u, v, r in tables(L)]
+    q = D - 1000
+    out = [("pl", rounded(0, 0, L, q, 280, 280, 200, 200)), ("pl", rounded(200, 230, L - 200, q, 180, 180, 90, 90))]
+    out += [("line", (200 + (L - 400) * k / 3, 230), (200 + (L - 400) * k / 3, q)) for k in (1, 2)]
+    return out + [("circle", (u, v), r) for u, v, r in tables(L, D)]
 
 
 def _armchair(L, D):
@@ -74,7 +75,7 @@ def _seat(x0, y0, x1, y1, up):
 
 
 def _dining(L, D):
-    out, w = [("pl", rounded(450, 550, L - 450, D - 550, 400))], L - 900
+    out, w = [("pl", rounded(450, 550, L - 450, D - 550, 400 if (L, D) == (2400, 1900) else 60))], L - 900      # дэлгүүрийн ширээ тэгш өнцөгт
     for k in range(3):
         c = 450 + w * (k + 0.5) / 3
         out += [_seat(c - 220, 50, c + 220, 500, True), _seat(c - 220, D - 500, c + 220, D - 50, False)]

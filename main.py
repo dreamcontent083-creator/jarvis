@@ -124,7 +124,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "28.5"
+APP_VERSION = "28.6"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -356,8 +356,9 @@ ASSISTANT_PROMPT = (
     "FURNITURE CUT LIST: 'buh oroonii tavilgiin hemjeest zurag garga' makes workshop drawings (PDF) and an Excel cut list for the furniture in every room of the drawn plan: "
     "18 mm board, 1 mm edge banding deducted, hinges counted; 'untlagiin oroonii shuugeenii esgelt garga' does one room. "
     "MATERIAL SHOPS: JARVIS itself reads the public pages of the saved Mongolian shop sites (" + ", ".join(jarvis_catalog.SITES) + ") and lists real boards, "
-    "paint, stone, flooring and office furniture with name, code, price, size and link: 'egger havtan hai' searches all of them, '2-iig songo' puts an item into the "
-    "drawing, 'materialiin delguuruudiig haruul' lists the shops, and a site address followed by 'sait nem' adds one. It does not download product pictures and does not "
+    "paint, stone, flooring, sofas, dining tables, chairs and office furniture with name, code, price, size and link: 'egger havtan hai' searches all of them, '2-iig songo' puts an item into the "
+    "drawing. In every new house or interior JARVIS decides the materials, wall designs and colours itself, then puts matching real shop items that fit the room "
+    "and the palette into it, and draws its own furniture where no shop item matches. 'materialiin delguuruudiig haruul' lists the shops, and a site address followed by 'sait nem' adds one. It does not download product pictures and does not "
     "read Facebook or Instagram. You do not see the results yourself, so never invent an item or a price: give the command. "
     "Everything in this list is a real ability of this program: never say JARVIS cannot do it; when a request looks like one of them, even "
     "misspelled, tell the user the exact command to type. "
@@ -8463,6 +8464,8 @@ class JarvisApp:
         if not kinds:
             self._auto_fronts(plan, style)
             self._auto_paint(plan, style)
+            if new:
+                self._auto_furniture(plan, style, new)
             return
         self.reply("Дэлгүүрүүдийн сайтаас материал сонгож байна (эхний удаад 1-2 минут)...", speak="")
         try:
@@ -8471,7 +8474,7 @@ class JarvisApp:
             self._fit_products(plan)
             more = self._auto_fronts(plan, style, wall=new and not named and style not in jarvis_styles.CONCRETE)
             self._auto_paint(plan, style)
-            more += self._auto_furniture(plan)
+            more += self._auto_furniture(plan, style, new)
             errors = list(dict.fromkeys(errors + more))
             for e in errors:
                 log(f"catalog: {e}")
@@ -8505,13 +8508,15 @@ class JarvisApp:
         plan["tones"] = jarvis_harmony.Store(DATA_DIR).get(plan)
         jarvis_wallpaint.choose(plan, style)
 
-    def _auto_furniture(self, plan):
-        """Буйдан, сандал, ширээнд дэлгүүрийн бараа: хэмжээ нь зурсан байрандаа багтахыг шалгасан. Алдааны жагсаалт."""
+    def _auto_furniture(self, plan, style=None, new=True):
+        """Буйдан, сандал, ширээнд дэлгүүрийн бараа: хэмжээ нь зурсан байрандаа багтах, айлд өнгө нь зохицохыг шалгасан. Алдааны жагсаалт."""
+        if not new and jarvis_furnish.home(plan):          # хуучин айлын зургийн тавилга хэрэглэгч хүсээгүй бол хэвээр
+            return []
         kinds = [k for k in jarvis_catalog.FURN if k not in (plan.get("products") or {})]
-        got, errors, lost = jarvis_furnish.auto(self._catalog(), plan, kinds)
+        got, errors, lost = jarvis_furnish.auto(self._catalog(), plan, kinds, style)
         if got:
             plan["products"] = {**(plan.get("products") or {}), **got}
-        return errors + ([f"хэмжээ нь таарах бараа олдоогүй тул ерөнхийгөөр зурлаа: {', '.join(lost)}"] if lost else [])
+        return errors + ([f"хэмжээ, өнгө нь таарах бараа дэлгүүрүүдэд олдоогүй тул өөрөө зурлаа: {', '.join(lost)}"] if lost else [])
 
     def _fit_products(self, plan):
         """Тохирох хана олдоогүй барааг планаас хасна: зурагт байхгүй зүйлийг "сонгосон" гэж хэлэхгүй. Хассаны нэрс."""
@@ -8632,7 +8637,7 @@ class JarvisApp:
                     sl = jarvis_interior.plan_slots(last["plan"])
                     if want["kind"] in sl:           # өрөөнд нь багтахыг жагсаалтын эхэнд
                         rows = CT.narrow(shops.rows({want["kind"]}, want.get("site"), want.get("url"))[0], want)[0]
-                        best = jarvis_furnish.options(shops, last["plan"], want["kind"], rows, sl, want=2)[0]
+                        best = jarvis_furnish.options(shops, last["plan"], want["kind"], rows, sl, want=2, style=style)[0]
                         res["rows"] = (best + [r for r in res["rows"] if r["url"] not in {b["url"] for b in best}])[:6]
                     for r in res["rows"]:
                         r["note"] = jarvis_furnish.fits(last["plan"], want["kind"], r, sl) or jarvis_furnish.note(want["kind"], r, sl[want["kind"]]["n"])
@@ -8658,7 +8663,9 @@ class JarvisApp:
                     keep = "" if want["color"] or not found else jarvis_wallpaint.main_color(found["plan"])       # өнгөө хэлээгүй бол зургийн өнгө хэвээр
                     row["color"] = keep or (shops.color(style, code=want["color"])[0] if row["brand"] == "Samhwa" or want["color"] else "")
                 if row["kind"] in CT.FURN and found:
-                    why = jarvis_furnish.fits(found["plan"], row["kind"], row) if jarvis_furnish.drawn(found["plan"]) else "байшингийн зурагт тавилгын жагсаалт хараахан гардаггүй"
+                    if jarvis_furnish.home(found["plan"]) and not row.get("color") and jarvis_furnish.shade(row):
+                        row["color"] = "#" + jarvis_furnish.shade(row)[1]         # рендерт барааны өнгөөр
+                    why = jarvis_furnish.fits(found["plan"], row["kind"], row) if jarvis_furnish.drawn(found["plan"]) else "нэг өрөөний зурагт дэлгүүрийн тавилга хараахан тавьдаггүй"
                     if why:
                         self.reply(f"{row['name']}: {why}. Зураг өөрчлөгдөөгүй.")
                         return
@@ -8676,16 +8683,16 @@ class JarvisApp:
                     errors = res["errors"] + (["ийм өнгөтэй хавтан олдсонгүй, ойролцоог авлаа"] if res["loose"] else [])
                     row, err = jarvis_fronts.own(shops, res["rows"][0], want["role"], plan) if res["rows"] else (None, "")
                     got, errors = CT.clean({want["role"]: row}) if row else {}, errors + ([err] if err else [])
-                elif want["kind"] == "dtable":
-                    self.reply("Хоолны ширээг дэлгүүрийн бараагаар зурагт хараахан оруулдаггүй. \"hoolnii shiree hai\" гэвэл үнэ, холбоосыг нь харуулъя.")
+                elif want["kind"] == "dtable" and not (found and jarvis_furnish.home(found["plan"])):
+                    self.reply("Хоолны ширээг дэлгүүрийн бараагаар зөвхөн байшин, орон сууцны зурагт оруулдаг. \"hoolnii shiree hai\" гэвэл үнэ, холбоосыг нь харуулъя.")
                     return
                 elif want["kind"] in CT.FURN or want["kind"] == "furn":
                     if not found or not jarvis_furnish.drawn(found["plan"]):
-                        self.reply("Тавилга сонгох оффис, кофе шоп, рестораны зураг алга. Эхлээд зургаа зуруулаарай.")
+                        self.reply("Тавилга сонгох байшин, оффис, кофе шоп, рестораны зураг алга. Эхлээд зургаа зуруулаарай.")
                         return
                     self.reply("Тавилгыг дэлгүүрүүдээс сонгож байна, 1-2 минут болж магадгүй...", speak="")
                     kinds = None if want["kind"] == "furn" else [jarvis_furnish.resolve(want["kind"], found["plan"])]
-                    got, errors, lost = jarvis_furnish.auto(shops, found["plan"], kinds)
+                    got, errors, lost = jarvis_furnish.auto(shops, found["plan"], kinds, style)
                     errors = list(dict.fromkeys(errors)) + ([f"тохирох хэмжээтэй нь олдсонгүй: {', '.join(lost)}"] if lost else [])
                 elif want["kind"] == "paint" and now and not want["brand"]:          # зөвхөн өнгийг нь солино
                     color, err = shops.color(style, want["colors"], want["color"])

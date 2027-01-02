@@ -767,9 +767,38 @@ def schedule(floors):
 SEATS = {"_boss_set": 3, "_front_desk": 1, "_round_table": 4}          # тавилгын бүлэг дотор зурсан сандал
 
 
+HOME_FN = {"sofa": "_sofa_set", "dtable": "_dining"}          # айлд дэлгүүрээс сонгодог тавилга
+
+
+def _home_slots(floors):
+    """Айлын slots. all: {тавилга: тоо}, wide: зурсан сандлын хамгийн их өргөн, мм."""
+    import jarvis_house
+    items = [(fn, L, D) for B, _ in floors for fn, _, L, D in B.items]
+    out = {}
+    for kind, name in HOME_FN.items():
+        got = [tuple(map(int, jarvis_house.size(fn, L, D).split("x"))) for fn, L, D in items if fn == name]
+        if got:
+            out[kind] = {"n": len(got), "sizes": [(q, got.count(q)) for q in dict.fromkeys(got)]}
+    names = [fn for fn, *_ in items]
+    if n := 6 * names.count("_dining") + 4 * names.count("_round_table"):
+        out["dchair"] = {"n": n, "sizes": [], "wide": min([(L - 900) / 3 for fn, L, _ in items if fn == "_dining"] + [600])}
+    if out:
+        out["all"] = {fn: names.count(fn) for fn in names}
+    return out
+
+
+def home_code(plan, fn, size):
+    """Айлын тавилгын нэрний өмнөх тэмдэг ("Т-5 "): дэлгүүрээс сонгосон, яг тэр хэмжээгээр зурагдсан бол."""
+    kind = next((k for k, v in HOME_FN.items() if v == fn), None)
+    have = (CT.clean(plan.get("products")).get(kind) if kind and plan.get("purpose", "house") in FN.HOME else None) or {}
+    return CT.CODE[kind] + " " if have and "{}x{}".format(*CT.furn_size(have["size"])) == size else ""
+
+
 def slots(floors):
     """Дэлгүүрээс сонгож болох тавилга: {төрөл: {'n': тоо, 'sizes': [(зурсан хэмжээ, тоо)], 'cell': ширээний зай}}."""
     rows = schedule(floors)
+    if floors and floors[0][0].plan.get("purpose", "house") in FN.HOME:
+        return _home_slots(floors)
     out = {}
     for kind, name in (("desk", "Ажлын ширээ"), ("mtable", "Хурлын ширээ"), ("boss", FURN_MN["_boss_set"]), ("sofa", FURN_MN["_couch"])):
         got = [(s, n) for a, s, n in rows if a == name and re.fullmatch(r"\d+x\d+", s)]
@@ -786,7 +815,8 @@ def slots(floors):
 def plan_slots(plan):
     """slots, гэхдээ бүх хуудсыг зуралгүйгээр."""
     types, grid = PR.opening_types(plan), PR.shared_axes(plan)
-    return slots([(PR.floor_ops(plan, i, 100, types, grid=grid, furniture_fn=furniture, tables=False)[0], None) for i in range(len(plan["levels"]))])
+    fn = LT.furniture_fn(plan) if plan.get("purpose", "house") in FN.HOME else furniture
+    return slots([(PR.floor_ops(plan, i, 100, types, grid=grid, furniture_fn=fn, tables=False)[0], None) for i in range(len(plan["levels"]))])
 
 
 def bought(plan, sl):
@@ -807,17 +837,20 @@ FURN_ROW = {"desk": "Ажлын ширээ", "mtable": "Хурлын ширээ"
 def _furn_rows(plan, floors):
     """Түүврийн мөрүүд: дэлгүүрээс сонгосон тавилгад тэмдэг, барааны нэр; доор нь эх сурвалж, үнэ."""
     have, n = CT.clean(plan.get("products")), bought(plan, slots(floors))
-    mark = {}
-    for k in n:
+    mark, home = {}, plan.get("purpose", "house") in FN.HOME
+    for k in n if not home else ():
         size = "{}x{}".format(*CT.furn_size(have[k]["size"]))
         for name in ("Ажлын сандал", "Хурлын сандал") if k == "chair" else (FURN_ROW[k],):
             mark[name] = (k, size)
     rows = []
+    if home:                                             # айлд хоолны сандал ширээтэйгээ нэг мөрөнд
+        own = {WR.label(plan, fn) or FURN_MN.get(fn): k for k, fn in HOME_FN.items() if k in n}
+        mark = {name: (k, "{}x{}".format(*CT.furn_size(have[k]["size"]))) for name, k in own.items()}
     for name, size, c in schedule(floors):
         k, own = mark.get(name, (None, ""))
-        if k in ("desk", "sofa") and size != own or k in ("mtable", "boss") and not size.startswith(own.split("x")[0] + "x"):
+        if (home or k in ("desk", "sofa")) and size != own or k in ("mtable", "boss") and not size.startswith(own.split("x")[0] + "x"):
             k = None
-        rows.append((f"{CT.CODE[k]} {name}" if k else name, size, c))
+        rows.append((f"{CT.CODE[k]} {name}".replace("Зууван", "Хоолны") if k else name, size, c))
     src = []
     for k, c in n.items():
         r = have[k]
