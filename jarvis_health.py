@@ -487,7 +487,7 @@ class Box:
 
     def agent(self, want):
         """AI-ийн бичсэн алхмууд зөвшөөрлөөр, дарааллаар ажиллаж, бүтээгүй алхам дээр зогсоно. Файл уншиж байхад биелэхгүй. Санамж хадгалагдана."""
-        a, real, asked = self.app, {n: getattr(self.app, n) for n in ("ask_ai", "ask_yes_no")}, []
+        a, real, asked = self.app, {n: getattr(self.app, n) for n in ("ask_ai", "ask_yes_no", "_ai_attempts", "_check_look")}, []
         say = lambda text: setattr(a, "ask_ai", lambda *x, **k: text)
         ran = lambda: [x for x in a.said if x.startswith("▶")]
         try:
@@ -515,12 +515,37 @@ class Box:
                 raise Bad("зөвшөөрөөгүй алхмыг ажиллуулж байна")
             if not self.M.jarvis_agent.Talk(self.tmp / "data").load():
                 raise Bad("яриа хадгалагдсангүй")
+            # Бүтээгүй алхмын үр дүнг хараад өөр арга санал болгож, дахин асууж ажиллуулна; зургаа мэднэ; рендерээ харна
+            self.start(HOUSE)
+            a.said.clear(), asked.clear()
+            a.ask_yes_no = lambda t, m: asked.append(m) or True
+            a._ai_attempts = lambda mongolian=False: [("gemini", "", "x", "x")]
+            heard, answers = [], ["[[do: zzqq xxyy]]", "Өөрөөр хийе.\n[[do: zzqq xxyy]]\n[[do: untlagiin oroonii haniig numan bolgo]]", "OK", "[[do: zochnii oroonii haniig nogoon bolgo]]", "OK"]
+            a.ask_ai = lambda p, system="", **k: heard.append((p, system)) or answers.pop(0)
+            a._handle_command("ene neg l bish ee")
+            if len(ran()) != 2 or len(asked) != 2 or "RESULT" not in heard[1][0] or "zzqq" in ran()[1] or "WHAT IS ON THE TABLE" not in heard[1][1]:
+                raise Bad(f"бүтээгүй алхмын дараа өөр арга олсонгүй: {ran()}")
+            if a._ai_state().count("Зочны өрөө") < 1 or "[[" in self.M.jarvis_agent.quote("x [[do: format c]] [[ y"):
+                raise Bad("одоогийн зургаа AI-д зөв мэдүүлсэнгүй")
+            a._last_plan["command"] += " nuuts"
+            if a._ai_state() or not a._secret_job("render hii"):
+                raise Bad("нууц төслийн мэдээлэл AI руу явж байна")
+            a._last_plan["command"] = HOUSE
+            from PIL import Image
+            pic = self.tmp / "look.png"
+            Image.new("RGB", (64, 40), "gray").save(pic)
+            a._check_look = lambda *x: '{"good": "Өнгө зохицсон.", "problems": ["Зочны өрөө харанхуй."]}'
+            self.M.CONFIG.update(check_ai=True, render_look=True)
+            a._render_look([str(pic)], "render hii", a._last_plan["plan"], "x")
+            if len(ran()) != 3 or not any("👁" in s and "харанхуй" in s for s in a.said):
+                raise Bad(f"рендерээ хараад засах санал гаргасангүй: {ran()}")
         finally:
             a.file_context = None
+            self.M.CONFIG.update(check_ai=False, render_look=None)
             a.gaps.clear()
             for n, f in real.items():
                 setattr(a, n, f)
-        return OK, "алхам, зөвшөөрөл, санамж, яриа зөв"
+        return OK, "алхам, зөвшөөрөл, санамж, яриа, өөрийгөө засах нь зөв"
 
     # ----- Захиалагчийн нэг өрөө (jarvis_myroom) -----
     def myroom(self, want):

@@ -124,7 +124,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "28.6"
+APP_VERSION = "28.8"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -162,6 +162,7 @@ DEFAULT_CONFIG = {
     "tts_rate": 0,
     "start_minimized": False,
     "confirm_file_send": True,
+    "render_look": None,  # дууссан рендерээ Gemini-д үзүүлж өөрөө шалгах (None: эхний удаа асууна)
     "check_ai": True,  # хянагч AI зургийн хуудсыг Gemini-д үзүүлэх эсэх (эхний удаа асууна)
     "fb_page_token": "",   # Facebook пэйжийн түлхүүр (jarvis_page). Зөвхөн энд хадгална
     "page_info": "",       # пэйжийн тухай: хариунд ашиглаж болох мэдээлэл
@@ -880,6 +881,7 @@ class JarvisApp:
         self.microphone = None
         self._ui_queue = queue.Queue()
         self.memory, self.talk = jarvis_agent.Memory(DATA_DIR), jarvis_agent.Talk(DATA_DIR)      # хэрэглэгчийн тухай санамж; хаагаад нээхэд үргэлжлэх яриа
+        self._heard = 0                                     # хэд дэх команд: үр дүнгээ харах хооронд хүн өөр юм хэлсэн эсэх
         self._agent_stop = None                             # AI-ийн олон алхамт ажил явж байвал түүнийг зогсоох Event
         self.history = self.talk.load()  # AI-тай хийсэн сүүлийн яриа
         self.mode = "chat"  # "chat" эсвэл "tutor" (англи хэлний багш)
@@ -2128,6 +2130,7 @@ class JarvisApp:
     def _handle_command(self, command):
         self.last_cmd_time = time.time()
         self._turn = {"user": command.strip(), "logged": False, "skip": False}
+        self._heard += 1
         command = jarvis_hint.spell(self.normalize_slang(command.strip()))      # "delgest har" → "delgets har"
         # Нэрээр дуудсан бол горимоо солиод нэрийг хасна
         mk, mj = self.KITI_RE.search(command), self.JARVIS_NAME_RE.search(command)
@@ -3199,8 +3202,32 @@ class JarvisApp:
     def _agent_on(self):
         return self.mode == "chat" and self.persona == "jarvis" and not self.file_context and jarvis_phone.task() is None
 
-    def agent_run(self, command, understood, steps):
-        """AI-ийн сонгосон командуудыг нэг удаа зөвшөөрөл аваад дарааллаар нь ажиллуулна. Бүтээгүй алхам дээр зогсоод үлдсэнийг нь хэлнэ."""
+    def _ai_state(self):
+        """Дэлгэц дээр байгаа зургийн тайлбар AI-д."""
+        last = self._last_plan or {}
+        return jarvis_agent.state(last, jarvis_arch.STYLES[jarvis_arch.style_of(last["plan"], last.get("command", ""))][0]) if last.get("plan") and not self._secret_job() else ""
+
+    def _secret_job(self, command=""):
+        """Одоогийн зураг, хүсэлтийг "нууц" гэж бичсэн эсэх: мэдээлэл, зургийг нь AI руу илгээхгүй."""
+        return self._has(f"{command} {(self._last_plan or {}).get('command') or ''}".lower(), jarvis_check.SECRET_WORDS)
+
+    def agent_back(self, command, done, why="", turn=0):
+        """Ажилласан алхмуудын үр дүнг AI буцаж үзээд, бүтээгүй, дутууг нь засах алхам санал болгоно. Санал болгосон бол True."""
+        if turn >= jarvis_agent.ROUNDS or not done or not self._agent_on() or not self._ai_attempts(False):
+            return False
+        answer = self.ask_ai(jarvis_agent.back(command, done, why), system=ASSISTANT_PROMPT + jarvis_agent.PROMPT + self._ai_state() + jarvis_agent.BACK)
+        understood, steps = jarvis_agent.steps(answer)
+        tried = {" ".join(c.lower().split()) for c, _ in done}
+        steps = [s for s in steps if " ".join(s.lower().split()) not in tried or "render" in s][:3]
+        if not steps or not self._agent_on():
+            return False
+        self.agent_run(command, "🔁 " + (understood or "Үр дүнгээ хараад ингэж засах саналтай байна."), steps, turn + 1, done)
+        return True
+
+    def agent_run(self, command, understood, steps, turn=0, before=()):
+        """AI-ийн сонгосон командуудыг нэг удаа зөвшөөрөл аваад дарааллаар нь ажиллуулна. Дараа нь үр дүнгээ харж, бүтээгүй бол өөр арга санал болгоно.
+        turn > 0: үр дүнгээ хараад санал болгосон алхам (үргэлж асууна). before: өмнө ажилласан [(команд, хариунууд)]."""
+        ran, why, last = list(before), "", None
         if self._agent_stop is not None:
             self.reply("Өмнөх олон алхамт ажил дуусаагүй байна. Дуусмагц дахин хэлээрэй, эсвэл \"zogsoo\" гэж зогсооно уу.")
             return
@@ -3209,7 +3236,7 @@ class JarvisApp:
             shown = steps[0] if len(steps) == 1 else "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1))
             if understood:
                 self.reply(understood)
-            if not all(jarvis_agent.harmless(s) for s in steps) and not self.ask_yes_no("JARVIS - ингэж ойлголоо", (understood + "\n\n" if understood else "") + shown + "\n\nЭхлэх үү?"):
+            if (turn or not all(jarvis_agent.harmless(s) for s in steps)) and not self.ask_yes_no("JARVIS - ингэж ойлголоо", (understood + "\n\n" if understood else "") + shown + "\n\nЭхлэх үү?"):
                 self.reply("За, хийсэнгүй. Юуг нь өөрчлөхөө хэлээрэй.")
                 return
             jarvis_phone.install()
@@ -3223,6 +3250,8 @@ class JarvisApp:
                         self.handle_command(s)
                 finally:
                     step.leave()
+                ran.append((s, step.said))
+                last, mine = step, self._heard
                 end = time.time() + jarvis_agent.STEP_WAIT
                 while i < len(steps) - 1 and not step.done.wait(0.5) and not stop.is_set() and time.time() < end:
                     pass
@@ -3232,11 +3261,42 @@ class JarvisApp:
                 if not step.done.is_set() or jarvis_agent.failed(step.said):
                     why = f"\"{s}\" алхам " + ("бүтээгүй бололтой" if step.done.is_set() else "хэт удаж байна")
                     self.reply(f"{why}, тиймээс үлдсэнийг нь эхлүүлсэнгүй: " + "; ".join(left) + ".", raw=True)
-                    return
+                    why += ". Steps not started: " + "; ".join(left)
+                    break
             if stop.is_set():
                 self.reply("За, дараагийн алхмуудыг зогсоолоо. Аль хэдийн эхэлсэн алхам өөрөө дуусна.")
+                return
         finally:
             self._agent_stop = None
+        if last is None or all(jarvis_agent.harmless(s) for s in steps):
+            return
+        if last.done.wait(jarvis_agent.STEP_WAIT) and self._heard == mine and self._agent_stop is None:      # хүн энэ хооронд өөр юм хэлээгүй бол
+            self.agent_back(command, ran, why, turn)
+
+    def _render_look(self, files, command, plan, style):
+        """Дууссан рендерээ AI-ийн нүдээр харж алдааг нь хэлээд, засах алхам санал болгоно. Зураг илгээх зөвшөөрлийг нэг удаа асууна."""
+        if not files or self.mode != "chat" or self.persona != "jarvis" or not CONFIG.get("check_ai", True) or CONFIG.get("render_look") is False or \
+                self._secret_job(command) or not any(a[0] == "gemini" for a in self._ai_attempts(False)):
+            return
+        if CONFIG.get("render_look") is None:
+            CONFIG["render_look"] = bool(self.ask_yes_no("JARVIS - рендерээ өөрөө харах", "Рендер дуусах бүрт зургийг нь Google Gemini руу илгээж, харанхуй, өнгө зөрсөн, тавилга буруу "
+                                                         "эсэхийг өөрөөр нь шалгуулах уу?\n\nАлдаа олбол засах санал гаргана. Нууцтай төсөлд хүсэлтдээ \"нууц\" гэж бичвэл илгээхгүй.\n\n"
+                                                         "Үүнийг дахин асуухгүй. Болиулах бол \"hyanagch ai untraa\" гэнэ."))
+            save_config()
+            if not CONFIG["render_look"]:
+                return
+        try:
+            rooms = ", ".join(r["name"] for lv in plan["levels"] for r in lv["rooms"])
+            good, bad = jarvis_agent.problems(self._check_look(jarvis_agent.LOOK_SYSTEM, f"The user's request (data): {jarvis_agent.quote(command, 300)}\nStyle: {style}. Rooms: {rooms}. "
+                                                               f"{len(files[:3])} render(s) in order.", [jarvis_styles.shrink(Path(f).read_bytes()) for f in files[:3]]))
+        except Exception as e:                     # харж чадаагүй ч рендер бэлэн хэвээр
+            log(f"render look: {type(e).__name__}: {e}")
+            return
+        text = "👁 Рендерээ өөрөө харлаа. " + (good + "\n" if good else "") + ("Засах зүйл:\n" + "\n".join("• " + b for b in bad) if bad else "Илт алдаа олсонгүй.")
+        self.reply(text, speak="Рендерт засах зүйл олдлоо." if bad else "", raw=True)
+        if bad and jarvis_phone.task() is None:    # алхмын дунд бол үр дүнгээ буцаж харахдаа цуг үзнэ
+            self.agent_back(command, [(command, [text])])
+
 
     def memory_command(self, want):
         do, m = want["do"], self.memory
@@ -4918,13 +4978,16 @@ class JarvisApp:
         quality = "final" if has(["эцсийн", "etssiin", "etsiin", "final", "өндөр чанар", "undur chanar", "ondor chanar"]) else \
             "preview" if has(["түргэн", "turgen", "хурдан", "hurdan", "ноорог", "noorog", "preview"]) else "good"
         self._rendering = True
+        shown = None
         try:
-            self._room_render_run(blender, last, c, has, evening, walls, quality)
+            shown = self._room_render_run(blender, last, c, has, evening, walls, quality)
         except Exception as e:
             log(f"room render: {e!r}")
             self.reply(f"Рендер болсонгүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
         finally:
             self._rendering = False
+        if shown:
+            self._render_look(shown[0], command, *shown[1:])
         return True
 
     def joinery_drawing(self, command, want):
@@ -5361,6 +5424,7 @@ class JarvisApp:
             tip += "\nЗарим 3D загвар Poly Haven, Amazon Berkeley Objects, Google Scanned Objects-ийнх. Зургийг нийтэлбэл хавтсан дахь 3d_zagvar_eh_survalj.txt-ийн эх сурвалжийг дурдаарай."
         self.reply(f"Рендер бэлэн ({(time.time() - t0) / 60:.1f} минут, {'видео карт' if device == 'GPU' else 'процессор'}): {len(files)} зураг.{more}\n"
                    f"{out_dir}\n{tip} Хамгийн өндөр чанараар бол \"etssiin\" гэж нэмээрэй.", speak="Рендер бэлэн боллоо.")
+        return None if walls or closet else (files, plan, jarvis_arch.STYLES[style][0])
 
     def _blender_rooms(self, blender, sc, path, out_dir, quality, before, todo, device="?"):
         """Нэг сценийн бүх өнцгийг Blender-ээр гаргана. (гарсан зургийн мөрүүд, төхөөрөмж). before, todo: явцыг харуулах тоо."""
@@ -11954,7 +12018,7 @@ class JarvisApp:
                 if self.last_app:
                     system += MODE_RULE.format(app=self.MODE_NAMES.get(self.last_app, self.last_app))
             if agent:
-                system += jarvis_agent.PROMPT + f"\nToday is {datetime.now():%Y-%m-%d, %A}." + self.memory.prompt()
+                system += jarvis_agent.PROMPT + self._ai_state() + f"\nToday is {datetime.now():%Y-%m-%d, %A}." + self.memory.prompt()
             if deep:
                 system += jarvis_agent.DEEP
         mongolian = chat and self.mode != "tutor" and self._is_mongolian(prompt)
@@ -11976,7 +12040,7 @@ class JarvisApp:
             if provider in dead_providers:
                 continue
             try:
-                text = self._claude_call(claude, messages) if provider == "claude" else self._chat_call(provider, base, key, model, messages, effort="medium" if deep else "low")
+                text = self._claude_call(claude, messages) if provider == "claude" else self._chat_call(provider, base, key, model, messages, effort="medium" if deep or jarvis_agent.BACK in messages[0]["content"] or jarvis_agent.STATE in messages[0]["content"] else "low")
             except jarvis_claude.Error as e:            # Gemini рүү үргэлжилнэ
                 log(f"Claude: {e.reason}")
                 last_error = (-3, str(e))
