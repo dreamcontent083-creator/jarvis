@@ -33,6 +33,7 @@ OK, WARN, FAIL = "ok", "warn", "fail"
 #   after    эхлээд ажилласан байх команд: түүний планаас үргэлжилнэ
 #   plan     планд орсон байх түлхүүрүүд          changed  after-ын планаас өөрчлөгдсөн байх түлхүүр
 #   names    байх ёстой хуудсуудын нэр (хэсэгчилсэн)    rooms  планд байх ёстой өрөөнүүд
+#   has      зурсан байх ёстой тавилга             lacks  байж болохгүй тавилга (B.items-ийн нэрс)
 #   style    планы хэв маягийн түлхүүр
 #   sheets   AutoCAD-ийн хуудасны доод тоо        files    гарах файлын төрлүүд ("png pdf html"); зураг нь хоосон биш байх ёстой
 HOUSE = "autocad deer 1 davhar 12x10 baishin zur, 3 untlagiin oroo"
@@ -304,6 +305,10 @@ class Box:
             empty = [sh["name"] for sh in a.res["sheets"] if not sh.get("ops") and not sh.get("paper")]
             if empty:
                 raise Bad("хоосон хуудас: " + ", ".join(empty[:4]))
+            kinds = {it[0] for B in self.M.jarvis_house._floors(plan) for it in B.items} if want.get("has") or want.get("lacks") else set()
+            bad = [k for k in want.get("has", "").split() if k not in kinds] + [k for k in want.get("lacks", "").split() if k in kinds]
+            if bad:
+                raise Bad("тавилга буруу: " + ", ".join(bad))
             if want.get("style", plan.get("style")) != plan.get("style"):
                 raise Bad(f"хэв маяг нь {plan.get('style')}, {want['style']} байх ёстой")
             gone = [k for k in want.get("plan", "").split() if not plan.get(k)]

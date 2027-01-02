@@ -3214,13 +3214,16 @@ def item(it, room):
             x, y, _ = T(u, v, 0)
             side_chair(facing(x, y, math.atan2(o[1] - y, o[0] - x)))
     elif k == "dining":
+        eat = it.get("eat") or {"u": 0.45, "side": 3, "r": 0.4}      # jarvis_modern.eat: планыхтай ижил
+        e0, e1 = eat["u"], L - eat["u"]
         if S.get("modern"):                               # зууван тавцан, хоёр өргөн хөл
-            prism(w, outline(0.45, 0.55, L - 0.45, D - 0.55, 0.4 if abs(L - 2.4) + abs(D - 1.9) < 0.01 else 0.06, 28), 0.715, 0.75, T)
-            for u in (0.95, L - 0.95):
+            prism(w, outline(e0, 0.55, e1, D - 0.55, eat["r"] or 0.06, 28), 0.715, 0.75, T)
+            q = min(0.5, (e1 - e0) * 0.27)
+            for u in (e0 + q, e1 - q):
                 turned(w, [(0.2, 0), (0.13, 0.36), (0.2, 0.715)], (u, D / 2), T, 56)
         else:
-            box(w, 0.45, 0.55, 0.72, L - 0.45, D - 0.55, 0.75, T, 0.006, along="u")
-        for u in () if S.get("modern") else (0.52, L - 0.52):
+            box(w, e0, 0.55, 0.72, e1, D - 0.55, 0.75, T, 0.006, along="u")
+        for u in () if S.get("modern") else (e0 + 0.07, e1 - 0.07):
             for v in (0.62, D - 0.62):
                 box(w, u - 0.03, v - 0.03, 0, u + 0.03, v + 0.03, 0.72, T, 0.003, along="z")
         if S.get("dress"):
@@ -3229,8 +3232,8 @@ def item(it, room):
                 fruit(T, L / 2 + 0.42, D / 2, 0.75)
             for i, q in enumerate((-0.16, 0.12)):
                 M.put("vase", T, (L / 2 + q, D / 2, 0.75), (0, 1), fit=(0.2, 0.2, 0.32), i=i)
-        for i in range(3):
-            u = 0.45 + (L - 0.9) * (i + 0.5) / 3
+        for i in range(eat["side"]):
+            u = e0 + (e1 - e0) * (i + 0.5) / eat["side"]
             for v, q in ((0.27, D / 2), (D - 0.27, D / 2)):
                 x, y, _ = T(u, v, 0)
                 e = T(u, q, 0)

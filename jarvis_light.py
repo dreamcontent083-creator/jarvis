@@ -364,6 +364,8 @@ def _pendants(B, rect, zone, big=0):
             return [(x, box[1] + (box[3] - box[1]) * k) for k in ((0.2, 0.5, 0.8) if big < 600 else (0.5,))]
         if name == "_round_table" and B.plan.get("purpose") in FN.HOME:
             return [c]
+        if name == "_dining" and L < D:       # нягт тавьсан 4 хүний ширээ: голд нь нэг гэрэл
+            return [c]
         if name == "_dining":
             return [(c[0] + (box[2] - box[0]) * k, c[1]) if along_x else (c[0], c[1] + (box[3] - box[1]) * k) for k in (-0.2, 0.2)]
     if zone in ("living", "bedroom"):

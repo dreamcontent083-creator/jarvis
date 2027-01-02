@@ -98,7 +98,7 @@ def fits(plan, kind, r, sl=None):
     if home(plan) and kind in SIZED:
         if not L or not D:
             return "хэмжээг нь дэлгүүр бичээгүй"
-        (a, b), (c, d) = ((1700, 3200), (750, 1150)) if kind == "sofa" else ((1500, 2400), (700, 1100))
+        (a, b), (c, d) = ((1700, 3200), (750, 1150)) if kind == "sofa" else ((1200, 2400), (700, 950)) if plan.get("eat") else ((1500, 2400), (700, 1100))
         if kind == "sofa" and CORNER.search(r["name"]):
             return "булангийн буйданг планд тавьдаггүй, шулуун буйдан сонгоно"
         if not (a <= L <= b and c <= D <= d):

@@ -169,7 +169,7 @@ def data(plan, scs, credits=""):
             for n, box, L, D in floors[li].items:
                 cx, cy = (box[0] + box[2]) / 2000, (box[1] + box[3]) / 2000
                 if x0 <= cx <= x1 and y0 <= cy <= y1:
-                    name = WR.label(plan, n) or JI.FURN_MN.get(n) or JC.EQUIP.get(n[1:], (n.strip("_"),))[0]
+                    name = WR.label(plan, n, L, D) or JI.FURN_MN.get(n) or JC.EQUIP.get(n[1:], (n.strip("_"),))[0]
                     k = (name, JH.size(n, L, D) if n in JI.FURN_MN else f"{L:.0f}x{D:.0f}")
                     items[k] = items.get(k, 0) + 1
             walls = {}
