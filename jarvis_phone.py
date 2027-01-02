@@ -42,7 +42,7 @@ FOLDER = [".pdf", ".png", ".jpg", ".xlsx", ".dwg", ".dxf", ".html"]      # ха�
 TOKEN = re.compile(r"\d{5,}:[\w-]{30,}")
 YES = re.compile(r"(?i)\s*(?:за+|za+|тийм\w*|tiim\w*|зөв|zov|zuv|zob|болно|bolno|ok|okey|yes|✅)\s*[.!]*\s*")
 NO = re.compile(r"(?i)\s*(?:үгүй|ugui|ugvi|vgvi|болих?|boli[hk]?|больё|буруу|buruu|битгий|bitgii|цуцал|tsutsal|no|❌)\s*[.!]*\s*")
-SERVICE = {"_loop", "_worker", "_voice_loop", "_page_loop", "_phone_loop", "listen_instances"}      # нэг асаад байнга ажилладаг thread: ажилд тооцохгүй
+SERVICE = {"_loop", "_worker", "_voice_loop", "_page_loop", "_phone_loop", "listen_instances", "_render_loop", "serve_forever"}      # нэг асаад байнга ажилладаг thread: ажилд тооцохгүй
 STEPS = ("1. Утсандаа Telegram суулгаж бүртгүүлнэ. Компьютер дээрээ web.telegram.org-оор нэвтрээд @BotFather гэж хайж (цэнхэр баталгаатай), Start дарна.\n"
          "2. /newbot гэж явуулна. Нэр асуухад JARVIS, хаяг асуухад bot гэж төгссөн нэр бичнэ, жишээ нь minii_jarvis_2027_bot.\n"
          "3. BotFather урт түлхүүр (123456:ABC...) өгнө. Түүнийг доор буулгаад \"Холбох\" дарна. Чатад, хэнд ч бүү явуул.\n"
@@ -82,31 +82,50 @@ class _On:
         _here.job = self.old
 
 
+def task():
+    """AI-ийн төлөвлөгөөний явж буй алхам (jarvis_agent.Task). Утаснаас хамааралгүй, асуулт, хариуны замыг өөрчлөхгүй."""
+    return getattr(_here, "task", None)
+
+
+class doing:
+    def __init__(self, step):
+        self.step = step
+
+    def __enter__(self):
+        self.old, _here.task = task(), self.step
+
+    def __exit__(self, *a):
+        _here.task = self.old
+
+
 def carry(fn):
-    """Цонхны thread-д хийлгэх үйлдэлд одоогийн ажлыг дагуулна."""
-    job = current()
-    if job is None:
+    """Цонхны thread-д хийлгэх үйлдэлд одоогийн ажил, алхмыг дагуулна."""
+    job, step = current(), task()
+    mine = [x for x in (job, step) if x is not None]
+    if not mine:
         return fn
-    job.enter()
+    for x in mine:
+        x.enter()
 
     def run():
         try:
-            with _On(job):
+            with _On(job), doing(step):
                 return fn()
         finally:
-            job.leave()
+            for x in mine:
+                x.leave()
+    run.cancel = lambda: [x.leave() for x in mine]
     return run
 
 
 def _start(self):
-    job = current()
-    if job is None or getattr(getattr(self, "_target", None), "__name__", "") in SERVICE:
+    if current() is None and task() is None or getattr(getattr(self, "_target", None), "__name__", "") in SERVICE:
         return _real["start"](self)
     self.run = carry(self.run)
     try:
         return _real["start"](self)
     except BaseException:
-        job.leave()
+        self.run.cancel()
         raise
 
 

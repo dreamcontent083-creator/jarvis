@@ -113,6 +113,7 @@ import jarvis_lgs
 import jarvis_technews
 import jarvis_window
 import jarvis_page
+import jarvis_agent
 import jarvis_claude
 import jarvis_phone
 import subprocess
@@ -123,7 +124,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "28.3"
+APP_VERSION = "28.5"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -166,6 +167,7 @@ DEFAULT_CONFIG = {
     "page_info": "",       # пэйжийн тухай: хариунд ашиглаж болох мэдээлэл
     "claude_api_key": "",  # Claude (jarvis_claude). Хоосон бол JARVIS Gemini, NVIDIA-аараа хэвээр
     "claude_ok": False,    # хэрэглэгч Claude руу мэдээлэл илгээхийг зөвшөөрсөн эсэх
+    "claude_memory": False,  # таны тухай санамжийг (data/memory.json) Claude руу явуулах эсэх
     "claude_page": True,   # захиалагчийн мессежийг Claude-аар найруулуулах эсэх
     "claude_model": jarvis_claude.DEFAULT_MODEL,
     "claude_month_usd": jarvis_claude.MONTH_USD,  # сарын зардлын хязгаар, $
@@ -876,7 +878,9 @@ class JarvisApp:
         self.recognizer = None
         self.microphone = None
         self._ui_queue = queue.Queue()
-        self.history = []  # AI-тай хийсэн сүүлийн яриа
+        self.memory, self.talk = jarvis_agent.Memory(DATA_DIR), jarvis_agent.Talk(DATA_DIR)      # хэрэглэгчийн тухай санамж; хаагаад нээхэд үргэлжлэх яриа
+        self._agent_stop = None                             # AI-ийн олон алхамт ажил явж байвал түүнийг зогсоох Event
+        self.history = self.talk.load()  # AI-тай хийсэн сүүлийн яриа
         self.mode = "chat"  # "chat" эсвэл "tutor" (англи хэлний багш)
         self._last_app = None  # сүүлд ажилласан програм (контекст) — цонхонд "горим" болж харагдана
         self._metal = None      # сүүлд зурсан метал хавтан: {'spec', 'time', 'mod'}
@@ -1210,6 +1214,10 @@ class JarvisApp:
             text = corr.apply(text)
             speak = corr.apply(speak) if speak else speak
         self._log_reply(text)
+        self._save_talk()
+        step = jarvis_phone.task()
+        if step is not None:
+            step.said.append(text)
         self._append(("KITI: " if self.persona == "kiti" else "JARVIS: ") + text)
         if self.overlay is not None:
             self.ui(lambda: self.overlay.set_text(text) if self.overlay.visible() else None)
@@ -2168,6 +2176,15 @@ class JarvisApp:
             self.reply("Утас холбогдсон байна. Telegram ботдоо командаа бичээд эсвэл 🎤 дуугаар явуулаарай." if on else
                        "Утсаа холбохын тулд (Тохиргооны \"Утаснаас удирдах\" хэсэгт):\n" + jarvis_phone.STEPS, speak="Утсаа холбох зааврыг бичлээ.", raw=True)
             return
+        # Явж буй олон алхамт ажлыг зогсоох; санамж: "sanaj av: ...", "sanamjaa haruul", "2-r sanamjiig mart", "yariagaa mart"
+        if self._agent_stop is not None and jarvis_phone.task() is None and jarvis_agent.STOP.fullmatch(self._turn["user"]):
+            self._agent_stop.set()
+            self.reply("За, зогсоож байна.")
+            return
+        want = jarvis_agent.request(self._turn["user"]) if self.mode == "chat" else None
+        if want:
+            self.memory_command(want)
+            return
         # Claude: "claude-aas asuu: ...", "claude zardal"
         want = jarvis_claude.request(self._turn["user"]) if self.mode == "chat" else None
         if want:
@@ -3092,6 +3109,15 @@ class JarvisApp:
             self.history.append({"role": "assistant", "content": content})
         self.history = self.history[-(20 if self.mode == "code" else 16):]
 
+    def _save_talk(self):
+        """Энгийн яриаг л хадгална: файлын агуулга, хүүхдийн яриа, код, хичээл орохгүй."""
+        if getattr(self, "talk", None) is None or self.mode != "chat" or self.persona != "jarvis" or self.file_context:
+            return
+        try:
+            self.talk.save(list(self.history), self._file_talk)
+        except OSError as e:
+            log(f"talk: {e}")
+
     def _remember(self, user_text, result_text):
         """Локал командын үр дүнг ярианы түүхэнд нэмнэ: дараагийн асуултыг AI зөв ойлгоно."""
         self.history += [{"role": "user", "content": user_text}, {"role": "assistant", "content": result_text}]
@@ -3126,7 +3152,7 @@ class JarvisApp:
         self.reply(msg, speak=f"Тийм, байна. {Path(first).name} {kind} олдлоо.{more}")
 
     # ---------- AI өөрөө PC үйлдэл сонгоно ([[find: ...]], [[open: ...]], [[read: ...]]) ----------
-    ACTION_RE = re.compile(r"\[\[\s*(find|open|read|learn|skill|code)\s*:\s*([^\]|]*?)\s*(?:\|\s*([^\]]*?)\s*)?\]\]", re.I)
+    ACTION_RE = re.compile(r"\[\[\s*(find|open|read|learn|skill|code|do|web)\s*:\s*([^\]|]*?)\s*(?:\|\s*([^\]]*?)\s*)?\]\]", re.I)
     ACTION_TYPES = {"excel": (".xlsx", ".xlsm", ".xls", ".csv"), "word": (".docx", ".doc", ".rtf"), "pdf": (".pdf",),
                     "pptx": (".pptx", ".ppt"), "image": (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".heic"),
                     "video": (".mp4", ".mkv", ".avi", ".mov"), "music": (".mp3", ".wav", ".m4a", ".flac"),
@@ -3168,15 +3194,133 @@ class JarvisApp:
             return answer.rstrip() + f"\n\n({app}-ийн зураг өөрчлөгдөөгүй.{how})"
         return answer
 
-    def chat_reply(self, command):
+    # ---------- Чөлөөт үгээр хэлснийг ойлгож хийх, санах, хайх (jarvis_agent) ----------
+    def _agent_on(self):
+        return self.mode == "chat" and self.persona == "jarvis" and not self.file_context and jarvis_phone.task() is None
+
+    def agent_run(self, command, understood, steps):
+        """AI-ийн сонгосон командуудыг нэг удаа зөвшөөрөл аваад дарааллаар нь ажиллуулна. Бүтээгүй алхам дээр зогсоод үлдсэнийг нь хэлнэ."""
+        if self._agent_stop is not None:
+            self.reply("Өмнөх олон алхамт ажил дуусаагүй байна. Дуусмагц дахин хэлээрэй, эсвэл \"zogsoo\" гэж зогсооно уу.")
+            return
+        stop = self._agent_stop = threading.Event()
+        try:
+            shown = steps[0] if len(steps) == 1 else "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1))
+            if understood:
+                self.reply(understood)
+            if not all(jarvis_agent.harmless(s) for s in steps) and not self.ask_yes_no("JARVIS - ингэж ойлголоо", (understood + "\n\n" if understood else "") + shown + "\n\nЭхлэх үү?"):
+                self.reply("За, хийсэнгүй. Юуг нь өөрчлөхөө хэлээрэй.")
+                return
+            jarvis_phone.install()
+            for i, s in enumerate(steps):
+                if stop.is_set():
+                    break
+                self._append(f"▶ {i + 1}/{len(steps)}: {s}" if len(steps) > 1 else f"▶ {s}")
+                step = jarvis_agent.Task(s)
+                try:
+                    with jarvis_phone.doing(step):
+                        self.handle_command(s)
+                finally:
+                    step.leave()
+                end = time.time() + jarvis_agent.STEP_WAIT
+                while i < len(steps) - 1 and not step.done.wait(0.5) and not stop.is_set() and time.time() < end:
+                    pass
+                left = steps[i + 1:]
+                if not left or stop.is_set():
+                    continue
+                if not step.done.is_set() or jarvis_agent.failed(step.said):
+                    why = f"\"{s}\" алхам " + ("бүтээгүй бололтой" if step.done.is_set() else "хэт удаж байна")
+                    self.reply(f"{why}, тиймээс үлдсэнийг нь эхлүүлсэнгүй: " + "; ".join(left) + ".", raw=True)
+                    return
+            if stop.is_set():
+                self.reply("За, дараагийн алхмуудыг зогсоолоо. Аль хэдийн эхэлсэн алхам өөрөө дуусна.")
+        finally:
+            self._agent_stop = None
+
+    def memory_command(self, want):
+        do, m = want["do"], self.memory
+        if do == "add":
+            why = m.add(want["text"])
+            self.reply({"": "За, санаж авлаа. \"sanamjaa haruul\" гэвэл бүгдийг нь харуулна.", "same": "Үүнийг аль хэдийн санаж байгаа.",
+                        "secret": "Нууц үг, түлхүүр, картын дугаар шиг зүйлийг аюулгүй байдлын үүднээс хадгалахгүй."}[why])
+        elif do == "list":
+            self.reply("Таны тухай санаж байгаа зүйлс:\n" + m.text() + "\nМартуулах бол \"2-r sanamjiig mart\" гэж бичээрэй." if m.items else
+                       "Таны тухай тусгайлан санасан зүйл алга. \"sanaj av: bi dulaan ongond durtai\" гэх мэтээр хэлээрэй.", speak=None if not m.items else "Санамжаа дэлгэц дээр гаргалаа.", raw=True)
+        elif do == "drop":
+            gone = m.drop(want["n"])
+            self.reply(f"Мартлаа: {gone}" if gone else "Тийм дугаартай санамж алга.", raw=True)
+        elif do == "clear":
+            if m.items and not self.ask_yes_no("JARVIS", f"Таны тухай {len(m.items)} санамжийг бүгдийг нь мартах уу?"):
+                self.reply("За, хэвээр үлдээлээ.")
+                return
+            m.clear()
+            self.reply("Таны тухай бүх санамжийг мартлаа.")
+        else:
+            self.reply("За, өмнөх яриаг мартлаа. Тусдаа хадгалсан санамж хэвээрээ.")
+            self.history = []
+            self.talk.clear()
+
+    def web_answer(self, command, query):
+        """Google хайлт (Gemini-ийн төлбөртэй түвшинд), болохгүй бол Википедиа, аль нь ч болохгүй бол хөтөч. Вэбийн бичвэрээс команд авахгүй."""
+        self._append(f"🔎 Хайж байна: {query}")
+        answer, links = "", []
+        key = next((a[2] for a in self._ai_attempts(True) if a[0] == "gemini"), "")
+        if key and time.time() > getattr(self, "_google_off", 0):
+            try:
+                answer, links, more = jarvis_agent.google(command, query, key, CONFIG.get("gemini_model") or DEFAULT_CONFIG["gemini_model"], _ssl_context())
+                page = DATA_DIR / "hailt.html"
+                page.write_text(jarvis_trend.live_page(query, jarvis_agent.plain(answer), links, more, "Интернэт хайлт"), encoding="utf-8")
+                webbrowser.open(page.as_uri())              # Google-ийн нөхцөл: хайлтын саналыг нь хамт харуулна
+            except (OSError, ValueError) as e:
+                log(f"web search: {type(e).__name__} {getattr(e, 'code', '')}")
+                if getattr(e, "code", 0) in (400, 403, 429):        # үнэгүй түлхүүрт Google хайлт нээлтгүй: асуулт бүрд дэмий оролдохгүй
+                    self._google_off = time.time() + 6 * 3600
+        if not answer:
+            rows = jarvis_agent.wiki(query, _ssl_context())
+            if rows:
+                got = self.ask_ai(f"Question: {command}\n\nSearch results from Wikipedia:\n{jarvis_agent.found_text(rows)}", system=jarvis_agent.WEB_PROMPT +
+                                  " If the results do not answer the question, reply with exactly NO_ANSWER.")
+                if got and "NO_ANSWER" not in got and not got.startswith(("AI алдаа", "AI хоосон")):
+                    answer, links = got, [(t, u) for t, u, _ in rows]
+        if answer:
+            self.reply(jarvis_agent.plain(answer) + jarvis_agent.sources(links), speak=self._short_speech(jarvis_agent.plain(answer)), raw=True)
+            return
+        webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote(query))
+        self.reply(f"Найдвартай эх сурвалжаас өөрөө олж чадсангүй, таамаглаж хэлэхгүй. \"{query}\" гэсэн Google хайлтыг хөтөч дээр нээлээ.")
+
+    def chat_reply(self, command, claude=""):
+        if jarvis_phone.task() is not None:                  # AI-ийн бичсэн алхам ямар ч командад таараагүй: дахин AI руу эргэлдүүлэхгүй
+            self.note_gap("cant_do", "AI-ийн алхам таарсангүй", command)
+            self.reply(f"\"{command}\" гэсэн алхмыг ойлгосонгүй, юу ч хийсэнгүй.")
+            return
         known = jarvis_hint.examples(ASSISTANT_PROMPT) if self.persona != "kiti" and self.mode == "chat" else []
         meant = jarvis_hint.near(command, known)
         if meant and self.ask_yes_no("JARVIS", f"\"{command}\" гэснээ \"{meant}\" гэх гэсэн үү?"):
             self.handle_command(meant)
             return
         self.ui(lambda: self.set_hud("thinking"))
-        answer = self.ask_ai(command, chat=True, claude="chat" if jarvis_claude.hard(command, self._has) else "")
+        answer = self.ask_ai(command, chat=True, claude=claude or ("chat" if jarvis_claude.hard(command, self._has) else ""))
         self.ui(lambda: self.set_hud("idle"))
+        if self._agent_on():
+            facts = [f for f in jarvis_agent.remembered(answer) if self.memory.add(f) == ""]
+            if facts:
+                self._append("🧠 Санаж авлаа: " + "; ".join(facts))
+            understood, steps = jarvis_agent.steps(answer)
+            query = "" if steps else jarvis_agent.web_query(answer)
+            if steps or query:
+                if self.history and self.history[-1].get("content") == answer:      # үйлдлийн мөрийг түүхэнд үлдээхгүй, жинхэнэ үр дүн нь орно
+                    self.history = self.history[:-2]
+                    self._turn = {"user": command, "logged": False, "skip": False}
+                if steps:
+                    threading.Thread(target=self.agent_run, args=(command, understood, steps), daemon=True).start()      # дуугаар өгсөн командын чагналтыг барихгүй
+                else:
+                    self.web_answer(command, query)
+                return
+        shown = re.sub(r"\[\[\s*(?:do|web|remember)\s*:[^\]]*\]\]", "", answer or "", flags=re.I).strip()
+        if shown != (answer or "").strip():                  # файл уншиж байхад ирсэн үйлдлийн мөрийг биелүүлэхгүй
+            if self.history and self.history[-1].get("content") == answer:
+                self.history[-1]["content"] = shown
+            answer = shown or "За."
         m = self.ACTION_RE.search(answer or "")
         if not m and self.FAKE_DONE_RE.search(answer or ""):
             # AI ажил хийсэн мэт худлаа хэлэв: JARVIS юу ч гүйцэтгээгүй тул үнэнийг хэлнэ
@@ -3200,7 +3344,7 @@ class JarvisApp:
                     answer = f"Би үүнийг командаар хийж чадна. Ингэж бичээрэй: \"{can}\"."
                     if self.history and self.history[-1].get("role") == "assistant":
                         self.history[-1]["content"] = answer
-            self.reply(answer)
+            self.reply(answer, speak=self._short_speech(answer) if len(answer or "") > 600 else None)
             return
         # Түүхэнд үлдсэн action мөрийг хасна (үр дүнг _remember нэмнэ)
         if self.history and self.history[-1].get("content") == answer:
@@ -11643,7 +11787,7 @@ class JarvisApp:
     class EmptyReply(Exception):
         pass
 
-    def _chat_call(self, provider, base, key, model, messages, temperature=0.6):
+    def _chat_call(self, provider, base, key, model, messages, temperature=0.6, effort="low"):
         """OpenAI-тэй ижил форматтай /chat/completions дуудлага (NVIDIA болон Gemini хоёуланд)."""
         def post(payload):
             req = urllib.request.Request(
@@ -11665,8 +11809,8 @@ class JarvisApp:
         payload = {"model": model, "messages": messages, "temperature": temperature}
         if provider == "gemini":
             # Gemini-ийн "бодох" токен хариуны хязгаарт тооцогддог тул илүү зай өгч, бодолтыг багасгана
-            payload["max_tokens"] = 32768 if self.mode == "code" else 8192
-            payload["reasoning_effort"] = "low"
+            payload["max_tokens"] = 32768 if self.mode == "code" else 16384 if effort != "low" else 8192
+            payload["reasoning_effort"] = effort
             optional = "reasoning_effort"
         else:
             # Nemotron зэрэг загварууд анхдагчаар "бодох" горимтой бөгөөд токеноо бодолд зарцуулаад
@@ -11745,6 +11889,8 @@ class JarvisApp:
 
     def _claude_call(self, use, messages):
         ask = [m for m in messages if m["content"] not in self._file_talk]
+        if ask and CONFIG.get("claude_memory") is not True and self.memory.prompt():      # санамжийг тусад нь зөвшөөрөөгүй бол явуулахгүй
+            ask[0] = dict(ask[0], content=ask[0]["content"].replace(self.memory.prompt(), ""))
         limit = jarvis_claude.month_limit(CONFIG.get("claude_month_usd", jarvis_claude.MONTH_USD))
         text = jarvis_claude.ask(CONFIG["claude_api_key"].strip(), jarvis_claude.model_of(CONFIG.get("claude_model")), ask, self.claude_meter, limit,
                                  "low" if use == "page" else "medium", _ssl_context())
@@ -11768,13 +11914,11 @@ class JarvisApp:
             self.reply("Claude холбогдоогүй байна. ⚙ Тохиргоо → Claude хэсэгт түлхүүрээ оруулж, зөвшөөрлийг чагтална. Түүнгүйгээр JARVIS Gemini-ээрээ хэвийн ажиллана.")
         else:
             self._claude_told.clear()                       # өөрөө асуусан хүнд бүтэлгүйтвэл шалтгааныг нь заавал хэлнэ
-            self.ui(lambda: self.set_hud("thinking"))
-            answer = self.ACTION_RE.sub("", self.ask_ai(want["text"], chat=True, claude="chat")).strip()
-            self.ui(lambda: self.set_hud("idle"))
-            self.reply(answer or "Хариу хоосон ирлээ. Дахин асуугаарай.")
+            self.chat_reply(want["text"], claude="chat")
 
     def ask_ai(self, prompt, system=None, chat=False, claude=""):
         use_claude = self._claude_ready(claude)
+        deep = chat and claude == "chat" and self._agent_on()                     # хүнд асуулт: илүү бодож, дэлгэрэнгүй хариулна
         if not use_claude and not self._ai_attempts(False):
             return ("Энэ командыг ойлгосонгүй. Чөлөөт ярилцахын тулд Тохиргоо хэсэгт Gemini (aistudio.google.com-оос "
                     "үнэгүй) эсвэл NVIDIA API түлхүүрээ оруулна уу. Файл хайх, програм нээх зэрэг командууд API-гүйгээр ажиллана.")
@@ -11795,12 +11939,17 @@ class JarvisApp:
                 system += FILE_PROMPT.format(path=fc["path"], note=note, text=fc["text"])
         if chat:
             system += HISTORY_RULE
+            agent = self._agent_on() and system.startswith(ASSISTANT_PROMPT)
             if self.persona != "kiti":
-                system += NO_OFFER_RULE
+                system += "" if agent else NO_OFFER_RULE
                 if self.mode == "chat" and self._has(prompt.lower(), jarvis_arch.ARCH_WORDS):
                     system += jarvis_arch.ARCH_PROMPT
                 if self.last_app:
                     system += MODE_RULE.format(app=self.MODE_NAMES.get(self.last_app, self.last_app))
+            if agent:
+                system += jarvis_agent.PROMPT + f"\nToday is {datetime.now():%Y-%m-%d, %A}." + self.memory.prompt()
+            if deep:
+                system += jarvis_agent.DEEP
         mongolian = chat and self.mode != "tutor" and self._is_mongolian(prompt)
         messages = [{"role": "system", "content": system or ASSISTANT_PROMPT}]
         user_content = prompt
@@ -11820,7 +11969,7 @@ class JarvisApp:
             if provider in dead_providers:
                 continue
             try:
-                text = self._claude_call(claude, messages) if provider == "claude" else self._chat_call(provider, base, key, model, messages)
+                text = self._claude_call(claude, messages) if provider == "claude" else self._chat_call(provider, base, key, model, messages, effort="medium" if deep else "low")
             except jarvis_claude.Error as e:            # Gemini рүү үргэлжилнэ
                 log(f"Claude: {e.reason}")
                 last_error = (-3, str(e))
@@ -12435,6 +12584,8 @@ Rules:
         say(C.CONSENT)
         page = tk.BooleanVar(value=CONFIG.get("claude_page", True))
         ttk.Checkbutton(box, text="Захиалагчийн хариуг ч Claude-аар бичүүлэх (чагтгүй бол Gemini бичнэ)", variable=page).pack(anchor="w")
+        mem = tk.BooleanVar(value=CONFIG.get("claude_memory") is True)
+        ttk.Checkbutton(box, text="Таны тухай JARVIS-ийн санамжийг (\"sanamjaa haruul\") ч Claude-д өгөх", variable=mem).pack(anchor="w")
         info = tk.StringVar(value=self.claude_meter.text(C.month_limit(cap.get())) if self.claude_meter.month()["calls"] else "")
         tk.Label(box, textvariable=info, fg="#ffb37a", bg=bg, wraplength=590, justify="left").pack(anchor="w")
         clean = lambda: "".join(key.get().split())
@@ -12467,6 +12618,7 @@ Rules:
             if k and k != CONFIG.get("claude_api_key") and not ok.get():
                 ok.set(messagebox.askyesno("JARVIS - Claude", C.CONSENT + "\n\nЗөвшөөрөх үү? Үгүй бол JARVIS зөвхөн Gemini, NVIDIA-аар ажиллана.", parent=box))
             CONFIG["claude_api_key"], CONFIG["claude_ok"], CONFIG["claude_page"] = k, ok.get(), page.get()
+            CONFIG["claude_memory"] = mem.get()
             CONFIG["claude_model"], CONFIG["claude_month_usd"] = C.by_label(model.get()), C.month_limit(cap.get())
             self._claude_told.clear()
             if k and ok.get():
@@ -12829,6 +12981,14 @@ if __name__ == "__main__":
         assert jarvis_page.facts("5*8 baishin barina", JarvisApp._has)["w"] == 8 and "Унтлагын өрөө" in jarvis_page.compose("5*8 baishin barina", JarvisApp._has)[0]
         assert jarvis_claude.request("claude-aas asuu: 20 m2 zochnii uruug yaj tomruulah ve")["do"] == "ask" and jarvis_claude.request("claude zardal") == {"do": "cost"} and not jarvis_claude.request("claude gej yu ve")
         assert jarvis_claude.hard("zochnii uruund dizain sanal bolgooch", JarvisApp._has) and not jarvis_claude.hard("sain uu yu baina", JarvisApp._has)
+        A = jarvis_agent
+        assert A.steps("За, байшинг зурна.\n[[do: autocad deer 12x9 baishin zur]]\n[[do: render hii]]") == ("За, байшинг зурна.", ["autocad deer 12x9 baishin zur", "render hii"])
+        assert A.web_query("[[web: алтны ханш]]") == "алтны ханш" and A.remembered("За.\n[[remember: Дулаан өнгөнд дуртай.]]") == ["Дулаан өнгөнд дуртай."]
+        assert all(A.failed([t]) for t in ("За, зурсангүй.", "Рендер болсонгүй: x", "За, юу ч хийсэнгүй.")) and not A.failed(["Зураг бэлэн боллоо.", "Код шалгалт: 15/15 тэнцсэн."]) and not A.failed([])
+        assert A.harmless("sanaanuudaa haruul") and not any(A.harmless(t) for t in ("render hii", "tailan.pdf ustgaad zurgiig haruul", "buh failiig Documents ruu zoogood tailan haruul"))
+        assert all((A.request(t) or {}).get("do") == d for t, d in (("sanaj av: bi dulaan ongond durtai", "add"), ("Санаж аваарай, манай компани Дархан хотод", "add"), ("sanamjaa haruul", "list"),
+                                                                    ("namaig yu medeh ve", "list"), ("миний тухай юу мэдэх вэ?", "list"), ("2-r sanamjiig mart", "drop"), ("buh sanamjaa mart", "clear"), ("yariagaa mart", "forget")))
+        assert not any(A.request(t) for t in ("sanaanuudaa haruul", "gal togoonii sanaa hai", "sain uu yu baina", "render hii", "autocad deer 12x9 baishin zur", "duremuudee haruul", "chi yu medeh ve", "5-r sanaagaar gal togoog hii"))
         job = jarvis_page.picture_job("4*6 zochnii oroo, 3 mdf havtan tavilga", JarvisApp._has)
         assert len(job["styles"]) == 3 and jarvis_page.picture_job("oroogoo goyo bolgoh", JarvisApp._has).get("ask") and jarvis_page.strange("Таван МДФ", "3 mdf") and not jarvis_page.strange("3 МДФ", "3 mdf")
         kind = lambda t: jarvis_page.facts(t, JarvisApp._has)["kind"]

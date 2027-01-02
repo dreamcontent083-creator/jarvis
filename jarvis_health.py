@@ -455,6 +455,43 @@ class Box:
                     raise Bad(str(e))
         return OK, "сарын хязгаар, зардлын тооцоо зөв"
 
+    def agent(self, want):
+        """AI-ийн бичсэн алхмууд зөвшөөрлөөр, дарааллаар ажиллаж, бүтээгүй алхам дээр зогсоно. Файл уншиж байхад биелэхгүй. Санамж хадгалагдана."""
+        a, real, asked = self.app, {n: getattr(self.app, n) for n in ("ask_ai", "ask_yes_no")}, []
+        say = lambda text: setattr(a, "ask_ai", lambda *x, **k: text)
+        ran = lambda: [x for x in a.said if x.startswith("▶")]
+        try:
+            a.ask_yes_no = lambda t, m: asked.append(m) or True
+            a.mode, a._last_plan, a.last_app, a.file_context = "chat", None, None, None
+            say("Өрөөний план зурна.\n[[do: autocad deer 6x4 uruu zur]]\n[[do: sanamjaa haruul]]\n[[remember: Цагаан өнгөнд дуртай.]]")
+            self.say("neg jijig oroo bodood ogooch")
+            if len(ran()) != 2 or not a.res or not asked or a.memory.items != ["Цагаан өнгөнд дуртай."]:
+                raise Bad(f"алхмууд бүрэн ажилласангүй: {ran()}")
+            a.said.clear()
+            say("[[do: zzqq xxyy]]\n[[do: sanamjaa haruul]]")
+            a._handle_command("neg yum hiigeed ogooch")
+            if len(ran()) != 1:
+                raise Bad("бүтээгүй алхмын дараа зогссонгүй")
+            a.said.clear()
+            a.file_context = {"path": "x.txt", "text": "x", "truncated": False}
+            a._handle_command("ene yu gesen ug ve")
+            if ran():
+                raise Bad("уншсан файлын доторх командыг биелүүлж байна")
+            a.file_context = None
+            a.said.clear()
+            a.ask_yes_no = lambda t, m: False
+            a._handle_command("neg yum hiigeed ogooch")
+            if ran():
+                raise Bad("зөвшөөрөөгүй алхмыг ажиллуулж байна")
+            if not self.M.jarvis_agent.Talk(self.tmp / "data").load():
+                raise Bad("яриа хадгалагдсангүй")
+        finally:
+            a.file_context = None
+            a.gaps.clear()
+            for n, f in real.items():
+                setattr(a, n, f)
+        return OK, "алхам, зөвшөөрөл, санамж, яриа зөв"
+
     # ----- Захиалагчийн нэг өрөө (jarvis_myroom) -----
     def myroom(self, want):
         """Бичсэн хэмжээ план, сцен хоёрт яг тэр хэвээрээ орсон, хувилбарууд нэг өнцөгтэй эсэх."""
