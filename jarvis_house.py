@@ -12,6 +12,7 @@ from datetime import date
 
 import jarvis_acadpro as PR
 import jarvis_arch as AR
+import jarvis_catalog as CT
 import jarvis_elev as EL
 import jarvis_finish as FN
 import jarvis_form as FM
@@ -123,7 +124,7 @@ NAMES = {
     "_pantry": "Өндөр шүүгээ, кофены нүхтэй",
 }
 JI.FURN_MN.update({k: v for k, v in NAMES.items() if k not in JI.FURN_MN})
-SIZE = {"_sofa_set": lambda L, D: (L, 900), "_dining": lambda L, D: (L - 900, D - 1100), "_island": lambda L, D: (L, KT.island_top(D))}
+SIZE = {"_sofa_set": lambda L, D: (L, D - 1000), "_dining": lambda L, D: (L - 900, D - 1100), "_island": lambda L, D: (L, KT.island_top(D))}
 
 
 def size(name, L, D):
@@ -290,12 +291,26 @@ def _gaps(R, box):
     return min([far(q) for q in R.solid if q is not box] or [9e9]), min(box[0] - x0, box[1] - y0, x1 - box[2], y1 - box[3])
 
 
+def _bought(plan, kind):
+    """Дэлгүүрээс сонгосон буйдан, хоолны ширээний багцын (урт, гүн), сандал, намхан ширээтэйгээ; сонгоогүй бол None."""
+    L, D = CT.dims(plan, kind) if (plan.get("products") or {}).get(kind) else (None, None)
+    if not L or not D:
+        return None
+    return (L, D + 1000) if kind == "sofa" else (L + 900, D + 1100)
+
+
+def _eat(plan, sizes=((2400, 1900),)):
+    """Хоолны ширээний хэмжээнүүд: дэлгүүрийн ширээ байвал түүнийг түрүүлж үзнэ."""
+    own = _bought(plan, "dtable")
+    return (own, *(q for q in sizes if q != own)) if own and (2400, 1900) in sizes else sizes
+
+
 _spots = {}              # ижил өрөөг хуудас бүрт дахин зурахад ширээний байрыг дахин хайхгүй: {өрөөний байдал: (хэмжээ, байр)}
 
 
 def _table(R, want=None, sizes=((2400, 1900), (1700, 1700), (1500, 1500))):
     """Хоолны ширээ. Шинэ планд (roomy) сандлын ард гарц үлдэх байр, тийм байр байхгүй бол л жижиг зайтайг нь авна."""
-    fn = lambda L, D: PR._dining if L != D else JI._round_table
+    sizes, fn = _eat(R.B.plan, sizes), lambda L, D: PR._dining if L != D else JI._round_table
     if not R.B.plan.get("roomy"):
         return next((b for L, D in sizes for b in [R.free(fn(L, D), [(L, D)], want)] if b), None)
     X, Y = R.rect[:2]
@@ -369,7 +384,7 @@ def _seating(R, found, table, opp):
 
     def put(q):
         _, side, box, L, tl, tv = q
-        R.draw(side, box, PR._sofa_set, L, 1900, 300)
+        R.draw(side, box, PR._sofa_set, L, _deep(box, side), 300)
         R.draw(opp[side], tv, PR._tv, tl, 450, 500)
         flat = side in ("back", "front")
         lo, hi = (min(box[3], tv[3]), max(box[1], tv[1])) if flat else (min(box[2], tv[2]), max(box[0], tv[0]))
@@ -390,19 +405,26 @@ def _seating(R, found, table, opp):
     return top[1]
 
 
+def _deep(box, side):
+    return box[3] - box[1] if side in ("back", "front") else box[2] - box[0]
+
+
 def _living(R, area, family=False, away=None, table=None):
     """Буйдан ба ТВ нүүр тулж, нэг тэнхлэгт. away: энэ цэгээс (гал тогооны тавцан) хол байхыг илүүд үзнэ."""
     opp = {"back": "front", "front": "back", "left": "right", "right": "left"}
     art = ((R.B.plan.get("wallart") or {}).get("rooms") or {})
     wide = JT.WIDE if R.B.plan.get("solo") or art.get("living") in WD.SETS else ()      # ТВ ханын иж бүрдэл (jarvis_tvwall): урт тумба
     best, roomy, found = None, R.B.plan.get("roomy"), []
-    for L in (2600, 2200, 1900):
-        for side, s, box in R.spots(L, 1900, 0, False):
+    own = _bought(R.B.plan, "sofa")
+    for L, deep in ([own] if own else []) + [(2600, 1900), (2200, 1900), (1900, 1900)]:
+        if found and own:                                # дэлгүүрийн буйдан багтсан бол ерөнхийг үзэхгүй
+            break
+        for side, s, box in R.spots(L, deep, 0, False):
             depth = _axis(R.rect, side)[1]
             for tl in (*wide, 1800, 1400):
                 c = s + L / 2 - tl / 2
                 along = _axis(R.rect, side)[0]
-                if c < 0 or c + tl > along or depth < 1900 + 450 + 500:
+                if c < 0 or c + tl > along or depth < deep + 450 + 500:
                     continue
                 tv = _box(R.rect, opp[side], c, tl, 450)
                 if tl > 1800 and any(PR._overlap((tv[0] - 150, tv[1] - 150, tv[2] + 150, tv[3] + 150), z) for z in R.hard):
@@ -422,7 +444,7 @@ def _living(R, area, family=False, away=None, table=None):
         best = _seating(R, found, table, opp)
     elif best:
         _, side, box, L, tl, tv = best
-        R.draw(side, box, PR._sofa_set, L, 1900, 300)
+        R.draw(side, box, PR._sofa_set, L, _deep(box, side), 300)
         R.draw(opp[side], tv, PR._tv, tl, 450, 500)
     if best:
         box = best[2]
@@ -433,7 +455,7 @@ def _living(R, area, family=False, away=None, table=None):
             c = JI._center(box)
             _extra(R, lambda: R.wall(_armchair, [(800, 800)], 300, lambda s_, _, b: -math.dist(JI._center(b), c) / 1000))
     else:
-        R.wall(PR._sofa_set, [(2200, 1900), (1900, 1900)], 0, R.middle)
+        R.wall(PR._sofa_set, ([own] if own else []) + [(2200, 1900), (1900, 1900)], 0, R.middle)
         R.wall(PR._tv, [(1400, 450), (1200, 400)], 500, R.middle)
     if table and (not best or not roomy):
         table()
@@ -614,7 +636,7 @@ def _open_set(R, area, studio, deep):
         _living(R, area, family=True, away=kit, table=lambda: _table(R, c, ((2400, 1900), (1700, 1700), (1500, 1500)) if area > 20 else ((1700, 1700), (1500, 1500))))
     else:
         _living(R, area, family=True, away=kit)
-        R.free(PR._dining, [(2400, 1900)], c) if area > 20 else None
+        R.free(PR._dining, _eat(R.B.plan), c) if area > 20 else None
         if not any(it[0] == "_dining" and PR._overlap(it[1], R.rect) for it in R.B.items):
             R.free(JI._round_table, [(1700, 1700), (1500, 1500)], c)
     if got and not isle and area > 26:
@@ -749,7 +771,7 @@ def _furnish(B, R, rect, room, door_zones):
         _living(R, area, has("гэр бүл"))
         eat = has("гэр бүл") or any(k in PR._fold(r["name"]) for r in B.plan_lv["rooms"] for k in ("хоолн", "тогоо") if k == "хоолн" or r["w"] * r["d"] > 11)
         if area > 30 and not eat and not any(m["fn"] in (PR._dining, JI._round_table) for m in R.made):      # _living аль хэдийн тавьсан бол хоёр дахийг тавихгүй
-            R.free(PR._dining, [(2400, 1900)])
+            R.free(PR._dining, _eat(R.B.plan))
     elif has("спорт", "фитнес"):
         for fn, ls, gap in ((_treadmill, [(800, 1900)], 600), (_weights, [(1500, 600), (1200, 600)], 1200), (_mat, [(1800, 700)], 0)):
             R.wall(fn, ls, gap)
@@ -933,7 +955,9 @@ def item_rows(B):
     """Нэг давхрын тавилга: [(дугаар, нэр, хэмжээ, тоо, [хүрээ])], ижил нэр, хэмжээтэйг нэг дугаараар."""
     out = {}
     for name, box, L, D in B.items:
-        out.setdefault((WR.label(getattr(B, "plan", None), name) or JI.FURN_MN.get(name, name.strip("_")), size(name, L, D)), []).append(box)
+        code = JI.home_code(getattr(B, "plan", None) or {}, name, size(name, L, D))
+        text = code + (WR.label(getattr(B, "plan", None), name) or JI.FURN_MN.get(name, name.strip("_")))
+        out.setdefault((text.replace("Зууван", "Хоолны") if code else text, size(name, L, D)), []).append(box)
     return [(str(i + 1), n, s, str(len(q)), q) for i, ((n, s), q) in enumerate(out.items())]
 
 

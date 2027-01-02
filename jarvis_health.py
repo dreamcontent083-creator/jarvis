@@ -455,6 +455,36 @@ class Box:
                     raise Bad(str(e))
         return OK, "сарын хязгаар, зардлын тооцоо зөв"
 
+    def furnish(self, want):
+        """Айлын зурагт дэлгүүрийн буйдан, ширээ, сандал: зохицох өнгө, багтах хэмжээ сонгогдож, таарахгүй нь JARVIS-ийн өөрийн зургаар үлдэнэ."""
+        import jarvis_furnish as F
+        import jarvis_house as JH
+        import jarvis_interior as JI
+        import jarvis_render3d as R3
+        self.start("autocad deer 2 davhar 15x11 garajtai baishin zur")
+        plan = copy.deepcopy(self.app._last_plan["plan"])
+        plan.update(products={}, tones={})
+        style = plan.get("style") or "scandinavian"
+        row = lambda kind, name, size, price: {"kind": kind, "name": name, "size": size, "price": price, "old": False, "brand": "", "code": "", "url": "https://next.mn/mn/product/" + str(price), "date": "2027-01-02", "unit": ""}
+        rows = [row("sofa", "Буйдан Red", "2200x950x800 мм", 500000), row("sofa", "Булантай буйдан Beige", "2200x950x800 мм", 400000), row("sofa", "Буйдан Beige", "2300x950x800 мм", 900000),
+                row("sofa", "Буйдан Beige том", "3900x950x800 мм", 300000), row("dtable", "Хоолны ширээ", "1600x900x760 мм", 700000), row("dtable", "Жижиг ширээ", "900x760 мм", 100000), row("dchair", "Сандал Beige", "", 90000)]
+        shops = types.SimpleNamespace(rows=lambda kinds, *a: ([r for r in rows if r["kind"] in kinds], [], []), detail=lambda r: (dict(r), ""))
+        got, _, lost = F.auto(shops, plan, None, style)
+        names = {k: r["name"] for k, r in got.items()}
+        if names != {"sofa": "Буйдан Beige", "dtable": "Хоолны ширээ", "dchair": "Сандал Beige"} or lost:
+            raise Bad(f"айлын тавилга буруу сонгогдлоо: {names}, {lost}")
+        plan["products"] = got
+        rows_, src = JI._furn_rows(plan, [(B, None) for B in JH._floors(plan)])
+        if not any("2300x950" in s and n.startswith("Т-") for n, s, _ in rows_) or not any("1600x900" in s and n.startswith("Т-") for n, s, _ in rows_) or len(src) != 6:
+            raise Bad("сонгосон тавилга түүвэрт ороогүй")
+        scenes = [R3.scene(plan, i, style) for i in range(len(plan["levels"]))]
+        if not any(r.get("pal", {}).get("fabric") == got["sofa"]["color"][1:] for s in scenes for r in s["rooms"]):
+            raise Bad("буйдангийн өнгө рендерт ороогүй")
+        rows[:] = [r for r in rows if r["name"] == "Буйдан Red"]
+        if F.auto(shops, dict(plan, products={}), None, style)[0]:
+            raise Bad("зохицохгүй бараа сонгогдлоо")
+        return OK, "буйдан, ширээ, сандал зохицож багтсан, таарахгүйг нь өөрөө зурсан"
+
     def agent(self, want):
         """AI-ийн бичсэн алхмууд зөвшөөрлөөр, дарааллаар ажиллаж, бүтээгүй алхам дээр зогсоно. Файл уншиж байхад биелэхгүй. Санамж хадгалагдана."""
         a, real, asked = self.app, {n: getattr(self.app, n) for n in ("ask_ai", "ask_yes_no")}, []

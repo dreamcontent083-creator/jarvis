@@ -345,6 +345,16 @@ def base(pal, plan):
     return kit, kit["front"] if lch(kit["front"])[1] > 0.025 else None, get
 
 
+def _furn(plan, sc, r):
+    """Дэлгүүрээс сонгосон буйдан (байхгүй өрөөнд хоолны сандал)-гийн өнгө: даавуу, хөшиг, өргөлт нь түүнтэй зохицно."""
+    have, names = plan.get("products") or {}, {i["name"] for i in sc["items"] if i["room"] == r["idx"]}
+    for kind, fn in (("sofa", {"sofa_set"}), ("dchair", {"dining", "round_table"})):
+        h = str((have.get(kind) or {}).get("color") or "")[1:]
+        if names & fn:
+            return {"main": h} if HEX.fullmatch(h) else {}
+    return {}
+
+
 def compose(sc, plan):
     """Сценийн өрөө бүрд room["pal"] (өнгө), room["kelvin"], гал тогоонд room["kit"] өгнө. Зөвхөн айлд; оффис, кофе шоп хэвээр. Тайлбар: [мөр]."""
     if plan.get("purpose") not in HOME:
@@ -367,7 +377,7 @@ def compose(sc, plan):
             r["kit"] = kit
             tx = textiles(pal, get("kitchen").get("temp"), sd, anchor)
             r["pal"] = {**house, "metal": kit["metal"], "wood": kit["wood"], "top": kit["top"][0], **{k: tx[k] for k in ("fabric", "seat", "accent", "linen", "curtain")}}
-            w = get("kitchen")
+            w = {**_furn(plan, sc, r), **get("kitchen")}
             if w.get("main"):
                 r["pal"].update({k: textiles(pal, w.get("temp"), sd, anchor, 0, {k: w[k] for k in ("main", "accent") if k in w})[k] for k in ("fabric", "seat", "accent", "curtain")})
             r["pal"].update({k: v for k, v in mats(w).items() if k not in ("top", "wood", "metal")})
@@ -376,7 +386,7 @@ def compose(sc, plan):
             r["kelvin"] = KELVIN[get("kitchen").get("temp")]             # шүүгээний далд LED нь kit["kelvin"]
             lines.append(f"{r['name']}: {kit['text']}")
         elif z in TEXTILE:
-            w = get(z)
+            w = {**_furn(plan, sc, r), **get(z)}
             tx = textiles(pal, w.get("temp"), sd + 101 * r["idx"], anchor, w.get("v", 0), w)
             r["pal"] = {**house, **{k: tx[k] for k in ("fabric", "seat", "accent", "linen", "curtain", "wall") if k in tx}}
             r["pal"].update(mats(w))

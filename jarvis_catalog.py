@@ -1392,7 +1392,7 @@ def notes(plan, furniture=False):
 
 
 def report(plan):
-    return [f"• {CODE[k]} {label(k, r, 110)}, {money(r)}{' (таны өгсөн үнэ)' if r['own'] else ''}, {_site(r['url'])} ({r['date']}){'. ⚠️ ' + r['note'] if r['note'] else ''}\n  {r['url'].split('#')[0]}" for k, r in clean(plan.get("products")).items()]
+    return [f"• {CODE[k]} {label(k, r, 110)}, {money(r)}{' (таны өгсөн үнэ)' if r['own'] else ''}, {_site(r['url'])} ({r['date']}){'. ' + r['goal'][:1].upper() + r['goal'][1:] if k in FURN and r['goal'] else ''}{'. ⚠️ ' + r['note'] if r['note'] else ''}\n  {r['url'].split('#')[0]}" for k, r in clean(plan.get("products")).items()]
 
 
 def links_text(links):
