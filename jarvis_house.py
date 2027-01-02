@@ -124,7 +124,7 @@ NAMES = {
     "_pantry": "Өндөр шүүгээ, кофены нүхтэй",
 }
 JI.FURN_MN.update({k: v for k, v in NAMES.items() if k not in JI.FURN_MN})
-SIZE = {"_sofa_set": lambda L, D: (L, D - 1000), "_dining": lambda L, D: (L - 900, D - 1100), "_island": lambda L, D: (L, KT.island_top(D))}
+SIZE = {"_sofa_set": lambda L, D: (L, D - 1000), "_dining": MD.table, "_island": lambda L, D: (L, KT.island_top(D))}
 
 
 def size(name, L, D):
@@ -299,9 +299,15 @@ def _bought(plan, kind):
     return (L, D + 1000) if kind == "sofa" else (L + 900, D + 1100)
 
 
+# Шинэ планд (eat) хоолны ширээ дугуй биш: 1800x900 6 хүнд, 1400x800, 1200x800 4 хүнд; L < D нь ижил ширээ, үзүүрийн 450 мм зайгүй; сүүлийн хоёрт сандал нь ширээн доогуураа орно
+EAT = ((2700, 2000), (2300, 1900), (2100, 1900), (1400, 1900), (1200, 1900), (1200, 1700), (1200, 1500))
+
+
 def _eat(plan, sizes=((2400, 1900),)):
     """Хоолны ширээний хэмжээнүүд: дэлгүүрийн ширээ байвал түүнийг түрүүлж үзнэ."""
     own = _bought(plan, "dtable")
+    if plan.get("eat"):
+        return ((own,) if own else ()) + (EAT if (2400, 1900) in sizes else EAT[1:])
     return (own, *(q for q in sizes if q != own)) if own and (2400, 1900) in sizes else sizes
 
 
@@ -328,7 +334,11 @@ def _table(R, want=None, sizes=((2400, 1900), (1700, 1700), (1500, 1500))):
 
 
 def _find_table(R, want, sizes, fn):
-    tries = [(a, b, L, D) for a, b in ROOMY + ((0, 0),) for L, D in sizes]
+    steps = ROOMY + ((0, 0),)
+    tries = [(a, b, L, D) for a, b in steps for L, D in sizes]
+    if R.B.plan.get("eat"):         # үзүүртээ зайтай нь түрүүлж, нягт хувилбар дараа нь (дэлгүүрийн ширээ D >= 1800)
+        tries = [(a, b, L, D) for some in (steps[:4], steps[4:]) for tight in (False, True) for a, b in some for L, D in sizes if (L < D) == tight and D >= 1800]
+        tries += [(a, b, L, D) for a, b in steps for L, D in sizes if D < 1800]      # сандал нь шахмал: өөр юу ч багтахгүй үед л
     if not R.solid:                 # тусдаа хоолны өрөө: 6 хүний ширээг түрүүлж
         tries.sort(key=lambda t: sizes.index(t[2:]))
     view = [q for q in R.use if q is R.view]
@@ -655,7 +665,7 @@ def _pantry_by(R, got):
 
 def _fits_table(R):
     x0, y0, x1, y1 = R.rect
-    return any(R.ok(b, b, False) for L, D in ((2400, 1900), (1900, 2400), (1500, 1500)) for i in range(int((x1 - x0 - L - 200) // 200) + 1)
+    return any(R.ok(b, b, False) for L, D in (((1200, 1500), (1500, 1200)) if R.B.plan.get("eat") else ((2400, 1900), (1900, 2400), (1500, 1500))) for i in range(int((x1 - x0 - L - 200) // 200) + 1)
                for j in range(int((y1 - y0 - D - 200) // 200) + 1) for b in [(x0 + 100 + i * 200, y0 + 100 + j * 200, x0 + 100 + i * 200 + L, y0 + 100 + j * 200 + D)])
 
 
@@ -956,7 +966,7 @@ def item_rows(B):
     out = {}
     for name, box, L, D in B.items:
         code = JI.home_code(getattr(B, "plan", None) or {}, name, size(name, L, D))
-        text = code + (WR.label(getattr(B, "plan", None), name) or JI.FURN_MN.get(name, name.strip("_")))
+        text = code + (WR.label(getattr(B, "plan", None), name, L, D) or JI.FURN_MN.get(name, name.strip("_")))
         out.setdefault((text.replace("Зууван", "Хоолны") if code else text, size(name, L, D)), []).append(box)
     return [(str(i + 1), n, s, str(len(q)), q) for i, ((n, s), q) in enumerate(out.items())]
 

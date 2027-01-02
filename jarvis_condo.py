@@ -483,8 +483,9 @@ def su_furniture(plan, base):
         side = side if side in P.SIDES else "front"
         along = x1 - x0 if side in ("front", "back") else y1 - y0
         deep = y1 - y0 if side in ("front", "back") else x1 - x0
-        out.append(f"g = ents.add_group\ng.name = {P._rb(JC.EQUIP[name[1:]][0] if name[1:] in SH.OWN else WR.label(plan, name) or JI.FURN_MN.get(name, name.strip('_')))}\nge = g.entities")
-        for u0, v0, u1, v1, z0, z1, m in shapes.get(name, [(0, 0, 1, 1, 0, 750, _WOOD)]):
+        out.append(f"g = ents.add_group\ng.name = {P._rb(JC.EQUIP[name[1:]][0] if name[1:] in SH.OWN else WR.label(plan, name, L, D) or JI.FURN_MN.get(name, name.strip('_')))}\nge = g.entities")
+        own = [(0, (D - 800) / 2, 1, -(D - 800) / 2, 710, 750, _WOOD), (0.35, D / 2 - 340, 0.65, D / 2 + 340, 0, 710, _DARK)] if name == "_dining" and L < D else None        # үзүүрийн зайгүй хоолны ширээ
+        for u0, v0, u1, v1, z0, z1, m in own or shapes.get(name, [(0, 0, 1, 1, 0, 750, _WOOD)]):
             a, c, b, d = at(u0, along), at(v0, deep), at(u1, along), min(at(v1, deep), deep)
             if b - a < 5 or d - c < 5:
                 continue

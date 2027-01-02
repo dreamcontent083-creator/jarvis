@@ -759,7 +759,7 @@ def schedule(floors):
             if B.plan.get("purpose", "house") in FN.HOME:
                 import jarvis_house
                 size = jarvis_house.size(fn, L, D)
-            key = (WR.label(B.plan, fn) or FURN_MN.get(fn) or JC.EQUIP.get(fn[1:], (fn.strip("_"),))[0], size)
+            key = (WR.label(B.plan, fn, L, D) or FURN_MN.get(fn) or JC.EQUIP.get(fn[1:], (fn.strip("_"),))[0], size)
             out[key] = out.get(key, 0) + n
     return [(a, b or "жишиг загвар", n) for (a, b), n in out.items()]
 
@@ -770,7 +770,7 @@ SEATS = {"_boss_set": 3, "_front_desk": 1, "_round_table": 4}          # тав�
 HOME_FN = {"sofa": "_sofa_set", "dtable": "_dining"}          # айлд дэлгүүрээс сонгодог тавилга
 
 
-def _home_slots(floors):
+def _home_slots(floors, plan):
     """Айлын slots. all: {тавилга: тоо}, wide: зурсан сандлын хамгийн их өргөн, мм."""
     import jarvis_house
     items = [(fn, L, D) for B, _ in floors for fn, _, L, D in B.items]
@@ -780,8 +780,10 @@ def _home_slots(floors):
         if got:
             out[kind] = {"n": len(got), "sizes": [(q, got.count(q)) for q in dict.fromkeys(got)]}
     names = [fn for fn, *_ in items]
-    if n := 6 * names.count("_dining") + 4 * names.count("_round_table"):
-        out["dchair"] = {"n": n, "sizes": [], "wide": min([(L - 900) / 3 for fn, L, _ in items if fn == "_dining"] + [600])}
+    import jarvis_modern
+    eat = [(jarvis_modern.eat(plan, L, D), L) for fn, L, D in items if fn == "_dining"]
+    if n := sum(2 * q["side"] for q, _ in eat) + 4 * names.count("_round_table"):
+        out["dchair"] = {"n": n, "sizes": [], "wide": min([(L - 2 * q["u"]) / q["side"] for q, L in eat] + [600])}
     if out:
         out["all"] = {fn: names.count(fn) for fn in names}
     return out
@@ -798,7 +800,7 @@ def slots(floors):
     """Дэлгүүрээс сонгож болох тавилга: {төрөл: {'n': тоо, 'sizes': [(зурсан хэмжээ, тоо)], 'cell': ширээний зай}}."""
     rows = schedule(floors)
     if floors and floors[0][0].plan.get("purpose", "house") in FN.HOME:
-        return _home_slots(floors)
+        return _home_slots(floors, floors[0][0].plan)
     out = {}
     for kind, name in (("desk", "Ажлын ширээ"), ("mtable", "Хурлын ширээ"), ("boss", FURN_MN["_boss_set"]), ("sofa", FURN_MN["_couch"])):
         got = [(s, n) for a, s, n in rows if a == name and re.fullmatch(r"\d+x\d+", s)]
@@ -844,7 +846,7 @@ def _furn_rows(plan, floors):
             mark[name] = (k, size)
     rows = []
     if home:                                             # айлд хоолны сандал ширээтэйгээ нэг мөрөнд
-        own = {WR.label(plan, fn) or FURN_MN.get(fn): k for k, fn in HOME_FN.items() if k in n}
+        own = {WR.label(plan, fn, *q) or FURN_MN.get(fn): k for k, fn in HOME_FN.items() if k in n for q in {i[2:] for f in floors for i in f[0].items if i[0] == fn}}
         mark = {name: (k, "{}x{}".format(*CT.furn_size(have[k]["size"]))) for name, k in own.items()}
     for name, size, c in schedule(floors):
         k, own = mark.get(name, (None, ""))

@@ -124,7 +124,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "29.0"
+APP_VERSION = "29.4"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -6883,7 +6883,7 @@ class JarvisApp:
                 continue
             if not steel:  # хүсээгүй метал рам, сэндвич ханыг AI дур мэдэн нэмэхээс сэргийлнэ
                 plan["structure"] = "masonry"
-            for k in ("accent", "decor", "light", "deskled", "barseat", "zones", "lamps", "ceilings", "sconces", "wallart", "products", "style", "furn", "door_h", "facade", "tones", "paints", "papers", "carpets", "parquet", "veneer", "bare", "decks", "blind", "windows", "isle", "tech", "form", "yards", "party", "basement", "closet", "furnedit", "trend", "roomy", "adj"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
+            for k in ("accent", "decor", "light", "deskled", "barseat", "zones", "lamps", "ceilings", "sconces", "wallart", "products", "style", "furn", "door_h", "facade", "tones", "paints", "papers", "carpets", "parquet", "veneer", "bare", "decks", "blind", "windows", "isle", "tech", "form", "yards", "party", "basement", "closet", "furnedit", "trend", "roomy", "eat", "adj"):      # ханын материал, чимэглэл, гэрэлтүүлгийн сонголтыг AI-ийн хариу хаяхгүй
                 if current is not None and current.get(k) is not None:
                     plan[k] = current[k]
             if current is not None and current.get("roof") in ("mansard", "aframe"):
@@ -8363,7 +8363,7 @@ class JarvisApp:
         """Хоёр план зурагт ижил гарах эсэх (AI хүсэлтийг ойлгоогүй буцаавал "засварлалаа" гэж хэлэхгүйн тулд)."""
         def key(p):
             p = jarvis_plan.repair(jarvis_plan.normalize(p))[0]
-            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "barseat", "zones", "lamps", "ceilings", "sconces", "wallart", "products", "style", "furn", "door_h", "facade", "tones", "paints", "papers", "carpets", "parquet", "veneer", "bare", "decks", "blind", "windows", "isle", "tech", "form", "yards", "party", "basement", "closet", "furnedit", "trend", "roomy", "adj")},
+            return json.dumps([{k: p.get(k) for k in ("w", "d", "floors", "storey", "wall", "roof", "structure", "accent", "decor", "light", "deskled", "barseat", "zones", "lamps", "ceilings", "sconces", "wallart", "products", "style", "furn", "door_h", "facade", "tones", "paints", "papers", "carpets", "parquet", "veneer", "bare", "decks", "blind", "windows", "isle", "tech", "form", "yards", "party", "basement", "closet", "furnedit", "trend", "roomy", "eat", "adj")},
                                [[sorted(json.dumps(x, sort_keys=True, ensure_ascii=False) for x in lv[k]) for k in ("rooms", "openings")]
                                 for lv in p["levels"]], [lv.get("passes") for lv in p["levels"]]], sort_keys=True, ensure_ascii=False)
         try:
@@ -8408,6 +8408,7 @@ class JarvisApp:
         self._new_style(command, plan, new)
         if new and plan.get("purpose", "house") in jarvis_harmony.HOME:              # том гал тогооны голд арал: "aralgui" гэвэл үгүй
             plan["isle"] = not self._has(c, jarvis_house.NO_ISLE)
+            plan["eat"] = True          # хоолны ширээ дугуй биш, 4-өөс доошгүй хүнд
             plan["roomy"] = True        # ширээ, сандлын ард гарцтай, ТВ цонхноос зайтай; хуучин зургийн тавилга хэвээр
             if "closet" not in plan and not self._has(c, ["намхан шүүг", "namhan shuug"]):       # хувцасны шүүгээ таазанд тулна; хуучин зурагт хэвээр
                 plan["closet"] = True
@@ -9569,6 +9570,8 @@ class JarvisApp:
             plan["style"], plan["furn"], plan["mine"] = restyle, self.style_turn.add(restyle), ["style"]
             if restyle == jarvis_trend.TREND or restyle in jarvis_modern.CLASSIC:      # бусад маягт тавилгын хэлбэр хэвээр
                 plan["trend"] = restyle == jarvis_trend.TREND
+                if restyle == jarvis_trend.TREND and plan.get("purpose", "house") in jarvis_harmony.HOME:       # "2026 onii trend zagvart oruul": хуучин зургийн жижиг дугуй ширээ ч солигдоно
+                    plan["eat"] = True
             plan["lamps"] = jarvis_lamps.choose(restyle, plan)
             plan["ceilings"] = jarvis_ceiling.fresh(random.randrange(1000), restyle)
             plan["sconces"] = {"v": random.randrange(1000), "rooms": {}}

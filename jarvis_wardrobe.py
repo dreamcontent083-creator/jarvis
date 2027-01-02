@@ -106,11 +106,11 @@ def height(plan):
     return H if H >= LOW else None
 
 
-def label(plan, name):
+def label(plan, name, L=None, D=None):
     """Түүвэр, жагсаалтад бичих нэр; өөрчлөх шаардлагагүй бол None."""
     import jarvis_modern
     H = height(plan) if name == "_wardrobe" and plan else None
-    return f"Хувцасны шүүгээ, таазанд, h={H}" if H else jarvis_modern.label(plan, name)
+    return f"Хувцасны шүүгээ, таазанд, h={H}" if H else jarvis_modern.label(plan, name, L, D)
 
 
 def of_wall(w, a, b, ceil):
