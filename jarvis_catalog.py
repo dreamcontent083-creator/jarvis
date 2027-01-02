@@ -30,9 +30,11 @@ BUDGET = 100                # зураг зурахын өмнө сайтууд�
 PAUSE = 1.5                 # нэг сайт руу дараалсан хүсэлтийн хоорондох хугацаа, сек
 FRESH = 24 * 3600           # хадгалсан каталогийг дахин татахгүй байх хугацаа
 MAX_BYTES = 6_000_000
+MAX_BRANCH = 8              # танихгүй сайтын нэг удаад орох ангилал
 MAX_PAGES = 6               # нэг каталогийн үргэлжлэх хуудас
 
 # Мэддэг сайтууд: төрөл → каталогийн хуудас. Бусад сайтыг хуудасных нь холбоосоор таньж уншина.
+_NEXT = "https://next.mn/mn/s/furniture/"
 SITES = {
     "b2b-f.mn": {"board": ["https://b2b-f.mn/mn/s/board/mfc", "https://b2b-f.mn/mn/s/board/laminates", "https://b2b-f.mn/mn/s/board/compact"]},
     "koreacc.mn": {"stone": ["https://koreacc.mn/products?category_id=156459"], "board": ["https://koreacc.mn/products?category_id=93716"]},
@@ -42,23 +44,31 @@ SITES = {
                                      "chair": ["https://ergotechmongolia.zochil.shop/products?category_id=273032"]},
     "homemall.mn": {k: ["https://homemall.mn/t/office"] for k in ("chair", "mtable", "boss")},
     "shinesongolt.mn": {"sofa": ["https://shinesongolt.mn/products?category_id=28450"], "dchair": ["https://shinesongolt.mn/products?category_id=28459"]},
+    "next.mn": {"sofa": [_NEXT + "sofa", _NEXT + "sofa?sort=new", _NEXT + "sofa?sort=sale"],       # хуудаслалтын хаяггүй: эрэмбэ бүрийн эхний 36
+                "dchair": [_NEXT + "kitchen/chair", _NEXT + "kitchen/chair?sort=new", _NEXT + "kitchen/chair?sort=sale"],
+                "chair": [_NEXT + "office-room/chair"], "desk": [_NEXT + "office-room/bichig-table"], "dtable": [_NEXT + "kitchen/table", _NEXT + "kitchen/table?sort=new"]},
+    "gobikhangaimebel.mn": {"sofa": ["https://gobikhangaimebel.mn/index.php/catalog/buidan/results,1-100"]},
 }
-SCRIPTED = {"b2b-f.mn", "homedeco.mn", "progress.mn", "emontaj.mn", "homemall.mn"}      # бараагаа JavaScript-ээр ачаалдаг
+SCRIPTED = {"b2b-f.mn", "homedeco.mn", "progress.mn", "emontaj.mn", "homemall.mn", "next.mn"}      # бараагаа JavaScript-ээр ачаалдаг
 DEFAULT_LINKS = [("https://b2b-f.mn/mn", ""), ("https://koreacc.mn/products", ""), ("https://mmmall.mn/brand/", "дэлгүүрүүдийн жагсаалт: барааны үнэ, код алга"),
                  ("https://www.emontaj.mn/", "цахилгааны бараа: хана, шалны материал алга"), ("https://www.progress.mn/", "Noroo будаг"),
                  ("https://spsamhwa.com/en/color/", "Samhwa-гийн өнгөний код"), ("https://b-material.mn/category/4480", ""), ("https://www.homedeco.mn/mn", ""),
                  ("https://ergotechmongolia.zochil.shop/products", "оффисын ширээ, сандал"), ("https://homemall.mn/t/office", "оффисын тавилга"),
                  ("https://shinesongolt.mn/products", "буйдан, сандал"),
+                 ("https://next.mn/mn/furniture", "буйдан, хоолны ширээ, сандал"), ("https://gobikhangaimebel.mn/", "буйдан: хэмжээтэй, үнэ нь сайтад нь байхгүй"),
                  ("https://www.facebook.com/miniibaishin/", "Миний Байшин: Европ барилгын материал, LuxHome Mall, утас 8000 6003")]
+# Хэрэглэгч нэмсэн байж болох, бараагаа сайтдаа тавьдаггүй дэлгүүрүүд
+NO_GOODS = {"woodman.mn": "захиалгаар тавилга хийдэг: сайтад нь барааны жагсаалт, үнэ алга", "kitchenall.mn": "гал тогоо, шкаф: ширээ, сандал, буйдан зардаггүй"}
 SOCIAL = {"facebook.com": "facebook.com", "m.facebook.com": "facebook.com", "web.facebook.com": "facebook.com", "mn-mn.facebook.com": "facebook.com",
           "fb.com": "facebook.com", "instagram.com": "instagram.com"}
 SOCIAL_NOTE = "автоматаар уншихгүй, зарын бичвэрээр бараа нэмнэ"
 HAND_DAYS = 60              # гараар оруулсан үнийг үүнээс хойш хуучирсанд тооцно
 COLOR_PAGE = "https://spsamhwa.com/en/color/search/"
-IDLE = {"mmmall.mn", "emontaj.mn", "spsamhwa.com"}      # эндээс ханын материал хайхгүй
+IDLE = {"mmmall.mn", "emontaj.mn", "spsamhwa.com", *NO_GOODS}      # эндээс ханын материал хайхгүй
 KIND_MN = {"paint": "будаг", "board": "хавтан", "tile": "плита", "floor": "шал", "stone": "чулуун хавтан"}
 CODE = {"paint": "ХӨ-1", "tile": "ХӨ-2", "board": "ХӨ-11", "floor": "Ш-1", "stone": "ХӨ-5"}         # зургийн жагсаалтын тэмдэг
-FURN = {"desk": "ажлын ширээ", "chair": "ажлын, хурлын сандал", "mtable": "хурлын ширээ", "boss": "захирлын ширээ", "sofa": "буйдан", "dchair": "зоогийн сандал"}
+FURN = {"desk": "ажлын ширээ", "chair": "ажлын, хурлын сандал", "mtable": "хурлын ширээ", "boss": "захирлын ширээ", "sofa": "буйдан", "dchair": "зоогийн сандал",
+        "dtable": "хоолны ширээ"}       # dtable: хайж, үнийг нь харуулна, зурагт хараахан оруулдаггүй
 KIND_MN.update(FURN)
 KIND_MN.update(front="гал тогооны нүүрний хавтан", cab="тавилгын нүүрний хавтан")      # хавтангаас сонгоно (jarvis_fronts)
 CODE.update(front="ТХ-1", cab="ТХ-2")
@@ -77,12 +87,14 @@ KIND_WORDS.update({     # дараалал чухал: "хурлын ширээ"
     "boss": [f"{a} {b}" for a in ("захирлын", "zahirliin", "zahirlyn", "дарга", "darga", "даргын", "dargiin") for b in ("ширээ", "shiree", "shire")],
     "sofa": ["буйдан", "buidan", "buydan", "диван", "divan"],
     "dchair": [f"{a} {b}" for a in ("зоогийн", "zoogiin", "гал тогооны", "gal togoonii", "рестораны", "restoranii", "кафены") for b in ("сандал", "sandal")],
+    "dtable": [f"{a} {b}" for a in ("зоогийн", "zoogiin", "хоолны", "hoolnii", "hoolni", "гал тогооны", "gal togoonii") for b in ("ширээ", "shiree", "shire")],
     "chair": ["сандал", "sandal", "сандл", "sandl"], "desk": ["ширээ", "shiree", "shire!", "shireeg"],
     "furn": ["тавилга", "tavilga", "tawilga", "тавилг", "tavilg"]})
 EXAMPLE = {"paint": "samhwa budag", "board": "egger havtan", "stone": "uyan chuluu", "tile": "plita", "floor": "parket", "mtable": "hurliin shiree",
-           "boss": "zahirliin shiree", "sofa": "buidan", "dchair": "zoogiin sandal", "chair": "sandal", "desk": "shiree", "furn": "sandal"}
-KIND_ORDER = ("paint", "stone", "tile", "floor", "board", "mtable", "boss", "sofa", "dchair", "chair", "desk", "furn")
+           "boss": "zahirliin shiree", "sofa": "buidan", "dchair": "zoogiin sandal", "dtable": "hoolnii shiree", "chair": "sandal", "desk": "shiree", "furn": "sandal"}
+KIND_ORDER = ("paint", "stone", "tile", "floor", "board", "mtable", "boss", "sofa", "dchair", "chair", "dtable", "desk", "furn")
 KIND_MN["furn"] = "тавилга"
+KIND_FURN = {*FURN, "furn"}
 MATERIAL = ["материал", "material", "matearial"]
 SITE_WORDS = ["сайт", "sait", "sitaas", "situud", "site", "вэб", "web", "интернэт", "internet", "онлайн", "online"]
 FIND = ["хай", "олж", "олдо", "oldo", "олоод", "олоорой", "олдог", "ол!", "find", "search", "үзүүл", "uzuul", "vzvvl", "харуул", "haruul", "санал болго", "sanal bolgo"] + \
@@ -306,8 +318,10 @@ def _public(url):
 
 class _Redirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not _public(newurl) or _host(newurl) != _host(req.full_url):
-            raise CatalogError(f"{_host(req.full_url)} өөр сайт руу шилжүүлж байна")
+        if _host(newurl) != _host(req.full_url):
+            raise CatalogError(f"{_host(req.full_url)} өөр сайт руу шилжүүлж байна ({_host(newurl)})")
+        if not _public(newurl):
+            raise CatalogError(f"{_host(req.full_url)} хамгаалалтгүй (http) хаяг руу шилжүүлж байна")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -502,6 +516,40 @@ def furn_kind(name):
     return ""
 
 
+_NOT_FURN = re.compile(r"(?i)тавиур|шүүгээ|бүрээс|дэр(?!э)|зөөлөвч|хүүхд|хүүхэд|барын|bar (?:chair|stool)|стул|массаж|эвхдэг|аялал|зуслан|гадаа|тоглоом|косметик|гоо сайхн|үсчин|маникюр|"
+                       r"журнал|кофе|coffee|side table|гоёл|толь|нүүр будалт|тв\b|tv\b|зурагт|үйлчилгээ|угаалга|засвар|сэлбэг|дугуй хөл|\bset\b|багц|иж бүрдэл|комплект|\+")
+
+
+_SOLO = re.compile(r"(?i)(?<!\d)1 (?:хүний )?суудал|массаж|зөөлөн сандал|gaming sofa")      # ганц хүний кресло: буйдан ч, ажлын сандал ч биш
+
+
+def shop_kind(name, hint=None):
+    """Танихгүй сайтын барааны тавилгын төрөл: нэрээр, нэрэнд нь үг байхгүй бол ангиллаар нь (hint).
+    Эргэлзээтэйг '' болгоно: JARVIS өөрөө сонгохдоо журналын ширээ, хүүхдийн сандлыг оффист тавих ёсгүй."""
+    low = name.lower()
+    sofa, seat, table = (bool(re.search(w, low)) for w in (r"буйдан|диван|\bsofa", r"сандал|\bchair", r"ширээ(?!ний сандал)|\bdesk|\btable"))
+    if _NOT_FURN.search(low) or _SOLO.search(low) or sofa + seat + table > 1:
+        return ""
+    eat = re.search(r"зоог|хоол|гал тогоо|ресторан|кафе|dining", low)
+    if sofa:
+        return "sofa"
+    if seat:
+        return "dchair" if eat or hint in ("dchair", "dtable") else "chair" if hint == "chair" or re.search(r"оффис|ажлын|хурлын|компьютер|захирл|эргэдэг|office|gaming|ergo", low) else ""
+    if table:
+        return "mtable" if re.search(r"хурл|х/ширээ|meeting|conference", low) else "boss" if re.search(r"захирл|дарг|д/ширээ|executive", low) else \
+            "dtable" if eat or hint == "dtable" else "desk" if hint == "desk" or re.search(r"оффис|ажлын|компьютер|бичгийн|office|\bdesk", low) else ""
+    return hint if hint in FURN else ""
+
+
+def shop_branch(name):
+    """Сайтын цэсний нэрээр тавилгын төрөл; 'furn' = холимог тавилга, None = тавилга биш."""
+    low = name.lower()
+    if re.search(r"бүрээс|дэр(?!э)|хүүхд|хүүхэд|гадаа|үйлчилгээ", low):
+        return None
+    got = shop_kind(name)
+    return got or ("furn" if re.search(r"тавилга|мебель|буйдан|сандал|ширээ|furniture|sofa|chair|table|desk", low) else None)
+
+
 def furn_size(size):
     """Тавилгын (урт, өргөн) мм; дэлгүүр бичээгүй нь None."""
     m = re.match(r"(\d{3,4})x(\d{3,4})", size or "")
@@ -524,7 +572,7 @@ def _furn_dims(size, name):
 
 def parse_list(text, base):
     """Каталогийн хуудас → [{'name','group','price','url'}]. Сайтын бүтцээс үл хамааран /product/ холбоосоор нь бүлэглэнэ."""
-    p, rows, cur, cats = _page(text), {}, None, _categories(text)
+    p, rows, cur, cats, nxt = _page(text), {}, None, _categories(text), _host(base) == "next.mn"
     for href, t, alt in p.flow:
         if href and _ITEM.search(href):
             url = urllib.parse.urljoin(base, href).split("#")[0]
@@ -542,7 +590,11 @@ def parse_list(text, base):
                 cur["split"] = int(cur["digits"])
             continue
         v = _price(t)
-        if v is not None:
+        if v is not None and nxt:                    # "+21,999 ₮ Бонус", "96,879 ₮ Сарын төлөлт", дараа нь үнэ, хямдарсан үнэ
+            cur["price"] = cur["price"] if t.startswith("+") else min(cur["price"] or v, v)
+        elif nxt and t.lower() == "сарын төлөлт":
+            cur["price"] = None
+        elif v is not None:
             cur["price"] = cur["price"] or v
         elif t.lower() == "үйлдвэрээс захиалах":
             cur["order"] = True
@@ -550,8 +602,8 @@ def parse_list(text, base):
             cur["sold"] = True
         elif t.lower() in ("ш", "ширхэг", "м²", "м2", "мкв", "/мкв", "/ш", "метр квадрат"):
             cur["unit"] = cur["unit"] or ("м²" if "м" in t.lower() else "ш")
-        elif re.fullmatch(r"#\S{3,}", t):
-            cur["code"] = t[1:]
+        elif re.fullmatch(r"#\s?\S{3,}", t):
+            cur["code"] = t[1:].strip()
         elif len(t) > 2 and cur["after"] < 6 and not re.match(r"^[-\d.,%\s]+$", t):
             cur["texts"].append(t)
         cur["after"] += 0 if href and _ITEM.search(href) else 1
@@ -565,6 +617,8 @@ def parse_list(text, base):
         name = r["alt"] if len(r["alt"]) > 3 and (not plain or score(r["alt"]) >= max(map(score, plain))) else max(plain, key=score, default="")
         if _host(base) == "homemall.mn":          # нэр нь хоёр мөр: "Хурлын ширээ", "Х/ширээ 2.8м /саарал/"
             name = ", ".join(plain[:2])
+        if nxt:                                   # хэмжээг нь барааны хуудаснаас: энд тоонуудын дараалал нь бичигдээгүй
+            name, dims = texts[0] if texts else name, ""
         if not name:
             continue
         group = next((s for s in texts if s != name and re.search(r"(?i)хавтан|ламинат|хуулга|аргиллит|chipboard|ирмэг|worktop|плита|шал|паркет|будаг|эмульс", s)), "")
@@ -572,6 +626,23 @@ def parse_list(text, base):
         out.append({"name": html.unescape(name)[:90], "group": group.split(": ")[-1][:40], "price": r["price"] or r.get("split"), "url": url, "size": dims,
                     "sold": r["sold"], "order": bool(r.get("order")), "code": r["code"], "unit": r["unit"], "brand": brand_of(" ".join(texts + [name]))})
     return out
+
+
+def parse_gobi(text, base):
+    """gobikhangaimebel.mn: "Ор болдог булантай буйдан", "Код: 285", "Хэмжээ: 285x95x195". Үнэ нь сайтад нь байхгүй."""
+    out = {}
+    for href, t, alt in _page(text).flow:
+        if alt or not href and not out:
+            continue
+        m = re.match(r"(?i)код:\s*(.+)", t) if href else None
+        if m:
+            out[href]["code"] = m.group(1).strip()[:40] if href in out else ""
+        elif href and re.search(r"(?i)буйдан", t) and re.search(r"/catalog/buidan/[^/,]+$", href):
+            out.setdefault(href, {"name": t[:90], "group": "", "price": None, "url": urllib.parse.urljoin(base, href), "size": "", "sold": False, "code": "", "unit": "ш", "brand": ""})
+        elif not href and out and (d := re.match(r"(?i)хэмжээ:", t) and _dims(t)):
+            last = out[next(reversed(out))]
+            last["size"] = last["size"] or d
+    return [r for r in out.values() if r["code"]]          # кодгүй нь цэсний холбоос
 
 
 def parse_cards(text, base):
@@ -617,10 +688,10 @@ def branches(text, base):
         url, low = urllib.parse.urljoin(base, href).split("#")[0], t.lower()
         if _host(url) != _host(base) or url.rstrip("/") == base.rstrip("/") or _ITEM.search(href):
             continue
-        kind = kind_of({"name": t, "group": t})
+        kind = kind_of({"name": t, "group": t}) or shop_branch(t)
         if kind or any(w in low for w in ("бүтээгдэхүүн", "бүх бараа", "каталог", "products", "shop", "интерьер")):
             out.setdefault(url, kind or None)
-    return sorted(out.items(), key=lambda kv: kv[1] is None)[:5]
+    return sorted(out.items(), key=lambda kv: kv[1] is None)[:MAX_BRANCH]
 
 
 def parse_product(text):
@@ -649,7 +720,9 @@ def parse_product(text):
     if (m := re.search(r"(?:#[\s|]*|код:?[\s|]*)([A-Za-z0-9][\w./-]{3,})", body)):
         out.setdefault("code", m.group(1))
     if (d := next((d for d in map(_dims, texts) if d), "")):
-        out["size"] = d
+        m = re.search(r"(?i)хэмжээ \(өргөн\W+өндөр\W+гүн[^|]*\| \d+(?:[.,]\d+)?\W(\d+(?:[.,]\d+)?)\W(\d+(?:[.,]\d+)?)", body)
+        n = d.split(" ")[0].split("x")
+        out["size"] = f"{n[0]}x{n[2]}x{n[1]} мм" if m and len(n) == 3 else d        # дэлгүүр өндрийг нь гүнээс өмнө бичсэн
     if (m := re.search(r"(?i)үлдэгдэл[\W_]{0,8}(\d+)", body)):
         out["stock"] = int(m.group(1))
     if re.search(r"(?i)метр квадрат|/\s*(?:мкв|м²|м2)(?!\w)", body):
@@ -817,12 +890,17 @@ class Catalog:
         out = {_site(u): {"url": u, "site": _site(u), "note": n} for u, n in DEFAULT_LINKS if _site(u) not in gone}
         for r in self.links_data.get("links") or []:
             if isinstance(r, dict) and r.get("url") and _public(r["url"]):
-                out[_site(r["url"])] = {"url": r["url"], "site": _site(r["url"]), "note": str(r.get("note") or "")}
+                out[_site(r["url"])] = {"url": r["url"], "site": _site(r["url"]), "note": self._known(_site(r["url"])) or str(r.get("note") or "")}
         for site, r in out.items():
             if is_social(site):
                 n = len(self.goods(site))
                 r["note"] = "; ".join(x for x in (r["note"], f"таны оруулсан {n} бараа" if n else SOCIAL_NOTE) if x)
         return list(out.values())
+
+    @staticmethod
+    def _known(site):
+        """Мэддэг сайтын тайлбар: өмнөх хувилбарын хадгалсан "олдсонгүй" гэсэн тэмдэглэлийг дарна."""
+        return NO_GOODS.get(site) or next((n for u, n in DEFAULT_LINKS if _site(u) == site), "")
 
     # ----- гараар оруулсан бараа (Facebook, Instagram) -----
     def goods(self, site=None):
@@ -890,7 +968,7 @@ class Catalog:
             return f"{site} хадгаллаа. Facebook, Instagram-ийг автоматаар унших боломжгүй: барааны зарынх нь бичвэрийг хуулаад 🏬 цонхны \"Бараа нэмэх\" товчоор оруулаарай."
         self._keep(url, "")                          # эхлээд хадгална: шалгалт удаан байж болно
         if site in IDLE:
-            note = dict((_site(u), n) for u, n in DEFAULT_LINKS)[site]
+            note = self._known(site)
             self._keep(url, note)
             return f"{site} хадгаллаа. {note[0].upper() + note[1:]}."
         rows, errors = [], []
@@ -899,11 +977,12 @@ class Catalog:
             rows += got
             errors += [err] if err else []
         good = [r for r in rows if r.get("kind")]
-        kinds = sorted({KIND_MN[r["kind"]] for r in good})
-        note = f"{len(good)} материал уншигдсан: {', '.join(kinds)}" if good else \
-            (errors[0] if errors and not rows else "хана, шалны материал олдсонгүй" if rows else "бараа уншигдсангүй")
+        count = {k: sum(r["kind"] == k for r in good) for k in KIND_ORDER}
+        kinds = ", ".join(f"{KIND_MN[k]} {n}" for k, n in count.items() if n)
+        note = f"{len(good)} бараа уншигдсан: {kinds}" if good else \
+            (errors[0] if errors and not rows else f"{len(rows)} бараа уншсан ч материал, ширээ, сандал, буйдан алга" if rows else "бараа уншигдсангүй")
         self._keep(url, note)
-        return f"{site} хадгаллаа. " + (note[0].upper() + note[1:] + "." if good else f"⚠️ Гэхдээ одоогоор эндээс материал сонгож чадахгүй: {note}.")
+        return f"{site} хадгаллаа. " + (note[0].upper() + note[1:] + "." if good else f"⚠️ Гэхдээ одоогоор эндээс бараа сонгож чадахгүй: {note}.")
 
     def _keep(self, url, note):
         site = _site(url)
@@ -964,23 +1043,29 @@ class Catalog:
             for rendered in (True, False) if site in SCRIPTED else (False, True):
                 text = web.get(url, rendered)
                 seen = seen or text
-                for r in parse_list(text, url):
+                for r in parse_gobi(text, url) if site == "gobikhangaimebel.mn" else parse_list(text, url):
                     rows[r["url"]] = r
-                if rows:
+                root = site not in SITES and urllib.parse.urlsplit(url).path.strip("/") in ("", "mn", "en") and bool(branches(text, url))
+                if rows and not root:
                     for nxt in pages(text, url):
                         more = parse_list(web.get(nxt, rendered), nxt)
                         if not {r["url"] for r in more} - set(rows):
                             break                    # хуудаслалт ажиллахгүй байна
                         rows.update({r["url"]: r for r in more})
                     break
-                if site not in SITES and rendered:   # холбоосгүй карт
+                if site not in SITES and rendered and not rows:   # холбоосгүй карт
                     rows = {r["url"]: r for r in parse_cards(text, url)}
                     if rows:
                         break
                 if site not in SITES:                # нүүр хуудас: материалын ангиллууд руу нь орно
-                    for sub, k in branches(text, url):
-                        for r in parse_list(web.get(sub, rendered), sub):
-                            rows.setdefault(r["url"], dict(r, hint=k))
+                    for sub, k in branches(text, url)[:4 if rendered else MAX_BRANCH]:
+                        try:
+                            got = parse_list(web.get(sub, rendered), sub)
+                        except (CatalogError, OSError):      # нэг ангилал нээгдэхгүй бол бусдыг нь уншина
+                            continue
+                        for r in got:
+                            old_hint = (rows.get(r["url"]) or {}).get("hint")
+                            rows[r["url"]] = dict(r, hint=old_hint if old_hint not in (None, "furn") else k)
                     if rows:
                         break
             if not rows:
@@ -988,10 +1073,17 @@ class Catalog:
             day, out = time.strftime("%Y-%m-%d"), []
             for r in rows.values():
                 k = kind_of(r)
-                r = dict(r, date=day, kind=r.pop("hint", None) or kind if k is None else k)
+                hint = r.pop("hint", None)
+                r = dict(r, date=day, kind=(None if hint in KIND_FURN else hint) or kind if k is None else k)
+                if kind is None and site not in SITES and not r["kind"]:          # танихгүй сайтын тавилга
+                    r["kind"] = shop_kind(r["name"], hint) or r["kind"]
+                    if r["kind"] in FURN:
+                        r.update(size=_furn_dims(r["size"], r["name"]), unit="ш", group="")
                 if kind in FURN:
                     got = furn_kind(r["name"])
                     r.update(kind=got if site == "homemall.mn" or (got == "" and kind != "dchair") else kind, size=_furn_dims(r["size"], r["name"]), unit="ш", group="")
+                if site == "next.mn" and (r["kind"] in ("sofa", "chair", "dchair")) and _SOLO.search(r["name"]):
+                    r["kind"] = ""
                 if kind == "stone" and k is not None and k != "":
                     r["kind"] = "stone"
                 if site == "homedeco.mn":
@@ -1005,6 +1097,8 @@ class Catalog:
             return out, ""
         except CatalogError as e:
             return old.get("rows") or [], str(e)
+        except urllib.error.HTTPError as e:
+            return old.get("rows") or [], f"{site} одоогоор автоматаар уншуулсангүй ({'робот шалгалттай, ' if e.code in (403, 409, 429) else ''}{e.code}), дараа дахин оролдоно"
         except (OSError, ValueError) as e:         # URLError, timeout, SSL бүгд OSError
             return old.get("rows") or [], f"{site} нээгдсэнгүй ({type(e).__name__})"
 

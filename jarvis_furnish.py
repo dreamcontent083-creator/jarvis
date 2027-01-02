@@ -24,6 +24,8 @@ def resolve(kind, plan):
 def fits(plan, kind, r, sl=None):
     """'' = болно, үгүй бол шалтгаан."""
     sl = sl or JI.plan_slots(plan)
+    if kind == "dtable":
+        return "хоолны ширээг зурагт хараахан оруулдаггүй, үнэ, холбоосыг нь л харуулна"
     if kind not in sl:
         return f"энэ зурагт {CT.FURN[kind]} алга"
     L, D = CT.furn_size(r.get("size"))
