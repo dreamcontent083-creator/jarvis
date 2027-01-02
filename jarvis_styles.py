@@ -62,8 +62,9 @@ LIBRARY["spa"] = ([("Терракот, элсэн шаргал, байгалий
 # Хэв маяг нэрлээгүй ШИНЭ зурагт төрөл бүрийн өөрийн үндсэн өнгө аяс
 BY_TYPE = {"house": "scandinavian", "apartment": "scandinavian", "office": "green_office", "bar": "speakeasy", "lounge": "velvet_lounge", "cafe": "earthy_cafe", "restaurant": "trend_2026",
            "boutique": "beige_boutique", "petshop": "scandinavian", "cosmetics": "blush_beauty", "salon": "olive_salon", "beauty": "blush_beauty", "massage": "japandi", "spa": "clay_spa"}
-# Айлын ШИНЭ зурагт хэв маяг нэрлээгүй бол эндээс ээлжилнэ. Бараан, задгай таазтай (лофт, тех) болон ардын уламжлалт, Скандинав маягийг зөвхөн нэрлэхэд авна
-HOME_POOL = ["trend_2026", "organic_modern", "mid_century", "japandi"]      # 2026 оны чиг хандлагад нийцэх нь; сонгодог, тансаг, цайвар минимализмыг нэрлэхэд авна
+# Айлын ШИНЭ зурагт хэв маяг нэрлээгүй бол ҮРГЭЛЖ 2026 оных (HOME_NEW). Ретро, сонгодог, Скандинав, лофт, уламжлалт маягийг зөвхөн нэрлэхэд авна
+HOME_NEW = "trend_2026"
+HOME_POOL = [HOME_NEW, "organic_modern", "japandi", "warm_minimal"]      # "hev mayagiig oor bolgo" гэхэд ээлжлэх нь: бүгд орчин үеийн
 POOLS = {   # бусад төрлийн шинэ зурагт ээлжлэх нь: тухайн газрын уур амьсгалд тохирох маягууд
     "office": ["green_office", "concrete", "warm_minimal", "soft_loft", "japandi", "mid_century", "organic_modern", "trend_2026", "luxury_modern"],
     "bar": ["speakeasy", "concrete_bar", "neo_bar", "soft_loft", "velvet_lounge", "luxury_modern", "mid_century"],
@@ -481,7 +482,10 @@ class Rotation:
             return []
 
     def next(self, plan, avoid=None):
-        """Хэв маягийн түлхүүр: талбайд нь тохирохоос хамгийн удаан хэрэглээгүй нь. Анхны удаад дарааллаар нь. avoid: одоогийнх нь."""
+        """Хэв маягийн түлхүүр: талбайд нь тохирохоос хамгийн удаан хэрэглээгүй нь. Анхны удаад дарааллаар нь. avoid: одоогийнх нь.
+        Айлын шинэ зурагт (avoid-гүй) үргэлж 2026 оных; зураг бүрийн ялгаа нь тавилгын иж бүрдэл, тааз, хана, гэрлээс гарна."""
+        if avoid is None and POOLS.get(plan.get("purpose", "house"), HOME_POOL) is HOME_POOL:
+            return HOME_NEW
         area = (plan["w"] * plan["d"] - sum(q["w"] * q["d"] for q in plan.get("yards") or [])) * len(plan.get("levels") or [1])
         used = self._read()
         last = {k: i for i, k in enumerate(used)}
