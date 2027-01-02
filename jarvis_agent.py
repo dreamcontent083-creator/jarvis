@@ -47,6 +47,7 @@ PROMPT = (
     "COMMAND must be one of the command forms listed above, in Latin-letter Mongolian as in the examples, with the user's own sizes, rooms and names filled in "
     "(for example '[[do: autocad deer 2 davhar 12x9 baishin zur]]' then '[[do: render hii]]'). Never invent a command form, a size, a file name or a choice. "
     "JARVIS asks the user for approval and reports the real results, so never say the work is done. A polite request phrased as a question ('hiigeed ogch chadah uu') is a request: act. "
+    "A question about whether something was done or is running ('hiij baigaa yu', 'bolgoson uu', 'yagaad ...') is never a request: answer from what you know, run nothing. "
     "A question about how something works, an opinion or ordinary talk is not: answer it in words and do not run anything. "
     "If one missing detail would change the result a lot, ask for it in ONE short question instead of guessing; otherwise choose sensibly and say what you chose. "
     "Use earlier messages to resolve 'ter', 'ene', 'omnoh shigee'. If nothing in the list fits, say so plainly and give the closest thing you can do.\n"
