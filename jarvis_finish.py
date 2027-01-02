@@ -143,7 +143,8 @@ def parse(c, has):
         out["auto"] = True
         if out["decor"] is None and has(NICE):
             out["decor"] = True
-    if act and not drop and has(LUX_WORDS) and not has(OTHER) and not mats and not light and not wall:       # "tansag bolgo": гурвууланг нь
+    shoot = has(["рендер", "render", "rendr", "рэндэр"]) and not has(["болго", "bolgo", "оруул", "oruul", "нэм", "nem", "соль", "soli", "өөрчил", "oorchil", "uurchil", "зас", "zas"])
+    if act and not drop and not shoot and has(LUX_WORDS) and not has(OTHER) and not mats and not light and not wall:       # "tansag bolgo": гурвууланг нь
         out.update(auto=True, decor=True, light=True)
     out["lux"] = has(LUX_WORDS)
     return out if out["add"] or out["remove"] or out["auto"] or out["decor"] is not None or out["light"] is not None or out["deskled"] is not None else None
@@ -171,7 +172,7 @@ def apply(plan, req, style="scandinavian"):
     acc = merge(plan.get("accent"), req)
     if req["auto"]:
         import random
-        new["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 2}              # "haniig goyo bolgo": ханын загварууд ч шинэчлэгдэнэ
+        new["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 2, "calm": 1}              # "haniig goyo bolgo": ханын загварууд ч шинэчлэгдэнэ
         auto = AUTO.get(style, AUTO["scandinavian"])
         acc = clean(auto + acc if req.get("lux") else acc + auto)
     if acc or plan.get("accent") is not None:
@@ -424,6 +425,8 @@ def hang(plan, walls, ceil):
             rooms.setdefault((t["level"], t["idx"]), []).append(t)
     for group in rooms.values():
         z = group[0]["zone"]
+        if z == "kitchen" and any(n in ("_sofa_set", "_couch") for t in group for n, *_ in t["wall"]["items"]):      # гал тогоотой нийлсэн зочны өрөө
+            z = "living"
         free = sorted(((mid is not None, b - a, t, a, b, base, mid) for t in group for a, b, base, mid in _spans(t, ceil)),
                       key=lambda v: (v[0], v[1]), reverse=True)
         for wish in (HANG.get(z, []) if plan.get("decor") else []):
@@ -461,7 +464,7 @@ def hang(plan, walls, ceil):
                     t["art"] += [("ХБ", u - 50, 1600, u + 50, 1850) for u in us]
                     lit.append((t, base))
                     break
-    for (t, low), key in zip(lit, SC.choose(plan, [t["zone"] for t, _ in lit])):      # төрлийг нь хэв маяг, өрөөгөөр (jarvis_sconce)
+    for (t, low), key in zip(lit, SC.choose(plan, ["living" if t["zone"] == "kitchen" else t["zone"] for t, _ in lit])):      # төрлийг нь хэв маяг, өрөөгөөр (jarvis_sconce)
         if key:
             v, z0 = SC.TYPES[key], SC.base(key, ceil, low)
             t["art"] = [(SC.CODE[key], (a + b - v["w"]) / 2, z0, (a + b + v["w"]) / 2, z0 + v["h"]) if code == SC.OLD else (code, a, c, b, d) for code, a, c, b, d in t["art"]]

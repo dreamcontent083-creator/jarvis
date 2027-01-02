@@ -93,7 +93,12 @@ def clean(v):
             rooms[str(k)[:30]] = c
     if rooms:
         out["rooms"] = rooms
+    if v.get("named") and "wood" in out:                   # модны өнгийг хэрэглэгч өөрөө нэрлэсэн: тавилга, ханын хавтан модоороо үлдэнэ (jarvis_fronts)
+        out["named"] = 1
     return out
+
+
+REDDISH = ("walnut_l", "teak", "cherry", "mahogany", "honey", "beech", "larch")
 
 
 def auto(style, purpose=None, old=None):
@@ -101,6 +106,9 @@ def auto(style, purpose=None, old=None):
     out = {}
     if style in POOL:
         a, b, c = POOL[style]
+        if purpose in (None, "house", "apartment", "dormitory") and style not in ("mid_century", "mongolian"):      # айлд улбар шар, улаан туяатай мод нэрлэсэн үед л
+            a, b = (tuple(k for k in q if k not in REDDISH) for q in (a, b))
+            a += ("greige_oak", "white_oak") if POOL[style] is _RICH else ()
         out = {"wood": random.choice(a), "bamboo": random.choice(b), "trim": random.choice(c), "gap": random.choice((5, 8, 10))}
         if purpose == "office":                            # оффист хэвтээ хуваалт ч болно
             out["lay"] = random.choice("vh")
@@ -408,6 +416,8 @@ def assign(plan, want, base="8A6446"):
             rooms.update({f"{mat}:{r}": key for r in want["rooms"]})
         else:
             v[mat] = key
+            if mat == "wood":
+                v["named"] = 1
             rooms = {k: c for k, c in rooms.items() if not k.startswith(mat + ":")}
     v["rooms"] = rooms
     v.update({k: want[k] for k in ("trim", "gap", "lay") if want.get(k)})

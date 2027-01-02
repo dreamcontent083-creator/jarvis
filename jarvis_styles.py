@@ -527,7 +527,7 @@ def for_render(plan, asked=None, first=""):
     if plan.get("lamps") and jarvis_lamps.is_auto(plan, old):
         out["lamps"] = jarvis_lamps.choose(new, plan)
     if plan.get("products"):                                 # дэлгүүрээс JARVIS сонгосон будаг, шал, хавтан өмнөх маягийн өнгөтэй
-        out["products"] = {k: v for k, v in plan["products"].items() if k in mine or k not in ("paint", "floor", "board", "stone", "front", "cab")}
+        out["products"] = {k: v for k, v in plan["products"].items() if k in mine or k not in ("paint", "floor", "board", "stone", "front", "cab", "deco")}
     if "paint" not in mine:
         out.pop("paints", None)
     if plan.get("papers"):                                   # JARVIS-ийн өөрөө сонгосон обой ч маягаа дагана, хэрэглэгчийн нэрлэсэн нь хэвээр

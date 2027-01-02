@@ -1,6 +1,8 @@
 """JARVIS: гал тогооны нүүр, айлын болон оффисын тавилгын нүүрэнд дэлгүүрийн (эхлээд b2b-f.mn) бодит хавтан сонгох.
 
-plan["products"]["front"] = гал тогооны нүүр (ТХ-1), ["cab"] = хувцасны шүүгээ, тавиур, орны шүүгээ (ТХ-2). Сонголт нь JARVIS-ийн зохиосон өнгөтэй
+plan["products"]["front"] = гал тогооны нүүр (ТХ-1), ["cab"] = хувцасны шүүгээ, тавиур, орны шүүгээ (ТХ-2),
+["deco"] = айлын ханын загварын хавтан (ТХ-3, jarvis_walls-ийн "wood" хэсгүүд). Мод нь онцлох хэсэг: нэг айлд тавилга, ханын загварын аль нэг нь л модон хээтэй,
+нөгөө нь нэг өнгийн, чулуун эсвэл даавуун хээтэй (decors). Сонголт нь JARVIS-ийн зохиосон өнгөтэй
 (jarvis_harmony, хэв маягийн мод) хамгийн ойр бараа. Дэлгээс, материалын түүвэр, үнийн дүн, 3D зураг, рендер бүгд эндээс авна.
 Өнгийг барааны нэрээс ойролцоогоор авдаг: зөвхөн сонгох, рендерлэхэд хэрэглэнэ, зурагт өнгөний код гэж бичихгүй. Хэмжээ мм.
 """
@@ -11,13 +13,15 @@ import jarvis_harmony as HM
 import jarvis_kitchen as KT
 
 SITE = "b2b-f.mn"                    # хэрэглэгчийн сонгосон дэлгүүр: хавтанг эхлээд эндээс
-ROLES = ("front", "cab")
-CODE = {"front": "ТХ-1", "cab": "ТХ-2"}
+ROLES = ("front", "cab", "deco")
+CODE = {"front": "ТХ-1", "cab": "ТХ-2", "deco": "ТХ-3"}
+NAME = {"front": "Гал тогооны нүүр", "cab": "Тавилгын нүүр", "deco": "Ханын загварын хавтан"}
 KITCHEN = ("_kitchen", "_counter")
 CASES = {"_wardrobe": (80, 2100), "_shelf": (100, 800), "_nightstand": (80, 500), "_tv": (0, 450)}      # хаалгатай хэсгийн доод, дээд түвшин
 NEAR = 0.13                          # OKLab зай: үүнээс хол өнгийг "таарсан" гэж үзэхгүй
 # Барааны нэрэнд байх үг → ойролцоо өнгө. Дараалал чухал: тодорхой нь түрүүнд
-TINTS = (("platinum white", "ECECE8"), ("premium white", "F2F1ED"), ("white casella", "D8CDBD"), ("beige grey", "B5A48E"), ("sand beige", "CDBFA9"), ("carat beige", "D3C3A6"), ("soft beige", "D9CDB9"),
+TINTS = (("white carrara", "E6E5E1"), ("pietra grigia", "3B3835"), ("crystal marble", "DAD7D0"), ("beige textile", "C6B8A3"), ("grey textile", "A19C94"), ("grey linen", "A8A59E"), ("white chromix", "D9D7D2"),
+         ("chromix silver", "A09E9A"), ("platinum white", "ECECE8"), ("premium white", "F2F1ED"), ("white casella", "D8CDBD"), ("beige grey", "B5A48E"), ("sand beige", "CDBFA9"), ("carat beige", "D3C3A6"), ("soft beige", "D9CDB9"),
          ("sand yellow", "E2CF9C"), ("caramel", "C9A687"), ("cashmere", "CFC5B7"), ("dark taupe", "6E6359"), ("taupe", "9A8B7D"), ("angora", "C9C1B5"), ("pebble", "B4ADA3"), ("light grey", "CFCFCB"),
          ("stone grey", "A9A59D"), ("fog grey", "B9B9B6"), ("dust grey", "77777A"), ("monument", "8C8C89"), ("diamond grey", "55565A"), ("onyx", "4B4C4E"), ("graphite", "3F4144"), ("kiwi", "A3B565"),
          ("stone green", "8A9080"), ("sage", "8E9A86"), ("green", "7F8D72"), ("misty blue", "8FA3B0"), ("denim", "5B7186"), ("indigo", "35465C"), ("blue", "5F7890"), ("rusty red", "8E4334"), ("antique rose", "C9A79C"),
@@ -28,6 +32,11 @@ TINTS = (("platinum white", "ECECE8"), ("premium white", "F2F1ED"), ("white case
          ("grey", "9D9B96"), ("gray", "9D9B96"), ("саарал", "9D9B96"), ("brown", "6B4A33"), ("бор", "6B4A33"), ("царс", "BD9A6C"), ("хушга", "6E4E39"))
 ODD = re.compile(r"(?i)metallic|brushed|inox|chromix|bronze|marble|pietra|carrara|textile|linen|cobra|acapulco|гантиг")      # нүүрэнд өөрөө сонгохгүй хээ
 GROUP = re.compile(r"(?i)дсп|mdf|мдф|chipboard|гялгар болон матт")                                                        # бүтэн хавтан; нимгэн хуулга, компакт биш
+
+# Модгүй сонголтын загварын код, дэлгүүрт байгаагаас нь зураг бүрд өөр нэг нь. Тавилга тайван, хана нь тод эсвэл хээтэй
+CAB = ("U156", "U702", "U705", "U220", "U665", "U727", "U740", "U708")
+DECO = ("F416", "U740", "F204", "U665", "F426", "U830", "F206", "U638", "F637", "F417", "F800")
+SLABS = (("carrara", "E9E8E5_8E9096"), ("pietra", "383531_857D72"), ("crystal marble", "DEDBD4_A9A39A"))      # гантиган хээ: өнгө, судал
 
 
 # ---------- Бараа ----------
@@ -53,6 +62,17 @@ def same_hue(goal, h):
     """Тод өнгөтэй нүүрт саарал хавтан "таарсан"-д тооцохгүй. Саармаг зорилтот өнгөд үргэлж үнэн."""
     (_, c, a), (_, c2, a2) = HM.lch(goal), HM.lch(h)
     return c < 0.025 or c2 > 0.012 and abs((a - a2 + 180) % 360 - 180) < 50
+
+
+def material(r, h=None):
+    """Хавтангийн рендерийн материал: мод, гантиг, даавуу, цементэн хээ эсвэл нэг өнгийн. Өнгө нь мэдэгдэхгүй бол None."""
+    h, low = h or tint(r), r["name"].lower()
+    if not h:
+        return None
+    slab = next((v for w, v in SLABS if w in low), None)
+    if slab or re.search("marble|гантиг", low):
+        return "slab:" + (slab or f"{h}_8F8A82")
+    return f"{'wood' if is_wood(r) else 'weave' if re.search('textile|linen', low) else 'cement' if 'chromix' in low else 'matt'}:{h}"
 
 
 def usable(rows):
@@ -129,6 +149,22 @@ def faces(w, name, a, b, ceil):
     return [(a, lo, b, hi)]
 
 
+def panels(d):
+    """Загварын тавилгын хавтангаар хийх хэсгүүд."""
+    return [s for s in d["parts"] if s["m"] in ("wood", "wood2")]
+
+
+def deco(plan, t):
+    """Энэ ханын загвар дэлгүүрийн хавтангаар (ТХ-3) хийгдэх үү. Хэрэглэгч энэ өрөөний модыг өөрөө нэрлэсэн бол үгүй."""
+    import jarvis_veneer as NV
+    import jarvis_walls as WD
+    d, z = t["wall"].get("design"), WD.zone_of(t)
+    if not d or not home(plan) or not panels(d) or NV.wood_hex(plan, z):
+        return False
+    asked = HM.clean(plan.get("tones"))
+    return not HM.exact("wood", {**asked.get("all", {}), **asked.get(z, {})}.get("wood"))
+
+
 def mark(plan, walls, ceil):
     """Дэлгээс бүрт t["wall"]["fronts"] = [(код, [нүүр])]: зөвхөн бараа сонгосон үүрэгт. Сонгоогүй зураг өмнөх шигээ."""
     have = plan.get("products") or {}
@@ -143,6 +179,11 @@ def mark(plan, walls, ceil):
                 r = "front"                            # шүүгээнд суулгасан хөргөгч (jarvis_elev-тэй ижил нөхцөл)
             if face and r in have and b - a > 100:
                 out.append((CODE[r], faces(w, name, a, b, ceil)))
+        if "deco" in have and deco(plan, t):
+            import jarvis_walls as WD
+            w["design"]["deco"] = names(plan)[CODE["deco"]].split(": ", 1)[1]
+            out.append((CODE["deco"], [WD._bounds(s) for s in panels(w["design"])]))
+            w["deco"] = WD.area(dict(w["design"], parts=panels(w["design"])))
         if out:
             w["fronts"] = out
 
@@ -151,20 +192,22 @@ def names(plan):
     """{'ТХ-1': 'Гал тогооны нүүр: Egger ...'}: дэлгээс, материалын түүврийн хүснэгтэд."""
     import jarvis_catalog as CT
     have = CT.clean((plan or {}).get("products"))
-    return {CODE[k]: {"front": "Гал тогооны нүүр: ", "cab": "Тавилгын нүүр: "}[k] + CT.label(k, have[k], 56) for k in ROLES if k in have}
+    return {CODE[k]: NAME[k] + ": " + CT.label(k, have[k], 56) for k in ROLES if k in have}
 
 
 def area(w):
     """{'ТХ-1': мм²}: дэлгээсэнд харагдах нүүрний талбай."""
     out = {}
     for code, boxes in w.get("fronts") or ():
-        out[code] = out.get(code, 0) + sum((c - a) * (d - b) for a, b, c, d in boxes)
+        out[code] = out.get(code, 0) + (w["deco"] if code == CODE["deco"] else sum((c - a) * (d - b) for a, b, c, d in boxes))
     return out
 
 
 def draw(D, w):
-    """Дэлгээсний нүүрэн дээрх хавтангийн тэмдэг: тавилга бүрийн хамгийн том нүүрний голд."""
+    """Дэлгээсний нүүрэн дээрх хавтангийн тэмдэг: тавилга бүрийн хамгийн том нүүрний голд. Ханын загварынх (ТХ-3) ханын тэмдэгт нь бичигдэнэ (jarvis_elev.draw_wall)."""
     for code, boxes in w.get("fronts") or ():
+        if code == CODE["deco"]:
+            continue
         a, b, c, d = max(boxes, key=lambda q: (min(q[2] - q[0], 3 * (q[3] - q[1])) * (q[3] - q[1]), -q[0]))
         x = (a + c) / 2 - ((c - a) / 4 if c - a > 620 else 0)      # хоёр хаалганы заагаас зүүн тийш
         D.text("A-ANNO-TEXT", code, (x, b + (d - b) * 0.42), 1.8)
@@ -173,7 +216,29 @@ def draw(D, w):
 def needs(plan, walls):
     """Энэ зурагт ямар үүрэгт хавтан хэрэгтэй вэ."""
     got = {role(plan, n) for t in walls for n, _, _, f in t["wall"]["items"] if f}
+    got |= {"deco"} if any(deco(plan, t) for t in walls) else set()
     return [k for k in ROLES if k in got]
+
+
+def decors(plan, walls=()):
+    """{'cab' | 'deco': загварын кодууд, эхнийхээс нь}: модгүй хавтан авах үүргүүд. Дутуу үүрэг нь модон хээтэй. Хэрэглэгч модны өнгөө нэрлэсэн бол хоосон."""
+    if not home(plan) or (plan.get("veneer") or {}).get("named"):
+        return {}
+    import jarvis_walls as WD
+    n, now = (KT.seed(plan) + int((plan.get("wallart") or {}).get("v") or 0) * 2654435761) % 2 ** 32 >> 7, (plan.get("products") or {}).get("deco")
+    wood = any(deco(plan, t) and WD.woody(t.get("mat")) for t in walls) or not walls and now and is_wood(now)
+    way = 1 if wood else n % 3                             # 0: тавилга нь мод, 1: ханын загвар нь мод, 2: аль нь ч биш
+    turn = lambda codes, k: codes[k % len(codes):] + codes[:k % len(codes)]
+    return {k: turn(codes, n // 3) for k, codes, no in (("cab", CAB, 0), ("deco", DECO, 1)) if way != no}
+
+
+def by_code(rows, codes):
+    """Кодын дарааллаар дэлгүүрт байгаа эхний хавтан, ижил загвараас хямд нь. Алга бол None."""
+    for c in codes:
+        got = [r for r in usable(rows) if r["name"].upper().startswith(c + " ") and not r["old"]]
+        if got:
+            return min(got, key=lambda r: (bool(r.get("order")), r["price"], r["name"]))
+    return None
 
 
 def goals(plan, style):
@@ -181,7 +246,7 @@ def goals(plan, style):
     import jarvis_render3d as R3
     bare = dict(plan, products={k: v for k, v in (plan.get("products") or {}).items() if k not in ROLES})
     pal = R3.shop(bare, R3.PALETTE.get(style, R3.PALETTE["scandinavian"]))[0]
-    out = {"cab": (pal["wood"], True, False)}
+    out = {"cab": (pal["wood"], True, False), "deco": (pal["wood"], True, False)}
     if home(plan):
         kit, _, get = HM.base(pal, bare)
         out["front"] = (kit["front"], kit["skin"] == "wood", bool(get("kitchen").get("front")))
@@ -195,10 +260,10 @@ def fill(shops, plan, style, walls, only=None, skip=()):
     if not want:
         return {}, []
     rows, errors = boards(shops)
-    rows, goal, out = [r for r in rows if r["url"] not in skip], goals(plan, style), {}
+    rows, goal, out, plain = [r for r in rows if r["url"] not in skip], goals(plan, style), {}, decors(plan, walls)
     for k in want:
         hexa, wood, asked = goal[k]
-        best = next(iter(order(rows, hexa, wood)), None)
+        best = by_code(rows, plain.get(k, ())) or next(iter(order(rows, hexa, wood)), None)
         if not best or asked and (far(tint(best), hexa) > NEAR or not same_hue(hexa, tint(best))):
             errors.append(f"{CT.KIND_MN[k]}: " + ("сонгосон өнгөнд тань ойр хавтан дэлгүүрт алга, ерөнхий өнгөөр зурлаа" if best else "тохирох хавтан олдсонгүй"))
             continue
@@ -215,7 +280,7 @@ def own(shops, r, k, plan):
 
 def sign(plan, k):
     """Хавтанг ямар өнгөний хүсэлтэд сонгосны тэмдэг: хэрэглэгч гал тогоо, модныхоо өнгийг дараа нь солибол зөрнө."""
-    if k == "cab":
+    if k != "front":
         return f"mod {(plan.get('veneer') or {}).get('wood') or ''}".strip()
     t = plan.get("tones") or {}
     w = {**(t.get("all") or {}), **(t.get("kitchen") or {})}
@@ -238,11 +303,11 @@ def kit(plan, k):
     return dict(k, front=h, skin=skin, text=f"{r['name']} хавтан нүүр," + k["text"].split(" нүүр,", 1)[-1])
 
 
-def skin(plan):
-    """Рендерт тавилгын нүүрний материал ("wood:RRGGBB" | "matt:RRGGBB") эсвэл None."""
-    r = (plan.get("products") or {}).get("cab")
+def skin(plan, role="cab"):
+    """Рендерт тавилгын нүүрний (role="deco": ханын загварын) материал, жишээ нь "wood:RRGGBB", эсвэл None."""
+    r = (plan.get("products") or {}).get(role)
     h = str((r or {}).get("color") or "")[1:]
-    return f"{'wood' if is_wood(r) else 'matt'}:{h}" if HM.HEX.fullmatch(h) and "cab" not in stale(plan) else None
+    return material(r, h) if HM.HEX.fullmatch(h) and role not in stale(plan) else None
 
 
 def cheaper(shops, now, k, plan, most=5):

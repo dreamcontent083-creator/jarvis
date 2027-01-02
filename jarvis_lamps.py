@@ -187,7 +187,7 @@ SHADES = {
 }
 SHADE_KINDS = {"table": "ширээний", "floor": "шалны"}
 SHADE_POOL = {   # хэв маяг: (ширээний, шалны)
-    "trend_2026": (("t_pleat", "t_mushroom", "t_petal", "t_marble"), ("f_pleat", "f_arc", "f_mushroom", "f_paper")), "scandinavian": (("t_mushroom", "t_drum", "t_paper"), ("f_tripod", "f_paper", "f_pleat")),
+    "trend_2026": (("t_pleat", "t_mushroom", "t_drum", "t_marble"), ("f_pleat", "f_arc", "f_mushroom", "f_paper")), "scandinavian": (("t_mushroom", "t_drum", "t_paper"), ("f_tripod", "f_paper", "f_pleat")),
     "japandi": (("t_paper", "t_drum"), ("f_paper", "f_tripod", "f_wicker")), "organic_modern": (("t_rattan", "t_pleat", "t_petal"), ("f_wicker", "f_pleat", "f_paper")), "luxury_modern": (("t_marble", "t_pleat", "t_mushroom"), ("f_arc", "f_dark", "f_pleat")),
     "modern_classic": (("t_drum", "t_pleat", "t_marble"), ("f_pleat", "f_dark")), "soft_loft": (("t_marble", "t_mushroom"), ("f_dark", "f_arc", "f_tripod")), "mid_century": (("t_mushroom", "t_petal", "t_drum"), ("f_mushroom", "f_tripod", "f_arc")),
     "tech_gaming": (("t_mushroom",), ("f_mushroom", "f_dark")), "speakeasy": (("t_petal", "t_marble"), ("f_dark", "f_pleat")), "velvet_lounge": (("t_petal", "t_pleat", "t_mushroom"), ("f_arc", "f_pleat", "f_mushroom")),

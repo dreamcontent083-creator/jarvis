@@ -363,12 +363,12 @@ def _draw_nest(pair, sc, x0):
 def boards(plan):
     """Дэлгүүрээс сонгосон хавтангийн хэмжээгээр байрлуулна: ({материал: (урт, өргөн)}, тайлбар). Зузаан нь 18 биш бол стандарт хэмжээгээр."""
     have, out, notes = CT.clean(plan.get("products")), {}, []
-    for k in ("front", "cab"):
+    for k in FR.ROLES:
         r = have.get(k)
         m = re.match(r"(\d{4})x(\d{4})x(\d+)", str((r or {}).get("size") or ""))
         if r and k not in FR.stale(plan):
-            notes.append(f"{'Гал тогооны' if k == 'front' else 'Тавилгын'} нүүр: {CT.label(k, r, 60)}.")
-            if m and m.group(3) == "18":
+            notes.append(f"{FR.CODE[k]} {FR.NAME[k]}: {CT.label(k, r, 60)}.")
+            if m and m.group(3) == "18" and k != "deco":
                 out["kitchen" if k == "front" else "front"] = (int(m.group(1)), int(m.group(2)))
     return out, notes
 

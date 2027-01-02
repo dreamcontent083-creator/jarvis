@@ -124,7 +124,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "29.0"
+APP_VERSION = "29.1"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -4957,7 +4957,7 @@ class JarvisApp:
         """Дотор талын өнгөт рендер: өрөөнүүд, эсвэл ханын дэлгээс. Зурагтай ижил материал, гэрэл, тавилга (jarvis_render3d).
         False: дотор рендер биш, барилгын гадна талыг рендерлэнэ."""
         R = jarvis_render3d
-        walls = has(jarvis_elev.WORDS + ["хана!", "ханын", "ханаа", "ханануу", "hana!", "haniin", "hanaa", "hananuu"])
+        walls = has(jarvis_elev.WORDS + ["хана!", "ханын", "ханаа", "ханануу", "хананы", "ханаг", "hana!", "haniin", "hanaa", "hananuu", "hananii", "hananiig", "hanaig", "hanag", "hana bur", "hanyn"])
         now = (self._render_plan() or {}).get("plan") if has(R.OUTSIDE + jarvis_shopsign.WORDS) else None
         # дэлгүүр, салоны нүүр: гэрэлт хаягтай гудамжны зураг (өвлийн зураг, шинэ хэмжээтэй барилга бол хуучнаараа)
         front = jarvis_shop.is_shop(now) and now.get("floors", 1) == 1 and not re.search(r"\d+\s*[*xх]\s*\d+", c) and \
@@ -5421,7 +5421,7 @@ class JarvisApp:
         except Exception as e:
             log(f"open render: {e}")
         more = "" if len(done) == todo else f" ⚠️ {todo - len(done)} нь гарсангүй, шалтгаан нь data\\jarvis.log-д."
-        tip = "Нэг өрөөг: \"hurliin uruunii delgees render hii\"." if walls else "Оройн гэрлээр: \"oroin render hii\". Ханын дэлгээс: \"haniin delgees render hii\"."
+        tip = "Нэг өрөөг: \"hurliin uruunii delgees render hii\"." if walls else "Оройн гэрлээр: \"oroin render hii\". Өрөө бүрийн дөрвөн ханыг дэлгээстэй нь ижил: \"buh hananii render hii\"."
         if closet:
             tip = ("" if jarvis_wardrobe.height(last["plan"]) else "Зураг дээр шүүгээ 2100 мм хэвээр. Зурагт ч ийм болгох бол \"shuugeeg taaz hurtel bolgo\" гэнэ.\n") + "Тавилгачинд өгөх зураг: \"huvtsasnii shuugeenii hemjeest zurag zur\"."
         shown = {v["name"] for v in done}
@@ -8448,7 +8448,7 @@ class JarvisApp:
         if ruled and "accent" in plan:
             used = jarvis_rules.wood(plan, self.rules.items)
         if "accent" in plan and "wallart" not in plan:           # ханын загвар зураг бүрт өөр; "numan hanatai" гэж нэрлэж болно
-            plan["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 2}
+            plan["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 2, "calm": 1}
             style = jarvis_arch.style_of(plan, command)          # модны өнгө, хулсан хавтангийн гадаргуу, залгаас зураг бүрт өөр
             plan["veneer"] = jarvis_veneer.auto(style, plan.get("purpose"), plan.get("veneer"))
             for part in re.split(r"[,.;]", c):                   # "tsagaan tsars veneertei, zes zalgaastai hulsan havtantai"
@@ -9572,7 +9572,7 @@ class JarvisApp:
             plan["lamps"] = jarvis_lamps.choose(restyle, plan)
             plan["ceilings"] = jarvis_ceiling.fresh(random.randrange(1000), restyle)
             plan["sconces"] = {"v": random.randrange(1000), "rooms": {}}
-            plan["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 2}
+            plan["wallart"] = {"v": random.randrange(1000), "rooms": {}, "new": 2, "calm": 1}
             plan["veneer"] = jarvis_veneer.auto(restyle, plan.get("purpose"))
             plan.pop("products", None)
             plan.pop("paints", None)

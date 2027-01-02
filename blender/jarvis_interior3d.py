@@ -36,7 +36,6 @@ P = {}                          # өнгө
 MATS = {}
 GLOWS = []                      # [(зангилааны strength, үндсэн хүч, зураг дээрх дээд тод)]: чийдэн, абажурын гадаргуу
 TUNE = []                       # [(зангилааны strength, зургийн дундаж тод, хүссэн тод)]: камерын тодоос хамаарч тааруулах дэлгэц, цонхны цаад тал
-WOOD_TURN = math.pi / 2              # модны зургийн судлыг U чиглэлд эргүүлэх өнцөг
 GEO = {}                        # (материал, ирмэгийн радиус, гөлгөр) → оройнууд ...
 
 
@@ -135,47 +134,66 @@ class Nodes:
         return self.m
 
 
-_WOOD = {}
+LEAF = 0.24                            # нэг навч (veneer leaf), хавтангийн өргөн, м: хажуугийнх нь өөр модны огтлол
 
 
-def grain(N, c, uv=None, k=1.0):
-    """Модны судал U чиглэлд: сангийн жинхэнэ модны зураг (өнгийг нь хэв маягийнхаар), байхгүй бол кодоор."""
-    uv = uv or N.uv()
-    e = (M.MODELS.get("wood") or [None])[0]
-    if e and "avg" not in _WOOD:
-        try:
-            _WOOD["im"] = im = bpy.data.images.load(e["file"])
-            s = im.copy()
-            s.scale(64, 64)
-            px = list(s.pixels)
-            _WOOD["avg"] = sum(0.2126 * rgb1(px[i]) + 0.7152 * rgb1(px[i + 1]) + 0.0722 * rgb1(px[i + 2]) for i in range(0, len(px), 4)) / (len(px) / 4)
-            bpy.data.images.remove(s)
-        except Exception as x:
-            print(f"JARVIS_ROOM wood: {x!r}", flush=True)
-            _WOOD["avg"] = None
-    if _WOOD.get("avg"):
-        mp, t, bw = N.n("Mapping"), N.n("TexImage"), N.n("RGBToBW")
-        mp.inputs["Scale"].default_value = (0.55, 0.55, 1)
-        mp.inputs["Rotation"].default_value = (0, 0, WOOD_TURN)
-        t.image = _WOOD["im"]
-        N.l(uv, mp.inputs[0])
-        N.l(mp.outputs[0], t.inputs[0])
-        N.l(t.outputs[0], bw.inputs[0])
-        v = N.n("Math", operation="DIVIDE")
-        N.l(bw.outputs[0], v.inputs[0])
-        v.inputs[1].default_value = _WOOD["avg"]
-        cb = N.n("CombineXYZ")
-        for i in range(3):
-            N.l(v.outputs[0], cb.inputs[i])
-        x = N.n("VectorMath", operation="MULTIPLY")
-        N.l(cb.outputs[0], x.inputs[0])
-        x.inputs[1].default_value = c
-        return x.outputs[0], bw.outputs[0]
-    mp = N.n("Mapping")
-    mp.inputs["Scale"].default_value = (1.3 * k, 22 * k, 1)
-    N.l(uv, mp.inputs[0])
-    a = N.noise(mp.outputs[0], 2.2, 8, 0.6)
-    return N.mix(shade(c, 0.66), shade(c, 1.12), N.ramp(a, (0.32, 0.0), (0.66, 1.0))), a
+def grain(N, c, w=LEAF, uv=None, seed=None):
+    """Модны судал U чиглэлд, өнгө c. Жинхэнэ модтой адил: гуалингийн жилийн цагиргийг хавтгайгаар огтолсон хэлбэр. Голоос хол огтлол шулуун судалтай, голыг нь
+    дайрсан нь сунасан нуман хээтэй. w өргөн навч бүр өөр газраас огтлогдсон тул хээ давтагдахгүй. seed: нэмэлт санамсаргүй тоо (банз). → (өнгө, нүх сүвний өндөр)"""
+    def m(op, a, b=None, q=None):
+        x = N.n("Math", operation=op)
+        for i, v in enumerate((a, b, q)):
+            if v is not None:
+                if isinstance(v, (int, float)):
+                    x.inputs[i].default_value = v
+                else:
+                    N.l(v, x.inputs[i])
+        return x.outputs[0]
+
+    def xyz(x, y, z):
+        q = N.n("CombineXYZ")
+        for i, v in enumerate((x, y, z)):
+            if isinstance(v, (int, float)):
+                q.inputs[i].default_value = v
+            else:
+                N.l(v, q.inputs[i])
+        return q.outputs[0]
+
+    def noise(x, y, z, detail=2.0):
+        return N.noise(xyz(x, y, z), 1.0, detail)
+    sep = N.n("SeparateXYZ")
+    N.l(uv or N.uv(), sep.inputs[0])
+    u, v = sep.outputs[0], sep.outputs[1]
+    leaf = m("FLOOR", m("DIVIDE", v, w))
+    v = m("SUBTRACT", v, m("MULTIPLY", leaf, w))
+    if seed is not None:
+        leaf = m("MULTIPLY_ADD", seed, 517.0, leaf)
+    rn = N.n("TexWhiteNoise", noise_dimensions="1D")
+    N.l(leaf, rn.inputs["W"])
+    rs = N.n("SeparateColor")
+    N.l(rn.outputs["Color"], rs.inputs[0])
+    r1, r2, r3 = rs.outputs[0], rs.outputs[1], rs.outputs[2]
+    z = m("MULTIPLY", rn.outputs["Value"], 400.0)
+    # цагираг: голоос зай (dv: хажуу тийш, d: гүн рүү; мод мурий, нарийсдаг тул уртын дагуу өөрчлөгдөнө)
+    sway = m("MULTIPLY", m("SUBTRACT", noise(m("MULTIPLY", u, 0.9), m("MULTIPLY", v, 3.0), z), 0.5), 0.05)
+    dv = m("ADD", m("SUBTRACT", v, m("MULTIPLY_ADD", m("SUBTRACT", r1, 0.5), 0.8, w / 2)), sway)
+    d = m("ADD", m("MULTIPLY_ADD", r2, 0.05, 0.012), m("MULTIPLY", noise(m("MULTIPLY", u, 0.8), 7.0, z), 0.05))
+    R = m("SQRT", m("ADD", m("MULTIPLY", dv, dv), m("MULTIPLY", d, d)))
+    R = m("ADD", R, m("MULTIPLY", noise(m("MULTIPLY", u, 7.0), m("MULTIPLY", v, 60.0), z), 0.0022))
+    ring = m("DIVIDE", R, m("MULTIPLY_ADD", r3, 0.0022, 0.0034))
+    n = m("FLOOR", ring)
+    t = m("SUBTRACT", ring, n)
+    amp = N.n("TexWhiteNoise", noise_dimensions="2D")
+    N.l(xyz(n, leaf, 0.0), amp.inputs["Vector"])
+    late = m("MULTIPLY", N.ramp(t, (0.0, 0.25), (0.12, 0.0), (0.5, 0.18), (0.88, 1.0), (1.0, 0.25)), m("MULTIPLY_ADD", amp.outputs["Value"], 0.75, 0.25))
+    fibre = noise(m("MULTIPLY", u, 9.0), m("MULTIPLY", v, 900.0), z, 3.0)
+    pore = N.ramp(noise(m("MULTIPLY", u, 38.0), m("MULTIPLY", v, 1500.0), z, 1.0), (0.3, 1.0), (0.42, 0.0))
+    tone = noise(m("MULTIPLY", u, 0.7), m("MULTIPLY", v, 9.0), z, 3.0)
+    dark = sum(c) / 3 < 0.16                                # хушга, утсан царс: судал, бүдүүвч нь илүү ялгаатай
+    k = m("ADD", m("ADD", m("MULTIPLY", late, 0.5 if dark else 0.42), m("MULTIPLY", pore, 0.2)), m("ADD", m("MULTIPLY_ADD", fibre, 0.7, -0.35), m("MULTIPLY_ADD", tone, 1.1 if dark else 0.7, -0.55 if dark else -0.35)))
+    k = m("ADD", k, m("MULTIPLY_ADD", r2, 0.24, -0.02))     # навч бүр бага зэрэг өөр өнгөтэй
+    low = tuple(x * q for x, q in zip(c, (0.5, 0.44, 0.4) if dark else (0.66, 0.58, 0.5)))      # бараан судал нь зөвхөн бүүдгэр биш, бага зэрэг улаавтар
+    return N.mix(shade(c, 1.22 if dark else 1.16), low, N.ramp(k, (0.0, 0.0), (1.0, 1.0))), m("SUBTRACT", 1.0, pore)
 
 
 def make(name):
@@ -188,7 +206,7 @@ def make(name):
         c = tuple(m + (x - m) * 0.78 for x in c)
     if kind in ("wood", "parquet"):
         col, g = grain(N, c)
-        return N.out(N.var(col), 0.45, 0, g, 0.0006)
+        return N.out(N.var(col), 0.48, 0, g, 0.00012)
     if kind == "zigtile":                                # модон хээтэй керамогранит
         col, g = grain(N, c)
         return N.out(N.var(col), 0.3, 0, g, 0.0002)
@@ -208,6 +226,10 @@ def make(name):
         a, b = N.noise(uv, 1.3, 8, 0.8), N.noise(uv, 26, 7, 0.4)
         col = N.mix(shade(c, 0.955), shade(c, 1.03), N.ramp(a, (0.3, 0.0), (0.7, 1.0)))      # нарийн шавардлага: толботой, бохир харагдахгүй
         return N.out(col, N.ramp(a, (0.3, 0.62), (0.7, 0.8)), 0, b, 0.0009)
+    if kind == "weave":                                  # даавуун хээтэй ламинат: нарийн сүлжмэл утас, бага зэргийн толботой
+        w = [N.noise(N.uv(*s), 1.0, 2.0) for s in ((60, 1100), (1100, 60), (3.0, 3.0))]
+        f = N.mix(N.mix(w[0], w[1], 0.5), w[2], 0.25)
+        return N.out(N.var(N.ramp(f, (0.32, shade(c, 0.74)), (0.68, shade(c, 1.2)))), 0.6, 0)
     if kind == "cement":
         uv = N.uv()
         a, b = N.noise(uv, 0.9, 9, 1.5), N.noise(uv, 9, 6)
@@ -261,15 +283,12 @@ def make(name):
         uv = N.uv()
         a, f = N.bricks(uv, 1.22, 0.18, 0.0012, 0.37, shade(c, 0.86), shade(c, 1.1), shade(c, 0.35))
         cell, _ = N.bricks(uv, 1.22, 0.18, 0.0012, 0.37, (0.0, 0.0, 0.0), (1.0, 1.0, 1.0), (0.0, 0.0, 0.0))      # банз бүр өөр судалтай
-        mv, sh = N.n("VectorMath", operation="MULTIPLY"), N.n("VectorMath", operation="ADD")
-        mv.inputs[1].default_value = (7.3, 5.1, 0)
-        N.l(cell, mv.inputs[0])
-        N.l(uv, sh.inputs[0])
-        N.l(mv.outputs[0], sh.inputs[1])
-        g, h = grain(N, (1.0, 1.0, 1.0), sh.outputs[0])
+        row = N.n("SeparateColor")
+        N.l(cell, row.inputs[0])
+        a, h = grain(N, c, 0.18, uv, row.outputs[0])
         inv = N.n("Invert")
         N.l(f, inv.inputs["Color"])
-        return N.out(N.mix(a, g, 0.75, "MULTIPLY"), N.ramp(h, (0.2, 0.34), (0.8, 0.46)), 0, inv.outputs[0], 0.0008)
+        return N.out(N.mix(a, N.ramp(f, (0.0, 1.0), (1.0, 0.35)), 1.0, "MULTIPLY"), 0.4, 0, inv.outputs[0], 0.0008)
     if kind in ("tile", "bigtile"):
         uv = N.uv()
         w, h = (0.6, 0.3) if kind == "tile" else (0.6, 0.6)
@@ -314,8 +333,9 @@ def make(name):
         _, f = N.bricks(uv, 1.2, 0.6, 0.0012, 0.5, c, c, c)
         return N.out(N.mix(col, shade(c, 0.55), f), 0.1)
     if kind in ("satin", "gloss", "matt"):                # будсан тавилгын нүүр
-        N.b.inputs["Coat Weight"].default_value, N.b.inputs["Coat Roughness"].default_value = {"satin": (0.25, 0.25), "gloss": (0.9, 0.03), "matt": (0.0, 0.5)}[kind]
-        return N.out(N.var(c), {"satin": 0.36, "gloss": 0.16, "matt": 0.55}[kind])
+        pale = kind == "gloss" and sum(c) > 0.15             # цайвар лак: толь шиг биш, хавтгайдаа бага зэрэг бүдгэрч тусна
+        N.b.inputs["Coat Weight"].default_value, N.b.inputs["Coat Roughness"].default_value = (0.5, 0.16) if pale else {"satin": (0.25, 0.25), "gloss": (0.9, 0.03), "matt": (0.0, 0.5)}[kind]
+        return N.out(N.var(c), 0.34 if pale else {"satin": 0.36, "gloss": 0.16, "matt": 0.55}[kind])
     if kind == "leaf":
         a = N.noise(N.uv(), 40, 3)
         return N.out(N.var(N.mix(shade(c, 0.7), shade(c, 1.2), a)), 0.5)
@@ -569,6 +589,12 @@ def poly(material, pts, uv, var=1.0, bevel=0.0):
     g["c"].append(var)
 
 
+def own_leaf(uv):
+    """Ташуу зүсэгдсэн банз: өргөнийх нь ирмэгээс эхэлсэн өөрийн навчтай."""
+    v0, n = min(q[1] for q in uv), rnd.randrange(900)
+    return [(u, v - v0 + n * LEAF + 0.0005) for u, v in uv]
+
+
 def box(material, u0, v0, z0, u1, v1, z1, T=ID, bevel=0.0, var=1.0, along=None):
     """Тэгш өнцөгт хайрцаг. Модны судал хамгийн урт ирмэгийн дагуу (along: 'u','v','z' бол заасан зүгт)."""
     a, b = (min(u0, u1), min(v0, v1), min(z0, z1)), (max(u0, u1), max(v0, v1), max(z0, z1))
@@ -581,6 +607,7 @@ def box(material, u0, v0, z0, u1, v1, z1, T=ID, bevel=0.0, var=1.0, along=None):
     cs = [(x, y, z) for z in (a[2], b[2]) for x, y in ((a[0], a[1]), (b[0], a[1]), (b[0], b[1]), (a[0], b[1]))]
     g["v"] += [T(*p) for p in cs]
     o1, o2 = rnd.random() * 7, rnd.random() * 7
+    leaf = LEAF * rnd.randrange(900) if material.partition(":")[0] == "wood" else None      # мод: хэсэг бүр ирмэгээсээ эхэлсэн өөрийн навчтай
     if material.partition(":")[0] in ("paint", "tile", "plaster", "brick", "bigtile", "beton", "slabform"):
         o1 = o2 = 0.0
     for f, ax in (((0, 3, 2, 1), 2), ((4, 5, 6, 7), 2), ((0, 1, 5, 4), 1), ((2, 3, 7, 6), 1), ((1, 2, 6, 5), 0), ((3, 0, 4, 7), 0)):
@@ -588,7 +615,7 @@ def box(material, u0, v0, z0, u1, v1, z1, T=ID, bevel=0.0, var=1.0, along=None):
         q = [i for i in (0, 1, 2) if i != ax]
         if main in q:
             q = [main] + [i for i in q if i != main]
-        g["uv"] += [(cs[i][q[0]] + o1, cs[i][q[1]] + o2) for i in f]
+        g["uv"] += [(cs[i][q[0]] + o1, cs[i][q[1]] + o2 if leaf is None else cs[i][q[1]] - a[q[1]] + leaf + 0.0005) for i in f]
         g["c"].append((var, 1.0))
 
 
@@ -740,19 +767,20 @@ def structure():
         ax = d["side"] in ("front", "back")
         L, t = ((x1 - x0), (y1 - y0)) if ax else ((y1 - y0), (x1 - x0))
         T = (lambda u, v, z, x0=x0, y0=y0: (x0 + u, y0 + v, z)) if ax else (lambda u, v, z, x0=x0, y0=y0: (x0 + v, y0 + u, z))
-        fr = dark if d["ext"] or d.get("glass") else "wood:" + P["wood"]
+        leaf = S.get("leaf") or "wood:" + P["wood"]
+        fr = dark if d["ext"] or d.get("glass") else leaf
         f = 0.05
         for a, b, p, q in ((0, f, 0, z1), (L - f, L, 0, z1), (0, L, z1 - f, z1)):
             box(fr, a, -0.012, p, b, t + 0.012, q, T, 0.002, along="z" if b - a < 0.1 else "u")
         m = t / 2
-        box("wood:" + P["wood"] if not d["ext"] else "metal:6E6C68", 0, 0, -0.03, L, t, 0.004, T)          # босго
+        box(leaf if not d["ext"] else "metal:6E6C68", 0, 0, -0.03, L, t, 0.004, T)          # босго
         if d["ext"] or d.get("glass"):
             s = 0.07
             for a, b, p, q in ((f, f + s, 0.01, z1 - f), (L - f - s, L - f, 0.01, z1 - f), (f, L - f, 0.01, 0.12), (f, L - f, z1 - f - s, z1 - f)):
                 box(dark, a, m - 0.025, p, b, m + 0.025, q, T, 0.002)
             box("glass", f + s, m - 0.004, 0.12, L - f - s, m + 0.004, z1 - f - s, T)
         else:
-            box("wood:" + P["wood"], f, m - 0.022, 0.008, L - f, m + 0.022, z1 - f, T, 0.002, along="z")
+            box(leaf, f, m - 0.022, 0.008, L - f, m + 0.022, z1 - f, T, 0.002, along="z")
         for sg in (-1, 1):
             v = m + sg * 0.05
             if d["ext"]:
@@ -849,7 +877,7 @@ def herringbone(r, c):
                 if pts:
                     a = math.radians(45 + 90 * flip)
                     ca, sa, o = math.cos(a), math.sin(a), rnd.random() * 9
-                    poly("wood:" + c, [(*p, z) for p in pts], [(p[0] * ca + p[1] * sa + o, -p[0] * sa + p[1] * ca + o) for p in pts], rnd.uniform(0.8, 1.12))
+                    poly("wood:" + c, [(*p, z) for p in pts], own_leaf([(p[0] * ca + p[1] * sa + o, -p[0] * sa + p[1] * ca + o) for p in pts]), rnd.uniform(0.9, 1.08))
 
 
 def carpet(room):
@@ -876,7 +904,7 @@ def parquet(room):
         k = 0.0006 / max(0.02, min(math.dist((mx, my), p) for p in pts))      # банз хоорондын нарийн заадас
         a = math.radians(turn)
         ca, sa, o = math.cos(a), math.sin(a), rnd.random() * 9
-        poly(("parquet:" if q["mat"] == "wood" else "zigtile:") + q["hex"], [(x + (mx - x) * k, y + (my - y) * k, 0.001) for x, y in pts], [(x * ca + y * sa + o, -x * sa + y * ca + o) for x, y in pts], rnd.uniform(0.82, 1.12))
+        poly(("parquet:" if q["mat"] == "wood" else "zigtile:") + q["hex"], [(x + (mx - x) * k, y + (my - y) * k, 0.001) for x, y in pts], own_leaf([(x * ca + y * sa + o, -x * sa + y * ca + o) for x, y in pts]), rnd.uniform(0.9, 1.08))
 
 
 def floors(room):
@@ -888,7 +916,7 @@ def floors(room):
         parquet(room)
         return
     spec = P["wet"] if room["wet"] else P["floor"]
-    if room.get("kit") and spec[0] == "tile":             # айлын гал тогоо: ижил өнгийн, өнгөлсөн гантиг хээтэй том хавтан
+    if room.get("kit") and spec[0] == "tile" and S.get("style") not in ("soft_loft", "japandi", "japanese", "hanok", "scandinavian", "organic_modern", "mongolian", "mid_century"):             # айлын гал тогоо: ижил өнгийн, өнгөлсөн гантиг хээтэй том хавтан
         floor_rect(f"slabfloor:{tone_of(spec[1], 1.12)}_{tone_of(spec[1], 0.72)}", r)
         return
     if spec[0] == "herringbone":
@@ -1184,7 +1212,7 @@ def finish(room, w):
                 box(material, u0, base, z0, u1, base + d, z1, T, bevel, k, along)
     m = w["mat"]
     if w.get("design"):                                   # ханын загвар (jarvis_walls.shape): дэлгээстэй ижил хэсгүүд
-        kind, c = w.get("paint") or P["wall"]
+        kind, c = skin_of(w)
         flat({"plaster": "plaster", "brick": "brick", "panel": "wood", "paper": "wallpaper", "concrete": "beton"}.get(kind, "paint") + ":" + c, 0, top)
         wall_design(w["design"], T, w)
     elif w["wet"]:
@@ -1231,7 +1259,7 @@ def finish(room, w):
         us = [0.0] + [off + 0.1 * k for k in range(int(L / 0.1) + 2) if 0.001 < off + 0.1 * k < L - 0.001] + [L]
         tiles("wood:" + P["wood"], [(a, 0.08, b, top) for a, b in zip(us, us[1:])], 0.018, 0.004, 0.002, 0.1, "z")
     else:
-        kind, c = w.get("paint") or P["wall"]
+        kind, c = skin_of(w)
         if kind == "panel":                               # бараан модон хавтан, гуулин зураас
             flat("metal:" + P["metal"], 0, top)
             n = max(1, round(L / 0.9))
@@ -1259,8 +1287,11 @@ def finish(room, w):
             box("plastic:FAF9F6", u - 0.030, d, z - 0.032, u + 0.030, d + 0.004, z + 0.032, T, 0.002)
 
 
-def wall_mat(name):
-    """Загварын материал (jarvis_walls) → рендерийн материал, өрөөний өнгөөр."""
+def wall_mat(name, deco=None):
+    """Загварын материал (jarvis_walls) → рендерийн материал, өрөөний өнгөөр. deco: дэлгүүрээс сонгосон хавтангийн материал, модны оронд (jarvis_fronts)."""
+    if deco and name in ("wood", "wood2"):
+        kind, _, c = deco.partition(":")
+        return deco if name == "wood" else f"{kind if kind == 'wood' else 'matt'}:{tone_of(c[:6], 0.5)}"
     if name in ("wood", "wood2", "bronze", "fabric", "leather", "metal", "plaster"):
         return {"wood": "wood:" + P["wood"], "wood2": "wood:" + tone_of(P["wood"], 0.5), "bronze": "metal:8A6A50", "fabric": "fabric:" + P["fabric"],
                 "leather": "leather:" + P["seat"], "metal": "metal:" + P["metal"], "plaster": "plaster:" + P["plaster"]}[name]
@@ -1291,11 +1322,12 @@ def design_depth(d, u, z):
 def wall_design(d, T, w):
     """Ханын загварын хэсгүүд ба далд LED."""
     for s in d["parts"]:
-        m, b, e, var = wall_mat(s["m"]), s["b"], s["b"] + s["d"], 1.0 + rnd.uniform(-1, 1) * abs(s.get("var") or 0.0) * 0.5
+        m, b, e, var = wall_mat(s["m"], d.get("deco")), s["b"], s["b"] + s["d"], 1.0 + rnd.uniform(-1, 1) * abs(s.get("var") or 0.0) * 0.5
         if s["k"] == "poly":
             p, c, sn = s["p"], math.cos(math.radians(s["turn"])), math.sin(math.radians(s["turn"]))
             o = rnd.random() * 7 if s["m"] in ("wood", "wood2") else 0.0
             uv = [(u * c + z * sn + o, -u * sn + z * c + o) for u, z in p]
+            uv = own_leaf(uv) if s["m"] in ("wood", "wood2") else uv
             poly(m, [T(u, e, z) for u, z in p], uv, var)
             for (a, q), (g, h) in zip(p, p[1:] + p[:1]):
                 n = math.hypot(g - a, h - q)
@@ -1412,7 +1444,7 @@ def tv_set(it, room, w):
     """ТВ ханын иж бүрдэл (jarvis_tvwall): тумба, дэлгэц, тавиурын эд зүйлс. Дэлгээсийн координатаар."""
     d, T = w["design"], wall_frame(room["rect"], w["side"])
     k, x0, x1, h, D = d["cab"], d["cab"]["x0"], d["cab"]["x1"], d["cab"]["h"], it["D"]
-    mat = lambda n: wall_mat({"cream": "lacquer", "dark": "graphite"}.get(n, n))
+    mat = lambda n: wall_mat({"cream": "lacquer", "dark": "graphite"}.get(n, n), it.get("skin") or d.get("deco"))      # тумба нь бусад тавилгатайгаа ижил хавтангаар
     low = {"float": 0.17, "plinth": 0.07, "floor": 0.06}[k["base"]]
     a, b, rd = x0, x1, k.get("round")
     if rd:                                                # гофр бөөрөнхий үзүүр, дээр нь ижил хэлбэрийн тавцан
@@ -1529,7 +1561,7 @@ def art(room, w):
                 u0 = a + k * (q + gap)
                 M.put("art_wide" if code == "ЗР-2" else "art_tall", T, (u0 + q / 2, 0.006, z0 + 0.012), (0, 1), stretch=(q - 0.03, 0.024, z1 - z0 - 0.024), back=True, i=k if n > 1 else room["idx"])
                 for r in ((u0, z0, u0 + q, z0 + 0.012), (u0, z1 - 0.012, u0 + q, z1), (u0, z0, u0 + 0.012, z1), (u0 + q - 0.012, z0, u0 + q, z1)):
-                    box("wood:" + P["wood"], r[0], 0.004, r[1], r[2], 0.04, r[3], T, 0.001)
+                    box(trim(), r[0], 0.004, r[1], r[2], 0.03, r[3], T, 0.001)
             continue
         if code == "ТЛ-1":
             turned(gold, [(0.4, 0.004), (0.4, 0.03), (0.385, 0.03), (0.385, 0.018)], (0, 0), disc, 72, cap=False)
@@ -1567,7 +1599,7 @@ def art(room, w):
                 x0 = a + k * (W + gap)
                 x1, p, q = x0 + W, x0 + 0.035, x0 + W - 0.035
                 for r in ((x0, z0, x1, z0 + 0.022), (x0, z1 - 0.022, x1, z1), (x0, z0, x0 + 0.022, z1), (x1 - 0.022, z0, x1, z1)):
-                    box("wood:" + P["wood"], r[0], 0.004, r[1], r[2], 0.034, r[3], T, 0.002)
+                    box(trim(), r[0], 0.004, r[1], r[2], 0.034, r[3], T, 0.002)
                 box("paint:EFE6D6", x0 + 0.02, 0.004, z0 + 0.02, x1 - 0.02, 0.016, z1 - 0.02, T)
                 for dz, sc_, col, off in ((0, 1.0, "A9B2AC", 0.0175), (-0.12, 0.7, P["fabric"], 0.019)):
                     us = [p] + [a + (b - a) * f for f, _ in hz if p < a + (b - a) * f < q] + [q]
@@ -1598,8 +1630,8 @@ def lamp(kind, loc, power, temp, **k):
 
 LAMP_MATS = {"dark": "powder:1E1E20", "brass": "metal:B48A4A", "wood": "wood:A9794A", "rattan": "wood:C49A62", "white": "powder:F2EFE8", "glass": "glass",
              "clay": "satin:A98468", "marble": "slab:ECE8E0_8F877B", "chrome": "metal:C9CACC", "ink": "powder:1B1A19", "gold": "metal:C99A45"}
-SHELLS = {"opal": ("FFF6E6", 5.0), "paper": ("FFEFD0", 3.2), "fabric": ("F3DFC0", 2.4), "linen": ("F4E6CE", 2.4), "terra": ("D9824F", 2.2), "olive": ("A8A35E", 2.0), "amber": ("F0A048", 2.6),
-          "alab": ("F6E2C2", 3.2), "pearl": ("FBF1DF", 3.0), "jade": ("9CC79A", 2.4)}
+SHELLS = {"opal": ("FFF6E6", 5.0), "paper": ("FFEFD0", 3.2), "fabric": ("F3DFC0", 2.4), "linen": ("F4E6CE", 2.4), "terra": ("C9A08A", 0.9), "olive": ("A8A35E", 2.0), "amber": ("C2A07C", 0.5),
+          "alab": ("F6E2C2", 3.2), "pearl": ("FBF1DF", 3.0), "jade": ("A9BDA2", 1.8)}
 
 
 def pleated(material, prof, c, T, fold):
@@ -1881,6 +1913,11 @@ def lights(room):
 
 
 # ---------------------------------------------------------------- тавилга
+def trim():
+    """Зургийн хүрээ: айлд нимгэн хар эсвэл металл, бусад газарт мод."""
+    return ("powder:2B2926" if int(P["metal"][:2], 16) < 0x70 else metal()) if S.get("calm") else "wood:" + P["wood"]
+
+
 def wood():
     return "wood:" + P["wood"]
 
@@ -2226,24 +2263,58 @@ def soft(material, T, c, size, turn=0.0, lean=0.0, sq=0.45):
     sheet(material, at, 40, 14, 2 * (size[0] + size[2]), size[1] * 2)
 
 
+def nest(u, L, D, s):
+    """Буйдангийн суудал, түшлэгийн жинхэнэ гадаргуу: дэр (v, z)-д суудалдаа сууж, түшлэгээ налж байрлана. Сангийн загвар бүр өөр гүн, өндөртэй."""
+    own = M.parts("sofa")
+    q = M.size(own[0]) if own else None
+    if not q or not 0.72 < (q[0] / L if L > 2.0 else 1.0) < 1.25:
+        return u, 0.36, 0.46                                 # өөрийн буйдан (couch)
+    wide = 0.8 < L / q[0] < 1.25
+    k, mid = (L / q[0], D / q[1], 1.0) if wide else (1.0, 1.0, 1.0), D / 2 if wide else min(D, q[1]) / 2 + 0.02
+    down = lambda u: M.hit("sofa", ((L / 2 - u) / k[0], -0.12 * q[1], q[2] + 1), (0, 0, -1))      # put(): загварын урд тал -Y, тиймээс u нь -x
+    flat = min([p[2] for p in (down(L / 2 + d) for d in (-0.35, 0.3)) if p] or [0])
+    if not 0.25 < flat < 0.62:
+        return u, 0.36, 0.46
+    for _ in range(12):                                   # бариулан дээр биш, суудал дээр
+        seat = [down(u + d) for d in (-s * 0.4, 0, s * 0.4)]
+        if all(p and p[2] < flat + 0.07 for p in seat):
+            break
+        u += 0.04 if u < L / 2 else -0.04
+    seat = seat[1] or (0, 0, flat)
+    x = (L / 2 - u) / k[0]
+    back = M.hit("sofa", (x, -0.1 * q[1], min(seat[2] + s * 0.55, q[2] - 0.06)), (0, 1, 0))
+    return u, (mid - back[1] * k[1] + 0.02 if back else 0.3), seat[2] + 0.005
+
+
 def cushion(T, u, v, z, s, c, turn=0.0):
     """Буйдангийн жийргэвч, түшлэг налсан."""
-    if F.ready():
-        name, q, a = rnd.choice(("cush0", "cush1")), s / 0.46, 0.3
-        ca, sa, ct, st = math.cos(a), math.sin(a), math.cos(turn * 0.5), math.sin(turn * 0.5)
+    n, half, a = 26, 0.085 * s / 0.46, 0.3                # ирмэг нь дотогшоо нуман, дунд нь зузаан, оёдол дээрээ нарийсна; дээд тал нь гараар цохисон шиг бага зэрэг хотгор
+    ca, sa, ct, st, k0 = math.cos(a), math.sin(a), math.cos(turn), math.sin(turn), rnd.random() * 9
+    chop = rnd.uniform(0.02, 0.06)
+    g = _bin(("velvet:" if rnd.random() < 0.3 else "fabric:") + c, 0.0, True)
 
-        X, mid, wide, high = s / 2, s / 2, *F.edge(name)
-        full = lambda t: 1 - 0.1 * t ** 6
-
-        def at(x, y, h):
-            # физикээр бодсон дэрний тал нь хотойсон, булан нь шовх: ирмэгийг нь бөөрөнхий дөрвөлжин болгож тэгшилнэ
-            t, e = (h - mid) / mid, x / X
-            x, h = x / wide(t, x) * full(min(1.0, abs(t))), mid + (h - mid) / high(e, t) * full(min(1.0, abs(e)))
-            y, h = y * ca - h * sa, h * ca + y * sa
-            return u + x * ct - y * st, v + 0.1 + x * st + y * ct, z + 0.02 + h
-        F.goods(name, T, ("velvet:" if rnd.random() < 0.3 else "fabric:") + c, (q, q, q), at, 0.003, flip=rnd.random() < 0.5)
-        return
-    soft("fabric:" + c, T, (u, v, z + s / 2), (s, 0.15, s), turn, 0.28)
+    def at(i, j, side):
+        x, y = 2 * i / n - 1, 2 * j / n - 1
+        x, y = math.copysign(1 - (1 - abs(x)) ** 1.5, x), math.copysign(1 - (1 - abs(y)) ** 1.5, y)      # ирмэг рүүгээ нягт тор
+        puff = ((1 - x ** 2) * (1 - y ** 2)) ** 0.45
+        ripple = 0.05 * math.sin(9 * x + 4 * y * y + k0) * (x * y) ** 2 + 0.02 * math.sin(5 * x - 3 * y + k0)
+        h = side * (half * puff * (1 + ripple - 0.12 * y) + 0.002)
+        q = 1 - 0.1 * (1 - y ** 2) * x * x                # хажуугийн нуман
+        X, Z = x * s / 2 * q, y * s / 2 * (1 - 0.1 * (1 - x ** 2) * y * y) - chop * s * max(0.0, y) ** 3 * max(0.0, 1 - 2.2 * x * x)
+        Y, Z = half + h, Z + s / 2
+        Y, Z = Y * ca - Z * sa, Z * ca + Y * sa
+        return T(u + X * ct - Y * st, v + 0.1 + X * st + Y * ct, z + Z)
+    for side in (-1, 1):
+        k = len(g["v"])
+        for j in range(n + 1):
+            g["v"] += [at(i, j, side) for i in range(n + 1)]
+        for j in range(n):
+            for i in range(n):
+                f = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+                f = f if side < 0 else f[::-1]
+                g["f"].append(tuple(k + q * (n + 1) + p for p, q in f))
+                g["uv"] += [(p * s / n, q * s / n) for p, q in f]
+                g["c"].append(1.0)
 
 
 def herb(T, u, v, z, s=1.0, pot="ceramic"):
@@ -2641,8 +2712,8 @@ def bed(T, L, D, room):
     """Зөөлөн түшлэгтэй ор: хөнжил захаараа унжсан, эвхээс, дэр, өргөлт өнгийн бүтээлэг."""
     w, f = wood(), "fabric:" + P["fabric"]
     linen, acc = P.get("linen", "EDEAE3"), P.get("accent", P["seat"])
-    box(w, 0, 0.09, 0.08, L, D, 0.28, T, 0.012, along="v")
     f = uph(P["fabric"])
+    box(f if S.get("calm") == "plain" else w, 0, 0.09, 0.08, L, D, 0.28, T, 0.012, along="v")
     n = max(4, round(L / 0.16))                           # босоо зүймэл түшлэг
     F.pad(f, 0, 0, 0.08, L, 0.05, 1.08, T, 0.012, 0.0)
     for i in range(n):
@@ -3175,20 +3246,30 @@ def item(it, room):
         deep = D - 1.0 if D > 1.7 else 0.9                 # буйдангийн гүн: багцынхаас намхан ширээний зайг хассан
         sofa(T, L, deep, 3)
         if S.get("dress") and "accent" in P:
+            edge = 0.0
             for u, c, a, q in ((0.36, P["accent"], 0.2, 0.46), (0.68, P["linen"], -0.12, 0.42), (L - 0.38, P["accent"], -0.2, 0.46)):
-                cushion(T, u, 0.36, 0.46, q, c, a)
+                u, v, z = nest(u, L, deep, q)
+                if c == P["linen"]:                       # урд талын дэр ард нь байгаагаа нэвтлэхгүй, бага зэрэг халхална
+                    u, v = max(u, edge + 0.34), v + 0.15
+                edge = u
+                cushion(T, u, v, z, q, c, a)
         if S.get("dress") and not (room or {}).get("carpet"):
             M.put("rug", T, (L / 2, 1.5, 0), (0, 1), fit=(max(L, 2.4), 2.2, None))
         if S.get("modern"):                               # хоёр дугуй ширээ: байр, хэмжээ нь планыхтай ижил (jarvis_modern.tables)
-            for u, v, r, z, q in ((L / 2 - 0.17, deep + 0.7, 0.3, 0.38, w), (L / 2 + 0.33, deep + 0.78, 0.2, 0.47, "stone:" + P["top"] if "top" in P else w)):
+            low = w if S.get("calm") != "plain" else "plaster:" + tone_of(P["plaster"], 0.92)      # том ширээ нь цутгамал чулуу шиг, жижиг нь гантиган тавцантай
+            leg = w if S.get("calm") != "plain" else "powder:33302C"
+            for u, v, r, z, q in ((L / 2 - 0.17, deep + 0.7, 0.3, 0.38, low), (L / 2 + 0.33, deep + 0.78, 0.2, 0.47, "stone:" + P["top"] if "top" in P else w)):
                 turned(q, [(0.001, z - 0.035), (r - 0.012, z - 0.035), (r, z - 0.024), (r, z - 0.008), (r - 0.008, z), (0.001, z)], (u, v), T, 72)
-                turned(w, [(r * 0.62, 0), (r * 0.5, z * 0.5), (r * 0.62, z - 0.035)], (u, v), T, 56)
-            if S.get("dress"):
-                M.put("vase", T, (L / 2 - 0.25, deep + 0.7, 0.38), (0, 1), fit=(0.18, 0.18, 0.26), i=1)
+                turned(low if q == low else leg, [(r * 0.62, 0), (r * 0.5, z * 0.5), (r * 0.62, z - 0.035)], (u, v), T, 56)
+            if S.get("dress"):                            # хоёр ном, ваар; нөгөө дээр нь аяга
+                notebook(T, L / 2 - 0.08, deep + 0.68, 0.38, 1)
+                M.put("vase", T, (L / 2 - 0.3, deep + 0.72, 0.38), (0, 1), fit=(0.15, 0.15, 0.24), i=1)
+                turned("ceramic", [(0.02, 0.47), (0.03, 0.472), (0.062, 0.51), (0.066, 0.53), (0.06, 0.53), (0.028, 0.48), (0.001, 0.478)], (L / 2 + 0.33, deep + 0.78), T, 40)
             return None
-        if M.put("table", T, (L / 2, 1.6, 0), (0, 1), fit=(1.3, 0.75, None)):
+        low = M.put("table", T, (L / 2, 1.6, 0), (0, 1), fit=(1.3, 0.75, None))
+        if low:
             if S.get("dress"):
-                z = M.size(M.parts("table")[0])[2]
+                z = M.top("table", 0, low[0], -0.15, -0.02)      # жижигрүүлсэн ширээний жинхэнэ гадаргуу
                 M.put("vase", T, (L / 2 - 0.15, 1.62, z), (0, 1), fit=(0.18, 0.18, 0.26), i=1)
                 notebook(T, L / 2 + 0.2, 1.58, z, 1)
             return None
@@ -3577,6 +3658,7 @@ def expose(tmp, fixed=None):
     try:                                                  # цагааны тэнцвэр: 4000K цагаан, 2700-3000K шаргал үлдэнэ
         sc.view_settings.use_white_balance = True
         sc.view_settings.white_balance_temperature = WHITE - (350 if S["evening"] and S["purpose"] != "office" else 0)      # оройд нүд дулаан гэрэлд дасдаг
+        sc.view_settings.white_balance_tint = -4              # Blender-ийн 10 нь энэ гэрэлд шаргал хана, модыг ягаан туяатай болгодог
     except AttributeError:
         pass
     return ev
@@ -3594,7 +3676,7 @@ def camera(v):
         r.resolution_x, r.resolution_y = round(w * k), round(h * k)
         d.type, d.ortho_scale, d.clip_start = "ORTHO", max(w, h), 0.001
     else:
-        d.sensor_width, d.angle, d.clip_start = 36, v["fov"], 0.05
+        d.sensor_width, d.angle, d.clip_start = 36, v["fov"], v.get("clip", 0.05)      # clip: өрөөний гаднаас, өмнөх ханыг зүсэж харна
     o = bpy.data.objects.new("Камер", d)
     o.location = v["pos"]
     o.rotation_euler = (math.radians(90) + v.get("pitch", 0.0), 0, v["yaw"] - math.pi / 2)       # түвшин: босоо шугам шулуун
@@ -3620,6 +3702,7 @@ def dress(room):
     for d in S["doors"]:                                  # хаалганы өмнөх зай
         b = d["box"]
         taken.append((b[0] - 0.75, b[1] - 0.75, b[3] + 0.75, b[4] + 0.75))
+    taken += [tuple(v["clear"]) for v in S["views"] if v["room"] == room["idx"] and v.get("clear")]
     eyes = [v["pos"] for v in S["views"] if v["room"] == room["idx"]]
 
     def free(x, y, r):
@@ -3709,17 +3792,38 @@ def dress(room):
                     poly("fabric:" + P["curtain"] if "curtain" in P else "fabric:" + (muted(P["fabric"]) if S["evening"] else "D5C8B4") if eats else "sheer:EFE9DE", [T(*p, low), T(*q, low), T(*q, top_), T(*p, top_)], [(p[0], low), (q[0], low), (q[0], top_), (p[0], top_)])
 
 
+def skin_of(w):
+    """Ханын (төрөл, өнгө): дэлгүүрийн будаг эсвэл хэв маягийн өнгө."""
+    if not w.get("paint"):
+        return P["wall"]
+    kind, c = w["paint"][:2]
+    return (kind, quiet(c, 0.62)) if S.get("calm") and kind in ("", "paint", "plaster", "molding") else (kind, c)
+
+
+def quiet(c, k):
+    """'RRGGBB' өнгийн ханалтыг k дахин болгоно, тод байдал нь хэвээр."""
+    v = [int(c[i:i + 2], 16) for i in (0, 2, 4)]
+    m = 0.3 * v[0] + 0.59 * v[1] + 0.11 * v[2]
+    return "".join(f"{max(0, min(255, round(m + (x - m) * k))):02X}" for x in v)
+
+
 def enter(room=None):
     """Өрөө бүр өөрийн өнгөтэй (scene["rooms"][i]["pal"], jarvis_harmony). None: байшингийн үндсэн өнгө."""
     P.clear()
     P.update(S["palette"])
     P.update((room or {}).get("pal") or {})
+    if S.get("calm"):                                     # хана, шалны гэрэл бие биедээ ойхдоо шар туяаг давхар хүчтэй болгодог: өнгийг нь тэр хэмжээгээр номхруулж, дээжтэйгээ ойр гаргана
+        P.update(wall=[P["wall"][0], quiet(P["wall"][1], 0.62), *P["wall"][2:]] if P["wall"][0] in ("paint", "plaster", "molding", "paper") else P["wall"],
+                 floor=[P["floor"][0], quiet(P["floor"][1], 0.72), *P["floor"][2:]] if P["floor"][0] in ("plank", "herringbone") else P["floor"],
+                 plaster=quiet(P["plaster"], 0.62))
 
 
 def build(scene):
     S.update(scene)
     enter()
     M.MODELS.update(scene.get("models") or {})
+    if scene.get("calm"):                                 # айлын ханын зураг өрөөнийхөө өнгөнд номхорно
+        M.TONE.update(art_tall=(0.5, 0.95), art_wide=(0.5, 0.95))
     bpy.ops.wm.read_factory_settings(use_empty=True)
     NA.clear()
     structure()

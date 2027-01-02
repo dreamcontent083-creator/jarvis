@@ -146,10 +146,14 @@ def pool_of(plan):
 
 
 def options(plan, zone, w, d, rail=False, tall=False):
-    """Энэ өрөөнд багтах загварууд, хэв маягт зохих нь түрүүнд. tall: гал тогооны таазанд тулсан шүүгээтэй өрөө."""
+    """Энэ өрөөнд өөрөө санал болгох загварууд, хэв маягт зохих нь түрүүнд. Айлд рейкэн тааз орохгүй, гипсэн нь л: рейкийг зөвхөн нэрлэвэл (pick). tall: гал тогооны таазанд тулсан шүүгээтэй өрөө."""
+    keys = _fitting(plan, zone, w, d, rail, tall)
+    return [k for k in keys if k != "slats" or plan.get("purpose") not in HOMES] or [None if tall else "slot"]
+
+
+def _fitting(plan, zone, w, d, rail, tall):
     pool, raw = pool_of(plan), (clean(plan.get("ceilings")) or {}).get("raw")
-    keys = [k for k in (*pool, *(k for k in TYPES if k not in pool and (raw or k not in RAW))) if fits(k, zone, w, d) and not (rail and k not in (*WITH_RAIL, *RAW)) and not (tall and k in WALLED)]
-    return keys or [None if tall else "slot"]
+    return [k for k in (*pool, *(k for k in TYPES if k not in pool and (raw or k not in RAW))) if fits(k, zone, w, d) and not (rail and k not in (*WITH_RAIL, *RAW)) and not (tall and k in WALLED)]
 
 
 def pick(plan, zone, nth, w, d, rail=False, tall=False):
@@ -161,10 +165,12 @@ def pick(plan, zone, nth, w, d, rail=False, tall=False):
     if want and fits(want, zone, w, d) and not (tall and want in WALLED):
         return want
     pool = pool_of(plan)
-    keys = [k for k in options(plan, zone, w, d, rail, tall) if k in pool] or options(plan, zone, w, d, rail, tall)
+    keys = [k for k in _fitting(plan, zone, w, d, rail, tall) if k in pool] or _fitting(plan, zone, w, d, rail, tall) or [None if tall else "slot"]
     if own.get("raw") == 2 and "concrete" in keys:
         return "concrete"
     n = own["v"] + ORDER.get(zone, 0) + (nth if zone not in NARROW else 0)
+    if keys[n % len(keys)] == "slats" and plan.get("purpose") in HOMES:      # зөвхөн рейк таарсан өрөө гипсэн загвар авна, бусад өрөө өмнөх зургийнхаараа үлдэнэ
+        keys = [k for k in keys if k != "slats"] or [k for k in options(plan, zone, w, d, rail, tall) if k not in RAW] or ["slot"]
     return keys[n % len(keys)]
 
 

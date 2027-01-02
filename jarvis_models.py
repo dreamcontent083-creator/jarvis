@@ -91,7 +91,6 @@ PICK = {
               "warm_minimal": ["abo:B075Z85K2F"], "luxury_modern": ["abo:B07QVRRMLK"], "modern_classic": ["abo:B07QPZJ947"], "trend_2026": ["abo:B07QNWMF2M"]},
     "flamp": {"*": ["abo:B0742F7GT8"], "luxury_modern": ["abo:B07374SBFN"], "modern_classic": ["abo:B07HKF28GD"], "soft_loft": ["abo:B07374K536"], "tech_gaming": ["abo:B07HKGKSMM"]},
     "tlamp": {"*": ["abo:B07HK68BTZ"], "luxury_modern": ["abo:B07MF1RNW1"], "modern_classic": ["abo:B07MF1RNW1"], "soft_loft": ["abo:B075WZVRWX"]},
-    "wood": {"*": ["tex:oak_veneer_01"]},
     "city": {"*": ["hdr:docklands_02"]},
     "city_evening": {"*": ["hdr:neuer_zollhof"]},
     "books": {"*": ["ph:decorative_book_set_01"]},
@@ -452,7 +451,7 @@ def slots_for(sc):
     if "ЗР-2" in art:
         out.append("art_wide")
     food = sc["purpose"] in ("cafe", "restaurant")
-    out += ["wood", "city" if (sc.get("mood") or {}).get("window", "dusk" if sc["evening"] else "day") == "day" else "city_evening"]
+    out += ["city" if (sc.get("mood") or {}).get("window", "dusk" if sc["evening"] else "day") == "day" else "city_evening"]
     if sc.get("dress"):                                               # өрөөг амьд болгох ургамал, хивс (дэлгээсэд тавихгүй)
         out += ["tree", "pot", "plant"]
         if names & {"couch", "sofa_set"}:
