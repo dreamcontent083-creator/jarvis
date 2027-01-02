@@ -3246,8 +3246,12 @@ def item(it, room):
         deep = D - 1.0 if D > 1.7 else 0.9                 # буйдангийн гүн: багцынхаас намхан ширээний зайг хассан
         sofa(T, L, deep, 3)
         if S.get("dress") and "accent" in P:
+            edge = 0.0
             for u, c, a, q in ((0.36, P["accent"], 0.2, 0.46), (0.68, P["linen"], -0.12, 0.42), (L - 0.38, P["accent"], -0.2, 0.46)):
                 u, v, z = nest(u, L, deep, q)
+                if c == P["linen"]:                       # урд талын дэр ард нь байгаагаа нэвтлэхгүй, бага зэрэг халхална
+                    u, v = max(u, edge + 0.34), v + 0.15
+                edge = u
                 cushion(T, u, v, z, q, c, a)
         if S.get("dress") and not (room or {}).get("carpet"):
             M.put("rug", T, (L / 2, 1.5, 0), (0, 1), fit=(max(L, 2.4), 2.2, None))
