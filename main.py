@@ -124,7 +124,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "28.9"
+APP_VERSION = "29.0"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -979,6 +979,8 @@ class JarvisApp:
         if not self.hidden_start and not self._resume.get("quiet"):  # компьютер асахад, өөрөө шинэчлэгдэхэд чимээгүй асна
             self._speak("Сайн байна уу. JARVIS бэлэн байна.")
         self._append("JARVIS: Сайн байна уу. Би бэлэн байна. (v" + APP_VERSION + ", Gemini + NVIDIA AI)")
+        if self._claude_on() and self.claude_meter.state() in ("low", "out"):
+            self._claude_tell("credit" if self.claude_meter.state() == "out" else "low", self.claude_meter.left_text())
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         if CONFIG.get("wake_word_enabled", True):
             self.root.after(1500, self._ensure_voice_loop)
@@ -1031,6 +1033,9 @@ class JarvisApp:
         self.status_label.pack(side="left", padx=14, pady=12)
         tk.Label(status, text="Монгол / English  •  Voice  •  PC Control  •  Web Search",
                  fg="#a9c8d4", bg="#0d2638", font=("Segoe UI", 9)).pack(side="right", padx=14)
+        self.claude_label = tk.Label(status, bg="#0d2638", font=("Segoe UI", 10, "bold"), cursor="hand2")      # Claude холбосон хүнд л харагдана
+        self.claude_label.bind("<Button-1>", lambda e: self.adult_only(self.claude_topup)())
+        self._claude_badge()
 
         body = tk.Frame(self.root, bg="#071522")
         body.pack(fill="both", expand=True, padx=22, pady=10)
@@ -2191,7 +2196,7 @@ class JarvisApp:
         if want:
             self.memory_command(want)
             return
-        # Claude: "claude-aas asuu: ...", "claude zardal"
+        # Claude: "claude-aas asuu: ...", "claude zardal", "claude uldegdel 5", "claude 10$ tseneglelee", "claude tsenegleh"
         want = jarvis_claude.request(self._turn["user"]) if self.mode == "chat" else None
         if want:
             self.claude_command(want)
@@ -11988,6 +11993,9 @@ class JarvisApp:
     def _claude_failed(self, e):
         """Claude бүтэлгүйтсэнийг нэг удаа хэлээд ажлыг Gemini-д үлдээнэ."""
         log(f"Claude: {e.reason}")
+        if e.reason == "credit":
+            self.claude_meter.mark(out=True)
+            self._claude_badge()
         if e.reason != "empty":
             self._claude_tell(e.reason, str(e) + (" Gemini-ээр үргэлжлүүлж байна." if self._ai_attempts(False) else ""))
         return e
@@ -12002,7 +12010,41 @@ class JarvisApp:
                                  tokens=jarvis_claude.PLAN_TOKENS if use == "draw" and isinstance(ask[-1]["content"], str) else jarvis_claude.MAX_TOKENS)
         if limit and self.claude_meter.month()["usd"] >= 0.8 * limit:
             self._claude_tell("80", "Claude-ийн сарын хязгаарын 80% хэрэглэгдлээ. " + self.claude_meter.text(limit))
+        meter = self.claude_meter
+        if meter.revive():
+            self._claude_told = {t for t in self._claude_told if t[1] not in ("credit", "low")}
+            self._append("🟢 Claude дахин ажиллаж байна. " + meter.left_text())
+        elif meter.state() == "low":
+            self._claude_tell("low", meter.left_text())
+        elif not meter.state() and not meter.asked():
+            meter.mark(asked=True)
+            self._append("🟠 " + meter.left_text())
+        self._claude_badge()
         return text
+
+    def _claude_on(self):
+        return bool(str(CONFIG.get("claude_api_key") or "").strip()) and (CONFIG.get("claude_ok") is True or CONFIG.get("claude_draw_ok") is True)
+
+    def _claude_badge(self):
+        """Дээд мөрөнд Claude-ийн ойролцоо үлдэгдэл; цэнэглэх цаг болбол улбар шар, дуусвал улаан. Дарвал цэнэглэх хуудас нээнэ."""
+        lbl = getattr(self, "claude_label", None)
+        if lbl is None:
+            return
+
+        def do():
+            if not self._claude_on():
+                lbl.pack_forget()
+                return
+            state, left = self.claude_meter.state(), self.claude_meter.left()
+            text, fg = {"out": ("● Claude: үлдэгдэл дууссан, цэнэглэх", "#ff7b7b"), "low": (f"● Claude: ~${left or 0:.2f}, цэнэглэх", "#ffb37a"),
+                        "ok": (f"● Claude: ~${left or 0:.2f}", "#5df2b0")}.get(state, ("● Claude: үлдэгдэл?", "#a9c8d4"))
+            lbl.config(text=text, fg=fg)
+            lbl.pack(side="left", padx=6)
+        self.ui(do)
+
+    def claude_topup(self):
+        webbrowser.open(jarvis_claude.BILLING)
+        self.reply("Claude-ийн цэнэглэх хуудсыг нээлээ. Тэнд харагдаж буй үлдэгдлээ \"claude uldegdel 5\" гэж бичээрэй. Цэнэглэсэн бол \"claude 10$ tseneglelee\" гэж бичвэл нэмж тооцно.")
 
     def _claude_tell(self, reason, text):
         month = f"{datetime.now():%Y-%m}"
@@ -12014,6 +12056,18 @@ class JarvisApp:
         limit = jarvis_claude.month_limit(CONFIG.get("claude_month_usd", jarvis_claude.MONTH_USD))
         if want["do"] == "cost":
             self.reply(self.claude_meter.text(limit) + " Энэ нь JARVIS-ийн тооцоо, яг дүн нь Claude Console-ын Usage хэсэгт бий.")
+        elif want["do"] == "left":
+            self.reply(self.claude_meter.left_text() + (" Энэ нь JARVIS-ийн тооцоо." if self.claude_meter.state() in ("ok", "low") else ""))
+        elif want["do"] == "topup":
+            self.claude_topup()
+        elif want["do"] in ("set", "paid"):
+            if want["usd"] is None or want["do"] == "paid" and not want["usd"]:
+                self.reply("Дүнгээ доллараар бичээрэй, жишээ нь \"claude uldegdel 5\" эсвэл \"claude 10$ tseneglelee\".")
+                return
+            self.claude_meter.set_left(want["usd"], add=want["do"] == "paid")
+            self._claude_told = {t for t in self._claude_told if t[1] not in ("credit", "low")}
+            self._claude_badge()
+            self.reply("Тэмдэглэлээ. " + self.claude_meter.left_text())
         elif self.file_context:
             self.reply("Одоо файлын тухай ярьж байна. Файлын агуулгыг Claude руу явуулдаггүй тул эхлээд \"fail haa\" гээд дахин асуугаарай.")
         elif not self._claude_ready("chat"):
@@ -12684,6 +12738,14 @@ Rules:
         ttk.Entry(row, textvariable=cap, width=6).pack(side="left")
         row = tk.Frame(box, bg=bg)
         row.pack(fill="x", pady=(0, 6))
+        tk.Label(row, text="Console-ын үлдэгдэл $", fg="#c6e8f3", bg=bg).pack(side="left", padx=(0, 4))
+        shown = "" if self.claude_meter.left() is None else f"{self.claude_meter.left():.2f}"
+        left = tk.StringVar(value=shown)
+        ttk.Entry(row, textvariable=left, width=8).pack(side="left")
+        tk.Label(row, text="Дуусахаас өмнө сануулна (ойролцоо тооцоо)", fg="#9ab7c5", bg=bg).pack(side="left", padx=8)
+        ttk.Button(row, text="Цэнэглэх", command=lambda: webbrowser.open(C.BILLING)).pack(side="right")
+        row = tk.Frame(box, bg=bg)
+        row.pack(fill="x", pady=(0, 6))
         tk.Label(row, text="Claude юу хийх вэ:", fg="#c6e8f3", bg=bg).pack(side="left")
         scope = tk.StringVar(value=C.SCOPES[C.scope_of(CONFIG.get("claude_scope"))])
         ttk.Combobox(row, textvariable=scope, values=list(C.SCOPES.values()), state="readonly", width=54).pack(side="left", padx=8)
@@ -12726,6 +12788,8 @@ Rules:
             k, asked = clean(), False
             if k and C.key_problem(k):
                 return C.key_problem(k)
+            if left.get().strip() and C.dollars(left.get()) is None:
+                return "Claude Console-ын үлдэгдлийг доллараар, тоогоор бичнэ үү."
             if k and k != CONFIG.get("claude_api_key") and not (ok.get() and draw.get()):
                 yes = messagebox.askyesno("JARVIS - Claude", C.CONSENT + "\n\n" + C.DRAW_CONSENT + "\n\nЗөвшөөрөх үү? Үгүй бол JARVIS зөвхөн Gemini, NVIDIA-аар ажиллана." if not ok.get() else C.DRAW_CONSENT + "\n\nЗөвшөөрөх үү?", parent=box)
                 ok.set(ok.get() or yes)
@@ -12737,7 +12801,10 @@ Rules:
             if draw.get() or CONFIG.get("claude_draw_ok") or k and ok.get() and asked:          # хэзээ ч асуугаагүй бол None хэвээр: эхний зургийн үед асууна
                 CONFIG["claude_draw_ok"] = draw.get()
             CONFIG["claude_model"], CONFIG["claude_month_usd"] = C.by_label(model.get()), C.month_limit(cap.get())
+            if left.get().strip() and left.get().strip() != shown:
+                self.claude_meter.set_left(C.dollars(left.get()))
             self._claude_told.clear()
+            self._claude_badge()
             if k and (ok.get() or draw.get()):
                 threading.Thread(target=lambda: (lambda e: e and self._append("🟠 " + e))(C.install()), daemon=True).start()
             return ""
