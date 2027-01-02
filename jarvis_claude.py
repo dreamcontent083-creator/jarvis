@@ -1,9 +1,11 @@
 """JARVIS: Claude (Anthropic) AI. Зөвхөн хэрэглэгч Тохиргоонд түлхүүрээ оруулж, зөвшөөрсөн үед ажиллана.
 
-Түлхүүргүй бол энэ модуль юу ч хийхгүй: JARVIS Gemini, NVIDIA-аараа хэвээр, сануулга ч гарахгүй. Claude-д зөвхөн захиалагчийн хариу, дизайны санаа,
-төвөгтэй асуулт очно. Хариулахгүй, сарын хязгаар дуусвал ask_ai Gemini руу үргэлжилнэ. Зураг, файл, код, хүүхдийн яриа Claude руу явахгүй.
+Түлхүүргүй бол энэ модуль юу ч хийхгүй: JARVIS Gemini, NVIDIA-аараа хэвээр, сануулга ч гарахгүй. Ажил бүр нэг л AI-д очно: "draw" горимд Claude зөвхөн
+план, интерьерийн санаа, рендерийн хяналтыг хийж, бусдыг Gemini; "all" горимд захиалагчийн хариу, зөвлөгөө, урт асуултыг ч Claude хийнэ.
+Хариулахгүй, сарын хязгаар дуусвал тэр ажлыг Gemini үргэлжлүүлнэ. Файл, код, хүүхдийн яриа, хуулсан болон захиалагчийн зураг Claude руу явахгүй.
 Төлбөртэй тул дуудлага бүрийн зардлыг data/claude_usage.json-д сараар нь тоолно. Түлхүүр лог, алдааны бичвэрт орохгүй.
 """
+import base64
 import importlib
 import json
 import os
@@ -28,8 +30,14 @@ DEFAULT_MODEL = "claude-sonnet-5-6"
 MONTH_USD = 5.0
 MAX_TOKENS = 6000               # бодолт, хариулт хоёул үүнд багтана
 TIMEOUT = 90
-CONSENT = ("Claude (Anthropic компани) руу энэ мэдээлэл явна: пэйжийн захиалагчийн мессеж (утас, имэйлийг нь нууна), \"Пэйжийн тухай\" мэдээлэл, таны дизайн, "
-           "зөвлөгөөний болон урт асуулт, түүний өмнөх яриа. Anthropic үүнийг 30 хүртэл хоног хадгалж болно. Зураг, файл, код, хүүхдийн яриа явахгүй, харин захиалагчийн зургийг Gemini юу гэж тайлбарласан бичвэр хариунд нь хамт орно. Төлбөртэй.")
+PLAN_TOKENS = 16000             # план нь урт JSON
+IMAGE_TOKENS = 4784             # нэг зургийн дээд токен (platform.claude.com/docs/en/build-with-claude/vision)
+SCOPES = {"draw": "Зөвхөн зураг: план, интерьерийн санаа, рендерийн хяналт", "all": "Зураг + захиалагчийн хариу, зөвлөгөө, урт асуулт"}
+CONSENT = ("Claude (Anthropic компани) руу таны дизайны асуулт, түүний өмнөх яриа явна. \"Зураг + захиалагчийн хариу...\" гэж сонгосон бол зөвлөгөө, урт асуулт, пэйжийн захиалагчийн "
+           "мессеж (утас, имэйлийг нь нууна, зургийг нь Gemini юу гэж тайлбарласан бичвэртэй), \"Пэйжийн тухай\" мэдээлэл ч явна. "
+           "Anthropic үүнийг 30 хүртэл хоног хадгалж болно. Файл, код, хүүхдийн яриа, захиалагчийн зураг явахгүй. Төлбөртэй.")
+DRAW_CONSENT = ("Claude (Anthropic компани) руу JARVIS-ийн гаргасан рендерийн зураг, планы өрөө, хэмжээ, таны зурах хүсэлт явна. Anthropic үүнийг 30 хүртэл хоног хадгалж болно. "
+                "Хүсэлтдээ \"нууц\" гэж бичсэн ажил, таны хуулсан болон захиалагчийн зураг явахгүй. Төлбөртэй, сарын хязгаарт тооцогдоно.")
 
 
 class Error(Exception):
@@ -77,9 +85,18 @@ def request(said):
     return {"do": "ask", "text": m.group(1).strip()} if m else None
 
 
-def hard(text, has):
-    """Энгийн яриаг Gemini-д үлдээж, дизайн, зөвлөгөө, урт асуултыг л Claude-д өгнө."""
+DESIGN = ["дизайн", "dizain", "dizayn", "design", "интерьер", "interior"]
+
+
+def scope_of(name):
+    return name if name in SCOPES else "draw"
+
+
+def hard(text, has, scope="all"):
+    """Энгийн яриаг Gemini-д үлдээж, дизайн, зөвлөгөө, урт асуултыг л Claude-д өгнө. "draw" горимд зөвхөн дизайны асуултыг."""
     words = len(text.split())
+    if scope == "draw":
+        return words >= 4 and has(text.lower(), DESIGN)
     return words >= 25 or words >= 4 and has(text.lower(), DEEP)
 
 
@@ -199,30 +216,40 @@ def check(key, model, ssl_context=None, url=URL):
             raise _explain(A, e, model) from None
 
 
-def worst(model, messages):
-    """Нэг дуудлагын дээд зардал: кирилл бичвэрийг тэмдэгт тутамд нэг токен гэж өндрөөр тооцно."""
+def _size(content):
+    """Кирилл бичвэрийг тэмдэгт тутамд нэг токен, зургийг дээд хэмжээгээр нь гэж өндрөөр тооцно."""
+    return len(content) if isinstance(content, str) else sum(len(b["text"]) if b["type"] == "text" else IMAGE_TOKENS for b in content)
+
+
+def worst(model, messages, tokens=MAX_TOKENS):
+    """Нэг дуудлагын дээд зардал."""
     _, i, o = MODELS[model]
-    return (sum(len(m["content"]) for m in messages) * i + MAX_TOKENS * o) / 1e6
+    return (sum(_size(m["content"]) for m in messages) * i + tokens * o) / 1e6
 
 
-def ask(key, model, messages, meter, limit, effort="medium", ssl_context=None, url=URL):
-    """messages: system, user, assistant бичвэрүүд. Хариуны бичвэр, эсвэл Error. Хязгаараас хэтрэх боломжтой бол дуудахгүй."""
-    if meter.month()["usd"] + worst(model, messages) > limit:
+def picture(prompt, images):
+    """Бичвэр, PNG зургуудтай нэг мессежийн агуулга."""
+    return [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64.b64encode(b).decode()}} for b in images] + [{"type": "text", "text": prompt}]
+
+
+def ask(key, model, messages, meter, limit, effort="medium", ssl_context=None, url=URL, tokens=MAX_TOKENS):
+    """messages: system, user, assistant бичвэрүүд (user нь picture() байж болно). Хариуны бичвэр, эсвэл Error. Хязгаараас хэтрэх боломжтой бол дуудахгүй."""
+    if meter.month()["usd"] + worst(model, messages, tokens) > limit:
         raise Error("limit", f"Claude-ийн сарын хязгаар (${limit:g}) дуусаж байна. Тохиргооноос нэмж болно.")
     system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
     block = {"type": "text", "text": system or "Answer in Mongolian."}
-    if len(system) > 8000:                          # чатын урт заавар: 5 минутын дотор дахин асуувал уншилт нь хэд дахин хямд
+    if len(system) > 8000:                          # урт заавар: 5 минутын дотор дахин асуувал уншилт нь хэд дахин хямд
         block["cache_control"] = {"type": "ephemeral"}
-    talk = [{"role": m["role"], "content": m["content"]} for m in messages if m["role"] != "system" and m["content"].strip()]
+    talk = [{"role": m["role"], "content": m["content"]} for m in messages if m["role"] != "system" and (not isinstance(m["content"], str) or m["content"].strip())]
     while talk and talk[0]["role"] != "user":
         talk.pop(0)
-    A, client = _client(key, ssl_context, url)
+    A, client = _client(key, ssl_context, url, TIMEOUT if tokens <= MAX_TOKENS else 3 * TIMEOUT)
     with client:
         try:
-            r = client.messages.create(model=model, max_tokens=MAX_TOKENS, system=[block], messages=talk, output_config={"effort": effort})
+            r = client.messages.create(model=model, max_tokens=tokens, system=[block], messages=talk, output_config={"effort": effort})
         except A.APITimeoutError as e:
             if "Connect" not in type(e.__cause__).__name__:         # хүсэлт очсон бол хариу ирээгүй ч төлбөр гарсан байж болно
-                meter.add(model, 0, 0, worst(model, messages))
+                meter.add(model, 0, 0, worst(model, messages, tokens))
             raise Error("net", "Claude хугацаандаа хариулсангүй.") from None
         except A.APIError as e:
             raise _explain(A, e, model) from None

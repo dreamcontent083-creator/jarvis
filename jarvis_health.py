@@ -456,7 +456,20 @@ class Box:
             except C.Error as e:
                 if e.reason != "limit":
                     raise Bad(str(e))
-        return OK, "сарын хязгаар, зардлын тооцоо зөв"
+        # Ажил бүр нэг л AI-д очно; түлхүүр, зөвшөөрөлгүй бол Claude огт оролцохгүй
+        app, conf = self.M.JarvisApp, self.M.CONFIG
+        keep = {k: conf.get(k) for k in ("claude_api_key", "claude_ok", "claude_draw_ok", "claude_scope", "claude_page")}
+        who = types.SimpleNamespace(mode="chat", persona="jarvis", file_context=None)
+        gets = lambda **c: conf.update(c) or [u for u in ("page", "draw", "draw?") if app._claude_ready(who, u)]
+        try:
+            key = "sk-ant-" + "a" * 40
+            got = [gets(claude_api_key="", claude_ok=True, claude_draw_ok=True, claude_scope="draw", claude_page=True), gets(claude_api_key=key),
+                   gets(claude_draw_ok=None), gets(claude_draw_ok=False), gets(claude_scope="all"), gets(claude_ok=False)]
+        finally:
+            conf.update(keep)
+        if got != [[], ["draw"], ["draw?"], [], ["page"], []]:
+            raise Bad(f"Claude, Gemini-ийн хуваарь буруу: {got}")
+        return OK, "сарын хязгаар, зардлын тооцоо, Gemini-тэй хуваарилалт зөв"
 
     def furnish(self, want):
         """Айлын зурагт дэлгүүрийн буйдан, ширээ, сандал: зохицох өнгө, багтах хэмжээ сонгогдож, таарахгүй нь JARVIS-ийн өөрийн зургаар үлдэнэ."""
