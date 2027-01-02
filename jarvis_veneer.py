@@ -98,11 +98,17 @@ def clean(v):
     return out
 
 
+REDDISH = ("walnut_l", "teak", "cherry", "mahogany", "honey", "beech", "larch")
+
+
 def auto(style, purpose=None, old=None):
     """Шинэ зурагт хэв маягт нь тохирох, зураг бүрт өөр сонголт. Хэрэглэгчийн нэрлэсэн (old) нь давуу. Зургаас сурсан маягт өнгийг нь өөрчлөхгүй."""
     out = {}
     if style in POOL:
         a, b, c = POOL[style]
+        if purpose in (None, "house", "apartment", "dormitory") and style not in ("mid_century", "mongolian"):      # айлд улбар шар, улаан туяатай мод нэрлэсэн үед л
+            a, b = (tuple(k for k in q if k not in REDDISH) for q in (a, b))
+            a += ("greige_oak", "white_oak") if POOL[style] is _RICH else ()
         out = {"wood": random.choice(a), "bamboo": random.choice(b), "trim": random.choice(c), "gap": random.choice((5, 8, 10))}
         if purpose == "office":                            # оффист хэвтээ хуваалт ч болно
             out["lay"] = random.choice("vh")

@@ -698,7 +698,7 @@ def _shape(key, c, v=0):
         g, dep = 9, 24                                     # ховилын хагас өргөн, хавтангийн зузаан
         side = [(a, b) for a, b in ((x0, p - 60), (q + 60, x1)) if b - a > 200] if tv or bed else [(x0, x1)]
         lines = []                                         # (u, доод, дээд)
-        if key == "ledslat" and c.get("calm") and len(side) == 2:       # ТВ, орны хоёр талын рейк ижил: нэг нэг LED шугам, голоосоо тэнцүү зайд
+        if key in ("ledslat", "ledwood") and c.get("calm") and len(side) == 2:      # ТВ, орны хоёр тал ижил: нэг нэг LED шугам, голоосоо тэнцүү зайд
             near = min(mid - x0, x1 - mid)
             far = max((q - p) / 2 + 60, near * 0.62)
             lines, side = [(mid - far, z0, z1), (mid + far, z0, z1)], []

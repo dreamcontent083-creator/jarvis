@@ -13,6 +13,7 @@
 import copy
 import io
 import json
+import math
 import os
 import platform
 import re
@@ -60,6 +61,7 @@ CHECKS = [
     ("draw", "Ханын обой", "untlagiin oroond tsetsegtei oboi naa", {"after": HOUSE, "changed": "papers", "sheets": 15}),
     ("draw", "Ханын загвар", "untlagiin oroonii haniig numan bolgo", {"after": HOUSE, "changed": "wallart", "sheets": 15}),
     ("draw", "Айлын гипсэн тааз, Egger хавтан", "@egger", {}),
+    ("draw", "Айлын рендерийн өнцөг, модны тэнцвэр", "@framing", {}),
     ("draw", "Таазны загвар", "zochnii oroonii taaziig kesson bolgo", {"after": HOUSE, "changed": "ceilings", "sheets": 15}),
     ("draw", "Ханын гэрэл", "untlagiin haniin gerliig oor bolgo", {"after": HOUSE, "changed": "sconces", "sheets": 15}),
     ("draw", "Модон өнгөлгөө", "modon haniig tsaivar bolgo", {"after": HOUSE, "changed": "veneer", "sheets": 15}),
@@ -457,7 +459,38 @@ class Box:
             except C.Error as e:
                 if e.reason != "limit":
                     raise Bad(str(e))
-        return OK, "сарын хязгаар, зардлын тооцоо зөв"
+        # Ажил бүр нэг л AI-д очно; түлхүүр, зөвшөөрөлгүй бол Claude огт оролцохгүй
+        app, conf = self.M.JarvisApp, self.M.CONFIG
+        keep = {k: conf.get(k) for k in ("claude_api_key", "claude_ok", "claude_draw_ok", "claude_scope", "claude_page")}
+        who = types.SimpleNamespace(mode="chat", persona="jarvis", file_context=None)
+        gets = lambda **c: conf.update(c) or [u for u in ("page", "draw", "draw?") if app._claude_ready(who, u)]
+        try:
+            key = "sk-ant-" + "a" * 40
+            got = [gets(claude_api_key="", claude_ok=True, claude_draw_ok=True, claude_scope="draw", claude_page=True), gets(claude_api_key=key),
+                   gets(claude_draw_ok=None), gets(claude_draw_ok=False), gets(claude_scope="all"), gets(claude_ok=False)]
+        finally:
+            conf.update(keep)
+        if got != [[], ["draw"], ["draw?"], [], ["page"], []]:
+            raise Bad(f"Claude, Gemini-ийн хуваарь буруу: {got}")
+        return OK, "сарын хязгаар, зардлын тооцоо, Gemini-тэй хуваарилалт зөв"
+
+    def claude_balance(self, want):
+        """Хэлж өгсөн үлдэгдлээс зардлыг хасаж, цэнэглэх цагийг мэдэж, дууссан, сэргэснийг ялгадаг эсэх."""
+        C = self.M.jarvis_claude
+        with tempfile.TemporaryDirectory() as d:
+            m, seen = C.Meter(d), []
+            m.add("claude-sonnet-5-6", 0, 0, 7.0)               # хэлэхээс өмнөх зардал үлдэгдлээс хасагдахгүй
+            look = lambda: seen.append((m.state(), None if m.left() is None else round(m.left(), 2)))
+            look(); m.set_left(5); look(); m.add("claude-sonnet-5-6", 0, 0, 4.5); look(); m.set_left(10, add=True); look()
+            m.mark(out=True); look(); m.revive(); look()
+            if seen != [("", None), ("ok", 5.0), ("low", 0.5), ("ok", 10.5), ("out", 0.0), ("", None)] or abs(m.month()["usd"] - 11.5) > 1e-6:
+                raise Bad(f"үлдэгдлийн тооцоо буруу: {seen}")
+        asks = {"claude uldegdel": "left", "claude uldegdel 4,5": "set", "claude 10$ tseneglelee": "paid", "Claude цэнэглэсэн 10": "paid", "claude tsenegleh": "topup",
+                "cluade tsenegleh heregtei yu": "left", "claude zardal": "cost"}
+        bad = [t for t, do in asks.items() if (C.request(t) or {}).get("do") != do] + [t for t in ("utsaa tsenegleh", "claude gej yu ve") if C.request(t)]
+        if bad or C.request("claude uldegdel 4,5")["usd"] != 4.5 or C.request("claude 10$ tseneglelee")["usd"] != 10:
+            raise Bad(f"команд таниагүй: {bad}")
+        return OK, "үлдэгдэл багасах, дуусах, сэргэхийг зөв хэлнэ"
 
     def furnish(self, want):
         """Айлын зурагт дэлгүүрийн буйдан, ширээ, сандал: зохицох өнгө, багтах хэмжээ сонгогдож, таарахгүй нь JARVIS-ийн өөрийн зургаар үлдэнэ."""
@@ -620,6 +653,35 @@ class Box:
         if area <= 0 or code not in F.names(plan)["ТХ-3"] or not any(code in n for n in JN.boards(plan)[1]) or F.material(got["deco"]) not in seen:
             raise Bad(f"{code} хавтан дэлгээс, түүвэр, эсгэлт, рендерт зөрлөө ({area:.1f} м², {seen})")
         return OK, f"{len(ways)} хувилбар, ТХ-3 {area:.1f} м²"
+
+    def framing(self, want):
+        """Айлын рендер: гол ханыг эгц урдаас, зүсэлт нь тавилга огтлохгүй; жижиг зүйл модгүй; рендерийн команд зөв таних."""
+        import jarvis_render3d as R3
+        app = self.app
+        self.start(HOUSE)
+        plan, shots = app._last_plan["plan"], 0
+        for style in ("trend_2026", "japandi", "soft_loft"):
+            sc = R3.scene(plan, 0, style)
+            if sc.get("calm") != ("wood" if style in R3.WOODEN else "plain"):
+                raise Bad(f"{style}: модны тэнцвэр буруу ({sc.get('calm')})")
+            views = R3.views(sc, (), True)
+            for v in views:
+                if "clip" not in v:
+                    continue
+                shots += 1
+                room = next(r for r in sc["rooms"] if r["idx"] == v["room"])
+                x, y = (v["pos"][i] + v["clip"] * f(v["yaw"]) for i, f in enumerate((math.cos, math.sin)))
+                x0, y0, x1, y1 = room["rect"]
+                if not (x0 - 0.01 <= x <= x1 + 0.01 and y0 - 0.01 <= y <= y1 + 0.01):
+                    raise Bad(f"{style}, {room['name']}: зүсэлт өрөөнөөс гадуур")
+                if any(b[0] < x < b[2] and b[1] < y < b[3] and b[4] > 1.3 for b in R3._spots_in(sc, room)):
+                    raise Bad(f"{style}, {room['name']}: зураг шүүгээний дундуур зүсэгдлээ")
+            beds = {i["room"] for i in sc["items"] if i["name"] == "bed"}
+            if not beds <= {v["room"] for v in views if "clip" in v}:
+                raise Bad(f"{style}: орны ханыг урдаас нь харсан өнцөг алга")
+        if app._finish_request("luxury modern mayagaar render hii") or not app._finish_request("zochnii uruug tansag bolgo"):
+            raise Bad("тансаг маягийн рендерийг ханын засвартай андуурлаа")
+        return OK, f"{shots} өнцөг"
 
     # ----- ТВ ханын жор, зургийн сан (jarvis_tvwall, jarvis_gallery) -----
     def tvwall(self, want):

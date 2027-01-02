@@ -124,7 +124,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "28.3"
+APP_VERSION = "29.1"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -169,6 +169,8 @@ DEFAULT_CONFIG = {
     "claude_api_key": "",  # Claude (jarvis_claude). Хоосон бол JARVIS Gemini, NVIDIA-аараа хэвээр
     "claude_ok": False,    # хэрэглэгч Claude руу мэдээлэл илгээхийг зөвшөөрсөн эсэх
     "claude_memory": False,  # таны тухай санамжийг (data/memory.json) Claude руу явуулах эсэх
+    "claude_scope": "draw",  # "draw": Claude зөвхөн план, интерьерийн санаа, рендерийн хяналт; "all": захиалагчийн хариу, зөвлөгөө, урт асуулт ч
+    "claude_draw_ok": None,  # рендер, планаа Claude руу илгээхийг зөвшөөрсөн эсэх. None: эхний удаа асууна
     "claude_page": True,   # захиалагчийн мессежийг Claude-аар найруулуулах эсэх
     "claude_model": jarvis_claude.DEFAULT_MODEL,
     "claude_month_usd": jarvis_claude.MONTH_USD,  # сарын зардлын хязгаар, $
@@ -977,6 +979,8 @@ class JarvisApp:
         if not self.hidden_start and not self._resume.get("quiet"):  # компьютер асахад, өөрөө шинэчлэгдэхэд чимээгүй асна
             self._speak("Сайн байна уу. JARVIS бэлэн байна.")
         self._append("JARVIS: Сайн байна уу. Би бэлэн байна. (v" + APP_VERSION + ", Gemini + NVIDIA AI)")
+        if self._claude_on() and self.claude_meter.state() in ("low", "out"):
+            self._claude_tell("credit" if self.claude_meter.state() == "out" else "low", self.claude_meter.left_text())
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         if CONFIG.get("wake_word_enabled", True):
             self.root.after(1500, self._ensure_voice_loop)
@@ -1029,6 +1033,9 @@ class JarvisApp:
         self.status_label.pack(side="left", padx=14, pady=12)
         tk.Label(status, text="Монгол / English  •  Voice  •  PC Control  •  Web Search",
                  fg="#a9c8d4", bg="#0d2638", font=("Segoe UI", 9)).pack(side="right", padx=14)
+        self.claude_label = tk.Label(status, bg="#0d2638", font=("Segoe UI", 10, "bold"), cursor="hand2")      # Claude холбосон хүнд л харагдана
+        self.claude_label.bind("<Button-1>", lambda e: self.adult_only(self.claude_topup)())
+        self._claude_badge()
 
         body = tk.Frame(self.root, bg="#071522")
         body.pack(fill="both", expand=True, padx=22, pady=10)
@@ -2189,7 +2196,7 @@ class JarvisApp:
         if want:
             self.memory_command(want)
             return
-        # Claude: "claude-aas asuu: ...", "claude zardal"
+        # Claude: "claude-aas asuu: ...", "claude zardal", "claude uldegdel 5", "claude 10$ tseneglelee", "claude tsenegleh"
         want = jarvis_claude.request(self._turn["user"]) if self.mode == "chat" else None
         if want:
             self.claude_command(want)
@@ -3276,10 +3283,14 @@ class JarvisApp:
     def _render_look(self, files, command, plan, style):
         """Дууссан рендерээ AI-ийн нүдээр харж алдааг нь хэлээд, засах алхам санал болгоно. Зураг илгээх зөвшөөрлийг нэг удаа асууна."""
         if not files or self.mode != "chat" or self.persona != "jarvis" or not CONFIG.get("check_ai", True) or CONFIG.get("render_look") is False or \
-                self._secret_job(command) or not any(a[0] == "gemini" for a in self._ai_attempts(False)):
+                self._secret_job(command):
+            return
+        claude, gemini = self._claude_draw(command), any(a[0] == "gemini" for a in self._ai_attempts(False))
+        if not claude and not gemini:
             return
         if CONFIG.get("render_look") is None:
-            CONFIG["render_look"] = bool(self.ask_yes_no("JARVIS - рендерээ өөрөө харах", "Рендер дуусах бүрт зургийг нь Google Gemini руу илгээж, харанхуй, өнгө зөрсөн, тавилга буруу "
+            who = ("Claude руу (Claude хариулахгүй бол Google Gemini руу)" if gemini else "Claude руу") if claude else "Google Gemini руу"
+            CONFIG["render_look"] = bool(self.ask_yes_no("JARVIS - рендерээ өөрөө харах", f"Рендер дуусах бүрт зургийг нь {who} илгээж, харанхуй, өнгө зөрсөн, тавилга буруу "
                                                          "эсэхийг өөрөөр нь шалгуулах уу?\n\nАлдаа олбол засах санал гаргана. Нууцтай төсөлд хүсэлтдээ \"нууц\" гэж бичвэл илгээхгүй.\n\n"
                                                          "Үүнийг дахин асуухгүй. Болиулах бол \"hyanagch ai untraa\" гэнэ."))
             save_config()
@@ -3288,7 +3299,7 @@ class JarvisApp:
         try:
             rooms = ", ".join(r["name"] for lv in plan["levels"] for r in lv["rooms"])
             good, bad = jarvis_agent.problems(self._check_look(jarvis_agent.LOOK_SYSTEM, f"The user's request (data): {jarvis_agent.quote(command, 300)}\nStyle: {style}. Rooms: {rooms}. "
-                                                               f"{len(files[:3])} render(s) in order.", [jarvis_styles.shrink(Path(f).read_bytes()) for f in files[:3]]))
+                                                               f"{len(files[:3])} render(s) in order.", [jarvis_styles.shrink(Path(f).read_bytes(), 1400 if claude else 900) for f in files[:3]], *(("draw",) if claude else ())))
         except Exception as e:                     # харж чадаагүй ч рендер бэлэн хэвээр
             log(f"render look: {type(e).__name__}: {e}")
             return
@@ -3360,7 +3371,7 @@ class JarvisApp:
             self.handle_command(meant)
             return
         self.ui(lambda: self.set_hud("thinking"))
-        answer = self.ask_ai(command, chat=True, claude=claude or ("chat" if jarvis_claude.hard(command, self._has) else ""))
+        answer = self.ask_ai(command, chat=True, claude=claude or ("chat" if jarvis_claude.hard(command, self._has, jarvis_claude.scope_of(CONFIG.get("claude_scope"))) else ""))
         self.ui(lambda: self.set_hud("idle"))
         if self._agent_on():
             facts = [f for f in jarvis_agent.remembered(answer) if self.memory.add(f) == ""]
@@ -6849,10 +6860,11 @@ class JarvisApp:
         steel = self._has(f"{command} {change or ''}".lower(), self.STEEL_WORDS) or (
             current is not None and current.get("structure") == "steel_sandwich")
         problems, last, covered = None, None, None
+        claude = "draw" if self._claude_draw(f"{command} {change or ''}") else ""
         for _ in range(2):
             if problems:
                 prompt += "\n\nYour previous plan had problems: " + "; ".join(problems) + ". Fix them."
-            answer = self.ask_ai(prompt, system=jarvis_plan.PLAN_PROMPT)
+            answer = self.ask_ai(prompt, system=jarvis_plan.PLAN_PROMPT, claude=claude)
             try:
                 plan = jarvis_plan.parse_json(answer)
                 if current is not None and current.get("solo"):       # нэг өрөө: AI байшин болгож хувиргахгүй
@@ -7662,13 +7674,19 @@ class JarvisApp:
         return done
 
     # ---------- Хянагч (jarvis_check) ----------
-    def _check_look(self, system, prompt, images):
-        """Хянагч AI-ийн нүд: зургуудыг Gemini-д үзүүлж хариуг буцаана. Бүх загвар бүтэлгүйтвэл Exception."""
+    def _check_look(self, system, prompt, images, claude=""):
+        """Хянагч AI-ийн нүд: зургуудыг Gemini-д үзүүлж хариуг буцаана. Бүх загвар бүтэлгүйтвэл Exception. claude="draw": эхлээд Claude, болохгүй бол Gemini."""
         import base64
+        failed = None
+        if claude and self._claude_ready(claude):
+            try:
+                return self._claude_call(claude, [{"role": "system", "content": system}, {"role": "user", "content": jarvis_claude.picture(prompt, images)}])
+            except jarvis_claude.Error as e:
+                failed = self._claude_failed(e)
         content = [{"type": "text", "text": prompt}] + [
             {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(b).decode()}} for b in images]
         messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
-        last = RuntimeError("Gemini түлхүүр алга")
+        last = failed or RuntimeError("Gemini түлхүүр алга")
         for provider, base, key, model in [a for a in self._ai_attempts(False) if a[0] == "gemini"][:3]:
             try:
                 return self._chat_call(provider, base, key, model, messages, temperature=0.1)
@@ -11952,24 +11970,81 @@ class JarvisApp:
 
     # ---------- Claude (jarvis_claude): түлхүүр, зөвшөөрөлгүй бол огт оролцохгүй ----------
     def _claude_ready(self, use):
-        """use: "page" захиалагчийн хариу, "chat" төвөгтэй асуулт. Файл, код, хүүхдийн яриаг явуулахгүй."""
+        """use: "page" захиалагчийн хариу, "chat" дизайны, төвөгтэй асуулт, "draw" план, рендер, "draw?" зурах ажлын зөвшөөрөл асуух боломжтой эсэх. Файл, код, хүүхдийн яриаг явуулахгүй."""
         key = str(CONFIG.get("claude_api_key") or "").strip()
-        if not use or not key or CONFIG.get("claude_ok") is not True or jarvis_claude.key_problem(key):
+        if not use or not key or jarvis_claude.key_problem(key) or use != "draw" and CONFIG.get("claude_ok") is not True:      # зурах ажил тусдаа зөвшөөрөлтэй
             return False
         if use == "page":
-            return bool(CONFIG.get("claude_page", True))
+            return jarvis_claude.scope_of(CONFIG.get("claude_scope")) == "all" and bool(CONFIG.get("claude_page", True))
+        if use.startswith("draw"):
+            return self.persona != "kiti" and (CONFIG.get("claude_draw_ok") is True if use == "draw" else CONFIG.get("claude_draw_ok") is None)
         return self.mode == "chat" and self.persona != "kiti" and not self.file_context
 
+    def _claude_draw(self, command):
+        """План, рендерийг Claude-аар хийлгэх эсэх. Зургаа илгээх зөвшөөрлийг нэг удаа асууна; "нууц" ажлыг явуулахгүй."""
+        if self._secret_job(command):
+            return False
+        if self._claude_ready("draw?"):
+            CONFIG["claude_draw_ok"] = bool(self.ask_yes_no("JARVIS - Claude", "План, рендерээ Claude-аар сайжруулах уу?\n\n" + jarvis_claude.DRAW_CONSENT +
+                                                            "\n\nҮгүй гэвэл Gemini хэвээр хийнэ. Дахин асуухгүй, Тохиргоонд өөрчилж болно."))
+            save_config()
+        return self._claude_ready("draw")
+
+    def _claude_failed(self, e):
+        """Claude бүтэлгүйтсэнийг нэг удаа хэлээд ажлыг Gemini-д үлдээнэ."""
+        log(f"Claude: {e.reason}")
+        if e.reason == "credit":
+            self.claude_meter.mark(out=True)
+            self._claude_badge()
+        if e.reason != "empty":
+            self._claude_tell(e.reason, str(e) + (" Gemini-ээр үргэлжлүүлж байна." if self._ai_attempts(False) else ""))
+        return e
+
     def _claude_call(self, use, messages):
-        ask = [m for m in messages if m["content"] not in self._file_talk]
+        ask = [m for m in messages if not isinstance(m["content"], str) or m["content"] not in self._file_talk]
         if ask and CONFIG.get("claude_memory") is not True and self.memory.prompt():      # санамжийг тусад нь зөвшөөрөөгүй бол явуулахгүй
             ask[0] = dict(ask[0], content=ask[0]["content"].replace(self.memory.prompt(), ""))
         limit = jarvis_claude.month_limit(CONFIG.get("claude_month_usd", jarvis_claude.MONTH_USD))
         text = jarvis_claude.ask(CONFIG["claude_api_key"].strip(), jarvis_claude.model_of(CONFIG.get("claude_model")), ask, self.claude_meter, limit,
-                                 "low" if use == "page" else "medium", _ssl_context())
+                                 "low" if use == "page" else "medium", _ssl_context(),
+                                 tokens=jarvis_claude.PLAN_TOKENS if use == "draw" and isinstance(ask[-1]["content"], str) else jarvis_claude.MAX_TOKENS)
         if limit and self.claude_meter.month()["usd"] >= 0.8 * limit:
             self._claude_tell("80", "Claude-ийн сарын хязгаарын 80% хэрэглэгдлээ. " + self.claude_meter.text(limit))
+        meter = self.claude_meter
+        if meter.revive():
+            self._claude_told = {t for t in self._claude_told if t[1] not in ("credit", "low")}
+            self._append("🟢 Claude дахин ажиллаж байна. " + meter.left_text())
+        elif meter.state() == "low":
+            self._claude_tell("low", meter.left_text())
+        elif not meter.state() and not meter.asked():
+            meter.mark(asked=True)
+            self._append("🟠 " + meter.left_text())
+        self._claude_badge()
         return text
+
+    def _claude_on(self):
+        return bool(str(CONFIG.get("claude_api_key") or "").strip()) and (CONFIG.get("claude_ok") is True or CONFIG.get("claude_draw_ok") is True)
+
+    def _claude_badge(self):
+        """Дээд мөрөнд Claude-ийн ойролцоо үлдэгдэл; цэнэглэх цаг болбол улбар шар, дуусвал улаан. Дарвал цэнэглэх хуудас нээнэ."""
+        lbl = getattr(self, "claude_label", None)
+        if lbl is None:
+            return
+
+        def do():
+            if not self._claude_on():
+                lbl.pack_forget()
+                return
+            state, left = self.claude_meter.state(), self.claude_meter.left()
+            text, fg = {"out": ("● Claude: үлдэгдэл дууссан, цэнэглэх", "#ff7b7b"), "low": (f"● Claude: ~${left or 0:.2f}, цэнэглэх", "#ffb37a"),
+                        "ok": (f"● Claude: ~${left or 0:.2f}", "#5df2b0")}.get(state, ("● Claude: үлдэгдэл?", "#a9c8d4"))
+            lbl.config(text=text, fg=fg)
+            lbl.pack(side="left", padx=6)
+        self.ui(do)
+
+    def claude_topup(self):
+        webbrowser.open(jarvis_claude.BILLING)
+        self.reply("Claude-ийн цэнэглэх хуудсыг нээлээ. Тэнд харагдаж буй үлдэгдлээ \"claude uldegdel 5\" гэж бичээрэй. Цэнэглэсэн бол \"claude 10$ tseneglelee\" гэж бичвэл нэмж тооцно.")
 
     def _claude_tell(self, reason, text):
         month = f"{datetime.now():%Y-%m}"
@@ -11981,6 +12056,18 @@ class JarvisApp:
         limit = jarvis_claude.month_limit(CONFIG.get("claude_month_usd", jarvis_claude.MONTH_USD))
         if want["do"] == "cost":
             self.reply(self.claude_meter.text(limit) + " Энэ нь JARVIS-ийн тооцоо, яг дүн нь Claude Console-ын Usage хэсэгт бий.")
+        elif want["do"] == "left":
+            self.reply(self.claude_meter.left_text() + (" Энэ нь JARVIS-ийн тооцоо." if self.claude_meter.state() in ("ok", "low") else ""))
+        elif want["do"] == "topup":
+            self.claude_topup()
+        elif want["do"] in ("set", "paid"):
+            if want["usd"] is None or want["do"] == "paid" and not want["usd"]:
+                self.reply("Дүнгээ доллараар бичээрэй, жишээ нь \"claude uldegdel 5\" эсвэл \"claude 10$ tseneglelee\".")
+                return
+            self.claude_meter.set_left(want["usd"], add=want["do"] == "paid")
+            self._claude_told = {t for t in self._claude_told if t[1] not in ("credit", "low")}
+            self._claude_badge()
+            self.reply("Тэмдэглэлээ. " + self.claude_meter.left_text())
         elif self.file_context:
             self.reply("Одоо файлын тухай ярьж байна. Файлын агуулгыг Claude руу явуулдаггүй тул эхлээд \"fail haa\" гээд дахин асуугаарай.")
         elif not self._claude_ready("chat"):
@@ -12044,10 +12131,7 @@ class JarvisApp:
             try:
                 text = self._claude_call(claude, messages) if provider == "claude" else self._chat_call(provider, base, key, model, messages, effort="medium" if deep or jarvis_agent.BACK in messages[0]["content"] or jarvis_agent.STATE in messages[0]["content"] else "low")
             except jarvis_claude.Error as e:            # Gemini рүү үргэлжилнэ
-                log(f"Claude: {e.reason}")
-                last_error = (-3, str(e))
-                if e.reason != "empty":
-                    self._claude_tell(e.reason, str(e) + (" Gemini-ээр үргэлжлүүлж байна." if self._ai_attempts(False) else ""))
+                last_error = (-3, str(self._claude_failed(e)))
                 continue
             except self.EmptyReply:
                 log(f"AI empty reply ({provider}/{model})")
@@ -12638,7 +12722,7 @@ Rules:
         box = tk.LabelFrame(win, text=" Claude AI (заавал биш, төлбөртэй) ", fg="#ffb37a", bg=bg, padx=10, pady=8)
         box.pack(fill="x", padx=18, pady=(16, 4))
         say = lambda t, fg="#9ab7c5": tk.Label(box, text=t, fg=fg, bg=bg, wraplength=590, justify="left").pack(anchor="w", pady=(4, 2))
-        say("Хоосон орхивол JARVIS Gemini-ээрээ хэвээр ажиллана. Түлхүүр оруулбал захиалагчийн хариу, дизайны санаа, төвөгтэй асуултыг Claude бичнэ, бусдыг нь Gemini.", "#c6e8f3")
+        say("Хоосон орхивол JARVIS Gemini-ээрээ хэвээр ажиллана. Түлхүүр оруулбал доор сонгосон ажлыг Claude, бусдыг нь Gemini хийнэ. Claude хариулахгүй бол Gemini үргэлжлүүлнэ.", "#c6e8f3")
         row = tk.Frame(box, bg=bg)
         row.pack(fill="x")
         key = tk.StringVar(value=CONFIG.get("claude_api_key", ""))
@@ -12652,11 +12736,27 @@ Rules:
         tk.Label(row, text="Сарын хязгаар $", fg="#c6e8f3", bg=bg).pack(side="left", padx=(12, 4))
         cap = tk.StringVar(value=f"{C.month_limit(CONFIG.get('claude_month_usd', C.MONTH_USD)):g}")
         ttk.Entry(row, textvariable=cap, width=6).pack(side="left")
+        row = tk.Frame(box, bg=bg)
+        row.pack(fill="x", pady=(0, 6))
+        tk.Label(row, text="Console-ын үлдэгдэл $", fg="#c6e8f3", bg=bg).pack(side="left", padx=(0, 4))
+        shown = "" if self.claude_meter.left() is None else f"{self.claude_meter.left():.2f}"
+        left = tk.StringVar(value=shown)
+        ttk.Entry(row, textvariable=left, width=8).pack(side="left")
+        tk.Label(row, text="Дуусахаас өмнө сануулна (ойролцоо тооцоо)", fg="#9ab7c5", bg=bg).pack(side="left", padx=8)
+        ttk.Button(row, text="Цэнэглэх", command=lambda: webbrowser.open(C.BILLING)).pack(side="right")
+        row = tk.Frame(box, bg=bg)
+        row.pack(fill="x", pady=(0, 6))
+        tk.Label(row, text="Claude юу хийх вэ:", fg="#c6e8f3", bg=bg).pack(side="left")
+        scope = tk.StringVar(value=C.SCOPES[C.scope_of(CONFIG.get("claude_scope"))])
+        ttk.Combobox(row, textvariable=scope, values=list(C.SCOPES.values()), state="readonly", width=54).pack(side="left", padx=8)
         ok = tk.BooleanVar(value=CONFIG.get("claude_ok") is True)
         ttk.Checkbutton(box, text="Claude руу доорх мэдээллийг илгээхийг зөвшөөрч байна", variable=ok).pack(anchor="w")
         say(C.CONSENT)
+        draw = tk.BooleanVar(value=CONFIG.get("claude_draw_ok") is True)
+        ttk.Checkbutton(box, text="План, рендерийн зургаа Claude руу илгээхийг зөвшөөрч байна", variable=draw).pack(anchor="w")
+        say(C.DRAW_CONSENT)
         page = tk.BooleanVar(value=CONFIG.get("claude_page", True))
-        ttk.Checkbutton(box, text="Захиалагчийн хариуг ч Claude-аар бичүүлэх (чагтгүй бол Gemini бичнэ)", variable=page).pack(anchor="w")
+        ttk.Checkbutton(box, text="Захиалагчийн хариуг ч Claude бичнэ (\"Зураг + ...\" сонгосон үед)", variable=page).pack(anchor="w")
         mem = tk.BooleanVar(value=CONFIG.get("claude_memory") is True)
         ttk.Checkbutton(box, text="Таны тухай JARVIS-ийн санамжийг (\"sanamjaa haruul\") ч Claude-д өгөх", variable=mem).pack(anchor="w")
         info = tk.StringVar(value=self.claude_meter.text(C.month_limit(cap.get())) if self.claude_meter.month()["calls"] else "")
@@ -12685,16 +12785,27 @@ Rules:
             threading.Thread(target=work, daemon=True).start()
 
         def get():
-            k = clean()
+            k, asked = clean(), False
             if k and C.key_problem(k):
                 return C.key_problem(k)
-            if k and k != CONFIG.get("claude_api_key") and not ok.get():
-                ok.set(messagebox.askyesno("JARVIS - Claude", C.CONSENT + "\n\nЗөвшөөрөх үү? Үгүй бол JARVIS зөвхөн Gemini, NVIDIA-аар ажиллана.", parent=box))
+            if left.get().strip() and C.dollars(left.get()) is None:
+                return "Claude Console-ын үлдэгдлийг доллараар, тоогоор бичнэ үү."
+            if k and k != CONFIG.get("claude_api_key") and not (ok.get() and draw.get()):
+                yes = messagebox.askyesno("JARVIS - Claude", C.CONSENT + "\n\n" + C.DRAW_CONSENT + "\n\nЗөвшөөрөх үү? Үгүй бол JARVIS зөвхөн Gemini, NVIDIA-аар ажиллана." if not ok.get() else C.DRAW_CONSENT + "\n\nЗөвшөөрөх үү?", parent=box)
+                ok.set(ok.get() or yes)
+                draw.set(yes)
+                asked = True
             CONFIG["claude_api_key"], CONFIG["claude_ok"], CONFIG["claude_page"] = k, ok.get(), page.get()
             CONFIG["claude_memory"] = mem.get()
+            CONFIG["claude_scope"] = next(n for n, t in C.SCOPES.items() if t == scope.get())
+            if draw.get() or CONFIG.get("claude_draw_ok") or k and ok.get() and asked:          # хэзээ ч асуугаагүй бол None хэвээр: эхний зургийн үед асууна
+                CONFIG["claude_draw_ok"] = draw.get()
             CONFIG["claude_model"], CONFIG["claude_month_usd"] = C.by_label(model.get()), C.month_limit(cap.get())
+            if left.get().strip() and left.get().strip() != shown:
+                self.claude_meter.set_left(C.dollars(left.get()))
             self._claude_told.clear()
-            if k and ok.get():
+            self._claude_badge()
+            if k and (ok.get() or draw.get()):
                 threading.Thread(target=lambda: (lambda e: e and self._append("🟠 " + e))(C.install()), daemon=True).start()
             return ""
         return get
@@ -13053,6 +13164,7 @@ if __name__ == "__main__":
         assert jarvis_page.request("pagiin chat: 5*8 baishin barina") == {"do": "open", "text": "5*8 baishin barina"} and jarvis_page.request("пэйжийн чат нээ") and not jarvis_page.request("5*8 baishin zur")
         assert jarvis_page.facts("5*8 baishin barina", JarvisApp._has)["w"] == 8 and "Унтлагын өрөө" in jarvis_page.compose("5*8 baishin barina", JarvisApp._has)[0]
         assert jarvis_claude.request("claude-aas asuu: 20 m2 zochnii uruug yaj tomruulah ve")["do"] == "ask" and jarvis_claude.request("claude zardal") == {"do": "cost"} and not jarvis_claude.request("claude gej yu ve")
+        assert jarvis_claude.hard("zochnii uruund dizain sanal bolgooch", JarvisApp._has, "draw") and not jarvis_claude.hard("altnii une yagaad ossoniig tailbarlaj zuvluguu og", JarvisApp._has, "draw")
         assert jarvis_claude.hard("zochnii uruund dizain sanal bolgooch", JarvisApp._has) and not jarvis_claude.hard("sain uu yu baina", JarvisApp._has)
         A = jarvis_agent
         assert A.steps("За, байшинг зурна.\n[[do: autocad deer 12x9 baishin zur]]\n[[do: render hii]]") == ("За, байшинг зурна.", ["autocad deer 12x9 baishin zur", "render hii"])

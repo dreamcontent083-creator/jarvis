@@ -638,7 +638,7 @@ def front(sc, room, side, u, low=False):
     nx, ny = {"back": (0, -1), "front": (0, 1), "left": (1, 0), "right": (-1, 0)}[side]
     at = lambda v: (px + nx * v, py + ny * v)
     yaw = math.atan2(-ny, -nx)
-    q = [(x + nx * v, y + ny * v) for x, y in (_on(room, side, 0), _on(room, side, L)) for v in (c - 1.5, c + 0.2)]
+    q = [(x + nx * v, y + ny * v) for x, y in (_on(room, side, 0), _on(room, side, L)) for v in (c - 1.5, c + 0.9)]
     clear = [min(p[0] for p in q), min(p[1] for p in q), max(p[0] for p in q), max(p[1] for p in q)]      # энэ зурваст мод, шалны гэрэл тавихгүй (dress)
     p = at(dist)
     return {"pos": [round(p[0], 3), round(p[1], 3), EYE], "yaw": round(yaw, 4), "fov": round(fov, 4), "clip": round(dist - c, 3), "clear": [round(v, 3) for v in clear]}
