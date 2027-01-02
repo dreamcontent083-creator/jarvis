@@ -3214,27 +3214,29 @@ def item(it, room):
             x, y, _ = T(u, v, 0)
             side_chair(facing(x, y, math.atan2(o[1] - y, o[0] - x)))
     elif k == "dining":
-        eat = it.get("eat") or {"u": 0.45, "side": 3, "r": 0.4}      # jarvis_modern.eat: планыхтай ижил
-        e0, e1 = eat["u"], L - eat["u"]
+        eat = it.get("eat") or {"u": 0.45, "side": 3, "r": 0.4, "v": 0.55}      # jarvis_modern.eat: планыхтай ижил
+        e0, e1, v0 = eat["u"], L - eat["u"], eat["v"]
+        seat = max(0.2, min(0.27, v0 - 0.15))
         if S.get("modern"):                               # зууван тавцан, хоёр өргөн хөл
-            prism(w, outline(e0, 0.55, e1, D - 0.55, eat["r"] or 0.06, 28), 0.715, 0.75, T)
+            prism(w, outline(e0, v0, e1, D - v0, eat["r"] or 0.06, 28), 0.715, 0.75, T)
             q = min(0.5, (e1 - e0) * 0.27)
             for u in (e0 + q, e1 - q):
                 turned(w, [(0.2, 0), (0.13, 0.36), (0.2, 0.715)], (u, D / 2), T, 56)
         else:
-            box(w, e0, 0.55, 0.72, e1, D - 0.55, 0.75, T, 0.006, along="u")
+            box(w, e0, v0, 0.72, e1, D - v0, 0.75, T, 0.006, along="u")
         for u in () if S.get("modern") else (e0 + 0.07, e1 - 0.07):
-            for v in (0.62, D - 0.62):
+            for v in (v0 + 0.07, D - v0 - 0.07):
                 box(w, u - 0.03, v - 0.03, 0, u + 0.03, v + 0.03, 0.72, T, 0.003, along="z")
         if S.get("dress"):
+            run = D - 2 * v0 + 0.1
             if "linen" in P:
-                sheet("fabric:" + P["linen"], lambda a, b: T(L / 2 - 0.2 + 0.4 * a, 0.5 + (D - 1.0) * b, 0.7515 - 0.14 * max(0.0, abs(b - 0.5) - 0.5 + 0.05 / (D - 1.0)) * (D - 1.0) / 0.05), 8, 24, 0.4, D - 1.0)
+                sheet("fabric:" + P["linen"], lambda a, b: T(L / 2 - 0.2 + 0.4 * a, v0 - 0.05 + run * b, 0.7515 - 0.14 * max(0.0, abs(b - 0.5) - 0.5 + 0.05 / run) * run / 0.05), 8, 24, 0.4, run)
                 fruit(T, L / 2 + 0.42, D / 2, 0.75)
             for i, q in enumerate((-0.16, 0.12)):
                 M.put("vase", T, (L / 2 + q, D / 2, 0.75), (0, 1), fit=(0.2, 0.2, 0.32), i=i)
         for i in range(eat["side"]):
             u = e0 + (e1 - e0) * (i + 0.5) / eat["side"]
-            for v, q in ((0.27, D / 2), (D - 0.27, D / 2)):
+            for v, q in ((seat, D / 2), (D - seat, D / 2)):
                 x, y, _ = T(u, v, 0)
                 e = T(u, q, 0)
                 side_chair(facing(x, y, math.atan2(e[1] - y, e[0] - x)))

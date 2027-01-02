@@ -402,7 +402,7 @@ def _kits(plan, sc, walls):
                 it["closet"] = WR.scene(q)
         if it["name"] == "dining":
             q = MD.eat(plan, it["L"] * 1000, it["D"] * 1000)
-            it["eat"] = {"u": m(q["u"]), "side": q["side"], "r": m(q["r"])}
+            it["eat"] = {"u": m(q["u"]), "side": q["side"], "r": m(q["r"]), "v": m(q["v"])}
         if it["name"] == "pantry":
             it["top"], it["doors"] = m(KT.top_z(ceil)), MD.doors(it["L"] * 1000)
         if it["name"] != "kitchen":

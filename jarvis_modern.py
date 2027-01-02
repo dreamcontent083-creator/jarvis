@@ -80,23 +80,29 @@ def _seat(x0, y0, x1, y1, up):
     return ("pl", rounded(x0, y0, x1, y1, a, a, b, b))
 
 
+def table(L, D):
+    """Хоолны ширээний (урт, өргөн), сандлын зайгүй. L < D: үзүүрийн зайгүй, өргөн нь үргэлж 800."""
+    return (L, 800) if L < D else (L - 900, D - 1100)
+
+
 def eat(plan, L, D):
-    """Хоолны ширээ: {"u": үзүүрийн зай, "side": нэг талын сандал, "r": булангийн радиус}, мм. Шинэ планд (eat) нэг хүнд 600 мм; L < D бол үзүүрийн зайгүй нягт хувилбар."""
+    """Хоолны ширээ: {"u": үзүүрийн зай, "side": нэг талын сандал, "r": булангийн радиус, "v": ширээний ирмэг хүртэлх зай}, мм. Шинэ планд (eat) нэг хүнд 600 мм; L < D бол үзүүрийн зайгүй нягт хувилбар."""
     u = 0 if L < D else 450
-    w, new = L - 2 * u, bool(plan and plan.get("eat"))
-    shop = new and CT.dims(plan, "dtable") == (w, D - 1100)         # дэлгүүрийн ширээ тэгш өнцөгт
+    (w, deep), new = table(L, D), bool(plan and plan.get("eat"))
+    shop = new and CT.dims(plan, "dtable") == (w, deep)         # дэлгүүрийн ширээ тэгш өнцөгт
     r = 0 if not on(plan) else 60 if shop or not new and (L, D) != (2400, 1900) else 300 if w < 1500 else 400
-    return {"u": u, "side": max(2, min(4, int(w // 600))) if new else 3, "r": r}
+    return {"u": u, "side": max(2, min(4, int(w // 600))) if new else 3, "r": r, "v": (D - deep) / 2}
 
 
 def _dining(L, D, plan=None):
     q = eat(plan or {"trend": True}, L, D)
     box = lambda a, b, c, d: ("pl", [(a, b), (c, b), (c, d), (a, d)])
-    top, w = (q["u"], 550, L - q["u"], D - 550), L - 2 * q["u"]
+    v, w = q["v"], L - 2 * q["u"]
+    top, c0 = (q["u"], v, L - q["u"], D - v), min(50, v - 400)       # багахан зайд сандал ширээн доогуураа орсон
     out = [("pl", rounded(*top, q["r"])) if q["r"] else box(*top)]
     for k in range(q["side"]):
         c = q["u"] + w * (k + 0.5) / q["side"]
-        for v0, v1, up in ((50, 500, True), (D - 500, D - 50, False)):
+        for v0, v1, up in ((max(c0, 0), v - 50 if v >= 550 else v, True), (D - v + 50 if v >= 550 else D - v, D - max(c0, 0), False)):
             out.append(_seat(c - 220, v0, c + 220, v1, up) if q["r"] else box(c - 220, v0, c + 220, v1))
     return out
 
@@ -155,9 +161,9 @@ TURN = {"back": ("left", "right"), "front": ("left", "right"), "left": ("front",
 
 
 def chairs(R, side, sofa, fn, most):
-    """Түшлэгтэй сандлыг намхан ширээний хажууд, буйдан руу эгц: ярианы бүлэг. Ард нь хана эсвэл ≥0.7 м гарц. Тавьсан тоо."""
+    """Түшлэгтэй сандлыг намхан ширээний хажууд, буйдан руу эгц: ярианы бүлэг. Ард нь хана эсвэл ≥0.7 м (том хоолны ширээтэй шинэ планд 0.6 м) гарц. Тавьсан тоо."""
     x0, y0, x1, y1 = R.rect
-    flat, n, S = side in ("back", "front"), 0, 800
+    flat, n, S, P = side in ("back", "front"), 0, 800, 600 if R.B.plan.get("eat") else 700
     lo, hi = (sofa[0], sofa[2]) if flat else (sofa[1], sofa[3])
     v = {"back": y1 - 1200 - S, "front": y0 + 1200, "left": x0 + 1200, "right": x1 - 1200 - S}[side]
     for back in sorted(TURN[side], key=lambda b: -R.from_door(sofa) if b == TURN[side][0] else 0):
@@ -168,10 +174,10 @@ def chairs(R, side, sofa, fn, most):
             edge = (u - (x0 if flat else y0)) if first else ((x1 if flat else y1) - u - S)
             if edge < 0 or not R.ok(box, box, False):
                 continue
-            strip = {"left": (box[0] - 700, box[1], box[0], box[3]), "right": (box[2], box[1], box[2] + 700, box[3]),
-                     "front": (box[0], box[1] - 700, box[2], box[1]), "back": (box[0], box[3], box[2], box[3] + 700)}[back]
+            strip = {"left": (box[0] - P, box[1], box[0], box[3]), "right": (box[2], box[1], box[2] + P, box[3]),
+                     "front": (box[0], box[1] - P, box[2], box[1]), "back": (box[0], box[3], box[2], box[3] + P)}[back]
             hit = any(q[0] < strip[2] and q[2] > strip[0] and q[1] < strip[3] and q[3] > strip[1] for q in R.solid)
-            if 200 <= edge < 700 or hit:
+            if 200 <= edge < P or hit:
                 continue
             R.draw(back, box, fn, S, S, 0)
             n += 1
