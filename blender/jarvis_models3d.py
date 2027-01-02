@@ -117,6 +117,22 @@ def _prepare(path, slot, key):
     return meshes
 
 
+def _front(o, turn=0):
+    """Зургаас хийсэн буйдангийн урд талыг -Y руу: урт тал нь X, түшлэг (өндөр хэсэг) нь +Y. turn: хэрэглэгчийн нэмж эргүүлсэн өнцөг."""
+    lo, hi = _bounds(o.data)
+    deg = 90 if hi[1] - lo[1] > 1.1 * (hi[0] - lo[0]) else 0
+    n, top = [0.0, 0.0], lo[2] + 0.72 * (hi[2] - lo[2])
+    for p in o.data.polygons:                                 # талбайгаар жигнэнэ: оройн нягт нь жигд биш
+        c = p.center
+        if c.z > top:
+            n[0] += p.area
+            n[1] += p.area * (c.x if deg else c.y)            # 90 эргэхэд x нь y болно
+    if n[0] and n[1] / n[0] < 0:
+        deg += 180
+    if (deg + turn) % 360:
+        o.data.transform(Matrix.Rotation(math.radians(deg + turn), 4, "Z"))
+
+
 def _alive(o):
     try:
         return bool(o.name)
@@ -139,7 +155,10 @@ def parts(slot, i=0):
             obs = [o for o in _load(path) if o.type == "MESH"]
         else:
             obs = _prepare(path, slot, e["key"])
-            if not e["key"].startswith("my:"):
+            if e["key"].startswith("shop:"):
+                for o in obs:
+                    _front(o, e.get("turn") or 0)
+            elif not e["key"].startswith("my:"):
                 ready = os.path.join(os.path.dirname(path), "ready.blend")
                 bpy.data.libraries.write(ready + ".tmp", set(obs), fake_user=True, compress=True)
                 os.replace(ready + ".tmp", ready)

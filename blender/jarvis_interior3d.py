@@ -2819,8 +2819,18 @@ def shelf(T, L, D, w=None):
                 u += t + 0.002
 
 
+def bought():
+    """Буйдан нь дэлгүүрээс сонгосон барааны өөрийнх нь загвар уу."""
+    return bool(M.MODELS.get("sofa")) and M.MODELS["sofa"][0]["key"].startswith("shop:") and bool(M.parts("sofa"))
+
+
 def sofa(T, L, D, seats=2):
     own = M.parts("sofa")
+    if own and bought():                                  # дэлгүүрийн бараа: бичсэн урт, гүн, өндрөөр нь; байхгүй хэмжээг нь загварын харьцаагаар
+        s, (a, b, h) = M.size(own[0]), M.MODELS["sofa"][0]["size"]
+        a = a or L
+        M.put("sofa", T, (L / 2, (b or s[1] * a / s[0]) / 2, 0), (0, 1), stretch=(a, b or s[1] * a / s[0], h or s[2] * a / s[0]))
+        return
     if own and 0.8 < L / M.size(own[0])[0] < 1.25:        # үүнээс их сунгавал сангийн загвар гажна
         M.put("sofa", T, (L / 2, D / 2, 0), (0, 1), stretch=(L, D, M.size(own[0])[2]))
         return
@@ -3174,7 +3184,7 @@ def item(it, room):
     elif k == "sofa_set":
         deep = D - 1.0 if D > 1.7 else 0.9                 # буйдангийн гүн: багцынхаас намхан ширээний зайг хассан
         sofa(T, L, deep, 3)
-        if S.get("dress") and "accent" in P:
+        if S.get("dress") and "accent" in P and not bought():      # барааны өөрийнх нь загварт нэмэлт дэр тавихгүй
             for u, c, a, q in ((0.36, P["accent"], 0.2, 0.46), (0.68, P["linen"], -0.12, 0.42), (L - 0.38, P["accent"], -0.2, 0.46)):
                 cushion(T, u, 0.36, 0.46, q, c, a)
         if S.get("dress") and not (room or {}).get("carpet"):

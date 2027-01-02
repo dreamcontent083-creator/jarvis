@@ -84,6 +84,7 @@ import jarvis_planview
 import jarvis_interior
 import jarvis_cafe
 import jarvis_shop
+import jarvis_shopmodel
 import jarvis_shopsign
 import jarvis_venue
 import jarvis_layout
@@ -124,7 +125,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "29.0"
+APP_VERSION = "29.2"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -2200,6 +2201,11 @@ class JarvisApp:
         want = jarvis_claude.request(self._turn["user"]) if self.mode == "chat" else None
         if want:
             self.claude_command(want)
+            return
+        # Дэлгүүрээс сонгосон буйдангийн өөрийнх нь 3D загвар: "songoson buidang 3d bolgo", "3d file belen". Тавилга зөөх, эргүүлэх командаас түрүүлнэ
+        what = jarvis_shopmodel.request(c) if self.mode == "chat" and not self._is_capability_question(c) else None
+        if what:
+            threading.Thread(target=self.shopmodel_command, args=(what,), daemon=True).start()
             return
         # Өөрийн шалгалт: "autocad blender shalga", "blender shalga", "buh zuil bolj bain uu", "shinechleltiin daraa shalgahaa boli"
         want = jarvis_health.request(self.normalize_slang(self._turn["user"]).lower()) if self.mode == "chat" else None
@@ -6032,8 +6038,10 @@ class JarvisApp:
             for slot, kind in (("tlamp", "table"), ("flamp", "floor")):      # "3d san"-гаас өөрөө сонгосон, эсвэл өөрийн файл нь түрүүлнэ
                 if lib.mine(slot) or lib.data["pick"].get(slot):
                     (sc.get("shades") or {}).pop(kind, None)
-            sc["models"] = lib.prepare(jarvis_models.slots_for(sc), sc["style"], lambda n: self.reply(
+            own = jarvis_shopmodel.models(lib, sc)           # дэлгүүрээс сонгосон буйдангийн өөрийнх нь загвар
+            sc["models"] = lib.prepare([s for s in jarvis_models.slots_for(sc) if s not in own], sc["style"], lambda n: self.reply(
                 f"Нээлттэй 3D сангаас {n} загвар татаж байна. Компьютер дээр тань хадгалагдах тул дараагийн удаа татахгүй."), sc.get("furn") or 0, jarvis_models.long_sofa(sc))
+            sc["models"].update(own)
             text = lib.credits(sc["models"])
             if text.strip():
                 (out_dir / "3d_zagvar_eh_survalj.txt").write_text(text, encoding="utf-8")
@@ -6048,6 +6056,66 @@ class JarvisApp:
             jarvis_carpet.dress(sc, DATA_DIR / "hivsentser")  # хивсэнцэрийн нэхээс; болохгүй бол зөвхөн өнгөөр
         except Exception as e:
             log(f"carpet: {e!r}")
+
+    def shopmodel_command(self, what):
+        """Дэлгүүрээс сонгосон буйдан: зургийг нь татаж 3D болгох сайт нээх ("make"), татсан файлыг холбох ("file"), эргүүлэх, салгах."""
+        S = jarvis_shopmodel
+        try:
+            lib = self._library()
+            found = self._last_plan or self._plan_from_open_drawing()
+            row = jarvis_catalog.clean(((found or {}).get("plan") or {}).get("products") or self._picked).get("sofa")
+            asked = lib.data.get("asked") or {}
+            if what == "file" and asked.get("row"):
+                row = asked["row"]                           # хооронд нь өөр буйдан сонгосон ч зургийг нь авсан бараандаа холбоно
+            if not row or not row["url"]:
+                self.reply("Дэлгүүрээс сонгосон буйдан алга. Эхлээд \"buidan hai\" гэж хайгаад дугаараар нь сонгоорой.")
+                return
+            if what == "make":
+                self.reply(f"{row['name']}: барааны зургийг татаж байна...", speak="")
+                pic, why = S.photo(lib, self._catalog(), row)
+                lib.data["asked"] = {"row": row, "time": time.time()}
+                lib.save()
+                if pic:
+                    os.startfile(str(pic.parent))
+                else:
+                    webbrowser.open(row["url"].split("#")[0])
+                webbrowser.open(S.SITE)
+                self.reply((f"Зургийн хавтас, 3D болгох үнэгүй сайтыг нээлээ.\n1. {pic.name} зургийг сайт руу чирж оруулна." if pic else
+                            f"Зургийг нь татаж чадсангүй: {why}. Барааны хуудсыг нээлээ.\n1. Буйдан бүтнээрээ харагдсан зургийг хадгалаад 3D болгох сайт руу оруулна.") +
+                           "\n2. \"Generate\" дарж, гарсан GLB файлыг татна.\n3. Энд \"3d file belen\" гэж бичнэ.\n"
+                           "Зурагт харагдаагүй ар, хажуу талыг AI таамаглаж хийдэг.", speak="Зураг, сайтыг нээлээ.", raw=True)
+            elif what == "file":
+                path = S.newest(Path.home() / "Downloads", asked["time"]) if asked.get("time") else None
+                path = path or self._ask_model_file()
+                if not path:
+                    self.reply("3D файл сонгоогүй.")
+                    return
+                S.attach(lib, row, path)
+                self._web3d_last = None                      # хуучин загвартай 3D планыг дахин өгөхгүй
+                self.reply(f"{Path(path).name} файлыг \"{row['name']}\" буйданд холболоо. Энэ буйдантай зургийн дараагийн рендерт орно.\n"
+                           "Буруу тал руугаа харвал: \"buidangiin 3d zagvariig erguul\". Болиулах: \"buidangiin 3d zagvariig has\".", speak="Холболоо.", raw=True)
+            else:
+                done = S.turn(lib, row["url"]) is not None if what == "turn" else S.drop(lib, row["url"])
+                self._web3d_last = None
+                self.reply("Энэ буйданд холбосон 3D файл алга." if not done else "Эргүүллээ. Дараагийн рендерт харагдана. Таарахгүй бол дахин нэг хэлээрэй." if what == "turn" else
+                           "Салгалаа. Дараагийн рендерт ерөнхий загвар орно.")
+        except ValueError as e:
+            self.reply(f"Болсонгүй: {e}.")
+        except Exception as e:
+            log(f"shopmodel {what}: {e!r}")
+            self.reply(f"Буйдангийн 3D ажил болсонгүй: {type(e).__name__}: {e}")
+
+    def _ask_model_file(self):
+        done, box = threading.Event(), {}
+
+        def ask():
+            try:
+                box["p"] = filedialog.askopenfilename(title="Буйдангийн 3D файлаа сонгоно уу", filetypes=[("3D загвар", "*.glb *.blend")])
+            finally:
+                done.set()
+        self.ui(ask)
+        done.wait()
+        return box.get("p")
 
     def library_command(self, c, what):
         """3D сан: харуулах, хайх ("3d sangaas tsag hai"), дугаараар сонгох ("3d san 3"), буцаах."""
@@ -8798,7 +8866,7 @@ class JarvisApp:
             if self.acad_finish_edit(command, products=got, swap=only) and only:
                 plan = self._last_plan["plan"]
                 now = {k: r for k, r in CT.clean(plan.get("products")).items() if k in got}
-                self.reply(("Сонгосон хавтан:\n" if any(k in jarvis_fronts.ROLES for k in got) else "Сонгосон тавилга:\n") + "\n".join(CT.report({"products": now})), speak="Сонголоо.", raw=True)
+                self.reply(("Сонгосон хавтан:\n" if any(k in jarvis_fronts.ROLES for k in got) else "Сонгосон тавилга:\n") + "\n".join(CT.report({"products": now})) + ("\n" + jarvis_shopmodel.HINT if "sofa" in now and not self._library().have(jarvis_shopmodel.key(now["sofa"]["url"])) else ""), speak="Сонголоо.", raw=True)
                 self._tell_cost(plan)
         except CT.CatalogError as e:
             self.reply(str(e))
