@@ -8364,14 +8364,16 @@ class JarvisApp:
         if "style" in plan or "accent" in plan:
             return
         key, named = jarvis_arch.style_of(plan, command), jarvis_trend.named_style(command) is not None
+        off = self._has(command.lower(), jarvis_modern.NO)          # "trendgui": "trend" гэдэг үг нь 2026 оны маягийг нэрлэсэн хэрэг биш
+        named = named and not (off and key == jarvis_styles.HOME_NEW)
         if not named:
             key = self.my_styles.default(plan) or key
         if new and plan.get("purpose", "house") in jarvis_styles.POOLS:
             if not self._auto_style:                 # нэг хүсэлтийн бүх хувилбар нэг хэв маяг, нэг иж бүрдэл тавилгатай
                 if not named and not key.startswith("my_"):
-                    key = self.style_turn.next(plan)
-                    self.reply(f"Хэв маяг нэрлээгүй тул {jarvis_arch.STYLES[key][0]} маягийг сонголоо." + (" Тавилгын хэлбэр, байрлал 2026 оны чиг хандлагаар." if plan.get("purpose", "house") in jarvis_modern.HOME else "") + f" Өөрийг хүсвэл нэрийг нь хэлэх, эсвэл зурсны дараа "
-                               "\"hev mayagiig oor bolgo\" гэж бичээрэй.", speak="", raw=True)
+                    key = self.style_turn.next(plan, avoid=jarvis_styles.HOME_NEW if off else None)
+                    chosen = "хэв маяг, өнгө, материал, тавилгыг бүгдийг нь 2026 оны чиг хандлагаар сонголоо." if key == jarvis_styles.HOME_NEW else f"{jarvis_arch.STYLES[key][0]} маягийг сонголоо."
+                    self.reply(f"Хэв маяг нэрлээгүй тул {chosen} Өөрийг хүсвэл нэрийг нь хэлэх, эсвэл зурсны дараа \"hev mayagiig oor bolgo\" гэж бичээрэй.", speak="", raw=True)
                 self._auto_style = (key, self.style_turn.add(key))
             key, plan["furn"] = self._auto_style
         plan["style"] = key
