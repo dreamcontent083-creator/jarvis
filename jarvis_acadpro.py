@@ -186,13 +186,14 @@ def _wardrobe(L, D):
 
 
 def _sofa_set(L, D):
-    out = [("pl", _rect(0, 0, L, 900)), ("pl", _rect(0, 0, L, 220)), ("pl", _rect(0, 220, 220, 900)),
-           ("pl", _rect(L - 220, 220, L, 900))]
+    q = D - 1000                     # буйдангийн гүн: 1900 багцад 900, дэлгүүрийн буйдан өөрийнхөөрөө
+    out = [("pl", _rect(0, 0, L, q)), ("pl", _rect(0, 0, L, 220)), ("pl", _rect(0, 220, 220, q)),
+           ("pl", _rect(L - 220, 220, L, q))]
     n = 3
     for k in range(1, n):
         x = 220 + (L - 440) * k / n
-        out.append(("line", (x, 220), (x, 900)))
-    out.append(("pl", _rect(L / 2 - 600, 1300, L / 2 + 600, 1900)))
+        out.append(("line", (x, 220), (x, q)))
+    out.append(("pl", _rect(L / 2 - 600, q + 400, L / 2 + 600, D)))
     return out
 
 

@@ -368,6 +368,7 @@ def scene(plan, li=0, style="scandinavian", evening=False):
         if FR.deco(plan, t):
             next(w for r in out["rooms"] if r["idx"] == t["idx"] for w in r["walls"] if w["n"] == t["n"])["design"]["deco"] = panel
     out["tones"] = HM.compose(out, plan)
+    out["sofa_pick"] = bool((plan.get("products") or {}).get("sofa")) and plan.get("purpose", "house") in ("house", "apartment")
     if plan.get("solo") and (HM.clean(plan.get("tones")).get("all") or {}).get("wall"):      # нэг өрөөний хувилбар: шавардлагатай хана ч сонгосон өнгөөрөө
         for r in out["rooms"]:
             r.setdefault("pal", {})["plaster"] = HM.clean(plan["tones"])["all"]["wall"]
@@ -518,6 +519,8 @@ def cameras(sc, room, n=1):
     goals += [((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, 0.5) for b in boxes]
     goals += [((i["box"][0] + i["box"][2]) / 2, (i["box"][1] + i["box"][3]) / 2, 3.0) for i in sc["items"]
               if i["room"] == room["idx"] and i["name"] in ("front_desk", "boss_set", "frontbar", "sofa_set", "bed", "screen", "kitchen", "island", "cashdesk", "recdesk", "station", "rail", "jacuzzi", "massbed", "saunabench", "testbar", "aquarium", "lightbox", "deskback")]
+    if sc.get("sofa_pick"):                          # айлд дэлгүүрээс сонгосон буйдан зураг дээр заавал харагдана
+        goals += [((i["box"][0] + i["box"][2]) / 2, (i["box"][1] + i["box"][3]) / 2, 45.0) for i in sc["items"] if i["room"] == room["idx"] and i["name"] == "sofa_set"]
     block = [b[:4] for b in boxes if b[4] > 1.5]
     cand = []
     nx, ny = max(2, int(W / 0.45)), max(2, int(D / 0.45))

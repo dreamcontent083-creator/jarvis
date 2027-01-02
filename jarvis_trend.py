@@ -288,7 +288,7 @@ def live(q, key, model, context=None, timeout=90):
         return parse_live(json.loads(r.read().decode("utf-8")))
 
 
-def live_page(q, text, links, suggestions):
+def live_page(q, text, links, suggestions, title="Шинэ чиг хандлага"):
     """Хариуг эх сурвалж, Google-ийн хайлтын саналтай нь харуулах хуудас. Саналыг тусгаарласан хүрээнд (скриптгүй) харуулна."""
     e = html.escape
     items = "".join(f'<li><a href="{e(u, True)}" target="_blank" rel="noopener">{e(t)}</a></li>' for t, u in links)
@@ -297,5 +297,5 @@ def live_page(q, text, links, suggestions):
     return (f'<!DOCTYPE html><html lang="mn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{e(q)}</title><style>'
             "body{font:17px/1.6 'Segoe UI',sans-serif;max-width:720px;margin:40px auto;padding:0 20px;color:#1d2327;background:#fbfaf7}"
             "h1{font-size:24px}h2{font-size:18px;margin-top:28px}.t{white-space:pre-line}iframe{width:100%;height:90px;border:0}small{color:#555}</style></head><body>"
-            f'<h1>Шинэ чиг хандлага</h1><small>Хайлт: {e(q)}</small><p class="t">{e(text)}</p><h2>Эх сурвалж</h2><ul>{items}</ul>{frame}'
+            f'<h1>{e(title)}</h1><small>Хайлт: {e(q)}</small><p class="t">{e(text)}</p><h2>Эх сурвалж</h2><ul>{items}</ul>{frame}'
             "<p><small>Google хайлтаар Gemini бэлтгэсэн. Алдаатай байж болох тул эх сурвалжаас шалгаарай.</small></p></body></html>")

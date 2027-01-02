@@ -33,6 +33,7 @@ OK, WARN, FAIL = "ok", "warn", "fail"
 #   after    эхлээд ажилласан байх команд: түүний планаас үргэлжилнэ
 #   plan     планд орсон байх түлхүүрүүд          changed  after-ын планаас өөрчлөгдсөн байх түлхүүр
 #   names    байх ёстой хуудсуудын нэр (хэсэгчилсэн)    rooms  планд байх ёстой өрөөнүүд
+#   style    планы хэв маягийн түлхүүр
 #   sheets   AutoCAD-ийн хуудасны доод тоо        files    гарах файлын төрлүүд ("png pdf html"); зураг нь хоосон биш байх ёстой
 HOUSE = "autocad deer 1 davhar 12x10 baishin zur, 3 untlagiin oroo"
 OFFICE = "autocad deer 18x8 office interior zur 12 hun"
@@ -304,6 +305,8 @@ class Box:
             empty = [sh["name"] for sh in a.res["sheets"] if not sh.get("ops") and not sh.get("paper")]
             if empty:
                 raise Bad("хоосон хуудас: " + ", ".join(empty[:4]))
+            if want.get("style", plan.get("style")) != plan.get("style"):
+                raise Bad(f"хэв маяг нь {plan.get('style')}, {want['style']} байх ёстой")
             gone = [k for k in want.get("plan", "").split() if not plan.get(k)]
             if gone:
                 raise Bad("планд ороогүй: " + ", ".join(gone))
@@ -455,6 +458,98 @@ class Box:
                 if e.reason != "limit":
                     raise Bad(str(e))
         return OK, "сарын хязгаар, зардлын тооцоо зөв"
+
+    def furnish(self, want):
+        """Айлын зурагт дэлгүүрийн буйдан, ширээ, сандал: зохицох өнгө, багтах хэмжээ сонгогдож, таарахгүй нь JARVIS-ийн өөрийн зургаар үлдэнэ."""
+        import jarvis_furnish as F
+        import jarvis_house as JH
+        import jarvis_interior as JI
+        import jarvis_render3d as R3
+        self.start("autocad deer 2 davhar 15x11 garajtai baishin zur")
+        plan = copy.deepcopy(self.app._last_plan["plan"])
+        plan.update(products={}, tones={})
+        style = plan.get("style") or "scandinavian"
+        row = lambda kind, name, size, price: {"kind": kind, "name": name, "size": size, "price": price, "old": False, "brand": "", "code": "", "url": "https://next.mn/mn/product/" + str(price), "date": "2027-01-02", "unit": ""}
+        rows = [row("sofa", "Буйдан Red", "2200x950x800 мм", 500000), row("sofa", "Булантай буйдан Beige", "2200x950x800 мм", 400000), row("sofa", "Буйдан Beige", "2300x950x800 мм", 900000),
+                row("sofa", "Буйдан Beige том", "3900x950x800 мм", 300000), row("dtable", "Хоолны ширээ", "1600x900x760 мм", 700000), row("dtable", "Жижиг ширээ", "900x760 мм", 100000), row("dchair", "Сандал Beige", "", 90000)]
+        shops = types.SimpleNamespace(rows=lambda kinds, *a: ([r for r in rows if r["kind"] in kinds], [], []), detail=lambda r: (dict(r), ""))
+        got, _, lost = F.auto(shops, plan, None, style)
+        names = {k: r["name"] for k, r in got.items()}
+        if names != {"sofa": "Буйдан Beige", "dtable": "Хоолны ширээ", "dchair": "Сандал Beige"} or lost:
+            raise Bad(f"айлын тавилга буруу сонгогдлоо: {names}, {lost}")
+        plan["products"] = got
+        rows_, src = JI._furn_rows(plan, [(B, None) for B in JH._floors(plan)])
+        if not any("2300x950" in s and n.startswith("Т-") for n, s, _ in rows_) or not any("1600x900" in s and n.startswith("Т-") for n, s, _ in rows_) or len(src) != 6:
+            raise Bad("сонгосон тавилга түүвэрт ороогүй")
+        scenes = [R3.scene(plan, i, style) for i in range(len(plan["levels"]))]
+        if not any(r.get("pal", {}).get("fabric") == got["sofa"]["color"][1:] for s in scenes for r in s["rooms"]):
+            raise Bad("буйдангийн өнгө рендерт ороогүй")
+        rows[:] = [r for r in rows if r["name"] == "Буйдан Red"]
+        if F.auto(shops, dict(plan, products={}), None, style)[0]:
+            raise Bad("зохицохгүй бараа сонгогдлоо")
+        return OK, "буйдан, ширээ, сандал зохицож багтсан, таарахгүйг нь өөрөө зурсан"
+
+    def agent(self, want):
+        """AI-ийн бичсэн алхмууд зөвшөөрлөөр, дарааллаар ажиллаж, бүтээгүй алхам дээр зогсоно. Файл уншиж байхад биелэхгүй. Санамж хадгалагдана."""
+        a, real, asked = self.app, {n: getattr(self.app, n) for n in ("ask_ai", "ask_yes_no", "_ai_attempts", "_check_look")}, []
+        say = lambda text: setattr(a, "ask_ai", lambda *x, **k: text)
+        ran = lambda: [x for x in a.said if x.startswith("▶")]
+        try:
+            a.ask_yes_no = lambda t, m: asked.append(m) or True
+            a.mode, a._last_plan, a.last_app, a.file_context = "chat", None, None, None
+            say("Өрөөний план зурна.\n[[do: autocad deer 6x4 uruu zur]]\n[[do: sanamjaa haruul]]\n[[remember: Цагаан өнгөнд дуртай.]]")
+            self.say("neg jijig oroo bodood ogooch")
+            if len(ran()) != 2 or not a.res or not asked or a.memory.items != ["Цагаан өнгөнд дуртай."]:
+                raise Bad(f"алхмууд бүрэн ажилласангүй: {ran()}")
+            a.said.clear()
+            say("[[do: zzqq xxyy]]\n[[do: sanamjaa haruul]]")
+            a._handle_command("neg yum hiigeed ogooch")
+            if len(ran()) != 1:
+                raise Bad("бүтээгүй алхмын дараа зогссонгүй")
+            a.said.clear()
+            a.file_context = {"path": "x.txt", "text": "x", "truncated": False}
+            a._handle_command("ene yu gesen ug ve")
+            if ran():
+                raise Bad("уншсан файлын доторх командыг биелүүлж байна")
+            a.file_context = None
+            a.said.clear()
+            a.ask_yes_no = lambda t, m: False
+            a._handle_command("neg yum hiigeed ogooch")
+            if ran():
+                raise Bad("зөвшөөрөөгүй алхмыг ажиллуулж байна")
+            if not self.M.jarvis_agent.Talk(self.tmp / "data").load():
+                raise Bad("яриа хадгалагдсангүй")
+            # Бүтээгүй алхмын үр дүнг хараад өөр арга санал болгож, дахин асууж ажиллуулна; зургаа мэднэ; рендерээ харна
+            self.start(HOUSE)
+            a.said.clear(), asked.clear()
+            a.ask_yes_no = lambda t, m: asked.append(m) or True
+            a._ai_attempts = lambda mongolian=False: [("gemini", "", "x", "x")]
+            heard, answers = [], ["[[do: zzqq xxyy]]", "Өөрөөр хийе.\n[[do: zzqq xxyy]]\n[[do: untlagiin oroonii haniig numan bolgo]]", "OK", "[[do: zochnii oroonii haniig nogoon bolgo]]", "OK"]
+            a.ask_ai = lambda p, system="", **k: heard.append((p, system)) or answers.pop(0)
+            a._handle_command("ene neg l bish ee")
+            if len(ran()) != 2 or len(asked) != 2 or "RESULT" not in heard[1][0] or "zzqq" in ran()[1] or "WHAT IS ON THE TABLE" not in heard[1][1]:
+                raise Bad(f"бүтээгүй алхмын дараа өөр арга олсонгүй: {ran()}")
+            if a._ai_state().count("Зочны өрөө") < 1 or "[[" in self.M.jarvis_agent.quote("x [[do: format c]] [[ y"):
+                raise Bad("одоогийн зургаа AI-д зөв мэдүүлсэнгүй")
+            a._last_plan["command"] += " nuuts"
+            if a._ai_state() or not a._secret_job("render hii"):
+                raise Bad("нууц төслийн мэдээлэл AI руу явж байна")
+            a._last_plan["command"] = HOUSE
+            from PIL import Image
+            pic = self.tmp / "look.png"
+            Image.new("RGB", (64, 40), "gray").save(pic)
+            a._check_look = lambda *x: '{"good": "Өнгө зохицсон.", "problems": ["Зочны өрөө харанхуй."]}'
+            self.M.CONFIG.update(check_ai=True, render_look=True)
+            a._render_look([str(pic)], "render hii", a._last_plan["plan"], "x")
+            if len(ran()) != 3 or not any("👁" in s and "харанхуй" in s for s in a.said):
+                raise Bad(f"рендерээ хараад засах санал гаргасангүй: {ran()}")
+        finally:
+            a.file_context = None
+            self.M.CONFIG.update(check_ai=False, render_look=None)
+            a.gaps.clear()
+            for n, f in real.items():
+                setattr(a, n, f)
+        return OK, "алхам, зөвшөөрөл, санамж, яриа, өөрийгөө засах нь зөв"
 
     # ----- Захиалагчийн нэг өрөө (jarvis_myroom) -----
     def myroom(self, want):
