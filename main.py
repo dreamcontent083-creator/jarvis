@@ -114,6 +114,7 @@ import jarvis_technews
 import jarvis_window
 import jarvis_page
 import jarvis_agent
+import jarvis_ask
 import jarvis_claude
 import jarvis_phone
 import subprocess
@@ -124,7 +125,7 @@ import ssl
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION = "29.0"
+APP_VERSION = "29.3"
 APP_NAME = f"JARVIS AI - Ultimate Desktop v{APP_VERSION} (Gemini + NVIDIA)"
 # EXE (PyInstaller) үед тохиргоог .exe-ийн хажууд хадгална
 if getattr(sys, "frozen", False):
@@ -2190,8 +2191,23 @@ class JarvisApp:
         # Явж буй олон алхамт ажлыг зогсоох; санамж: "sanaj av: ...", "sanamjaa haruul", "2-r sanamjiig mart", "yariagaa mart"
         if self._agent_stop is not None and jarvis_phone.task() is None and jarvis_agent.STOP.fullmatch(self._turn["user"]):
             self._agent_stop.set()
+            self._render_job.halt() if self._rendering else None
             self.reply("За, зогсоож байна.")
             return
+        # Асуулт бол хариулна, ажил эхлүүлэхгүй: "buh hananii render hiij baigaa yu". Рендерийг дундаас нь зогсоох: "zogsoo"
+        if jarvis_phone.task() is None and self.mode == "chat":
+            if jarvis_ask.stops(self._turn["user"]):
+                self.stop_work()
+                return
+            if jarvis_ask.progress(c, bool(self._rendering or self._acad_job or self._health_busy)):
+                self.work_progress(c)
+                return
+            if jarvis_ask.kind(c) == "polite":               # "render hiij ogoh uu": хүсэлт. Урт ажил бол нэг удаа лавлана
+                plain = jarvis_ask.order(command)
+                if jarvis_ask.long(c) and not self._rendering and not self.ask_yes_no("JARVIS", f"\"{jarvis_ask.order(c)}\" гэж ойлголоо. Рендер удаан ажиллана. Одоо эхлүүлэх үү?"):
+                    self.reply("За, эхлүүлсэнгүй.")
+                    return
+                command, c = plain, plain.lower()
         want = jarvis_agent.request(self._turn["user"]) if self.mode == "chat" else None
         if want:
             self.memory_command(want)
@@ -2297,9 +2313,9 @@ class JarvisApp:
             threading.Thread(target=self.draw_both, args=(command, kind), daemon=True).start()
             return
         # Хивсэнцэр, дорож: "50x50 saaral droj devs", "untlagiin oroond butneer shargal droj tavi", "drojiin songolt haruul", "heden hairtsag droj heregtei ve"
-        want = None if self.mode != "chat" or self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + self.RENDER_WORDS + jarvis_dream.WORDS) \
+        want = None if self.mode != "chat" or jarvis_ask.only(c) or self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + self.RENDER_WORDS + jarvis_dream.WORDS) \
             else jarvis_carpet.request(c, lambda ws: self._has(c, ws), time.time() - self._carpets_at < 900 and self._carpets_at > max(self._parquet_at, self._papers_at, self._walls_at, self._ceil_at, self._lamps_at, self._windows_at, self._sconce_at, self._veneer_at))
-        if not want and self.mode == "chat" and not self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + self.RENDER_WORDS + jarvis_dream.WORDS):      # зигзаг шал: "shaland zig zag shal oruul", "zochnii oroond hushga shevron shal tavi"
+        if not want and self.mode == "chat" and not jarvis_ask.only(c) and not self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + self.RENDER_WORDS + jarvis_dream.WORDS):      # зигзаг шал: "shaland zig zag shal oruul", "zochnii oroond hushga shevron shal tavi"
             want = jarvis_parquet.request(c, lambda ws: self._has(c, ws), time.time() - self._parquet_at < 900 and self._parquet_at > max(self._carpets_at, self._papers_at, self._walls_at, self._ceil_at, self._lamps_at, self._windows_at, self._sconce_at, self._veneer_at))
         if want:
             if want["do"] not in ("show", "count") and self._acad_job:
@@ -2308,7 +2324,7 @@ class JarvisApp:
             threading.Thread(target=self.carpet_command, args=(command, want), daemon=True).start()
             return
         # Ханын обой: "oboinii songolt haruul", "5-r oboig songo", "untlagiin oroond tsetsegtei oboi naa", "heden rulon oboi heregtei ve"
-        want = None if self.mode != "chat" or self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + self.RENDER_WORDS + jarvis_dream.WORDS) \
+        want = None if self.mode != "chat" or jarvis_ask.only(c) or self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + self.RENDER_WORDS + jarvis_dream.WORDS) \
             else jarvis_wallpaper.request(c, lambda ws: self._has(c, ws), time.time() - self._papers_at < 900 and self._papers_at > max(self._walls_at, self._ceil_at, self._lamps_at, self._windows_at, self._sconce_at, self._veneer_at))
         if want:
             if want["do"] in ("set", "next", "drop") and self._acad_job:
@@ -2442,7 +2458,7 @@ class JarvisApp:
         # Тавилга хасах, зөөх, асуух: "neg shireeg has", "buidang zuun hana ruu zoo", "2 shiree yagaad baigaa yum" (зурсан айлын планд)
         want = None if self.mode != "chat" or self.last_app != "autocad" or self._has(c, self.SKETCHUP_WORDS + self.RENDERER_WORDS + self.RENDER_WORDS + jarvis_dream.WORDS) \
             or ((self._last_plan or {}).get("plan") or {"purpose": ""}).get("purpose", "house") not in jarvis_harmony.HOME else jarvis_furnedit.request(c)
-        if want and want["item"] != "chair" and not (want["do"] == "ask" and self._is_capability_question(c)):
+        if want and want["item"] != "chair" and not (self._is_capability_question(c) and (want["do"] == "ask" or not self._has(c, ["яагаад", "yagaad", "yaagaad"]))):
             if self._acad_job:
                 self.reply(f"Өмнөх засвар дуусаагүй байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
                 return
@@ -2595,7 +2611,7 @@ class JarvisApp:
                 and jarvis_system.is_running("acad"):
             self.last_app = "autocad"
         # AutoCAD горим: зурсан планыг засах ("өрөө бүр 2 хаалгатай байна, зас"), шинээр план зурах
-        if self.last_app == "autocad" and not self._is_capability_question(c):
+        if self.last_app == "autocad" and not self._is_capability_question(c) and jarvis_ask.kind(c) != "ask":      # "delgets har ene zurag yu ve" ч асуулт
             if self._has(c, ["pdf", "пдф"]):
                 threading.Thread(target=self.acad_command, args=("autocad " + command,), daemon=True).start()
                 return
@@ -3720,7 +3736,8 @@ class JarvisApp:
         return self._has(c, self.SKILL_WORDS)
 
     def _is_capability_question(self, c):
-        return self._has(c, self.CAPABILITY_Q) and (c.rstrip().endswith("?") or self._has(c, ["uu!", "уу!", "yu!", "юу!"])
+        """Асуулт: команд болгож болохгүй. "zurj chadah uu?" ба "haniig nogoon bolgoson uu", "yagaad ..." (jarvis_ask)."""
+        return jarvis_ask.only(c) or self._has(c, self.CAPABILITY_Q) and (c.rstrip().endswith("?") or self._has(c, ["uu!", "уу!", "yu!", "юу!"])
                                                      or self._has(c, ["herhen", "хэрхэн", "yaaj", "яаж", "how"]))
 
     def review_code(self, title, intro, code):
@@ -4927,7 +4944,64 @@ class JarvisApp:
         return None
 
     RENDER_WORDS = ["рендер", "render", "rendr", "рэндэр"]
-    _rendering = False
+    # Явж буй рендер (jarvis_ask.Job): явцыг хэлэх, "zogsoo" гэхэд Blender-ийг хаах. True болгоход шинэ ажил эхэлнэ
+    _render_job = None
+
+    @property
+    def _rendering(self):
+        return self._render_job is not None and self._render_job.end is None
+
+    @_rendering.setter
+    def _rendering(self, on):
+        if on:
+            self._render_job = jarvis_ask.Job((getattr(self, "_turn", None) or {}).get("user") or "")
+        elif self._rendering:
+            self._render_job.end = time.time()
+
+    def stop_work(self):
+        """ "zogsoo": явж буй рендерийг шууд зогсооно. AutoCAD-ийн зураг дундаасаа эвдрэхгүйн тулд дуусдаг."""
+        if self._rendering:
+            self._render_job.halt()
+            self.reply("За, рендерийг зогсоож байна.")
+        elif self._acad_job:
+            self.reply(f"AutoCAD дээр {self._acad_job['stage']}. Үүнийг дундаас нь зогсоовол зураг эвдэрч магадгүй тул дуусгана. Дараа нь \"butsaa\" гэвэл буцаана.")
+        elif self._health_busy:
+            self._health_stop = True
+            self.reply("За, өөрийн шалгалтаа зогсоолоо. Дахин шалгуулах бол \"autocad blender shalga\".")
+        else:
+            self.reply("Одоо явж байгаа ажил алга, зогсоох юм байхгүй.")
+
+    def _run_stoppable(self, cmd, timeout):
+        """subprocess.run шиг, гэхдээ "zogsoo" гэхэд хаагдана."""
+        job = self._render_job
+        p = job.watch(subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)))
+        try:
+            out, err = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.communicate()
+            raise
+        job.check()
+        return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+
+    def _render_stopped(self):
+        job = self._render_job
+        self.reply("Рендерийг зогсоолоо. " + (f"{job.todo}-аас {job.done} зураг амжиж гарсан, Pictures\\JARVIS хавтсанд байгаа." if job.done else "Зураг гарч амжаагүй.") +
+                   " Дахин эхлүүлэх бол командаа дахин бичээрэй.", raw=True)
+
+    def work_progress(self, c):
+        """Ажил явж байна уу, хэр явсан, хэзээ дуусах: бодит төлвөөр хариулна, юу ч эхлүүлэхгүй."""
+        job, acad = self._render_job, self._acad_job
+        check = "" if not self._health_busy else " Өөрийн шалгалт рендер дуусахыг хүлээж байна." if self._rendering else f" Өөрийн шалгалт явж байна ({self._health_step})."
+        if self._rendering:
+            self.reply(f"Тийм, рендер хийж байна: {job.text()}." + (f" \"{job.what}\" гэснээр эхэлсэн." if job.what else "") + check + " Зогсоох бол \"zogsoo\" гэж бичнэ.", raw=True)
+        elif acad:
+            self.reply(f"Тийм, AutoCAD дээр ажиллаж байна: {acad['stage']} ({jarvis_ask.span(time.time() - acad['start'])} өнгөрлөө). Дуусмагц хэлнэ." + check)
+        else:
+            was = "" if job is None else f" Сүүлийн рендер {datetime.fromtimestamp(job.end):%H:%M}-д {'зогссон' if job.stop else 'дууссан'}" + (f", {job.done} зураг гарсан." if job.done else ".")
+            self.reply("Үгүй, одоо рендер, зургийн ажил явахгүй байна." + check + was + " Эхлүүлэх бол \"render hii\" эсвэл \"haniin delgees render hii\" гэж бичнэ.", raw=True)
+
     SAVED_PLAN = DATA_DIR / "last_plan.json"       # AutoCAD-д сүүлд зурагдсан план (өнгөлгөөний засвартайгаа)
 
     def _render_plan(self):
@@ -4992,6 +5066,8 @@ class JarvisApp:
         shown = None
         try:
             shown = self._room_render_run(blender, last, c, has, evening, walls, quality)
+        except jarvis_ask.Stopped:
+            self._render_stopped()
         except Exception as e:
             log(f"room render: {e!r}")
             self.reply(f"Рендер болсонгүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
@@ -5124,6 +5200,8 @@ class JarvisApp:
             self._rendering = True
             try:
                 self._room_render_run(blender, last, c, has, has(["орой", "oroi", "evening", "шөнө", "shono"]), False, quality, closet=want["open"])
+            except jarvis_ask.Stopped:
+                self._render_stopped()
             except Exception as e:
                 log(f"wardrobe render: {e!r}")
                 self.reply(f"Рендер болсонгүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
@@ -5439,10 +5517,13 @@ class JarvisApp:
 
     def _blender_rooms(self, blender, sc, path, out_dir, quality, before, todo, device="?"):
         """Нэг сценийн бүх өнцгийг Blender-ээр гаргана. (гарсан зургийн мөрүүд, төхөөрөмж). before, todo: явцыг харуулах тоо."""
-        made = []
+        made, job = [], self._render_job
+        job.done, job.todo = before, todo
+        job.check()
         proc = subprocess.Popen([blender, "-b", "--factory-startup", "-P", str(BASE_DIR / "blender" / "jarvis_interior3d.py"), "--", str(path), quality],
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                                 text=True, encoding="utf-8", errors="replace")
+        job.watch(proc)
         guard = threading.Timer(3 * 3600, proc.kill)
         guard.daemon = True
         guard.start()
@@ -5454,12 +5535,14 @@ class JarvisApp:
                 device = line.split("device=")[1].split()[0]
             elif line.startswith("JARVIS_ROOM_DONE"):
                 made.append(line)
+                job.done = before + len(made)
                 self.ui(lambda n=before + len(made): self.set_status(f"Рендер: {n}/{todo}") if hasattr(self, "set_status") else None)
         proc.wait()
         guard.cancel()
         path.unlink(missing_ok=True)
         for f in out_dir.glob("screen_*.png"):               # дэлгэцийн түр зураг
             f.unlink(missing_ok=True)
+        job.check()
         if proc.returncode or not all(os.path.exists(v["out"]) for v in sc["views"]):
             log("room render failed:\n" + "\n".join(tail))
         return made, device
@@ -5496,6 +5579,8 @@ class JarvisApp:
                 self._my_room_run(blender, command, want, spec, saved)
             finally:
                 self._rendering = False
+        except jarvis_ask.Stopped:
+            self._render_stopped()
         except jarvis_acad.AcadError as e:
             self.reply(str(e))
         except Exception as e:
@@ -5732,6 +5817,8 @@ class JarvisApp:
         self._rendering = True
         try:
             self._web3d_run(blender, last, c, has, want)
+        except jarvis_ask.Stopped:
+            self._render_stopped()
         except Exception as e:
             log(f"web3d: {e!r}")
             self.reply(f"Вэб 3D план гаргаж чадсангүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
@@ -5764,9 +5851,12 @@ class JarvisApp:
         def run(job, note):
             path = out_dir / "_tur" / "job.json"
             path.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
+            live = self._render_job
+            live.check()
             proc = subprocess.Popen([blender, "-b", "--factory-startup", "-P", str(BASE_DIR / "blender" / "jarvis_web3d.py"), "--", str(path)],
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                                     text=True, encoding="utf-8", errors="replace")
+            live.watch(proc)
             guard = threading.Timer(5 * 3600, proc.kill)
             guard.daemon = True
             guard.start()
@@ -5777,9 +5867,11 @@ class JarvisApp:
                     tail = (tail + [line.rstrip()])[-40:]
                 if job["mode"] == "pano" and line.startswith("JARVIS_WEB_DONE"):
                     shots[0] += 1
+                    live.done, live.todo = shots
                     self.ui(lambda n=shots[0]: self.set_status(f"360° зураг: {n}/{shots[1]}") if hasattr(self, "set_status") else None)
             proc.wait()
             guard.cancel()
+            live.check()
             if proc.returncode:
                 log(f"web3d {job['mode']} failed:\n" + "\n".join(tail))
 
@@ -5844,6 +5936,8 @@ class JarvisApp:
         self._rendering = True
         try:
             self._bundle_run(command, want)
+        except jarvis_ask.Stopped:
+            self._render_stopped()
         except Exception as e:
             log(f"bundle: {e!r}")
             self.reply(f"Багц бэлдэж чадсангүй: {type(e).__name__}: {e}. Дэлгэрэнгүй нь data\\jarvis.log-д бий.")
@@ -6111,6 +6205,9 @@ class JarvisApp:
             return
         quality = quality or ("final" if has(["эцсийн", "etssiin", "final", "өндөр чанар", "undur chanar", "ondor chanar",
                                              "бүрэн", "buren"]) else "preview")
+        if self._rendering:
+            self.reply("Өмнөх рендер дуусаагүй байна. Дуусмагц хэлнэ. Зогсоох бол \"zogsoo\".")
+            return
         blender = self._find_program("blender")
         if not blender:
             self.reply("Blender олдсонгүй. Тохиргоонд blender.exe-ийн замыг оруулаарай эсвэл blender.org-оос суулгаарай.")
@@ -6155,9 +6252,13 @@ class JarvisApp:
         cmd = [blender, "-b", "--factory-startup", "-P", str(script), "--", str(plan_path), str(out), preset, quality, view]
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         t0 = time.time()
+        self._rendering = True
+        job = self._render_job
+        job.todo = 1
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=flags,
                                     text=True, encoding="utf-8", errors="replace")
+            job.watch(proc)
             last, tail, device = 0, [], "?"
             for line in proc.stdout:
                 tail = (tail + [line.rstrip()])[-30:]
@@ -6166,6 +6267,7 @@ class JarvisApp:
                 m = re.search(r"Sample (\d+)/(\d+)", line)
                 if m and time.time() - last > 20:
                     last = time.time()
+                    job.note = f"нэг зургийн {int(m.group(1)) * 100 // max(1, int(m.group(2)))}% нь болсон"
                     self.ui(lambda m=m: self.set_status(f"Рендер: {m.group(1)}/{m.group(2)}")
                             if hasattr(self, "set_status") else None)
                 if time.time() - t0 > (900 if quality == "preview" else 5400):
@@ -6173,10 +6275,17 @@ class JarvisApp:
                     self.reply("Рендер хэт удаан байсан тул зогсоолоо.")
                     return
             proc.wait()
+            job.check()
+            job.done = int(proc.returncode == 0 and out.exists())
+        except jarvis_ask.Stopped:
+            self._render_stopped()
+            return
         except Exception as e:
             log(f"render error: {e!r}")
             self.reply(f"Blender-ийг ажиллуулж чадсангүй: {e}")
             return
+        finally:
+            self._rendering = False
         if proc.returncode != 0 or not out.exists():
             log("render failed:\n" + "\n".join(tail))
             self.reply("Рендер амжилтгүй боллоо. Дэлгэрэнгүйг data\\jarvis.log-оос харна уу.")
@@ -6745,7 +6854,7 @@ class JarvisApp:
 
     # ---------- Өөрийн шалгалт (jarvis_health) ----------
     _health = None          # явж байгаа шалгалтын процесс
-    _health_busy = False
+    _health_busy = _health_stop = False
     _health_step = ""
 
     def _health_after_update(self):
@@ -6767,7 +6876,7 @@ class JarvisApp:
         if "autocad" in parts and self._acad_job:
             self.reply(f"AutoCAD дээр ажил явж байна ({self._acad_job['stage']}). Дуусмагц дахин бичээрэй.")
             return
-        self._health_busy, self._health_step = True, "бэлдэж байна"
+        self._health_busy, self._health_stop, self._health_step = True, False, "бэлдэж байна"
         n = len(jarvis_health.checks(parts))
         try:
             if not auto:
@@ -6781,7 +6890,15 @@ class JarvisApp:
                 if part == "autocad" and not told:
                     told.append(1)
                     self.reply("Одоо AutoCAD дээр туршиж байна. 1-2 минут AutoCAD-д битгий хүрээрэй.")
-            rows, facts, left = jarvis_health.run(parts, DATA_DIR, step, keep=lambda p: setattr(self, "_health", p), stop=lambda: self._closing)
+            waited = []
+
+            def hold():
+                """Рендертэй видео картаа булаацалдахгүй: рендер дуустал шалгалт зогсоно."""
+                if self._rendering and not waited:
+                    waited.append(1)
+                    self.reply("Таны рендер явж байгаа тул өөрийн шалгалтаа түр зогсоолоо. Рендер дуусмагц үргэлжлүүлнэ.", speak="")
+                return self._rendering
+            rows, facts, left = jarvis_health.run(parts, DATA_DIR, step, keep=lambda p: setattr(self, "_health", p), stop=lambda: self._closing or self._health_stop, hold=hold)
             if rows is None:
                 return
             memory = jarvis_health.Memory(DATA_DIR)
@@ -7136,19 +7253,23 @@ class JarvisApp:
             out_dir.mkdir(parents=True, exist_ok=True)
             job = DATA_DIR / "karkas_scene.json"
             job.write_text(json.dumps(K.scene3d(spec)), encoding="utf-8")
-            done = []
+            done, live = [], self._render_job
+            live.todo = len(modes)
             for m in modes:
                 out = out_dir / f"karkas_{m}_{datetime.now():%Y%m%d_%H%M%S}.png"
-                p = subprocess.run([blender, "-b", "--factory-startup", "-P", str(BASE_DIR / "blender" / getattr(K, "SCRIPT", "jarvis_frame.py")), "--", str(job), str(out), m, preset, quality], capture_output=True, text=True, encoding="utf-8",
-                                   errors="replace", timeout=1200 if quality == "preview" else 5400, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                live.check()
+                p = self._run_stoppable([blender, "-b", "--factory-startup", "-P", str(BASE_DIR / "blender" / getattr(K, "SCRIPT", "jarvis_frame.py")), "--", str(job), str(out), m, preset, quality], 1200 if quality == "preview" else 5400)
                 if p.returncode or not out.exists():
                     raise RuntimeError("Blender: " + (p.stderr or p.stdout or "").strip()[-300:])
                 done.append(str(out))
+                live.done += 1
                 self.last_found = str(out)
                 os.startfile(str(out))
             self._metal = {"spec": spec, "time": time.time(), "mod": K, "render": want["what"]}
             self.last_app = "autocad"
             self.reply("Рендер бэлэн:\n" + "\n".join(done) + ("\nӨндөр чанараар: \"karkasiin render hii etssiin chanar\". Засах бол: \"16x12 bolgo\", \"dorvoljin bolgo\". AutoCAD зураг: \"" + ("lgs" if K is jarvis_lgs else "metal") + " karkasiin zurag zur\"." if quality == "preview" else ""), raw=True, speak="Рендер бэлэн боллоо.")
+        except jarvis_ask.Stopped:
+            self._render_stopped()
         except subprocess.TimeoutExpired:
             self.reply("Рендер хэт удаан байсан тул зогсоолоо.")
         except Exception as e:
@@ -8925,6 +9046,7 @@ class JarvisApp:
         if self._rendering:
             raise E("JARVIS өөр рендер хийж байна. Дуусмагц \"Хариу бэлдэх\" дахин дарна уу.")
         self._rendering = True
+        self._render_job.what = ""          # чатаас биш, пэйжийн цонхноос эхэлсэн
         try:
             plan, styles = M.build(job["spec"]), job["styles"]
             plans = [jarvis_plan.normalize(self._office_finish("saitgui duremgui", M.variant(plan, k))) for k in styles]
@@ -8953,6 +9075,8 @@ class JarvisApp:
             return files
         except E:
             raise
+        except jarvis_ask.Stopped:
+            raise E("Рендерийг зогсоолоо. Дахин бэлдэх бол \"Хариу бэлдэх\" дарна уу.") from None
         except Exception as e:
             log(f"page art: {e!r}")
             raise E(f"Зураг гаргаж чадсангүй ({type(e).__name__}). Дэлгэрэнгүй нь data\\jarvis.log-д.") from None

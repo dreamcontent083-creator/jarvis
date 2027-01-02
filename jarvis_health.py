@@ -519,6 +519,63 @@ class Box:
             raise Bad("зохицохгүй бараа сонгогдлоо")
         return OK, "буйдан, ширээ, сандал зохицож багтсан, таарахгүйг нь өөрөө зурсан"
 
+    def ask(self, want):
+        """Асуулт ажил эхлүүлэхгүй, хүсэлт эхлүүлнэ, явцыг бодитоор хэлнэ, "zogsoo" ажиллаж буй програмыг жинхэнээр хаана."""
+        import jarvis_ask as Q
+        a, ran, asked = self.app, [], []
+        names = ("arch_render", "web3d_command", "acad_command", "acad_facade", "acad_finish_edit", "acad_furniture", "paper_command", "image_enhance", "kitchen_drawing", "metal_command",
+                 "ceiling_command", "chat_reply", "ask_yes_no")
+        keep = {n: getattr(a, n) for n in names}
+        job = a._render_job
+        try:
+            for n in names[:-2]:
+                setattr(a, n, lambda *x, _n=n, **k: ran.append(_n))
+            a.chat_reply, a.ask_yes_no = lambda *x, **k: ran.append("chat"), lambda t, m: asked.append(m) or True
+            def said(cmd):
+                ran.clear(), asked.clear(), a.said.clear()
+                a.last_app, a._acad_job = "autocad", None
+                a._handle_command(cmd)
+                return " ".join(a.said)
+            a._render_job = None
+            for cmd in ("buh hananii delgeesnii render hiij baigaa yu", "бүх ханын дэлгээсний рендер хийж байгаа юу", "render hezee duusah ve", "yagaad render hiigeed bn", "360 render hiisen uu"):
+                if "явахгүй байна" not in said(cmd) or ran:
+                    raise Bad(f"асуултыг тушаал гэж ойлголоо: {cmd} → {ran}")
+            for cmd in ("fasadiig toosgon bolgoson uu", "haniig nogoon bolgoson uu", "buidan solison uu", "oboi naasan uu", "gal togoonii 3d zurag garsan uu", "photoshop deer zurag saijruulsan uu"):
+                said(cmd)
+                if ran != ["chat"]:
+                    raise Bad(f"асуултыг тушаал гэж ойлголоо: {cmd} → {ran}")
+            for cmd, sure in (("render hiij ogooch", 0), ("buh haniin delgees render hii", 0), ("render hiij ogoh uu", 1), ("render hiij ogch chadah uu", 1)):
+                said(cmd)
+                if ran != ["arch_render"] or len(asked) != sure:
+                    raise Bad(f"хүсэлтийг ойлгосонгүй: {cmd} → {ran}, {len(asked)} лавлалт")
+            a._turn = {"user": "buh haniin delgees render hii"}
+            a._rendering = True
+            live = a._render_job
+            live.done, live.todo, live.start = 12, 48, time.time() - 600
+            p = live.watch(subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]))
+            text = said("buh hananii delgeesnii render hiij baigaa yu")
+            if "48-аас 12" not in text or "30 минут" not in text or ran or p.poll() is not None:
+                raise Bad("явцыг буруу хэллээ: " + text[:200])
+            # Рендер явж байхад өөрийн шалгалт эхлэхгүй, хүлээнэ
+            tries = []
+            if run(["draw"], self.tmp, stop=lambda: len(tries) > 1, hold=lambda: tries.append(1) or a._rendering)[0] is not None or (Path(self.tmp) / "health_err.log").exists():
+                raise Bad("рендер явж байхад өөрийн шалгалт хүлээсэнгүй")
+            said("zogsoo")
+            try:
+                p.wait(10)
+                live.check()
+            except subprocess.TimeoutExpired:
+                p.kill()
+                raise Bad("zogsoo гэхэд рендер зогссонгүй") from None
+            except Q.Stopped:
+                return OK, "асуултад хариулж, хүсэлтийг биелүүлж, рендерийг зогсоосон"
+            raise Bad("зогсоосон рендер үргэлжиллээ")
+        finally:
+            a._rendering = False
+            a._render_job = job
+            for n, f in keep.items():
+                setattr(a, n, f)
+
     def agent(self, want):
         """AI-ийн бичсэн алхмууд зөвшөөрлөөр, дарааллаар ажиллаж, бүтээгүй алхам дээр зогсоно. Файл уншиж байхад биелэхгүй. Санамж хадгалагдана."""
         a, real, asked = self.app, {n: getattr(self.app, n) for n in ("ask_ai", "ask_yes_no", "_ai_attempts", "_check_look")}, []
@@ -938,14 +995,19 @@ def kill(p):
         p.kill()
 
 
-def run(parts, folder, step=lambda i, n, part, name: None, keep=lambda p: None, stop=lambda: False):
-    """Шалгалтыг тусдаа процесст явуулна: унасан, гацсан шалгалтыг алдаа гэж тэмдэглээд дараагийнхаас нь үргэлжлүүлнэ. ([мөр], баримт, үлдэгдлийн тайлбар)."""
+def run(parts, folder, step=lambda i, n, part, name: None, keep=lambda p: None, stop=lambda: False, hold=lambda: False):
+    """Шалгалтыг тусдаа процесст явуулна: унасан, гацсан шалгалтыг алдаа гэж тэмдэглээд дараагийнхаас нь үргэлжлүүлнэ. ([мөр], баримт, үлдэгдлийн тайлбар).
+    hold: хэрэглэгчийн рендер явж байвал видео картыг нь чөлөөлж хүлээгээд, зогссон шалгалтаасаа үргэлжлүүлнэ."""
     todo = checks(parts)
     out = Path(folder) / "health.jsonl"
     out.unlink(missing_ok=True)
     frozen = getattr(sys, "frozen", False)
     first, rows, facts, left = 0, {}, {}, ""
     while first < len(todo):
+        while hold():
+            if stop():
+                return None, facts, left
+            time.sleep(0.5)
         flags = 0x08000000 | 0x4000 if os.name == "nt" else 0      # цонхгүй, BELOW_NORMAL: таны ажлыг удаашруулахгүй
         cmd = [sys.executable] + ([] if frozen else [str(HERE / "main.py")]) + ["--health", ",".join(parts), str(out), str(first)]
         err = Path(folder) / "health_err.log"
@@ -953,7 +1015,7 @@ def run(parts, folder, step=lambda i, n, part, name: None, keep=lambda p: None, 
             p = subprocess.Popen(cmd, cwd=str(HERE), stdout=f, stderr=f, stdin=subprocess.DEVNULL, creationflags=flags,
                                  env=dict(os.environ, PYTHONIOENCODING="utf-8"))
         keep(p)
-        hung, at, moved, size = False, first, time.time(), out.stat().st_size if out.exists() else 0
+        hung, aside, at, moved, size = False, False, first, time.time(), out.stat().st_size if out.exists() else 0
         while True:
             alive = p.poll() is None
             now = out.stat().st_size if out.exists() else 0
@@ -977,6 +1039,11 @@ def run(parts, folder, step=lambda i, n, part, name: None, keep=lambda p: None, 
             if stop():
                 kill(p)
                 return None, facts, left
+            if todo[at][0] != "autocad" and hold():      # AutoCAD-ийн туршилтын зураг нээлттэй үлдэхгүйн тулд тэр хэсгийг таслахгүй
+                aside = True
+                kill(p)
+                p.wait()
+                break
             if time.time() - moved > STUCK:
                 hung = True
                 kill(p)
@@ -986,6 +1053,9 @@ def run(parts, folder, step=lambda i, n, part, name: None, keep=lambda p: None, 
         keep(None)
         if len(rows) >= len(todo):
             break
+        if aside:
+            first = at + (at in rows)
+            continue
         # Процесс дундаа унасан эсвэл гацсан: тэр шалгалт нь алдаа
         part, name, c, _ = todo[at]
         why = "гацсан, 15 минут хүлээгээд зогсоолоо" if hung else f"JARVIS-ийн шалгалтын процесс унасан (код {p.returncode}): " + _hide(err.read_text(encoding="utf-8", errors="replace").strip()[-400:])
