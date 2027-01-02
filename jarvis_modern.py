@@ -9,6 +9,8 @@ import math
 HEALTH = [
     ("draw", "2026 оны хэлбэртэй зочны өрөө", "autocad deer 6x4.5 zochnii oroo zur", {"plan": "trend", "sheets": 10}),
     ("draw", "2026 оны гал тогоо, кофены булан", "autocad deer 8x6 gal togoo zochnii oroo zur", {"plan": "trend isle", "sheets": 10}),
+    ("draw", "Маяг нэрлээгүй айл дараалан 2 удаа 2026 оных", "autocad deer 6x4.5 zochnii oroo zur", {"after": "autocad deer 5x4 untlagiin oroo zur", "style": "trend_2026", "plan": "trend"}),
+    ("draw", "Нэрлэсэн ретро маяг", "autocad deer 6x4.5 zochnii oroo zur, retro zagvartai", {"style": "mid_century", "sheets": 10}),
     ("draw", "Хуучин зургийг 2026 оных болгох", "2026 onii trend zagvart oruul", {"after": "autocad deer 6x4.5 zochnii oroo zur, songodog zagvartai", "changed": "trend", "sheets": 10}),
 ]
 SRC = {

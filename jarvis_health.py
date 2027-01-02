@@ -33,6 +33,7 @@ OK, WARN, FAIL = "ok", "warn", "fail"
 #   after    эхлээд ажилласан байх команд: түүний планаас үргэлжилнэ
 #   plan     планд орсон байх түлхүүрүүд          changed  after-ын планаас өөрчлөгдсөн байх түлхүүр
 #   names    байх ёстой хуудсуудын нэр (хэсэгчилсэн)    rooms  планд байх ёстой өрөөнүүд
+#   style    планы хэв маягийн түлхүүр
 #   sheets   AutoCAD-ийн хуудасны доод тоо        files    гарах файлын төрлүүд ("png pdf html"); зураг нь хоосон биш байх ёстой
 HOUSE = "autocad deer 1 davhar 12x10 baishin zur, 3 untlagiin oroo"
 OFFICE = "autocad deer 18x8 office interior zur 12 hun"
@@ -303,6 +304,8 @@ class Box:
             empty = [sh["name"] for sh in a.res["sheets"] if not sh.get("ops") and not sh.get("paper")]
             if empty:
                 raise Bad("хоосон хуудас: " + ", ".join(empty[:4]))
+            if want.get("style", plan.get("style")) != plan.get("style"):
+                raise Bad(f"хэв маяг нь {plan.get('style')}, {want['style']} байх ёстой")
             gone = [k for k in want.get("plan", "").split() if not plan.get(k)]
             if gone:
                 raise Bad("планд ороогүй: " + ", ".join(gone))
